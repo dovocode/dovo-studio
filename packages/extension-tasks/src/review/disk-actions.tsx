@@ -1,3 +1,4 @@
+import { useCheckoutBlocker } from '../detail/checkout-blocker'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { useMemo } from 'react'
@@ -96,12 +97,17 @@ export function DiskActions({ task, file }: { task: Task; file: ChangedFile }) {
       .catch((cause) => setError(String(cause)))
       .finally(() => setBusy(false))
   }
+  const { recordBlocker, link: ownerLink } = useCheckoutBlocker()
   const discard = () => {
+    recordBlocker()
     setBusy(true)
     setError('')
     void request('/api/tasks/file/restore', { id: task.id, path: file.path }, responses.ok)
       .then(() => setConfirming(false))
-      .catch((error) => setError(String(error)))
+      .catch((error) => {
+        recordBlocker(error)
+        setError(String(error))
+      })
       .finally(() => setBusy(false))
   }
   const apply = () => {
@@ -304,7 +310,7 @@ export function DiskActions({ task, file }: { task: Task; file: ChangedFile }) {
       )}
       {error && (
         <p role="alert" className="text-micro text-destructive">
-          {error}
+          {error} {confirming && ownerLink}
         </p>
       )}
     </div>

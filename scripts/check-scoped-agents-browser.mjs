@@ -82,7 +82,11 @@ try {
               )
                 return { path: 'native-runtime', namespace: 'mock' }
               if (mocks[path]) return { path, namespace: 'mock' }
-              if (/(harness-updates|acp-registry|title-settings|provider-check)$/.test(path))
+              if (
+                /(harness-updates|acp-registry|title-settings|provider-check|provider-accent-colors|fleet-connections-overview)$/.test(
+                  path,
+                )
+              )
                 return { path: 'tools', namespace: 'mock' }
               if (
                 /(task-default-settings|model-settings|choice-picker|page-header|screen-header|model-label)$|ui\/(layout\/sheet|controls\/(action|choice|field|use-action|icon)|content\/text|theme)$/.test(
@@ -96,7 +100,7 @@ try {
                 path === 'controls'
                   ? controls
                   : path === 'tools'
-                    ? `export const HarnessUpdates=()=>null;export const AcpRegistrySettings=()=>null;export const TitleSettings=()=>null;export const AcpRegistry=()=>null;export const ProviderCheck=()=>null;`
+                    ? `export const HarnessUpdates=()=>null;export const AcpRegistrySettings=()=>null;export const TitleSettings=()=>null;export const AcpRegistry=()=>null;export const ProviderCheck=()=>null;export const ProviderAccentColors=()=>null;export const ProviderAccountsOverview=()=>null;`
                     : mocks[path],
               loader: 'tsx',
               resolveDir: root + '/apps/mobile',

@@ -1,7 +1,8 @@
 import { usePickWinner } from './use-pick-winner'
 import { CheckpointComparison } from './checkpoint-comparison'
-import { RaceEvidence, raceLineChanges } from './race-evidence'
-import { useMemo, useState } from 'react'
+import { RaceDiffStat, RaceEvidence, raceLineChanges } from './race-evidence'
+import { RACE_HOTKEY_LIMIT, raceHotkeyIndex } from './race-hotkeys'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { randomUUID, responses, summarizeModelRace, type Task } from '@dovo/protocol'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Button, Toggle, cn } from '@dovo/studio-ui'
@@ -42,6 +43,25 @@ export function ModelRaceBar({
   }, [allTasks, task.raceId])
 
   const rows = useMemo(() => summarizeModelRace(siblings), [siblings])
+  const startedAt = useMemo(
+    () => new Map(siblings.map((entry) => [entry.id, entry.turns?.at(-1)?.startedAt])),
+    [siblings],
+  )
+  const hotkeys = useRef({ rows, onSelectTask })
+  hotkeys.current = { rows, onSelectTask }
+  const racing = rows.length > 1
+  useEffect(() => {
+    if (!racing) return
+    const select = (event: KeyboardEvent) => {
+      const { rows, onSelectTask } = hotkeys.current
+      const index = raceHotkeyIndex(event, rows.length)
+      if (index === undefined) return
+      event.preventDefault()
+      onSelectTask(rows[index]!.id)
+    }
+    window.addEventListener('keydown', select)
+    return () => window.removeEventListener('keydown', select)
+  }, [racing])
   const choose = usePickWinner(request, rows, cleanupSupported ? removeWorktrees : undefined)
   const sendPostPickPrompt = async (kind: 'pr' | 'merge') => {
     if (!connected || busy) return
@@ -77,7 +97,7 @@ export function ModelRaceBar({
       >
         <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
           <Trophy aria-hidden="true" className="size-3.5 text-status-success" />
-          Winner kept. {postPickNotice || 'Next step:'}
+          {uiText('Winner kept.')} {postPickNotice || uiText('Next step:')}
         </span>
         <div className="flex items-center gap-2">
           <Button
@@ -88,7 +108,7 @@ export function ModelRaceBar({
             disabled={!connected || busy}
             onClick={() => void sendPostPickPrompt('pr')}
           >
-            Open PR
+            {uiText('Open PR')}
           </Button>
           <Button
             type="button"
@@ -98,7 +118,7 @@ export function ModelRaceBar({
             disabled={!connected || busy}
             onClick={() => void sendPostPickPrompt('merge')}
           >
-            Merge into base
+            {uiText('Merge into base')}
           </Button>
           <Button
             type="button"
@@ -147,7 +167,8 @@ export function ModelRaceBar({
         {uiText('Model race')}
       </span>
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-        {rows.map((row) => {
+        {rows.map((row, index) => {
+          const hotkey = index < RACE_HOTKEY_LIMIT ? `Alt+${index + 1}` : undefined
           const active = row.id === task.id
           return (
             <button
@@ -155,13 +176,14 @@ export function ModelRaceBar({
               type="button"
               onClick={() => onSelectTask(row.id)}
               aria-current={active ? 'page' : undefined}
+              aria-keyshortcuts={hotkey}
               className={cn(
                 'inline-flex max-w-80 items-center gap-1.5 rounded-md border px-2 py-1 text-micro transition-colors',
                 active
                   ? 'border-primary/50 bg-primary/10 font-medium text-foreground'
                   : 'border-border/70 bg-background/70 text-muted-foreground hover:bg-muted hover:text-foreground',
               )}
-              title={`${row.label} (${row.provider}${row.model ? `/${row.model}` : ''}) · ${row.status} · ${row.filesChanged} ${row.filesChanged === 1 ? 'file' : 'files'}${raceLineChanges(row)}`}
+              title={`${row.label} (${row.provider}${row.model ? `/${row.model}` : ''}) · ${row.status} · ${row.filesChanged} ${row.filesChanged === 1 ? 'file' : 'files'}${raceLineChanges(row)}${hotkey ? ` · ${hotkey}` : ''}`}
             >
               {row.status === 'running' ? (
                 <LoaderCircle
@@ -180,11 +202,14 @@ export function ModelRaceBar({
               )}
               <span className="min-w-0 text-left">
                 <span className="block truncate">{row.label}</span>
-                <RaceEvidence row={row} />
+                <RaceEvidence row={row} runningSince={startedAt.get(row.id)} />
               </span>
-              <span className="shrink-0 tabular-nums text-muted-foreground">
-                {row.filesChanged}f{raceLineChanges(row)}
-              </span>
+              <RaceDiffStat row={row} />
+              {hotkey && (
+                <kbd className="shrink-0 rounded border px-1 text-micro font-normal text-muted-foreground">
+                  {hotkey}
+                </kbd>
+              )}
             </button>
           )
         })}

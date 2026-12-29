@@ -1,3 +1,4 @@
+import { usageWrapped } from '../../storage/usage-wrapped.js'
 import { Effect, Schema } from 'effect'
 import {
   decode,
@@ -44,32 +45,47 @@ export const usageHistory = (request: IncomingMessage, path: string) =>
       s.store.usagePricing.setOverride(input.model, input.price)
       return { ok: true }
     }
-    const input = decode(
-      mutableStruct({
-        force: Schema.optional(Schema.Boolean),
-        since: Schema.String.pipe(
-          Schema.check(
-            Schema.makeFilter(
-              (value) => /^\d{4}-\d{2}-\d{2}T/.test(value) && Number.isFinite(Date.parse(value)),
+    const wrapped = path === '/api/usage/wrapped'
+    const days = wrapped
+      ? (decode(
+          mutableStruct({
+            days: Schema.optional(
+              Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 1, maximum: 3660 }))),
             ),
-          ),
-        ),
-      }),
-      yield* serviceResult(body(request)),
-    )
+          }),
+          yield* serviceResult(body(request)),
+        ).days ?? 30)
+      : 90
+    const input = wrapped
+      ? { since: new Date(Date.now() - days * 86400000).toISOString(), force: false }
+      : decode(
+          mutableStruct({
+            force: Schema.optional(Schema.Boolean),
+            since: Schema.String.pipe(
+              Schema.check(
+                Schema.makeFilter(
+                  (value) =>
+                    /^\d{4}-\d{2}-\d{2}T/.test(value) && Number.isFinite(Date.parse(value)),
+                ),
+              ),
+            ),
+          }),
+          yield* serviceResult(body(request)),
+        )
     const since = new Date(
-      Math.max(Date.parse(input.since), Date.now() - 90 * 86400000),
+      Math.max(Date.parse(input.since), Date.now() - days * 86400000),
     ).toISOString()
     const notices: string[] = []
-    yield* serviceResult(s.store.usagePricing.refresh(input.force ?? false)).pipe(
-      Effect.catch((cause) =>
-        Effect.sync(() => {
-          notices.push(`${errorMessage(cause)}. Showing available cached or local rates.`)
-        }),
-      ),
-    )
+    if (!wrapped)
+      yield* serviceResult(s.store.usagePricing.refresh(input.force ?? false)).pipe(
+        Effect.catch((cause) =>
+          Effect.sync(() => {
+            notices.push(`${errorMessage(cause)}. Showing available cached or local rates.`)
+          }),
+        ),
+      )
     const sessions = yield* serviceResult(
-      s.store.usage.ownedSessions(new Date(Date.now() - 90 * 86400000).toISOString()),
+      s.store.usage.ownedSessions(new Date(Date.now() - days * 86400000).toISOString()),
     )
     for (const task of s.store.get().tasks)
       if (task.sessionId) {
@@ -90,6 +106,7 @@ export const usageHistory = (request: IncomingMessage, path: string) =>
       'HOME',
       'XDG_DATA_HOME',
       'CODEX_HOME',
+      'COPILOT_HOME',
       'CLAUDE_CONFIG_DIR',
       'OPENCODE_DATA_DIR',
       'GEMINI_HOME',
@@ -102,7 +119,13 @@ export const usageHistory = (request: IncomingMessage, path: string) =>
           { command: agent.executablePath || agent.endpoint, args: agent.args ?? [], env: {} },
           agent,
         ) === 'antigravity'
-      if (!antigravity && !['codex', 'claude', 'opencode'].includes(agent.provider)) continue
+      if (!antigravity && !['codex', 'claude', 'opencode', 'copilot'].includes(agent.provider))
+        continue
+      if (wrapped) {
+        if (!Object.keys(agent.envSecrets ?? {}).some((key) => directoryVariables.has(key)))
+          agents.push(agent)
+        continue
+      }
       const resolved = yield* serviceResult(
         s.agents.secretReferences
           .resolve(
@@ -142,7 +165,7 @@ export const usageHistory = (request: IncomingMessage, path: string) =>
         [
           ...agents,
           ...builtInAgentPresets().filter((agent) => agent.id === 'dovo:antigravity'),
-          ...(['codex', 'claude', 'opencode'] as const).map((provider) => ({
+          ...(['codex', 'claude', 'opencode', 'copilot'] as const).map((provider) => ({
             id: `usage:${provider}`,
             name: provider,
             provider,
@@ -157,6 +180,13 @@ export const usageHistory = (request: IncomingMessage, path: string) =>
       ),
     )
     s.store.usage.recordExternal(external.records)
+    if (wrapped)
+      return usageWrapped(
+        (yield* serviceResult(s.store.usage.read(since))).map((r) => s.store.usagePricing.price(r)),
+        workspace.tasks,
+        workspace.repositories,
+        days,
+      )
     return {
       sourceId: s.store.usage.sourceId,
       records: (yield* serviceResult(s.store.usage.read(since))).map((record) =>
@@ -164,6 +194,10 @@ export const usageHistory = (request: IncomingMessage, path: string) =>
       ),
       notices: [...notices, ...external.notices],
       transcriptNoticeSources: external.transcriptNoticeSources,
+      provisional: external.provisional.map(({ usage, record }) => ({
+        ...usage,
+        estimatedCostUsd: record && s.store.usagePricing.price(record).turn.estimatedCostUsd,
+      })),
       pricingUpdatedAt: s.store.usagePricing.updatedAt,
       overrides: s.store.usagePricing.getOverrides(),
     }

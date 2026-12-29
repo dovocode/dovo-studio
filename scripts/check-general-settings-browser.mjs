@@ -35,6 +35,7 @@ export * as Popover from '${root}/packages/studio-ui/src/components/ui/popover';
 export * from '${root}/packages/studio-ui/src/sidebar-header.tsx';
 export * from '${root}/packages/studio-ui/src/components/ui/dialog.tsx';
 export * from '${root}/packages/studio-ui/src/components/ui/tooltip.tsx';
+export {Badge} from '${root}/packages/studio-ui/src/components/ui/badge.tsx';
 export {Button} from '${root}/packages/studio-ui/src/components/ui/button.tsx';
 export {Checkbox} from '${root}/packages/studio-ui/src/components/ui/checkbox.tsx';
 export * from '${root}/packages/studio-ui/src/components/ui/select.tsx';

@@ -18,6 +18,8 @@ export const providerAccountProfileSchema = mutableStruct({
   isolatedHomeDir: Schema.optional(maxValue(Schema.String, 1000)),
   isSystemDefault: Schema.Boolean,
   active: Schema.Boolean,
+  /** When this account last replaced another one. */
+  activatedAt: Schema.optional(isoDateTime(Schema.String)),
   createdAt: isoDateTime(Schema.String),
 })
 export type ProviderAccountProfile = Schema.Schema.Type<typeof providerAccountProfileSchema>

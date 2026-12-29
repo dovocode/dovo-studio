@@ -130,7 +130,7 @@ it('falls back to /api/snapshot?scope=overview when connecting to an older runti
   }
   writeFileSync(join(fixture.directory, 'runtime-connection.json'), JSON.stringify(connection))
   const request = vi.fn<typeof fetch>(async (url) =>
-    String(url).endsWith('/api/runtime/identity')
+    (url instanceof Request ? url.url : url.toString()).endsWith('/api/runtime/identity')
       ? new Response(null, { status: 404 })
       : Response.json({ owner: true, protocolVersion: 2 }),
   )

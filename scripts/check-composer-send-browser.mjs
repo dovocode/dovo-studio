@@ -1365,7 +1365,7 @@ async function checkComposerSend() {
   await page.evaluate(() =>
     window.setInputs({
       questions: [{ id: 'question', taskId: 'task', prompt: { blocking: false } }],
-      approvals: [{ id: 'approval', taskId: 'task' }],
+      approvals: [{ id: 'approval', taskId: 'task', title: 'Run tests', detail: '{}' }],
     }),
   )
   await page.getByRole('button', { name: 'Collapse composer activity', exact: true }).waitFor()

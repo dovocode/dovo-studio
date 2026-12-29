@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import {
   canonicalHandoffJson,
   harnessHandoffRetryPayload,
+  harnessSwitchQueue,
   randomUUID,
   type ContinueHarnessInput,
   type Task,
@@ -50,6 +51,7 @@ export function useHarnessHandoff({
   scope,
   supported,
   connected,
+  keepsQueue = false,
   request,
   defer,
 }: {
@@ -57,6 +59,8 @@ export function useHarnessHandoff({
   scope: string
   supported: boolean
   connected: boolean
+  /** The runtime can hold queued messages as paused drafts while the harness changes. */
+  keepsQueue?: boolean
   request: (input: typeof continueHarnessSchema.Type) => Promise<unknown>
   defer?: (input: typeof pendingHarnessSchema.Type) => Promise<unknown>
 }) {
@@ -141,7 +145,7 @@ export function useHarnessHandoff({
     setError('')
     setNotice('')
     setPending(harness)
-    if (task.queue?.length || task.subagentInbox?.length) {
+    if ((task.queue?.length && !keepsQueue) || task.subagentInbox?.length) {
       setError('Send or remove queued messages before switching harnesses.')
       return false
     }
@@ -150,7 +154,11 @@ export function useHarnessHandoff({
       return false
     }
     const previous = attempt.current ?? interruptedAttempts.get(identity) ?? null
-    const payload = harnessHandoffRetryPayload(previous, { id: task.id, harness, stop }, randomUUID)
+    const payload = harnessHandoffRetryPayload(
+      previous,
+      { id: task.id, harness, stop, ...(task.queue?.length ? { keepQueue: true as const } : {}) },
+      randomUUID,
+    )
     attempt.current = payload
     rememberAttempt(identity, payload)
     const requestIdentity = identity
@@ -215,6 +223,8 @@ export function useHarnessHandoff({
   return {
     available,
     pending,
+    /** Queued messages that stay here as paused drafts when the pending switch is confirmed. */
+    heldQueue: pending && keepsQueue ? harnessSwitchQueue(task.queue, pending) : [],
     busy,
     error,
     notice,
@@ -228,7 +238,7 @@ export function useHarnessHandoff({
       if (defer && task.bot && (task.status === 'running' || task.pendingHarness))
         return schedule(harness)
       setNotice('')
-      if (task.status === 'running') {
+      if (task.status === 'running' || (keepsQueue && task.queue?.length)) {
         setPending(harness)
         setError('')
         return true

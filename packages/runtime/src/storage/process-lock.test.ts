@@ -94,3 +94,17 @@ it('still refuses a live legacy owner without a SQLite lock', () => {
   writeFileSync(path, JSON.stringify({ pid: process.pid }))
   expect(() => acquireProcessLock(path)).toThrow('Another runtime operation is active')
 })
+
+it('preserves the live instance despite a hostname change', () => {
+  const path = fixture()
+  const release = acquireProcessLock(path)
+  try {
+    const record = JSON.parse(readFileSync(path, 'utf8'))
+    expect(record.pid).toBe(process.pid)
+    expect(record.instanceId).toMatch(/^[a-f0-9-]{36}$/)
+    writeFileSync(path, JSON.stringify({ ...record, hostname: 'old-host' }))
+    expect(() => acquireProcessLock(path)).toThrow('active')
+  } finally {
+    release()
+  }
+})

@@ -70,6 +70,8 @@ export const forgeConnectionSchema = mutableStruct({
   name: maxValue(minValue(Schema.String.pipe(Schema.decodeTo(Schema.Trim)), 1), 100),
   provider: forgeProviderSchema,
   baseUrl: serverURL,
+  /** Optional deployment mode for Bitbucket (Cloud REST 2.0 vs self-hosted Data Center REST 1.0). */
+  deployment: Schema.optional(Schema.Literals(['cloud', 'datacenter'])),
   username: Schema.optional(maxValue(Schema.String, 200)),
   credential: Schema.Literals(['gh', 'gh-wrapper', 'token', 'environment', 'cli', 'reference']),
   // Only the vault kind is public; the reference itself stays in host-private storage.
@@ -217,7 +219,12 @@ export const forgeConnectionInputSchema = superRefine(
         message: 'A secret reference requires secret manager authentication',
         path: ['secret'],
       })
-    if (value.provider === 'bitbucket' && value.credential !== 'cli' && !value.username)
+    if (
+      value.provider === 'bitbucket' &&
+      value.deployment !== 'datacenter' &&
+      value.credential !== 'cli' &&
+      !value.username
+    )
       ctx.addIssue({
         code: 'custom',
         message: 'Enter the Atlassian account email for the API token',

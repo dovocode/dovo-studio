@@ -8,6 +8,7 @@ import {
   resolveRuntimeReferenceDisplay,
   resolveStudioReferenceDisplay,
   harnessIconData,
+  parseModelMention,
   type HarnessIconProvider,
   composerReferenceIcon,
   composerIconMasks,
@@ -336,7 +337,18 @@ export function referenceNodeView(node: Node) {
   }
   const label = document.createElement('span')
   label.className = 'dovo-composer-reference-label'
-  label.textContent = String(node.attrs.label)
+  const text = String(node.attrs.label)
+  const effort =
+    node.attrs.kind === 'model' && parseModelMention(node.textContent.trim())?.reasoning
+      ? text.lastIndexOf(' · ')
+      : -1
+  label.textContent = effort === -1 ? text : text.slice(0, effort)
+  if (effort !== -1) {
+    const pill = document.createElement('span')
+    pill.className = 'dovo-composer-reference-effort'
+    pill.textContent = text.slice(effort)
+    label.append(pill)
+  }
   dom.append(label)
   return { dom }
 }

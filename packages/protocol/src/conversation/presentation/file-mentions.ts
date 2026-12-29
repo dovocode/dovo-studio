@@ -65,17 +65,26 @@ export function insertMention(
   }
 }
 
+/** Normalize Unicode NFC and fold curly apostrophes/quotes for forgiving search matching. */
+export function normalizeSearchText(value: string) {
+  return value
+    .normalize('NFC')
+    .replace(/[\u2018\u2019\u201A\u201B\u02BC\u2032]/g, "'")
+    .replace(/[\u201C\u201D\u201E\u201F\u2033]/g, '"')
+    .toLowerCase()
+}
+
 /** Ranks project paths for a query: contiguous matches in the file name beat matches in the
  * folder, which beat scattered letters. Case-insensitive; an empty query lists short paths. */
 export function rankPaths(paths: readonly string[], query: string, limit = 8) {
   const count = Math.max(0, Math.trunc(limit))
   if (!count) return []
-  const needle = query.toLowerCase()
+  const needle = normalizeSearchText(query)
   const scored: { path: string; score: number }[] = []
   const compare = (a: { path: string; score: number }, b: { path: string; score: number }) =>
     b.score - a.score || a.path.localeCompare(b.path)
   for (const path of paths) {
-    const lower = needle ? path.toLowerCase() : ''
+    const lower = needle ? normalizeSearchText(path) : ''
     const name = lower.slice(lower.lastIndexOf('/') + 1)
     let score: number
     if (!needle) score = 1000 - path.length

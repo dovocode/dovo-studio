@@ -72,7 +72,7 @@ const actionStubs = [
     path: '../../composer/attachment-picker',
     importer: actions,
     contents:
-      'export const useAttachmentPicker=(_id,editing)=>{window.uploadEdit=file=>editing?.uploaded(file);return {submissionFiles:[],failedUploads:[],canSubmitWhileUploading:false,waitForUploads:async()=>{},busy:false,pick(){},upload(){}}};',
+      'export const useAttachmentPicker=(_id,editing)=>{window.uploadEdit=file=>editing?.uploaded(file);return {submissionFiles:[],orderedAttachments:files=>files,failedUploads:[],canSubmitWhileUploading:false,waitForUploads:async()=>{},busy:false,pick(){},upload(){}}};',
   },
   {
     path: '../../composer/use-server-file-uploads',

@@ -25,6 +25,7 @@ import {
   type Repository,
 } from '@dovo/protocol'
 import { useWorkspace, useStudioHost } from '@dovo/studio-core'
+import { ThreadMoveReviewDetails, useThreadMoveReview } from './thread-move-review'
 import {
   Button,
   Checkbox,
@@ -42,6 +43,8 @@ import {
 } from '@dovo/studio-ui'
 
 const EMPTY_TRANSFER_OPTION = '__empty__'
+
+const scheduledSchema = Schema.Struct({ ok: Schema.Literal(true) })
 
 export function ProjectTransferSettings({
   repository,
@@ -108,6 +111,12 @@ export function ProjectTransferSettings({
   const active = !!job && projectTransferActive(job)
   // A started move keeps its ID until it completes or the destination confirms cancellation.
   const startable = !handoffTask || !job || job.state === 'cancelled'
+  const moveReview = useThreadMoveReview(open ? handoffTask : undefined)
+  const scheduledMove = store.snapshot?.scheduledThreadMoves?.find(
+    (move) => move.taskId === handoffTask?.id,
+  )
+  const canSchedule =
+    !scheduledMove && !moveReview?.issue && !!moveReview?.waitingFor.length && !stopSource
   const unsettledStart = useRef<{ key: string; input: ProjectTransferStart } | null>(null)
   const pending = useRef(false),
     refreshed = useRef('')
@@ -317,7 +326,7 @@ export function ProjectTransferSettings({
         </div>
       </div>
     )
-  const start = (retry = false) =>
+  const start = (retry = false, whenIdle = false) =>
     act(async () => {
       if (retry && job) {
         setLocalJob(
@@ -331,14 +340,14 @@ export function ProjectTransferSettings({
       }
       if (!destinationReady)
         throw new Error('Choose the destination project or its parent folder before copying.')
-      if (sourceRunning && !stopSource)
+      if (sourceRunning && !stopSource && !whenIdle)
         throw new Error('Stop the current turn before you move this thread.')
       const fields = {
         repositoryId: repository.id,
         worktreePath: worktreePath || undefined,
         destination: worktreePath ? destination : undefined,
         handoff: handoffTask
-          ? { taskId: handoffTask.id, stop: sourceRunning && stopSource }
+          ? { taskId: handoffTask.id, stop: sourceRunning && stopSource && !whenIdle }
           : undefined,
         thread:
           createThread && !handoffTask
@@ -370,6 +379,7 @@ export function ProjectTransferSettings({
       // since. Only changed choices start a new transfer.
       const key = JSON.stringify({
         ...fields,
+        whenIdle,
         handoff: handoffTask ? { taskId: handoffTask.id, stop: stopSource } : undefined,
       })
       let input = unsettledStart.current?.key === key ? unsettledStart.current.input : undefined
@@ -382,9 +392,12 @@ export function ProjectTransferSettings({
         input = parsed.data
         unsettledStart.current = { key, input }
       }
-      setLocalJob(
-        await store.request('/api/scm/project-transfer/start', input, projectTransferSchema),
-      )
+      if (whenIdle)
+        await store.request('/api/scm/project-transfer/schedule', input, scheduledSchema)
+      else
+        setLocalJob(
+          await store.request('/api/scm/project-transfer/start', input, projectTransferSchema),
+        )
       unsettledStart.current = null
     })
   return (
@@ -540,7 +553,14 @@ export function ProjectTransferSettings({
                   than this thread has. Nothing runs until you send the next message there. You can
                   change its model after it opens. This thread stays here, read-only, for recovery.
                 </p>
-                {sourceRunning && (
+                {moveReview && <ThreadMoveReviewDetails review={moveReview} />}
+                {scheduledMove && (
+                  <p role="status">
+                    Scheduled to move to {scheduledMove.targetName}. Cancel it in the thread to
+                    change it.
+                  </p>
+                )}
+                {sourceRunning && !scheduledMove && (
                   <label className="flex items-center gap-2">
                     <Checkbox
                       checked={stopSource}
@@ -808,7 +828,7 @@ export function ProjectTransferSettings({
       </div>
       {open && !active && (
         <div className="project-transfer-actions flex flex-wrap gap-2">
-          {startable && (
+          {startable && canSchedule && (
             <Button
               size="sm"
               disabled={
@@ -817,6 +837,23 @@ export function ProjectTransferSettings({
                 !targetId ||
                 !store.connected ||
                 !destinationReady ||
+                (directUnavailable && transport !== 'ssh')
+              }
+              onClick={() => void start(false, true)}
+            >
+              Move when idle
+            </Button>
+          )}
+          {startable && !canSchedule && !scheduledMove && (
+            <Button
+              size="sm"
+              disabled={
+                busy ||
+                !inspection ||
+                !targetId ||
+                !store.connected ||
+                !destinationReady ||
+                !!moveReview?.issue ||
                 (sourceRunning && !stopSource) ||
                 (directUnavailable && transport !== 'ssh')
               }

@@ -1,14 +1,14 @@
+import { runtimePullIdentity } from '../../scm/forges/integration/forge-url.js'
 import { checkpointAppsEnabled } from '../../previews/checkpoint-app.js'
 import { pythonChecksEnabled, regressionIsolationEnabled } from '../../jobs/isolate-regression.js'
 import { enabledStudioTools } from '@dovo/protocol'
 import { settledSummaryPage, settledThreadKey } from '@dovo/protocol'
 import { randomUUID } from 'node:crypto'
 import { hostname } from 'node:os'
-import { statSync } from 'node:fs'
+import { statSync, existsSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { Effect } from 'effect'
 import {
-  forgePullIdentity,
   sharedProjectPresentation,
   projectOrganizationId,
   studioOrganizations,
@@ -231,6 +231,24 @@ function stableOlderSettled(
 }
 const EMPTY_ARRAY = markImmutableSnapshotValue([] as never[])
 const cachedHostname = hostname()
+const buildEnvironment = markImmutableSnapshotValue({
+  platform:
+    process.platform === 'darwin'
+      ? 'macos'
+      : process.platform === 'linux'
+        ? 'linux'
+        : process.platform === 'win32'
+          ? 'windows'
+          : 'unknown',
+  // /usr/bin/xcodebuild is a launcher even on Macs with no Xcode installation.
+  xcodebuild:
+    process.platform === 'darwin' &&
+    [
+      process.env.DEVELOPER_DIR,
+      '/var/db/xcode_select_link',
+      '/Applications/Xcode.app/Contents/Developer',
+    ].some((root) => root && existsSync(`${root}/usr/bin/xcodebuild`)),
+} satisfies NonNullable<RuntimeSnapshot['buildEnvironment']>)
 
 function detectCrossVolumeProjects(
   worktreesRoot: string,
@@ -435,7 +453,7 @@ export function runtimeSnapshot(
           presentationIdentity:
             storedRepository.presentationIdentity ?? storedRepository.gitIdentity,
           pullIdentity:
-            connection && binding ? forgePullIdentity(connection, binding.repository) : undefined,
+            connection && binding ? runtimePullIdentity(connection, binding.repository) : undefined,
         }
         if (repo.kind === 'scratch')
           return { ...repo, gitIdentity: undefined, gitIdentityError: undefined }
@@ -657,6 +675,7 @@ export function runtimeSnapshot(
       runtimeAddresses,
       lastCrash: readLastCrash(s.db.name),
       runtimeHost: cachedHostname,
+      buildEnvironment,
       runtimeIcon: preferences.runtimeIcon,
       sshAddress: preferences.sshAddress,
       releaseVersion: process.env.DOVO_RELEASE_VERSION || undefined,
@@ -691,6 +710,7 @@ export function runtimeSnapshot(
       queueRestoreReceiptsSupported: true,
       queueRestorePlanSupported: true,
       queueSendNowSupported: true,
+      queueAccessReviewSupported: true,
       queueTemplatesSupported: true,
       threadServersSupported: process.platform === 'linux' || process.platform === 'darwin',
       workspaceRoutingSelectionsSupported: true,
@@ -709,6 +729,8 @@ export function runtimeSnapshot(
       retryUsesCurrentFiles: true,
       terminalWorkspaceToolsSupported: true,
       settingsScopesSupported: true,
+      preferenceCompareSupported: true,
+      resetCreditPreviewSupported: true,
       ...(s.stateReplication.available() ? { stateReplicationVersion: 1 as const } : {}),
       taskBehaviorSupported: true,
       threadBehaviorSupported: true,
@@ -761,10 +783,16 @@ export function runtimeSnapshot(
       compactAgentToolsEnabled: preferences.compactAgentTools,
       localRepoDiscoverySupported: true,
       manualSubagentSpawnSupported: true,
+      workerProgressSupported: true,
       localSubagentWorktreeSupported: true,
       inProcessAgentToolsMcp: true,
       botMentionAutoRunSupported: true,
       botDesktopSupported: true,
+      botOrchestratorSupported: true,
+      browserViewerControlSupported: true,
+      launchInstalledSupported: true,
+      webhookHistorySupported: true,
+      gitUpstreamStatusSupported: true,
       botDesktopAppsSupported: true,
       projectFilePagingSupported: true,
       projectRtfPreviewSupported: true,
@@ -891,6 +919,20 @@ export function runtimeSnapshot(
       worktreeCherryPickSupported: true,
       sharedWorktreeThreadSupported: true,
       threadBarriersSupported: true,
+      botDesktopLifecycleSupported: true,
+      orchestratorPreflightSupported: true,
+      threadBarrierSnapshotsSupported: true,
+      lockedUseSelfTestSupported: true,
+      dictationUnloadSupported: true,
+      dictationM4aSupported: true,
+      storageCleanupSupported: true,
+      bitbucketDataCenterSupported: true,
+      threadProjectMoveSupported: true,
+      compressedThreadArchiveSupported: true,
+      sharedLinksManagerSupported: true,
+      usageWrappedSupported: true,
+      readAloudVoicesSupported: true,
+      activeBarriers: s.threadBarriers.list({ status: 'waiting' }),
       threadParentLinkingSupported: true,
       mcpEfficiencyToolsSupported: true,
       mcpGatewaySchemaPruningSupported: true,
@@ -1013,6 +1055,7 @@ export function runtimeSnapshot(
       planModeSupported: true,
       persistentTurnModelsSupported: true,
       projectTransfersSupported: true,
+      scheduledThreadMovesSupported: true,
       projectOrganizationSupported: true,
       organizationSettingsSupported: true,
       sharedOrganizationsSupported: true,
@@ -1067,8 +1110,10 @@ export function runtimeSnapshot(
       ...(terminalBrowserOpens.length ? { terminalBrowserOpens } : {}),
       projectWorktreeTransfersSupported: true,
       threadHandoffsSupported: true,
+      harnessSwitchKeepsQueueSupported: true,
       messageForkSupported: true,
       projectTransfers,
+      scheduledThreadMoves: s.scheduledMoves.list(),
       worktreeDeletionOverrideSupported: true,
       studioTools,
       studioPeerRegistrationEnabled: preferences.enableStudioPeerRegistration,
@@ -1078,6 +1123,7 @@ export function runtimeSnapshot(
       remoteDesktopMultiDisplaySupported: true,
       desktopPhoneLayoutSupported: true,
       terminalExportBufferSupported: true,
+      terminalExportRangeSupported: true,
       inboxStateSyncSupported: true,
       subagentPermissionMetadataSupported: true,
       threadHandoffSupported: true,
@@ -1211,6 +1257,7 @@ export function reprojectRuntimeSnapshot(
     )
     const reprojected: RuntimeSnapshot = {
       ...rest,
+      activeBarriers: s.threadBarriers.list({ status: 'waiting' }),
       revision,
       remoteDesktopSession: s.remoteDesktop.status(),
       ...(computerUseTasks.length ? { computerUseTasks } : {}),

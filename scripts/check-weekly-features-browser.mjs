@@ -203,6 +203,17 @@ function App(){const[,render]=useState(0);window.refresh=()=>render(x=>x+1);retu
             text,
             { path: '../../../ui/theme', importer: mobile + 'scm/', contents: theme },
             {
+              path: '../../../ui/controls/chip',
+              importer: mobile + 'scm/',
+              contents: 'export const Chip=()=>null;',
+            },
+            {
+              path: '../../../runtime/preferences/app-preferences',
+              importer: mobile + 'scm/',
+              contents:
+                "export const useMobilePreferences=()=>({prCommentSortOrder:'oldest'});export const updateMobilePreferences=()=>{};",
+            },
+            {
               path: '../../../ui/content/markdown',
               importer: mobile + 'scm/',
               contents: `export const Markdown=({text})=><p>{text}</p>;`,

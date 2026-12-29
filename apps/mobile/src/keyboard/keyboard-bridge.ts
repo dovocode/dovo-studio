@@ -12,6 +12,7 @@ import { useAppActive } from '../runtime/state/app-active'
 import { usePowerConstrained } from '../runtime/state/power'
 import { fetchQuickAiOptions } from '../shell/quick-ai-client'
 import { claimLaunchRoute } from '../shell/launch-route'
+import { followLaunchUrl } from '../shell/launch-url'
 import { taskHref } from '../shell/task-route'
 import { createMobileTheme, useTheme } from '../ui/theme'
 import {
@@ -311,14 +312,7 @@ export function useKeyboardBridge(): void {
       if (active) receive(url)
     }
 
-    const syncInitial = ExpoLinking.getLinkingURL()
-    if (syncInitial) {
-      handleUrl(syncInitial)
-    } else {
-      void ExpoLinking.getInitialURL()
-        .then((initialUrl) => handleUrl(initialUrl))
-        .catch(() => {})
-    }
+    const stopLaunchUrl = followLaunchUrl('keyboard', handleUrl)
 
     const linkingSub = ExpoLinking.addEventListener('url', (event) => handleUrl(event.url))
     const nativeLinking = requireOptionalNativeModule<ExpoLinkingNativeModule>('ExpoLinking')
@@ -328,6 +322,7 @@ export function useKeyboardBridge(): void {
 
     return () => {
       active = false
+      stopLaunchUrl()
       linkingSub.remove()
       nativeSub?.remove()
     }

@@ -306,6 +306,7 @@ try {
     await page
       .getByRole('button', { name: 'Open child thread Configure Play testing', exact: true })
       .getByText(/executed-remote-model/)
+      .first()
       .waitFor()
     await page.getByRole('button', { name: 'Open child thread Configure Play testing' }).click()
     assert.equal(

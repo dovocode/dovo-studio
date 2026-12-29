@@ -4,7 +4,12 @@ import { useEffect, useEffectEvent, useState } from 'react'
 import { AddPullsToThread } from '../list/add-to-thread'
 import type { PullSummary } from '@dovo/protocol'
 import { View } from 'react-native'
-import { pullLinkedTasks, runtimeComputerName, watchRuntimeSettled } from '@dovo/protocol'
+import {
+  orderLinkedThreads,
+  pullLinkedTasks,
+  runtimeComputerName,
+  watchRuntimeSettled,
+} from '@dovo/protocol'
 import { useRuntime } from '../../../runtime/connection/provider'
 import { useNavigation } from '../../../shell/navigation'
 import { useSheetNavigation } from '../../../ui/layout/sheet'
@@ -28,11 +33,13 @@ export function PullLinkedThreads({ pull }: { pull: PullSummary }) {
     const stops = subscribe()
     return () => stops.forEach((stop) => stop())
   }, [connections])
-  const threads = overviews.flatMap((runtime) =>
-    pullLinkedTasks(runtime.snapshot?.workspace.tasks ?? [], pull.url).map((task) => ({
-      task,
-      runtime,
-    })),
+  const threads = orderLinkedThreads(
+    overviews.flatMap((runtime) =>
+      pullLinkedTasks(runtime.snapshot?.workspace.tasks ?? [], pull.url).map((task) => ({
+        task,
+        runtime,
+      })),
+    ),
   )
   return (
     <View accessibilityLabel={uiText('Linked Studio threads')} style={{ gap: 8 }}>
@@ -49,7 +56,7 @@ export function PullLinkedThreads({ pull }: { pull: PullSummary }) {
         <Action
           key={JSON.stringify([runtime.profile.id, task.id])}
           secondary
-          label={`${task.title} · ${runtimeComputerName(runtime)}${runtime.connected ? '' : uiText(' · Offline')}`}
+          label={`${task.archivedAt ? uiText('Archived') + ' · ' : task.archived ? uiText('Settled') + ' · ' : ''}${task.title} · ${runtimeComputerName(runtime)}${runtime.connected ? '' : uiText(' · Offline')}`}
           onPress={() => navigateAfterSheet(() => navigate('tasks', task.id, runtime.profile.id))}
         />
       ))}

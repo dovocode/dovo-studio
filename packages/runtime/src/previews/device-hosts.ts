@@ -241,7 +241,9 @@ export class DeviceHosts {
     this.assertEnabled()
     authorize()
     if (this.disposed) throw new HttpError(503, 'Runtime is shutting down')
-    if (input.action !== 'start') return this.deployments.follow(input, owner)
+    if (input.action !== 'start' && input.action !== 'launch-installed')
+      return this.deployments.follow(input, owner)
+    const launch = input.action === 'launch-installed'
     const target = splitDeviceId(input.id)
     if (!target.id.startsWith('physical-ios:'))
       throw new HttpError(400, 'Choose a physical iPhone from Device Hub.')
@@ -268,12 +270,12 @@ export class DeviceHosts {
       }, 1000)
       check.unref()
       try {
-        if (!host) return await this.iosDeploy.run(selected, signal, assertCurrent)
+        if (!host) return await this.iosDeploy.run(selected, signal, assertCurrent, launch)
         return decode(
           deviceDeployResultSchema,
           await this.client.request(
             host,
-            '/api/device-host/deploy',
+            launch ? '/api/device-host/launch-installed' : '/api/device-host/deploy',
             selected,
             signal,
             assertCurrent,
@@ -283,7 +285,9 @@ export class DeviceHosts {
         if (error instanceof HttpError && error.status === 404)
           throw new HttpError(
             409,
-            'Update the device host to build iPhone apps through Device Hub.',
+            launch
+              ? 'Update the device host to verify and launch installed apps.'
+              : 'Update the device host to build iPhone apps through Device Hub.',
           )
         throw error
       } finally {

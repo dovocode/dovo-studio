@@ -318,6 +318,7 @@ it('runs an enabled deployment from the MCP tool and scopes its receipt to the t
       { taskId, id: input.id, revision: input.revision, buildNumber: input.buildNumber },
       expect.any(AbortSignal),
       expect.any(Function),
+      false,
     )
   } finally {
     await client.close()

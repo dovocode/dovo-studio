@@ -887,6 +887,7 @@ class RuntimeSync {
       s.jobs.revision,
       s.studioExtensions.revision,
       s.projectTransfers.revision,
+      s.scheduledMoves.revision,
       s.devices.version(),
       s.pairing.pending(),
       s.peers.upgrades.pending(),

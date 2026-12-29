@@ -53,6 +53,11 @@ function App(){const[,render]=useState(0);window.refreshLayout=scale=>{window.fo
       contents:
         "export const copyText=async text=>{(window.copiedPages??=[]).push(JSON.parse(text));return window.shareExport?'shared':'copied'};",
     },
+    {
+      path: './usage-sources-settings',
+      importer: screen,
+      contents: 'export const UsageSources=()=>null;',
+    },
     { path: './usage-prices', importer: screen, contents: 'export const UsagePrices=()=>null;' },
     { path: './reset-credits', importer: screen, contents: 'export const ResetCredits=()=>null;' },
     {

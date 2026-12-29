@@ -8,10 +8,14 @@ import {
 
 import {
   ModelMentionCache,
+  canonicalModelMentionKey,
+  getStickyModelReasoning,
   isModelMentionQueryRefinement,
   modelMentionSuggestion,
   modelMentionSuggestions,
   modelMentionScopeKey,
+  rememberModelMentionReasoning,
+  resolvePreferredModelReasoning,
 } from './use-model-mentions.js'
 
 const neonMention: ModelMention = {
@@ -173,7 +177,7 @@ it('exposes reasoning levels and expands direct reasoning queries only when supp
     },
   ])
 
-  // A trailing colon expands all available reasoning levels for the matching model.
+  // A trailing colon expands all available reasoning levels for a single matching model.
   expect(
     modelMentionSuggestions([neonWithReasoning], [], {
       query: 'neon:',
@@ -193,6 +197,67 @@ it('exposes reasoning levels and expands direct reasoning queries only when supp
       modelMentionReference('acp:antigravity-acp', 'gemini-4-neon', 'xhigh'),
     ],
   ])
+
+  // Multi-model trailing-colon queries keep one row per model so other models stay visible.
+  const flashWithReasoning: ModelMention = {
+    ...flashMention,
+    defaultReasoning: 'medium',
+    reasoningLevels: [
+      { id: 'low', name: 'Low' },
+      { id: 'medium', name: 'Medium' },
+      { id: 'high', name: 'High' },
+    ],
+  }
+  const multiColon = modelMentionSuggestions([neonWithReasoning, flashWithReasoning], [], {
+    query: 'gemini:',
+    reasoningSupported: true,
+  })
+  expect(multiColon).toHaveLength(2)
+  expect(multiColon.map((item) => item.value)).toEqual([
+    neonMention.reference,
+    flashMention.reference,
+  ])
+})
+
+it('persists sticky per-model reasoning levels and falls back to model default', () => {
+  const levels = [
+    { id: 'low', name: 'Low' },
+    { id: 'high', name: 'High' },
+    { id: 'xhigh', name: 'Extra' },
+  ]
+  const key = canonicalModelMentionKey(neonMention.reference)
+  expect(key).toBe(neonMention.reference)
+  expect(
+    canonicalModelMentionKey(modelMentionReference('acp:antigravity-acp', 'gemini-4-neon', 'low')),
+  ).toBe(neonMention.reference)
+  rememberModelMentionReasoning(neonMention.reference, 'xhigh')
+  expect(getStickyModelReasoning(neonMention.reference)).toBe('xhigh')
+  expect(
+    resolvePreferredModelReasoning({
+      reference: neonMention.reference,
+      defaultReasoning: 'high',
+      reasoningLevels: levels,
+    }),
+  ).toEqual({ reasoning: 'xhigh', source: 'sticky' })
+  expect(
+    resolvePreferredModelReasoning(
+      {
+        reference: neonMention.reference,
+        defaultReasoning: 'high',
+        reasoningLevels: levels,
+      },
+      {},
+    ),
+  ).toEqual({ reasoning: 'high', source: 'default' })
+  expect(
+    resolvePreferredModelReasoning(
+      {
+        reference: neonMention.reference,
+        reasoningLevels: levels,
+      },
+      {},
+    ),
+  ).toEqual({ reasoning: 'low', source: 'first' })
 })
 
 describe('ModelMentionCache', () => {

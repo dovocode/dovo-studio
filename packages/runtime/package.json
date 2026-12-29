@@ -7,6 +7,11 @@
   ],
   "type": "module",
   "exports": {
+    "./pairing-addresses": {
+      "types": "./src/http/support/pairing-addresses.ts",
+      "development": "./src/http/support/pairing-addresses.ts",
+      "import": "./dist/http/support/pairing-addresses.js"
+    },
     "./server-maintenance": {
       "types": "./src/server-maintenance.ts",
       "development": "./src/server-maintenance.ts",

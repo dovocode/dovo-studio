@@ -141,6 +141,11 @@ export const botSchema = mutableStruct({
   /** Use this Bot's dedicated Ubuntu desktop instead of the runtime's computer-use settings. */
   desktop: Schema.optional(Schema.Boolean),
   desktopApps: Schema.optional(botDesktopAppsSchema),
+  desktopResolution: Schema.optional(Schema.Literals(['1280x800', '1440x900', '1920x1080'])),
+  /** Presence enables read-only orchestration. Entries never confer ownership. */
+  followedThreadIds: Schema.optional(
+    maxValue(mutableArray(maxValue(minValue(Schema.String, 1), 200)), 32),
+  ),
   /** Optional proactive read-only Look Around schedule & focus configuration. */
   lookAround: Schema.optional(botLookAroundConfigSchema),
 })

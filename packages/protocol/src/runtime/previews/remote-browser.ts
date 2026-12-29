@@ -81,7 +81,20 @@ export const browserSessionEndSchema = mutableStruct({
   reason: browserEndReasonSchema,
 })
 export type BrowserSessionEnd = typeof browserSessionEndSchema.Type
+export const liveViewsSchema = mutableStruct({
+  computer: Schema.String,
+  views: Schema.Array(
+    mutableStruct({
+      kind: Schema.Literals(['browser', 'devices', 'desktop']),
+      controller: Schema.String,
+      lastFrame: Schema.optional(Schema.String),
+      unavailable: Schema.optional(Schema.String),
+    }),
+  ),
+})
+export type LiveViews = typeof liveViewsSchema.Type
 export const remoteBrowserTicketSchema = mutableStruct({
+  viewerControl: Schema.optional(Schema.Literal(true)),
   ticket: Schema.String,
   host: Schema.String,
   tabId: Schema.optional(Schema.String),
@@ -383,6 +396,11 @@ export const remoteBrowserInteractionSchema = mutableStruct({
   editable: Schema.Boolean,
 })
 export const remoteBrowserMessageSchema = Schema.Union([
+  mutableStruct({
+    type: Schema.Literal('viewerControl'),
+    owned: Schema.Boolean,
+    busy: Schema.Boolean,
+  }),
   mutableStruct({
     type: Schema.Literal('certificate'),
     requestId: uuidSchema,

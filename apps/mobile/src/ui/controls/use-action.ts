@@ -14,6 +14,7 @@ export function useAction(errorScope?: string) {
   const [error, setError] = useScopedError(errorScope)
   const [state, setState] = useApplicationState<{
     busy: boolean
+    blockingTaskId?: string
     issues: readonly { path: string; message: string }[]
     validationAttempt: number
   }>({ busy: false, issues: [], validationAttempt: 0 })
@@ -22,7 +23,12 @@ export function useAction(errorScope?: string) {
       permit
         .withPermitsIfAvailable(1)(
           Effect.gen(function* () {
-            setState((current) => ({ ...current, busy: true, issues: [] }))
+            setState((current) => ({
+              ...current,
+              busy: true,
+              issues: [],
+              blockingTaskId: undefined,
+            }))
             setError('')
             const operation = yield* Effect.try({ try: work, catch: (error) => error })
             yield* Effect.isEffect(operation)
@@ -40,6 +46,8 @@ export function useAction(errorScope?: string) {
                 setState((current) => ({
                   ...current,
                   issues,
+                  blockingTaskId:
+                    error instanceof RuntimeRequestError ? error.blockingTaskId : undefined,
                   validationAttempt: current.validationAttempt + (issues.length ? 1 : 0),
                 }))
                 setError(

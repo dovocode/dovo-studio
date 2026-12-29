@@ -3,6 +3,10 @@ import { Schema } from 'effect'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Pressable, ScrollView, TextInput, View } from 'react-native'
 import {
+  botResultSchema,
+  responses,
+  randomUUID,
+  silentOrchestratorTurn,
   groupBotItemsForHome,
   mutableStruct,
   projectBotHomeAttention,
@@ -29,6 +33,7 @@ import { Action } from '../ui/controls/action'
 import { useTheme } from '../ui/theme'
 import { MobileBotItemDecision } from './bot-item-decision'
 import { MobileBotRoomsPanel } from './bot-rooms-and-trust'
+import { BotTrustPolicy } from './bot-trust-policy'
 import { MobileUsageRoster } from '../workspace/usage-roster-and-handoff'
 
 // An item that was not added yet stays on the device after Bot Home closes.
@@ -56,10 +61,15 @@ export function MobileBotHome({
     () => ({ title: '', doneMeans: '' }),
   )
   const { title, doneMeans } = newItem.draft
+  const [threadFilter, setThreadFilter] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [showClosed, setShowClosed] = useState(false)
-  const [tab, setTab] = useState<'items' | 'rooms' | 'usage'>('items')
+  const pendingAccess =
+    snapshot?.botAccessRequests?.filter(
+      (request) => request.botId === task.id && request.status === 'pending',
+    ).length ?? 0
+  const [tab, setTab] = useState<'items' | 'rooms' | 'trust' | 'usage'>('items')
   const [roster, setRoster] = useState<UsageRosterEntry[]>([])
   const [botAsks, setBotAsks] = useState<BotAskRecord[]>([])
   useEffect(() => {
@@ -289,9 +299,125 @@ export function MobileBotHome({
     )
   }
 
+  const followed = task.bot?.followedThreadIds
+  const changeFollow = (ids: string[] | null) =>
+    runAction(() =>
+      call(
+        '/api/bots/update',
+        { id: task.id, expectedRevision: task.bot?.revision, followedThreadIds: ids },
+        botResultSchema,
+      ),
+    )
   return (
     <ScrollView contentContainerStyle={{ padding: 16, gap: 12 }}>
-      {(snapshot?.botRoomsSupported || snapshot?.usageRosterSupported) && (
+      {snapshot?.botOrchestratorSupported && task.bot && (
+        <>
+          <Action
+            secondary
+            disabled={!connected || busy || task.status === 'running'}
+            label={
+              followed ? uiText('Turn off Orchestrator') : uiText('Enable read-only Orchestrator')
+            }
+            onPress={() => void changeFollow(followed ? null : [])}
+          />
+          <Text style={styles.muted}>
+            {uiText(
+              'Following shares only the thread title and status with this Bot. Answer questions and approve in the original thread. Detaching preserves drafts.',
+            )}
+          </Text>
+          {followed && (
+            <>
+              {silentOrchestratorTurn(task) && (
+                <>
+                  <Text>{uiText('This turn ended without a reply.')}</Text>
+                  <Action
+                    secondary
+                    label={uiText('View work')}
+                    onPress={() => onOpenTask?.(task.id)}
+                  />
+                  <Action
+                    secondary
+                    disabled={!connected || busy}
+                    label={uiText('Request summary')}
+                    onPress={() =>
+                      void runAction(() =>
+                        call(
+                          '/api/tasks/message',
+                          {
+                            id: task.id,
+                            messageId: randomUUID(),
+                            text: 'Summarize the last turn and any worker decisions still needed.',
+                            attachmentIds: [],
+                          },
+                          responses.ok,
+                        ),
+                      )
+                    }
+                  />
+                </>
+              )}
+              {followed.map((id) => {
+                const worker = snapshot.workspace.tasks.find((t) => t.id === id)
+                const waiting = [...snapshot.questions, ...snapshot.approvals].some(
+                  (item) => item.taskId === id,
+                )
+                return (
+                  <View key={id} style={{ gap: 4 }}>
+                    <Action
+                      disabled={!worker || !onOpenTask}
+                      secondary
+                      label={
+                        (worker?.title ?? uiText('Unavailable thread')) +
+                        ' · ' +
+                        (waiting
+                          ? uiText('Needs your input')
+                          : (worker?.status ?? uiText('Offline')))
+                      }
+                      onPress={() => onOpenTask?.(id)}
+                    />
+                    <Action
+                      secondary
+                      disabled={!connected || busy}
+                      label={uiText('Detach')}
+                      onPress={() => void changeFollow(followed.filter((i) => i !== id))}
+                    />
+                  </View>
+                )
+              })}
+              <TextInput
+                style={styles.text}
+                placeholder={uiText('Find a thread to follow')}
+                value={threadFilter}
+                onChangeText={setThreadFilter}
+              />
+              {!!threadFilter.trim() &&
+                snapshot.workspace.tasks
+                  .filter(
+                    (t) =>
+                      !t.example &&
+                      !t.bot &&
+                      !t.replica &&
+                      !t.archivedAt &&
+                      !followed.includes(t.id) &&
+                      t.title.toLowerCase().includes(threadFilter.trim().toLowerCase()),
+                  )
+                  .slice(0, 8)
+                  .map((t) => (
+                    <Action
+                      key={t.id}
+                      secondary
+                      label={uiText('Follow · {value0}', { value0: t.title })}
+                      disabled={!connected || busy || followed.length >= 32}
+                      onPress={() => void changeFollow([...followed, t.id])}
+                    />
+                  ))}
+            </>
+          )}
+        </>
+      )}
+      {(snapshot?.botRoomsSupported ||
+        snapshot?.botExternalTrustSupported ||
+        snapshot?.usageRosterSupported) && (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
           <Action
             secondary={tab !== 'items'}
@@ -305,6 +431,17 @@ export function MobileBotHome({
               onPress={() => setTab('rooms')}
             />
           )}
+          {snapshot?.botExternalTrustSupported && (
+            <Action
+              secondary={tab !== 'trust'}
+              label={
+                pendingAccess
+                  ? uiText('Security and boundaries ({value0})', { value0: pendingAccess })
+                  : uiText('Security and boundaries')
+              }
+              onPress={() => setTab('trust')}
+            />
+          )}
           {snapshot?.usageRosterSupported && (
             <Action
               secondary={tab !== 'usage'}
@@ -314,7 +451,13 @@ export function MobileBotHome({
           )}
         </View>
       )}
-      {tab === 'rooms' && <MobileBotRoomsPanel botId={task.id} />}
+      {tab === 'rooms' && <MobileBotRoomsPanel botId={task.id} section="rooms" />}
+      {tab === 'trust' && (
+        <>
+          <BotTrustPolicy botId={task.id} />
+          <MobileBotRoomsPanel botId={task.id} section="trust" />
+        </>
+      )}
       {tab === 'usage' && (
         <MobileUsageRoster
           entries={roster}

@@ -15,11 +15,12 @@ the recorded providers differ.
 The thread header shows icons for the harness and computer. On desktop and web, hover or focus each
 icon to see its name. On mobile, open **Thread actions** to see both names.
 
-Inline switches preserve the draft and earlier turns. Send or remove queued messages first. Clear
-draft turn overrides with **Use thread defaults** before switching. Runtime restrictions, such as
-active terminals and imported or child threads, still apply. Older runtimes keep the provider
-locked. If a reply is lost, select **Retry harness switch** to reuse the same request and saved
-receipt.
+Inline switches preserve the draft and earlier turns. With queued messages, select **Switch and keep
+drafts**. Dovo pauses each message, and the preview names the settings that the new harness cannot
+use. Older runtimes ask you to send or remove queued messages first. Clear draft turn overrides with
+**Use thread defaults** before switching. Runtime restrictions, such as active terminals and
+imported or child threads, still apply. Older runtimes keep the provider locked. If a reply is lost,
+select **Retry harness switch** to reuse the same request and saved receipt.
 
 - **Another harness on this computer** starts a fresh provider session in the same thread. Select
   the harness, model and access settings. The conversation, checklist, draft, attachments and
@@ -31,6 +32,16 @@ receipt.
 Let the active turn finish, or select **Stop the current turn first**. A stop request must finish
 before Dovo captures the checkpoint. Finish or remove queued messages first. Close thread terminals
 and wait for active jobs. For an unsent draft, use its existing harness and computer settings.
+
+On desktop and web, the move dialog lists what the move waits for. Select **Move when idle** to
+start it after that work ends. Dovo checks the destination, pairing and permissions again at that
+time. If a check fails, the thread stays usable on its computer. Select **Cancel move** in the
+thread before the move starts to keep it where it is.
+
+Side chats, worker threads and watched threads do not move. The dialog lists them with their
+computer and pending questions. The moved thread links to each one and names the computer to
+reconnect. A result that arrives from a watched thread after the move goes to the destination once.
+If it cannot, the original thread keeps the result and shows the reason.
 
 Both computers need a version with thread handoff support. Pairing codes and device tokens remain
 required. Direct transfers support HTTP or HTTPS over LAN and VPN, including Tailscale and NetBird.

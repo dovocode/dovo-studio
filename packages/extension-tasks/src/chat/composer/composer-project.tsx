@@ -3,6 +3,7 @@ import { RuntimeIcon } from '@dovo/studio-ui/runtime-icon'
 import {
   canChangeTaskCheckout,
   updateTask,
+  useConfirmation,
   useStudioHost,
   WorkspaceScope,
   type Task,
@@ -41,6 +42,7 @@ import { taskSources, type TaskSource } from '../../list/task-collection'
 import { moveTaskDraft } from './task-machine-selector'
 import { changeTaskProject } from './task-project-selection'
 import { flushTaskComposerDraft } from './composer-draft-flusher'
+import { projectMoveDescription, projectMoveIssue, projectMoveSchema } from './project-move'
 
 type ComposerProjectSource = {
   runtimeId: string | null
@@ -125,8 +127,11 @@ export function ComposerProject({
   prominent = false,
   variant = 'default',
   controls = 'both',
+  move = false,
 }: {
   task: Task
+  /** Moves a started thread to another project on its computer instead of editing a draft. */
+  move?: boolean
   prominent?: boolean
   variant?: 'default' | 'picker'
   controls?: 'project' | 'server' | 'both'
@@ -151,11 +156,17 @@ export function ComposerProject({
   const {
     activeRuntimeId,
     connected,
-    autoAvailable,
+    autoAvailable: autoSupported,
     repositories,
     runtimeRegistryProfiles,
-    sources,
+    sources: allSources,
   } = useSelectedWorkspace(selectComposerProjectWorkspace, sameComposerProjectSlice)
+  const autoAvailable = autoSupported && !move
+  const sources = move
+    ? allSources.filter((source) => source.runtimeId === activeRuntimeId)
+    : allSources
+  const moveIssue = move ? projectMoveIssue(task, connected) : null
+  const confirm = useConfirmation(task.id)
   const host = useStudioHost()
   const [open, setOpen] = useState(false)
   const [serverOpen, setServerOpen] = useState(false)
@@ -171,14 +182,15 @@ export function ComposerProject({
   const repository = repositories.find((item) => item.id === task.repositoryId)
   const editable =
     canChangeTaskCheckout(task) && !task.archivedAt && !task.pullRequest && !task.workItem
-  const locked =
-    disabled ||
-    busy ||
-    !editable ||
-    !!task.archived ||
-    !!task.example ||
-    !!task.draftAttachments?.length ||
-    (prominent && !connected)
+  const locked = move
+    ? disabled || busy || !!moveIssue
+    : disabled ||
+      busy ||
+      !editable ||
+      !!task.archived ||
+      !!task.example ||
+      !!task.draftAttachments?.length ||
+      (prominent && !connected)
   const remoteLocked = locked || serverUploadLocked || hasServerUploadInDraft(task.draft, task.id)
   const scratchRepository = repositories.find((item) => item.kind === 'scratch')
   const selectedProject =
@@ -204,6 +216,31 @@ export function ComposerProject({
       )
     setOpen(false)
   }
+  const moveTo = async (target: Repository) => {
+    const name = target.kind === 'scratch' ? uiText('No Project') : target.name
+    setOpen(false)
+    const confirmed = await confirm({
+      title: uiText('Move this thread to {value0}?', { value0: name }),
+      description: uiText(projectMoveDescription(task), { value0: name }),
+      confirmLabel: uiText('Move thread'),
+    })
+    if (!confirmed) return
+    setBusy(true)
+    setError('')
+    try {
+      const live = storeRef.current
+      await live.request(
+        '/api/tasks/move-project',
+        { taskId: task.id, targetRepositoryId: target.id },
+        projectMoveSchema,
+      )
+      await live.refreshRuntimes().catch(() => undefined)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
   const choose = async (
     source: ComposerProjectSource,
     target: Repository,
@@ -222,6 +259,7 @@ export function ComposerProject({
       setServerOpen(false)
       return
     }
+    if (move) return moveTo(target)
     setBusy(true)
     onMoving?.(true)
     setError('')
@@ -1037,6 +1075,9 @@ export function ComposerProject({
         ) : addingProfile ? (
           <WorkspaceScope profile={addingProfile}>{dialog}</WorkspaceScope>
         ) : null)}
+      {moveIssue && (
+        <p className="basis-full text-micro text-muted-foreground">{uiText(moveIssue)}</p>
+      )}
       {error && !open && !serverOpen && (
         <p role="alert" className="text-xs text-destructive">
           {error}

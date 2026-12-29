@@ -21,6 +21,7 @@ export * from './conversation/workflow/plan-limits.js'
 export * from './runtime/connection/runtime.js'
 export * from './runtime/connection/managed-policy.js'
 export * from './runtime/connection/approval-details.js'
+export * from './runtime/connection/approval-summary.js'
 export * from './conversation/artifact-download.js'
 export * from './runtime/connection/workspace-reconciliation.js'
 export * from './runtime/connection/windows-runtime.js'
@@ -63,6 +64,7 @@ export * from './scm/repositories/branches.js'
 export * from './shared/attachments.js'
 export * from './shared/attachment-archive.js'
 export * from './shared/attachment-images.js'
+export * from './shared/server-image-recovery.js'
 export * from './scm/repositories/repositories.js'
 export * from './scm/repositories/file-tree.js'
 export * from './scm/repositories/file-previews.js'
@@ -134,6 +136,7 @@ export * from './tasks/chat-terminal-handoff.js'
 export * from './migration/workspace-migration.js'
 export * from './tasks/spend-limit.js'
 export * from './conversation/presentation/bot-mentions.js'
+export * from './conversation/presentation/turn-end.js'
 export * from './conversation/presentation/flow-diagram.js'
 export * from './conversation/presentation/rich-ui-blocks.js'
 export * from './conversation/presentation/mdx-ui-blocks.js'
@@ -265,6 +268,13 @@ export * from './scm/work/worktrees.js'
 export * from './desktop-update.js'
 
 export * from './runtime/connection/runtime-releases.js'
+export * from './runtime/connection/provider-launch.js'
+export * from './tasks/worker-progress.js'
+export * from './tasks/queued-turn.js'
+export * from './tasks/harness-switch-review.js'
+export * from './tasks/side-conversations.js'
+export * from './tasks/thread-move.js'
+export * from './tasks/moved-watch-result.js'
 export * from './runtime/connection/runtime-upgrades.js'
 
 export * from './tasks/launch-options.js'
@@ -327,6 +337,7 @@ export * from './tasks/harness-icon-data.js'
 export * from './conversation/presentation/composer-reference-icons.js'
 
 export * from './conversation/presentation/usage-history.js'
+export * from './conversation/presentation/provisional-usage.js'
 
 export * from './conversation/presentation/usage-refresh.js'
 
@@ -411,7 +422,12 @@ export * from './runtime/connection/desktop-sync.js'
 export * from './runtime/connection/workspace-mutations.js'
 export * from './runtime/connection/request-ordering.js'
 export { projectIconChoices } from './generated/project-icon-choices.js'
-export { taskPullLinks, taskPullStatusFor, pullLinkedTasks } from './tasks/task-pull-links.js'
+export {
+  taskPullLinks,
+  taskPullStatusFor,
+  pullLinkedTasks,
+  orderLinkedThreads,
+} from './tasks/task-pull-links.js'
 
 export {
   pipelineGraphColumns,

@@ -1,4 +1,6 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
+import { useRuntime } from '../runtime/connection/provider'
+import { runtimeIconName } from '../runtime/connection/runtime-icon-name'
 import { View } from 'react-native'
 import type { RuntimeProfile } from '@dovo/protocol'
 import { runtimeComputerName } from '@dovo/protocol'
@@ -49,6 +51,7 @@ export function DeviceHostEditor({
   const uiText = useInterfaceText()
 
   const { styles } = useSettingsTheme()
+  const { overviews } = useRuntime()
   const change = (patch: Partial<DeviceHostDraft>) => onChange({ ...draft, ...patch })
   return (
     <View style={{ gap: 20 }}>
@@ -78,6 +81,9 @@ export function DeviceHostEditor({
             ...profiles.map((profile) => ({
               id: profile.id,
               name: runtimeComputerName({ profile }),
+              icon: runtimeIconName(
+                overviews.find((entry) => entry.profile.id === profile.id)?.snapshot?.runtimeIcon,
+              ),
             })),
           ]}
           onChange={(pairedProfileId) => {

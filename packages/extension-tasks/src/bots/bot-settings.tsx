@@ -44,6 +44,13 @@ import {
 } from '@dovo/studio-ui'
 import { ComposerHarnessControls } from '../chat/composer/composer-harness-controls'
 import { taskActionClient, taskRowPatch } from '../list/task-row-actions'
+import {
+  BotComputerBar,
+  BotComputerLog,
+  BotComputerTools,
+  BotUbuntuApps,
+  useBotComputer,
+} from '@dovo/extension-runtime/bot-computer'
 import { BotMemory } from './bot-memory'
 import { BotRoutines } from './bot-routines'
 import { BotIntelligencePanel } from './bot-intelligence-panel'
@@ -136,6 +143,7 @@ export function BotSettings({
   useEffect(() => {
     if (!desktopEnabled || store.snapshot?.botDesktopSupported !== true) setDesktopOpen(false)
   }, [desktopEnabled, store.snapshot?.botDesktopSupported])
+  const computer = useBotComputer(task.id, desktopEnabled && section === 'settings')
   if (!hostBot) return null
   const value = draft ?? {
     name: task.title,
@@ -538,11 +546,16 @@ export function BotSettings({
                     >
                       {uiText('Open Bot computer')}
                     </Button>
-                    <span className="text-xs text-muted-foreground">
-                      {uiText('Send the Bot a message to start its desktop before connecting.')}
-                    </span>
+                    {computer.supported ? (
+                      <BotComputerBar computer={computer} />
+                    ) : (
+                      <span className="text-xs text-muted-foreground">
+                        {uiText('Send the Bot a message to start its desktop before connecting.')}
+                      </span>
+                    )}
                   </div>
                 )}
+                {desktopEnabled && <BotComputerLog computer={computer} />}
                 {desktopEnabled && store.snapshot?.botDesktopAppsSupported && (
                   <details className="space-y-2 border-t border-border/70 pt-2">
                     <summary className="cursor-pointer text-xs font-medium">
@@ -581,6 +594,10 @@ export function BotSettings({
                     ))}
                   </details>
                 )}
+                {desktopEnabled && store.snapshot?.botDesktopAppsSupported && (
+                  <BotUbuntuApps computer={computer} enabled={!!hostBot.desktopApps?.center} />
+                )}
+                {desktopEnabled && <BotComputerTools computer={computer} title={task.title} />}
               </div>
             )}
             <FormField label={uiText('Name')}>

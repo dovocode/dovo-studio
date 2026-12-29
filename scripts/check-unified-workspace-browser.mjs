@@ -65,6 +65,7 @@ export const useRemoteBrowserProfiles=profile=>({profiles:[{id:'default',name:pr
 export const resolveTaskDefaults=()=>({});
 const Store=createContext(null),Host=createContext(null);
 const fixtureHost={navigate:target=>window.navigation.push(target)};
+const quietToast={notify:()=>'',dismiss:()=>{}};export const useToast=()=>quietToast;
 export const useWorkspace=()=>useContext(Store);
 export const useStudioHost=()=>useContext(Host);
 export const useAppPreferences=()=>({unifiedWorkspaceEnabled:true,sendWith:'enter',minimalComposer:true,threadDensity:'compact',taskSnoozeMinutes:[60,240,1440],taskSnoozeSchedule:{timeZone:'local',morningTime:'09:00',eveningTime:'18:00',weekStartsOn:1,presets:['later-today','tomorrow-morning','tomorrow-evening','next-week']},...window.composerPreferences});
@@ -185,6 +186,11 @@ export const ChoicePicker=({onValueChange,icons,...props})=><select {...props} o
       path: '../browser/browser-thread-panel',
       importer: root + '/packages/extension-tasks/src/detail/workspace-tools-frame.tsx',
       contents: 'export const BrowserThreadPanel=()=>null;',
+    },
+    {
+      path: '../detail/mini-player',
+      importer: root + '/packages/extension-tasks/src/',
+      contents: 'export const MiniPlayerHost=()=>null;',
     },
     {
       path: '../browser/browser-pane',

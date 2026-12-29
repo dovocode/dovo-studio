@@ -875,3 +875,60 @@ it.each(['gitea', 'forgejo'] as const)(
     expect(json).toHaveBeenCalledWith('api/v1/repos/me/app/actions/runs?limit=30&page=2', undefined)
   },
 )
+
+it.each([
+  [
+    'failure',
+    'cancelled',
+    [],
+    'The job was not picked up by a hosted runner after 15 minutes',
+    true,
+  ],
+  [
+    'cancelled',
+    'cancelled',
+    [],
+    'The job was not picked up by a hosted runner after 15 minutes',
+    false,
+  ],
+  ['failure', 'cancelled', [], 'Cancelled by user', false],
+  [
+    'failure',
+    'failure',
+    [{ name: 'compile', number: 1, status: 'completed', conclusion: 'failure' }],
+    'No available runner',
+    false,
+  ],
+] as const)(
+  'reports only confirmed capacity failures for %s / %s / %j',
+  async (conclusion, status, steps, message, blocked) => {
+    const json = vi.fn<WorkHttp['json']>().mockImplementation(async (path) => {
+      if (path.endsWith('/actions/runs/5')) return { ...gitRun, conclusion }
+      if (path.includes('annotations')) return [{ message, annotation_level: 'failure' }]
+      return {
+        jobs: [
+          {
+            id: 42,
+            name: 'package',
+            status: 'completed',
+            conclusion: status,
+            steps,
+            labels: ['xcode-27'],
+            check_run_url: 'https://api.github.com/repos/me/app/check-runs/76',
+            created_at: '2026-12-28T10:00:00Z',
+            completed_at: '2026-12-28T10:15:00Z',
+          },
+        ],
+      }
+    })
+    const detail = await new GitForgeWork({ json }, 'github', 'me/app').pipeline(
+      '5',
+      undefined,
+      'jobs',
+    )
+    expect(detail.jobs[0]?.unavailableRunner).toBe(blocked ? 'xcode-27' : undefined)
+    expect(
+      detail.jobs[0]?.errors?.[0]?.includes('No Mac runner assigned · xcode-27 · 15 min') ?? false,
+    ).toBe(blocked)
+  },
+)

@@ -14,6 +14,8 @@ export const appSettingsExtension = defineStudioExtension(
         'Jira',
         'Time format',
         'Background activity',
+        'Fold earlier worker updates',
+        'Keep running in system tray when closing window',
         'Quit shortcut',
         'Browser workspace',
         'Enable experimental Browser',
@@ -27,7 +29,7 @@ export const appSettingsExtension = defineStudioExtension(
       order: 0.1,
       settingsSection: 'app',
       keywords:
-        'navigation shortcuts issues jira time clock quit battery background activity experimental browser workspace unified terminals tabs',
+        'navigation shortcuts issues jira time clock quit battery background activity experimental browser workspace unified terminals tabs tray close window fold worker subagent updates',
       load: () => import('./app-settings/general'),
     },
     {
@@ -96,6 +98,8 @@ export const appSettingsExtension = defineStudioExtension(
         'Dictation language',
         'Voice pause',
         'Attach raw audio from composer mic',
+        'Read-aloud voice',
+        'Voice sample',
       ],
       navigationGroup: 'settings',
       settingsScope: 'device',
@@ -104,7 +108,7 @@ export const appSettingsExtension = defineStudioExtension(
       order: 0.35,
       settingsSection: 'conversation',
       keywords:
-        'speech microphone dictation cohere whisper nemotron apple voice call audio wav transcribe default computer model language download',
+        'speech microphone dictation cohere whisper nemotron apple voice call audio wav transcribe default computer model language download unload memory ram vram read aloud voices sample',
       load: () => import('./app-settings/speech-page'),
     },
     {
@@ -177,6 +181,7 @@ export const appSettingsExtension = defineStudioExtension(
         'When a thread needs your input',
         'When a thread finishes',
         'When an automation finishes',
+        'Only notify when input is needed or a turn fails',
         'Quick input preview',
         'Play a sound',
       ],
@@ -187,7 +192,7 @@ export const appSettingsExtension = defineStudioExtension(
       order: 0.4,
       settingsSection: 'app',
       keywords:
-        'notifications notify alert sound background input approval question finished failed automation job run',
+        'notifications notify alert sound background input approval question finished failed automation job run skip routine only attention',
       load: () => import('./app-settings/notifications'),
     },
     {
@@ -214,6 +219,8 @@ export const appSettingsExtension = defineStudioExtension(
         'Terminal font',
         'Terminal font size',
         'Chat width',
+        'Code theme',
+        'Apply code theme to the app',
       ],
       navigationGroup: 'settings',
       settingsScope: 'device',
@@ -222,7 +229,7 @@ export const appSettingsExtension = defineStudioExtension(
       order: 0.2,
       settingsSection: 'app',
       keywords:
-        'theme dark light system mode color glow intensity gradient skin skins sound audio sfx volume chimes effects custom agent create design import json winter snow snowfall flurry aurora frost summer sun sunset fireflies coastal terminal crt scanlines phosphor matrix warcraft wow azeroth arcane forge call of duty cod tactical hud radar gta 6 vice city miami neon star trek tng lcars enterprise scifi gaming seasonal text size font zoom motion animation reduce accessibility colorblind color blindness contrast blue orange workspace row sidebar metadata layout website tab terminal thread customize',
+        'theme dark light system mode color glow intensity gradient skin skins sound audio sfx volume chimes effects custom agent create design import json winter snow snowfall flurry aurora frost summer sun sunset fireflies coastal terminal crt scanlines phosphor matrix warcraft wow azeroth arcane forge call of duty cod tactical hud radar gta 6 vice city miami neon star trek tng lcars enterprise scifi gaming seasonal text size font zoom motion animation reduce accessibility colorblind color blindness contrast blue orange workspace row sidebar metadata layout website tab terminal thread customize vs code openvsx open vsx theme import readable wcag',
       load: () => import('./app-settings/appearance'),
     },
     {
@@ -255,7 +262,7 @@ export const appSettingsExtension = defineStudioExtension(
       order: 2.4,
       settingsSection: 'agents',
       keywords:
-        'usage limits quota allowance reset codex claude tokens time turns models statistics week month',
+        'usage limits quota allowance reset codex claude tokens time turns models statistics week month year wrapped recap project bot spend cost export csv markdown disabled provider',
       load: () => import('./app-settings/usage'),
     },
     {

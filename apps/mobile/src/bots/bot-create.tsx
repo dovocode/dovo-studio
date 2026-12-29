@@ -1,4 +1,5 @@
 import { InterfaceText } from '@dovo/studio-core/interface-language'
+import { runtimeIconName } from '../runtime/connection/runtime-icon-name'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useRef, useState } from 'react'
 import { Pressable, View } from 'react-native'
@@ -679,7 +680,11 @@ function RunsOn({
             flexShrink: 0,
           }}
         >
-          <Icon name="device" size={22} color={colors.text} />
+          <Icon
+            name={runtimeIconName(selected?.snapshot?.runtimeIcon)}
+            size={22}
+            color={colors.text}
+          />
         </View>
         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
           <Text style={[styles.text, { fontSize: 17, fontWeight: '700' }]}>{name}</Text>
@@ -731,6 +736,11 @@ function RunsOn({
                   backgroundColor: pressed || checked ? colors.selection : 'transparent',
                 })}
               >
+                <Icon
+                  name={runtimeIconName(entry.snapshot?.runtimeIcon)}
+                  size={18}
+                  color={colors.muted}
+                />
                 <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                   <Text
                     style={[styles.text, { color: entryStatus.ready ? colors.text : colors.muted }]}

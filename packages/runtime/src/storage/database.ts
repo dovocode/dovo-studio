@@ -1,10 +1,12 @@
 import Database from 'better-sqlite3'
 import { decode, mutableStruct, taskSearchPhraseMatches } from '@dovo/protocol'
 import { Schema } from 'effect'
-import { mkdirSync, chmodSync } from 'node:fs'
+import { chmodSync } from 'node:fs'
 import { dirname } from 'node:path'
+import { prepareDatabaseDirectory } from './database-directory.js'
+
 export function openDatabase(path: string): Database.Database {
-  if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
+  if (path !== ':memory:') prepareDatabaseDirectory(dirname(path))
   const db = new Database(path)
   db.function('dovo_search_phrase', { deterministic: true }, (json, phrase) => {
     // Keep escaped NULs and lone surrogates intact across the SQLite text boundary.

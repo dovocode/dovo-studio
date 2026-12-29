@@ -19,6 +19,7 @@ export const SafeModal=({visible,children})=>visible?<div role="dialog" style={{
 export const useAction=()=>({busy:false,error:'',act:fn=>void fn()});
 export const useTheme=()=>({styles:{screen:{position:'relative',width:'100%',height:'100%'}},colors:{}});
 export const taskImageReadSchema={};
+export * from '${new URL('../packages/protocol/src/shared/server-image-recovery.ts', import.meta.url).pathname}';
 export const EditChatImage=()=>null;
 const readEffect=(path,input)=>Effect.tryPromise({try:signal=>window.call(path,input,signal),catch:reason=>reason});
 export const useRuntime=()=>{const [connected,setConnected]=useState(true);window.setConnected=setConnected;return {connected,connection:{address:'http://paired-runtime',token:'paired-token'},readEffect,callEffect:()=>{throw Error('Image reads must not refresh the workspace')}}};

@@ -34,6 +34,12 @@ export type DesktopViewerProps = {
   multiDisplaySupported?: boolean
   /** Automatically reconnect once when mounted after returning to foreground (#100). */
   autoResume?: boolean
+  /** Show one remote pixel per screen pixel instead of fitting the picture. */
+  hiDpi?: boolean
+  /** The person already asked to take over, so connect and enable control once. */
+  takeover?: boolean
+  /** A small floating screen that replaces a viewer the person already opened. */
+  mini?: boolean
 }
 
 type StreamStats = {
@@ -69,6 +75,9 @@ export function DesktopViewer({
   autoResume,
   agentWaitingForUnlock,
   lockedUseActive,
+  hiDpi = false,
+  takeover = false,
+  mini = false,
 }: DesktopViewerProps) {
   const uiText = useInterfaceText()
   const isBot = Boolean(botId)
@@ -989,6 +998,33 @@ export function DesktopViewer({
     start()
   }, [autoResume, connected, enabled, id, busy, botId])
 
+  const takeoverStep = useRef<'connect' | 'control' | 'done'>(takeover || mini ? 'connect' : 'done')
+  useEffect(() => {
+    if (takeoverStep.current === 'done' || !connected || !enabled || busy) return
+    if (takeoverStep.current === 'connect') {
+      takeoverStep.current = takeover ? 'control' : 'done'
+      if (!id) start()
+      return
+    }
+    // Failing or locked sessions wait for an explicit click instead.
+    if (error || locked) takeoverStep.current = 'done'
+    else if (id && frame) {
+      takeoverStep.current = 'done'
+      if (!control) toggleControl()
+    }
+  }, [connected, enabled, busy, id, Boolean(frame), error, locked])
+  // The runtime allows one viewer, and the replaced one needs a moment to stop.
+  const [handoverTries, setHandoverTries] = useState(0)
+  const handingOver = mini && !!error && !frame && handoverTries < 5
+  useEffect(() => {
+    if (!handingOver || !connected) return
+    const timer = setTimeout(() => {
+      setHandoverTries(handoverTries + 1)
+      start()
+    }, 800)
+    return () => clearTimeout(timer)
+  }, [handingOver, handoverTries, connected])
+
   const hostIsMac = !isBot && capabilities?.platform === 'darwin'
   const primaryMod = hostIsMac ? 'cmd' : 'ctrl'
   const modLabel = hostIsMac ? '⌘' : 'Ctrl+'
@@ -1021,8 +1057,10 @@ export function DesktopViewer({
   return (
     <section aria-label={isBot ? 'Bot computer' : 'Remote desktop'} className="space-y-3">
       <p className="text-xs text-muted-foreground">
-        {isBot ? (
-          'Connect within 10 minutes of the last turn. Connecting pauses Bot input. Enable control to sign in or complete verification. After you stop sharing, the Bot can use signed-in accounts.'
+        {mini ? (
+          uiText('The Bot cannot use its computer while this screen is open.')
+        ) : isBot ? (
+          'Connect within 10 minutes of the last turn. Connecting pauses Bot input. Enable control to sign in or complete verification. Switch back to view only and close to hand control back. Disconnecting during control keeps the Bot paused.'
         ) : (
           <>
             Primary display · Shared desktop ·{' '}
@@ -1053,7 +1091,7 @@ export function DesktopViewer({
                       ? 'Controlling desktop'
                       : 'Viewing desktop'}
             </span>
-            {streaming && stats && (
+            {!mini && streaming && stats && (
               <span className="rounded border bg-muted/40 px-2 py-0.5 text-micro text-muted-foreground">
                 Live · {stats.codec.toUpperCase()} · {stats.fps} fps · {stats.transportMs} ms ·{' '}
                 {formatBytes(stats.frameBytes)}
@@ -1117,16 +1155,27 @@ export function DesktopViewer({
               disabled={!connected || busy || stopping || !!error || locked || !frame}
               onClick={toggleControl}
             >
-              {control ? 'Switch to view only' : 'Enable control'}
+              {control
+                ? isBot
+                  ? 'Return control on close'
+                  : 'Switch to view only'
+                : 'Enable control'}
             </Button>
-            <Button
-              variant="outline"
-              disabled={!connected || busy || stopping}
-              onClick={refreshDesktop}
-            >
-              Refresh desktop
-            </Button>
-            {frame && !locked && (
+            {mini && error && !handingOver && (
+              <Button variant="outline" disabled={!connected || busy} onClick={start}>
+                {uiText('Try again')}
+              </Button>
+            )}
+            {!mini && (
+              <Button
+                variant="outline"
+                disabled={!connected || busy || stopping}
+                onClick={refreshDesktop}
+              >
+                Refresh desktop
+              </Button>
+            )}
+            {!mini && frame && !locked && (
               <div className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
                 <span>Quality</span>
                 <Select
@@ -1149,7 +1198,7 @@ export function DesktopViewer({
                 </Select>
               </div>
             )}
-            {frame && !locked && (
+            {!mini && frame && !locked && (
               <>
                 <Button variant="outline" onClick={() => setZoom((z) => (z > 1 ? 1 : 1.75))}>
                   {zoom > 1 ? `Fit (${Math.round(zoom * 100)}%)` : 'Zoom'}
@@ -1178,7 +1227,7 @@ export function DesktopViewer({
                 )}
               </>
             )}
-            {(capabilities?.windows || capabilities?.apps) && !locked && (
+            {!mini && (capabilities?.windows || capabilities?.apps) && !locked && (
               <Button
                 variant="outline"
                 disabled={!connected || stopping}
@@ -1191,7 +1240,7 @@ export function DesktopViewer({
                 Windows & apps
               </Button>
             )}
-            {capabilities?.clipboard && !locked && (
+            {!mini && capabilities?.clipboard && !locked && (
               <>
                 <Button
                   variant="outline"
@@ -1211,13 +1260,15 @@ export function DesktopViewer({
                 )}
               </>
             )}
-            <Button
-              variant="destructive"
-              disabled={stopping || !connected}
-              onClick={() => void stop()}
-            >
-              Stop sharing
-            </Button>
+            {!mini && (
+              <Button
+                variant="destructive"
+                disabled={stopping || !connected}
+                onClick={() => void stop()}
+              >
+                Stop sharing
+              </Button>
+            )}
           </>
         )}
       </div>
@@ -1355,7 +1406,7 @@ export function DesktopViewer({
             onClose={() => setUnlocking(false)}
           />
         )}
-      {error && (
+      {error && !handingOver && (
         <p role="alert" className="text-sm text-destructive">
           {error}
         </p>
@@ -1397,18 +1448,24 @@ export function DesktopViewer({
           }}
         >
           <div
-            className="relative mx-auto w-fit max-w-full"
+            className={`relative mx-auto w-fit ${hiDpi ? '' : 'max-w-full'}`}
             style={zoom > 1 ? { width: `${Math.round(zoom * 100)}%`, maxWidth: 'none' } : undefined}
           >
             <img
               ref={imageElement}
               src={frame.image}
+              data-desktop-frame=""
               width={frame.width}
               height={frame.height}
               alt={isBot ? 'Bot computer display' : 'Remote primary display'}
               draggable={false}
               tabIndex={control ? 0 : undefined}
-              className={`mx-auto block object-contain outline-offset-2 ${fullscreen ? 'max-h-[94vh] max-w-[98vw]' : zoom > 1 ? 'w-full h-auto' : 'max-h-[75vh] max-w-full'}`}
+              style={
+                hiDpi && !fullscreen && zoom === 1
+                  ? { width: frame.width / (window.devicePixelRatio || 1), height: 'auto' }
+                  : undefined
+              }
+              className={`mx-auto block object-contain outline-offset-2 ${fullscreen ? 'max-h-[94vh] max-w-[98vw]' : zoom > 1 ? 'w-full h-auto' : hiDpi ? 'max-w-none' : 'max-h-[75vh] max-w-full'}`}
               onLoad={() => {
                 const ack = pendingAckRef.current
                 const ws = socketRef.current

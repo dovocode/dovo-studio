@@ -103,7 +103,8 @@ export function fileIconKind(path: string) {
     )
   )
     return 'code'
-  if (/^(png|jpe?g|gif|svg|webp|heic|ico|avif)$/.test(extension)) return 'image'
+  if (/^(png|jpe?g|jpe|tiff?|gif|svg|webp|heic|heif|ico|avif)$/.test(extension)) return 'image'
+  if (/^(mp3|wav|m4a|m4b|m4r|aac|ogg|opus|flac|weba)$/.test(extension)) return 'audio'
   if (/^(json|jsonc|lock)$/.test(extension)) return 'data'
   if (
     /^(ya?ml|toml|ini|env)$/.test(extension) ||

@@ -46,8 +46,8 @@ export function installVideoPipTracking(
   const add = document.addEventListener.bind(document)
   const apply = Reflect.apply
   const exits = new WeakSet<HTMLVideoElement>()
-  const nativeExit = Document.prototype.exitPictureInPicture
-  const nativeEnter = HTMLVideoElement.prototype.requestPictureInPicture
+  const nativeExit = Reflect.get(Document.prototype, 'exitPictureInPicture')
+  const nativeEnter = Reflect.get(HTMLVideoElement.prototype, 'requestPictureInPicture')
   if (!nativeExit || !nativeEnter) return
   // API exits and replacement videos also leave PiP with playback continuing. They must
   // not be mistaken for Chromium's native "Back to tab" control.

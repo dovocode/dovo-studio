@@ -1,3 +1,4 @@
+import { ProviderConnectionLost } from '../../execution/turn-end.js'
 import { spawnHarness, type SandboxSession } from '../../../sandbox/launcher.js'
 import { Transform } from 'node:stream'
 import {
@@ -79,9 +80,11 @@ export function openHermesConnection(
   input.on('error', fail)
   child.stdout.on('error', fail).pipe(input)
   child.on('error', fail)
-  child.on('exit', (code) => fail(new Error(`Hermes gateway exited (${code}). ${stderr}`.trim())))
+  child.on('exit', (code) =>
+    fail(new ProviderConnectionLost(`Hermes gateway exited (${code}). ${stderr}`.trim())),
+  )
   rpc.onError(([error]) => fail(error))
-  rpc.onClose(() => fail(new Error('Hermes gateway connection closed')))
+  rpc.onClose(() => fail(new ProviderConnectionLost('Hermes gateway connection closed')))
   let resolveReady: () => void = () => {}
   const ready = new Promise<void>((resolve) => {
     resolveReady = resolve

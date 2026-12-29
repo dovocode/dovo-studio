@@ -28,6 +28,7 @@ import { BiometricLockGate } from '../ui/security/biometric-lock'
 import { useShortcuts } from './shortcuts'
 import { launchRouteClaimed } from './launch-route'
 import { KeyboardCommands, type KeyboardCommand } from './keyboard-commands'
+import { threadJump } from './thread-jump'
 import { dispatchKeyboardSearch, useKeyboardSearchAvailable } from './keyboard-search'
 import {
   preferencesReady,
@@ -509,6 +510,7 @@ export function Workbench() {
     if (!car && ((pathname === '/' && searchAvailable) || pathname !== '/')) commands.push('search')
     if (hasOnlineComputer && pathname !== '/new') commands.push('newThread')
     if (router.canGoBack()) commands.push('back')
+    if (!car) commands.push('jump')
     return commands
   }, [pathname, car, searchAvailable, hasOnlineComputer])
   const onKeyboardCommand = useCallback(
@@ -847,7 +849,12 @@ export function Workbench() {
     ],
   )
   return (
-    <KeyboardCommands enabledCommands={keyboardCommands} onCommand={onKeyboardCommand}>
+    <KeyboardCommands
+      enabledCommands={keyboardCommands}
+      onCommand={onKeyboardCommand}
+      onJump={threadJump.select}
+      onJumpHold={threadJump.hold}
+    >
       <SafeAreaView style={styles.screen} edges={Platform.OS === 'ios' ? [] : ['top']}>
         <KeyboardAvoidingView
           style={styles.screen}

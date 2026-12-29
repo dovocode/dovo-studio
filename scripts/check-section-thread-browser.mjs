@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const mocks = {
-  '@dovo/studio-core': `
+  '@dovo/studio-core': `const quietToast={notify:()=>'',dismiss:()=>{}};export const useToast=()=>quietToast;
     import {createContext,useContext,useState} from 'react';
 export * from '${root}packages/studio-core/src/skins.ts';
 export {ConfirmationContext,useConfirmation} from '${root}packages/studio-core/src/confirmation.tsx';

@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -21,6 +22,11 @@ class DovoPowerModule : Module() {
     Events("onLowPowerModeChange", "onThermalStateChange")
     Function("isLowPowerMode") { isPowerSaveMode() }
     Function("getThermalState") { getThermalStateName() }
+    AsyncFunction("getBattery") {
+      val battery = appContext.reactContext?.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+      val percent = battery?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
+      mapOf("level" to percent / 100.0, "charging" to (battery?.isCharging == true))
+    }
     // React Native stops JavaScript timers while the activity is paused, so work that must end
     // in the background needs a native deadline.
     AsyncFunction("waitInBackground") { milliseconds: Double, promise: Promise ->

@@ -13,6 +13,7 @@ import {
 import { useStudioHost, type WorkspaceContextValue } from '@dovo/studio-core'
 import { useSelectedWorkspace } from '../workspace-selector'
 import { Button } from '@dovo/studio-ui'
+import { MovedWatchResults } from './thread-move-notices'
 
 /**
  * Replaces the composer while a thread moves, or after it moved, to another computer.
@@ -31,6 +32,7 @@ export function MachineHandoffNotice({
     switchRuntime,
     job,
     draftSummary,
+    sourceTask,
     targetProfileId,
     targetProfileName,
   } = useSelectedWorkspace((store: WorkspaceContextValue) => {
@@ -49,6 +51,7 @@ export function MachineHandoffNotice({
       request: store.request,
       switchRuntime: store.switchRuntime,
       job: foundJob,
+      sourceTask: task,
       draftSummary: handoff.state === 'staged' ? undefined : preservedDraftSummary(task),
       targetProfileId: foundTarget?.profile.id,
       targetProfileName: foundTarget?.profile.name,
@@ -86,6 +89,7 @@ export function MachineHandoffNotice({
           <p className="text-sm font-medium">{status.title}</p>
           <p className="text-muted-foreground">{status.detail}</p>
           {draftSummary && <p className="text-muted-foreground">{draftSummary}</p>}
+          <MovedWatchResults task={sourceTask} />
           {job && handoff.state !== 'staged' && job.state !== 'completed' && (
             <p className={job.state === 'failed' ? 'text-destructive' : 'text-muted-foreground'}>
               {projectTransferLabel(job)}

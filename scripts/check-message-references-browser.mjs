@@ -47,7 +47,7 @@ createRoot(document.getElementById('app')).render(<App/>);`,
     },
     {
       path: '@dovo/studio-core',
-      contents: `export {studioSyntaxTheme} from '${root}packages/studio-core/src/themes';export const useAppPreferences=()=>({themePalette:'dovo',codeTheme:'app',importedCodeThemes:[]});export const useResolvedTheme=()=> 'dark';export const useWorkspace=()=>window.runtime;export const useWorkspaceSelector=select=>select(window.runtime);export const sameWorkspaceFields=(a,b)=>Object.keys(b).every(key=>Object.is(a[key],b[key]));export const useStudioHost=()=>({});`,
+      contents: `const quietToast={notify:()=>'',dismiss:()=>{}};export const useToast=()=>quietToast;export {studioSyntaxTheme} from '${root}packages/studio-core/src/themes';export const useAppPreferences=()=>({themePalette:'dovo',codeTheme:'app',importedCodeThemes:[]});export const useResolvedTheme=()=> 'dark';export const useWorkspace=()=>window.runtime;export const useWorkspaceSelector=select=>select(window.runtime);export const sameWorkspaceFields=(a,b)=>Object.keys(b).every(key=>Object.is(a[key],b[key]));export const useStudioHost=()=>({});`,
     },
     {
       path: '../../../runtime/connection/provider',

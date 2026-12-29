@@ -1,4 +1,5 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
+import { runtimeIconName } from '../runtime/connection/runtime-icon-name'
 import { runtimeComputerName } from '@dovo/protocol'
 import { SettingsChoice as Choice } from './settings-controls'
 import { useRef, useState } from 'react'
@@ -22,12 +23,16 @@ export function ResetCredits({ window }: { window: PlanLimit & { sourceId?: stri
       sources: runtime.overviews.flatMap((entry) => {
         const limit = entry.snapshot?.workspace.planLimits?.find(
           (limit) =>
-            limit.account?.id === window.account?.id && (!!limit.sourceTaskId || !!limit.agentId),
+            limit.provider === window.provider &&
+            limit.account?.id === window.account?.id &&
+            (!!limit.sourceTaskId || !!limit.agentId),
         )
         return limit && entry.connected
           ? [
               {
                 profile: entry.profile,
+                icon: runtimeIconName(entry.snapshot?.runtimeIcon),
+                previewSupported: entry.snapshot?.resetCreditPreviewSupported === true,
                 taskId:
                   limit.sourceTaskId &&
                   entry.snapshot?.workspace.tasks.some((task) => task.id === limit.sourceTaskId)
@@ -49,6 +54,8 @@ export function ResetCredits({ window }: { window: PlanLimit & { sourceId?: stri
         b.sources,
         (left, right) =>
           left.profile === right.profile &&
+          left.icon === right.icon &&
+          left.previewSupported === right.previewSupported &&
           left.taskId === right.taskId &&
           left.agentId === right.agentId,
       ),
@@ -61,6 +68,18 @@ export function ResetCredits({ window }: { window: PlanLimit & { sourceId?: stri
   const [error, setError] = useState('')
   const [outcome, setOutcome] = useState('')
   const attempt = useRef<string | undefined>(undefined)
+  const spending = useRef(false)
+  const selection = JSON.stringify([
+    profile?.id,
+    window.provider,
+    window.account?.id,
+    source?.agentId,
+    source?.taskId,
+  ])
+  const latest = useRef(selection)
+  latest.current = selection
+  const [checked, setChecked] = useState('')
+  const preview = source?.previewSupported && checked === selection ? credits?.preview : undefined
   const input = { taskId: source?.taskId, agentId: source?.agentId, accountId: window.account?.id }
   const load = async () => {
     if (!profile) return
@@ -71,7 +90,9 @@ export function ResetCredits({ window }: { window: PlanLimit & { sourceId?: stri
       resetCreditsSchema,
       'POST',
     )
-    if (data.pendingAttemptId) attempt.current = data.pendingAttemptId
+    if (latest.current !== selection) return
+    attempt.current = data.pendingAttemptId
+    setChecked(selection)
     setCredits(data)
     await refreshRuntime(profile)
   }
@@ -87,7 +108,8 @@ export function ResetCredits({ window }: { window: PlanLimit & { sourceId?: stri
     }
   }
   const consume = async () => {
-    if (!profile || busy) return
+    if (!profile || busy || spending.current || !preview || latest.current !== selection) return
+    spending.current = true
     setBusy(true)
     setError('')
     attempt.current ??= randomUUID()
@@ -95,16 +117,23 @@ export function ResetCredits({ window }: { window: PlanLimit & { sourceId?: stri
       const result = await readRuntime(
         profile,
         '/api/usage/resets/consume',
-        { ...input, creditId: credits?.credits[0]?.id, idempotencyKey: attempt.current },
+        {
+          ...input,
+          creditId: credits?.credits[0]?.id,
+          confirmation: preview.confirmation,
+          idempotencyKey: attempt.current,
+        },
         resetCreditResultSchema,
         'POST',
       )
       setOutcome(`Provider result: ${result.outcome}`)
       attempt.current = undefined
+      setCredits(null)
       await load()
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
     } finally {
+      spending.current = false
       setBusy(false)
     }
   }
@@ -118,6 +147,7 @@ export function ResetCredits({ window }: { window: PlanLimit & { sourceId?: stri
           items={sources.map((source) => ({
             id: source.profile.id,
             name: runtimeComputerName(source),
+            icon: source.icon,
           }))}
           onChange={(id) => {
             setRuntimeId(id)
@@ -132,7 +162,7 @@ export function ResetCredits({ window }: { window: PlanLimit & { sourceId?: stri
         disabled={busy || !profile || !window.account || (!source?.taskId && !source?.agentId)}
         onPress={() => void check()}
       />
-      {credits && (
+      {credits && checked === selection && (
         <>
           <Text style={styles.muted}>
             {credits.supported
@@ -154,7 +184,18 @@ export function ResetCredits({ window }: { window: PlanLimit & { sourceId?: stri
                 : uiText('Expiry not reported')}
             </Text>
           ))}
-          {credits.supported && credits.availableCount > 0 && (
+          {credits.availableCount > 0 && (
+            <Text style={styles.muted}>
+              {preview
+                ? uiText('{value0} · Reset {value1} · Unaffected {value2}', {
+                    value0: window.account?.label,
+                    value1: preview.eligible.join(', '),
+                    value2: preview.unaffected.join(', ') || uiText('None'),
+                  })
+                : uiText('The affected limits could not be verified. Reset is unavailable.')}
+            </Text>
+          )}
+          {preview && (
             <Action
               label={uiText('Use reset')}
               disabled={busy}
@@ -162,8 +203,13 @@ export function ResetCredits({ window }: { window: PlanLimit & { sourceId?: stri
                 Alert.alert(
                   uiText('Use one reset credit?'),
                   uiText(
-                    'Redeem a provider reset for {value0}. This spends one credit; local usage history stays intact.',
-                    { value0: window.account?.label },
+                    'Spend one of {value0} credits for {value1} to reset {value2}? Unaffected limits include {value3}.',
+                    {
+                      value0: credits.availableCount,
+                      value1: window.account?.label,
+                      value2: preview.eligible.join(', '),
+                      value3: preview.unaffected.join(', ') || uiText('None'),
+                    },
                   ),
                   [
                     { text: uiText('Cancel'), style: 'cancel' },

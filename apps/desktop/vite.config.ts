@@ -1,3 +1,4 @@
+import { desktopBindings } from './src/renderer-bindings'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import electron from 'vite-plugin-electron/simple'
@@ -23,6 +24,7 @@ export default defineConfig({
   },
   base: './',
   plugins: [
+    { name: 'dovo-desktop-bindings', enforce: 'pre', transform: desktopBindings },
     tailwindcss(),
     react(),
     electron({

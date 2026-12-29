@@ -203,6 +203,23 @@
     border-radius: 9999px;
     object-fit: cover;
   }
+  .dovo-rich-composer .dovo-composer-reference[data-reference-kind='model'] {
+    cursor: pointer;
+  }
+  .dovo-rich-composer .dovo-composer-reference[data-reference-kind='model']:hover {
+    border-color: var(--border-strong);
+    background: var(--control-bg-hover);
+  }
+  .dovo-composer-reference-effort {
+    color: var(--ink-accent);
+  }
+  .dovo-math-source {
+    display: none;
+  }
+  .dovo-math-preview {
+    padding: 0 0.15em;
+    cursor: text;
+  }
   .dovo-composer-reference.ProseMirror-selectednode {
     outline: var(--focus-ring-width) solid var(--border-focus);
   }
@@ -213,5 +230,28 @@
   .dovo-rich-composer hr {
     border: 0;
     border-top: 1px solid var(--border-hairline);
+  }
+  /* Over the row, so showing a number never moves its content. */
+  [data-task-row-key][data-jump-number] {
+    position: relative;
+  }
+  [data-task-row-key][data-jump-number]::after {
+    content: attr(data-jump-number);
+    position: absolute;
+    left: 12px;
+    top: 50%;
+    min-width: 24px;
+    padding: 4px;
+    transform: translateY(-50%);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-control);
+    background: var(--studio-floating-fill);
+    color: var(--ink-primary);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 14px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
   }
 }

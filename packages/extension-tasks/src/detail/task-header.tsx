@@ -1,5 +1,6 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { BotCall } from '../bots/bot-call'
+import { OrchestratorBadges } from '../bots/orchestrator/attach-menu'
 import { useThreadChildren } from './use-thread-children'
 import * as sideThreadsPanel from '../chat/thread/side-threads-panel'
 import { SideThreadAttentionBadge } from '../chat/thread/side-threads-panel'
@@ -365,6 +366,7 @@ export function TaskHeader({
       {failedChecks && <span>{uiText('Checks failed')}</span>}
     </Button>
   )
+  const orchestratorBadges = <OrchestratorBadges task={task} runtimeId={activeRuntimeId} />
   const sideAttention = useSideThreadAttentionKind(task.id)
   const surfaces = [
     ['chat', 'Chat', MessageSquare, 0],
@@ -561,6 +563,7 @@ export function TaskHeader({
             {botWorkControl}
             {!task.bot && (
               <div className="studio-thread-header-context items-center gap-2 text-micro text-muted-foreground">
+                {orchestratorBadges}
                 {pullContext}
                 {harnessContext}
                 {machineContext}
@@ -626,6 +629,7 @@ export function TaskHeader({
             {!task.bot && !projectPanelOpen && (
               <>
                 {forkSourceButton}
+                {orchestratorBadges}
                 <TaskPullStatus task={task} onPullLink={onPullLink} />
                 {harnessContext}
                 {!repo?.kind && (

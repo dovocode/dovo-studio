@@ -1,3 +1,4 @@
+import { studioTray } from './tray.js'
 import { registerFileDrag } from './file-drag.js'
 import {
   createBrowserAuthCoordinator,
@@ -6,7 +7,7 @@ import {
 } from './browser-auth-prompt.js'
 import { nativeTooltipWindow, setNativeTooltipVisible } from './native-tooltip.js'
 import { studioContents, createStudioWindow } from './studio-window.js'
-import { useLinuxXWayland } from './linux-window-backend.js'
+import { forwardWindowActivation, useLinuxXWayland } from './linux-window-backend.js'
 import { registerTerminalPorts } from './terminal-ports.js'
 import { registerPortForwards } from './port-forwards.js'
 import { registerRepositoryOpeners } from './repository-openers.js'
@@ -33,6 +34,7 @@ import { registerThreadWindows } from './thread-window.js'
 import { registerSettingsWindow } from './settings-window.js'
 import { registerTaskLauncher } from './task-launcher.js'
 import { requireTrustedRenderer, trustedRendererUrl } from './renderer-trust.js'
+import { quitGuard } from './active-work.js'
 import { registerUpdates } from './updates.js'
 import { registerRemoteUpdates } from './remote-updates.js'
 import { configureMacPasskeys } from './browser-passkeys.js'
@@ -52,6 +54,7 @@ import {
   configureCuaHostEnvironment,
   startLocalRuntime,
   stopLocalRuntime,
+  ownedRuntimeWork,
   restartLocalRuntime,
   readLocalRuntimeLogTail,
   prepareLocalRuntimeUpdate,
@@ -88,6 +91,7 @@ import {
   clipboard,
   dialog,
   ipcMain,
+  Menu,
   nativeImage,
   nativeTheme,
   Notification as ElectronNotification,
@@ -154,6 +158,7 @@ const selectedDirectory = selectDesktopDataDirectory({
 app.setName('dovo-studio')
 app.setPath('userData', currentDirectory)
 app.setPath('sessionData', currentDirectory)
+forwardWindowActivation(process.platform, process.env, app.commandLine)
 const ownsInstance = app.requestSingleInstanceLock()
 const stopRuntimeForMigration = (directory: string) => {
   const discovery = join(directory, 'runtime-connection.json')
@@ -336,6 +341,34 @@ const reuseOrCreateMainWindowForDeepLink = () => {
   if (!mainWindow.isVisible()) mainWindow.show()
   mainWindow.focus()
 }
+const syncPause = (paused: boolean) => {
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  const contents = studioContents(mainWindow)
+  if (!contents.isDestroyed()) contents.send('os:notifications-paused', paused)
+}
+const tray = studioTray(
+  app.isPackaged ? join(process.resourcesPath, 'icon.png') : join(__dirname, '../build/icon.png'),
+  reuseOrCreateMainWindowForDeepLink,
+  () => app.quit(),
+  syncPause,
+)
+app.once('will-quit', tray.dispose)
+ipcMain.handle('os:update-tray', (event, enabled: unknown, running: unknown, waiting: unknown) => {
+  requireTrustedRenderer(event, rendererPath)
+  if (!mainWindow || mainWindow.isDestroyed() || event.sender !== studioContents(mainWindow)) return
+  if (
+    typeof enabled !== 'boolean' ||
+    typeof running !== 'number' ||
+    !Number.isSafeInteger(running) ||
+    running < 0 ||
+    typeof waiting !== 'number' ||
+    !Number.isSafeInteger(waiting) ||
+    waiting < 0
+  )
+    throw new Error('Invalid tray status')
+  tray.update(enabled, running, waiting)
+  syncPause(tray.paused)
+})
 const deliverExternalLinks = () => {
   if (!hasExternalLinks() || !mainWindow || mainWindow.isDestroyed()) return
   if (mainWindow.isMinimized()) mainWindow.restore()
@@ -351,6 +384,31 @@ app.on('open-url', (event, url) => {
   reuseOrCreateMainWindowForDeepLink()
   deliverExternalLinks()
 })
+ipcMain.handle('files:menu', async (event, address: unknown, path: unknown) => {
+  requireTrustedRenderer(event, rendererPath)
+  if (
+    typeof path !== 'string' ||
+    typeof address !== 'string' ||
+    (process.platform === 'win32' && readWindowsRuntimeChoice()?.mode === 'wsl') ||
+    address !== (await startLocalRuntime(__dirname)).address
+  )
+    throw new Error('Copy file requires a file on this computer.')
+  const { copyLocalFile } = await import('./launcher-files.js')
+  Menu.buildFromTemplate([
+    {
+      label: 'Copy file',
+      click: () => {
+        void copyLocalFile(path).catch((error: unknown) =>
+          dialog.showErrorBox(
+            'Could not copy file',
+            error instanceof Error ? error.message : 'Check file access.',
+          ),
+        )
+      },
+    },
+  ]).popup({ window: BrowserWindow.fromWebContents(event.sender) ?? undefined })
+})
+
 ipcMain.handle('clipboard:write-text', async (event, text: unknown) => {
   requireTrustedRenderer(event, rendererPath)
   if (typeof text !== 'string') throw new Error('Expected clipboard text')
@@ -451,7 +509,8 @@ ipcMain.handle('os:set-attention-badge', (event, rawCount: unknown) => {
 
 ipcMain.handle('os:notify-approval', (event, raw: unknown) => {
   requireTrustedRenderer(event, rendererPath)
-  if (!ElectronNotification.isSupported() || !raw || typeof raw !== 'object') return false
+  if (tray.paused || !ElectronNotification.isSupported() || !raw || typeof raw !== 'object')
+    return false
   const payload = raw as {
     title?: unknown
     body?: unknown
@@ -508,10 +567,7 @@ ipcMain.handle('os:notify-approval', (event, raw: unknown) => {
   })
   notification.on('click', () => {
     release()
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      if (mainWindow.isMinimized()) mainWindow.restore()
-      mainWindow.focus()
-    }
+    reuseOrCreateMainWindowForDeepLink()
     const target = resolveNotificationTarget()
     if (target) {
       target.send('os:notification-open', { runtimeId, taskId, approvalId })
@@ -594,6 +650,13 @@ function createWindow(): void {
     }
   }
   mainWindow = window
+  window.on('close', (event) => {
+    tray.close(
+      event,
+      window,
+      shuttingDown || quitting || preparingUpdate || studioContents(window).isDestroyed(),
+    )
+  })
   window.once('closed', () => {
     if (mainWindow === window) mainWindow = undefined
   })
@@ -941,6 +1004,14 @@ const startup = Effect.gen(function* () {
       requireTrustedRenderer(event, rendererPath)
       await updates.setChannel(channel)
     })
+    ipcMain.handle('updates:cancelIdle', (event) => {
+      requireTrustedRenderer(event, rendererPath)
+      updates.cancelIdle()
+    })
+    ipcMain.handle('updates:dismissNotes', (event) => {
+      requireTrustedRenderer(event, rendererPath)
+      updates.dismissNotes()
+    })
     ipcMain.handle('updates:install', async (event) => {
       requireTrustedRenderer(event, rendererPath)
       await updates.install()
@@ -972,7 +1043,8 @@ const startup = Effect.gen(function* () {
   })
 
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+    if (mainWindow && !mainWindow.isDestroyed()) reuseOrCreateMainWindowForDeepLink()
+    else if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
 })
 
@@ -989,6 +1061,22 @@ app.on('window-all-closed', () => {
 
 let browserAuthRef: ReturnType<typeof createBrowserAuthCoordinator> | undefined
 let quitting = false
+const confirmQuit = quitGuard(
+  ownedRuntimeWork,
+  async (work) =>
+    (
+      await dialog.showMessageBox({
+        type: 'question',
+        message: 'Quitting may interrupt work on this computer.',
+        detail:
+          work.join('\n') + '\n\nChoose Quit after work to wait. Quit again to change this choice.',
+        buttons: ['Keep open', 'Quit after work', 'Stop and quit'],
+        defaultId: 0,
+        cancelId: 0,
+      })
+    ).response,
+  () => app.quit(),
+)
 let shuttingDown = false
 let preparingUpdate = false
 app.on('before-quit', (event) => {
@@ -998,6 +1086,11 @@ app.on('before-quit', (event) => {
   shuttingDown = true
   void (async () => {
     try {
+      if (!(await confirmQuit())) {
+        shuttingDown = false
+        if (!mainWindow || mainWindow.isDestroyed()) createWindow()
+        return
+      }
       // Return and persist detached workspaces before any window/runtime is torn down.
       await browserWindows.returnAll()
       browserWindows.setQuitting(true)

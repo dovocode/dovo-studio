@@ -64,6 +64,12 @@ await test('desktop electron-builder config matches the installed schema across 
       })
 
       await validateConfiguration(config, noopLogger)
+      assert.equal(config.linux.desktop.entry.StartupNotify, 'true')
+      assert.ok(config.extraResources.some((item) => item.to === 'icon.png'))
+      assert.deepEqual(
+        config.protocols[0].schemes,
+        target.platform === 'linux' ? ['dovo-studio', 'dovo'] : ['dovo-studio'],
+      )
       assert.equal(config.deb.compression, 'gz')
       assert.equal(config.rpm.compression, 'gzip')
       if (target.platform === 'darwin') {

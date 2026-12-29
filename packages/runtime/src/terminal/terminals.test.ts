@@ -497,3 +497,38 @@ it('retains pinned exited sessions at capacity until unpinned or explicitly clos
     await f.cleanup()
   }
 })
+
+it.runIf(process.platform === 'linux')(
+  'defaults minimal Linux PTY locales to UTF-8 and preserves an explicit locale',
+  async () => {
+    const f = await fixture()
+    const terminals = new Terminals()
+    try {
+      vi.stubEnv('LANG', undefined)
+      vi.stubEnv('LC_ALL', undefined)
+      for (const [env, expected] of [
+        [{}, 'C.UTF-8'],
+        [{ LANG: 'POSIX', LC_ALL: 'C' }, 'C.UTF-8'],
+        [{ LANG: 'de_DE.UTF-8' }, 'de_DE.UTF-8'],
+      ] as const) {
+        const session = terminals.createCommand(
+          'task',
+          f.directory,
+          {
+            command: process.execPath,
+            args: ['-e', "console.log(process.env.LANG + ' ┌── café')"],
+            env,
+          },
+          'UTF-8',
+        )
+        await waitForRuntime(() =>
+          expect(terminals.get(session.id).buffer).toContain(expected + ' ┌── café'),
+        )
+      }
+    } finally {
+      vi.unstubAllEnvs()
+      await terminals.dispose()
+      await f.cleanup()
+    }
+  },
+)

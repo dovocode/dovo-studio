@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises'
 import { Agent, JsonlLocalAgentStore } from '@cursor/sdk'
 import type {
   AgentOptions,
@@ -156,6 +157,24 @@ export type CursorToolApprovalRequest = ToolApprovalRequest
 export type CursorToolApprovalDecision = ToolApprovalDecision
 
 type CursorAgent = Pick<SDKAgent, 'agentId' | 'send' | 'summarize' | typeof Symbol.asyncDispose>
+export function cursorFailure(error: unknown) {
+  const record = error && typeof error === 'object' ? (error as Record<string, unknown>) : {}
+  const text = error instanceof Error ? error.message : String(record.message ?? error)
+  const nested =
+    typeof record.error === 'object' && record.error !== null
+      ? (record.error as Record<string, unknown>)
+      : {}
+  const code = String(nested.code ?? nested.type ?? record.code ?? record.type ?? '')
+  if (
+    /(?:insufficient_quota|quota_exceeded|usage_limit|plan_limit|quota exhausted|usage limit|plan limit)/i.test(
+      code + ' ' + text,
+    )
+  )
+    return new Error('Cursor usage limit reached. ' + text)
+  if (record.status === 429 || record.statusCode === 429 || /\b429\b|too many requests/i.test(text))
+    return new Error('Cursor is temporarily busy. Retry shortly.')
+  return error
+}
 type CursorFactory = {
   create(options: AgentOptions): Promise<CursorAgent>
   resume(id: string, options: AgentOptions): Promise<CursorAgent>
@@ -167,12 +186,14 @@ export function cursorSession(
   factory: CursorFactory = Agent,
   approve?: ToolApprovalHandler,
 ) {
+  const controller = new AbortController()
   let active: Run | undefined,
     cancelled = false,
     steering = false
   return {
     async cancel() {
       cancelled = true
+      controller.abort(new Error('Cursor run cancelled'))
       await active?.cancel()
     },
     async steer(text: string) {
@@ -188,10 +209,39 @@ export function cursorSession(
         throw new Error('Cursor cloud sessions cannot run on a local Dovo runtime')
       if (input.compact && !input.sessionId)
         throw new Error('Cursor compaction requires an existing local session')
-      const options = cursorOptions(input, approve)
-      const agent = input.sessionId
-        ? await factory.resume(input.sessionId, options)
-        : await factory.create(options)
+      const { signal } = controller
+      const options = { ...cursorOptions(input, approve), signal }
+      const start = async () => {
+        for (let attempt = 0; ; attempt++) {
+          signal.throwIfAborted()
+          try {
+            const agent = await (input.sessionId
+              ? factory.resume(input.sessionId, options)
+              : factory.create(options))
+            if (signal.aborted) {
+              await agent[Symbol.asyncDispose]()
+              signal.throwIfAborted()
+            }
+            return agent
+          } catch (error) {
+            const failure = cursorFailure(error)
+            if (
+              attempt >= 2 ||
+              !(failure instanceof Error) ||
+              !failure.message.startsWith('Cursor is temporarily busy')
+            )
+              throw failure
+            await delay(250 * 2 ** attempt, undefined, { signal })
+          }
+        }
+      }
+      const agent = await Promise.race([
+        start(),
+        new Promise<never>((_, reject) => {
+          signal.throwIfAborted()
+          signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+        }),
+      ])
       let succeeded = false
       let boundary = false,
         emitted = false,
@@ -206,6 +256,7 @@ export function cursorSession(
           : await agent.send(
               { text: input.prompt, images: input.images },
               {
+                signal,
                 model: options.model,
                 mcpServers: options.mcpServers,
                 onStep: ({ step }) => {
@@ -262,7 +313,7 @@ export function cursorSession(
         }
         const [result] = await Promise.all([active.wait(), stream()])
         if (result.status !== 'finished')
-          throw new Error(result.error?.message || `Cursor run ${result.status}`)
+          throw cursorFailure(result.error ?? new Error('Cursor run ' + result.status))
         if (input.compact) {
           if (!summary) throw new Error('Cursor did not report a completed compaction')
           emit({ type: 'event', name: 'dovo/compaction/completed', payload: summary })
@@ -274,6 +325,8 @@ export function cursorSession(
           })
         } else if (!emitted && result.result) emit({ type: 'text', text: result.result })
         succeeded = true
+      } catch (error) {
+        throw cursorFailure(error)
       } finally {
         try {
           if (!succeeded) await active?.cancel()

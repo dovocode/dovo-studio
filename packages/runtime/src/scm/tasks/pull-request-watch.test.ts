@@ -494,8 +494,8 @@ it('revives Waiting for PR feedback and returns to Waiting after the agent handl
   expect(child).toBeDefined()
   await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(2))
   await vi.waitFor(() => expect(f.s.store.task(child!.id).status).toBe('review'))
-  await vi.waitFor(() => expect(f.s.store.task(f.taskId).status).toBe('review'))
-  expect(f.s.store.task(f.taskId).waitingForFeedback).toBe(true)
+  // The turn saves its result before it releases the run. Waiting returns only after the release.
+  await vi.waitFor(() => expect(f.s.store.task(f.taskId).waitingForFeedback).toBe(true))
   expect(f.s.store.task(f.taskId).status).toBe('review')
   expect(f.s.store.task(f.taskId).queue).toHaveLength(0)
   expect(f.s.store.task(child!.id).queue).toHaveLength(0)
@@ -1033,7 +1033,13 @@ async function careFixture() {
   const base = detail()
   // GitHub reports a null review decision when the target branch requires no review.
   let current = detail({
-    pull: { ...base.pull, behindBy: 2, reviewDecision: null },
+    pull: {
+      ...base.pull,
+      behindBy: 2,
+      reviewDecision: null,
+      requiredChecks: ['test'],
+      mergeStateStatus: 'CLEAN',
+    },
     capabilities: { actions: ['update-branch'], mergeMethods: [], reviewDecisions: [] },
   })
   f.read.mockImplementation(async () => current)
@@ -1477,7 +1483,7 @@ it('reports readiness once, reports target changes, and stops feedback-only loop
   })
   await f.watch()
   await f.watcher.tick()
-  expect(f.queued()[0]?.text).toContain('Reported checks passed')
+  expect(f.queued()[0]?.text).toContain('Required checks passed')
   await f.watcher.tick()
   expect(f.queued()).toHaveLength(1)
   for (let index = 0; index < 12; index++) {
@@ -1545,14 +1551,14 @@ it('does not report readiness for unknown checks or unknown branch freshness', a
     checks: [{ name: 'test', status: 'unknown' }],
   })
   await f.watcher.tick()
-  expect(f.queued()[0]?.text).not.toContain('Reported checks passed')
+  expect(f.queued()[0]?.text).not.toContain('Required checks passed')
   f.setDetail({
     ...f.current,
     pull: { ...f.current.pull, behindBy: undefined },
     checks: [{ name: 'test', status: 'success' }],
   })
   await f.watcher.tick()
-  expect(f.queued().some((item) => item.text.includes('Reported checks passed'))).toBe(false)
+  expect(f.queued().some((item) => item.text.includes('Required checks passed'))).toBe(false)
   expect(f.act).not.toHaveBeenCalled()
 })
 
@@ -1575,11 +1581,21 @@ it('reports readiness only with known review state, no requested changes and res
     })
   const status = async () =>
     (await f.watcher.command({ taskId: f.taskId, action: 'status' })).watches[0]?.careStatus
-  const readiness = () => f.queued().filter((item) => item.text.includes('Reported checks passed'))
-  passing({ reviewDecision: 'CHANGES_REQUESTED' })
+  const readiness = () => f.queued().filter((item) => item.text.includes('Required checks passed'))
+  passing({ reviewDecision: 'REVIEW_REQUIRED' })
   await f.watch()
   await f.watcher.tick()
   expect(readiness()).toHaveLength(0)
+  for (const pull of [
+    { reviewDecision: 'CHANGES_REQUESTED' },
+    { reviewDecision: 'APPROVED', requiredChecks: undefined },
+    { reviewDecision: 'APPROVED', requiredChecks: ['missing'] },
+    { reviewDecision: 'APPROVED', mergeStateStatus: 'BLOCKED' },
+  ]) {
+    passing(pull)
+    await f.watcher.tick()
+    expect(readiness()).toHaveLength(0)
+  }
   passing({ reviewDecision: 'APPROVED' }, [thread(false)])
   await f.watcher.tick()
   expect(readiness()).toHaveLength(0)
@@ -2124,4 +2140,166 @@ it('backs off failed babysitting starts and logs an error once until it changes'
   time += 30 * 60_000
   await f.watcher.tick()
   expect(f.watcher.hasActiveWatches()).toBe(true)
+})
+
+it('keeps waiting optional apps separate from a complete required set', async () => {
+  const f = await careFixture()
+  f.setDetail({
+    ...f.current,
+    pull: {
+      ...f.current.pull,
+      behindBy: 0,
+      reviewDecision: 'APPROVED',
+      mergeStateStatus: 'UNSTABLE',
+    },
+    checks: [
+      { name: 'test', status: 'success' },
+      { name: 'Optional app', status: 'pending' },
+    ],
+  })
+  await f.watch()
+  await f.watcher.tick()
+  expect(f.queued()[0]?.text).toContain('Optional checks on hold: Optional app')
+  expect(f.act).not.toHaveBeenCalled()
+})
+
+it('wakes once when the pending workflow disappears', async () => {
+  const f = await setup()
+  await f.watch()
+  f.read.mockResolvedValue(detail({ checks: [{ id: '1', name: 'required', status: 'pending' }] }))
+  await f.s.pullRequestWatch.tick()
+  f.read.mockResolvedValue(detail())
+  await f.s.pullRequestWatch.tick()
+  await f.s.pullRequestWatch.tick()
+  expect(watchQueue(f.s.store, f.taskId)).toHaveLength(1)
+})
+it('delivers an existing conflict once and ignores timestamp-only bot edits', async () => {
+  const f = await setup()
+  const initial = detail()
+  const bot = comment('bot', { author: 'summary[bot]', body: 'Build ready' })
+  f.read.mockResolvedValue({
+    ...initial,
+    pull: { ...initial.pull, mergeable: false },
+    comments: [bot],
+  })
+  await f.watch()
+  await f.s.pullRequestWatch.tick()
+  expect(watchQueue(f.s.store, f.taskId)).toHaveLength(1)
+  f.read.mockResolvedValue({
+    ...initial,
+    pull: { ...initial.pull, mergeable: false },
+    comments: [{ ...bot, body: 'Build ready  \n', date: '2026-10-08T12:00:00Z' }],
+  })
+  await f.s.pullRequestWatch.tick()
+  expect(watchQueue(f.s.store, f.taskId)).toHaveLength(1)
+})
+
+it('dispatches feedback for another thread while an unrelated read is suspended', async () => {
+  const f = await setup()
+  await f.watch()
+  const other = f.s.tasks.create({
+    title: 'Second',
+    agentId: 'agent',
+    repositoryId: 'repo',
+    objective: '',
+  })
+  f.s.store.updateTask(other.id, (t) => ({ ...t, queuePaused: true, queue: [] }))
+  const second = detail()
+  second.pull = { ...second.pull, number: 8, url: url.slice(0, -1) + '8' }
+  f.read.mockResolvedValue(second)
+  await f.s.pullRequestWatch.command({ taskId: other.id, action: 'watch', url: second.pull.url })
+  let release!: (result: PullDetail) => void
+  const held = new Promise<PullDetail>((resolve) => {
+    release = resolve
+  })
+  f.read.mockImplementation(async (_, number) =>
+    number === 7 ? held : { ...second, comments: [comment('new')] },
+  )
+  const tick = f.s.pullRequestWatch.tick()
+  try {
+    await vi.waitFor(() => expect(watchQueue(f.s.store, other.id)).toHaveLength(1))
+  } finally {
+    release(detail())
+    await tick
+  }
+})
+
+it('wakes once when a reviewer comments on a Bitbucket Data Center PR', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  cleanups.push(async () => {
+    vi.useRealTimers()
+  })
+  const f = await setup()
+  vi.mocked(f.s.pulls.watchSource).mockRestore()
+  f.read.mockRestore()
+  const baseUrl = 'https://git.example/bitbucket'
+  const connection = f.s.forges.save({
+    name: 'Test',
+    provider: 'bitbucket',
+    deployment: 'datacenter',
+    baseUrl,
+    credential: 'token',
+    token: 'test-fixture',
+  })
+  f.s.store.update((s) => ({
+    ...s,
+    repositories: s.repositories.map((repo) =>
+      repo.id === 'repo'
+        ? {
+            ...repo,
+            forge: {
+              connectionId: connection.id,
+              revision: connection.revision,
+              repository: 'ABC/repo',
+            },
+          }
+        : repo,
+    ),
+  }))
+  const repository = { id: 1, slug: 'repo', name: 'repo', project: { key: 'ABC' } }
+  const ref = { repository, latestCommit: 'a'.repeat(40), displayId: 'main', id: 'refs/heads/main' }
+  const pr = {
+    id: 4,
+    title: 'Review',
+    author: { user: { name: 'author' } },
+    state: 'OPEN',
+    updatedDate: 1,
+    fromRef: ref,
+    toRef: ref,
+  }
+  const path = '/projects/ABC/repos/repo/pull-requests/4'
+  const activity = {
+    comment: { id: 42, author: { name: 'reviewer' }, text: 'Can we test this?', createdDate: 2 },
+  }
+  let values: (typeof activity)[] = []
+  vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
+    const href = input instanceof Request ? input.url : input.toString()
+    expect(new Headers(init?.headers).get('authorization')).toBe('Bearer test-fixture')
+    const api = baseUrl + '/rest/api/1.0'
+    if (href.startsWith(api + '/repos?')) return Response.json({ values: [repository] })
+    if (href.startsWith(api + path + '/activities?')) return Response.json({ values })
+    if (href === api + path) return Response.json(pr)
+    throw new Error('Unexpected request ' + href)
+  })
+  try {
+    expect(await f.watch(baseUrl + path + '/overview')).toMatchObject({
+      watches: [{ status: 'watching' }],
+    })
+    expect(watchQueue(f.s.store, f.taskId)).toHaveLength(0)
+    values = [activity]
+    vi.setSystemTime(Date.now() + 30000)
+    await f.s.pullRequestWatch.tick()
+    await f.s.pullRequestWatch.tick()
+    const queue = watchQueue(f.s.store, f.taskId)
+    expect(queue).toHaveLength(1)
+    expect(queue[0]?.text).toContain('Can we test this?')
+    const stopped = await f.s.pullRequestWatch.command({
+      taskId: f.taskId,
+      action: 'stop',
+      url: baseUrl + path + '/overview',
+    })
+    expect(stopped.watches).toMatchObject([{ status: 'stopped' }])
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })

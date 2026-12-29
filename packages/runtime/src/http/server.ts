@@ -17,11 +17,12 @@ import { handleMcpGatewayUpstream } from './endpoints/mcp-gateway-routes.js'
 import { browserDownloadPath, serveBrowserDownload } from './endpoints/browser-downloads.js'
 import { assertForeignDeviceScope } from '../previews/device-hosts.js'
 import { attachRuntimeSync } from './support/runtime-sync.js'
-import { pairingAddresses } from './support/pairing-addresses.js'
+import { pairingAddresses, discoverMagicDns } from './support/pairing-addresses.js'
 import { ValidationError, safeValidationIssues, safeValidationMessage } from '@dovo/protocol'
 import { decode } from '@dovo/protocol'
 import { completeRequest } from './support/request-activity.js'
-import { createServer, type IncomingMessage } from 'node:http'
+import { randomUUID } from 'node:crypto'
+import { createServer, get as httpGet, type IncomingMessage } from 'node:http'
 import { isIP } from 'node:net'
 import type { Socket } from 'node:net'
 import { WebSocketServer, WebSocket } from 'ws'
@@ -80,6 +81,12 @@ export function createRuntimeServer(
   let stopping = false
   let closing: Promise<void> | undefined
   const configuredHosts = [osHostname(), 'host.docker.internal']
+  let dns: Awaited<ReturnType<typeof discoverMagicDns>>
+  if (!internal && advertise)
+    void discoverMagicDns().then((found) => {
+      dns = found
+      if (found) configuredHosts.push(found.name)
+    })
   const connections = new Set<Socket>()
   const requests = new Map<IncomingMessage, Promise<void>>()
   const closeIncompleteConnections = () => {
@@ -91,7 +98,52 @@ export function createRuntimeServer(
         socket.destroy()
     }
   }
+  let claim: { path: string; nonce: string } | undefined
+  const verifyOwnership = async () => {
+    const bound = server.address()
+    if (!bound || typeof bound === 'string') throw new Error('Runtime listener unavailable.')
+    const hosts =
+      bound.address === '::'
+        ? ['[::1]', '127.0.0.1']
+        : bound.address === '0.0.0.0'
+          ? ['127.0.0.1']
+          : bound.family === 'IPv6'
+            ? ['[' + bound.address + ']']
+            : [bound.address]
+    const check = { path: '/api/listener/' + randomUUID(), nonce: randomUUID() }
+    claim = check
+    try {
+      for (const host of hosts) {
+        await new Promise<void>((resolve, reject) => {
+          httpGet(
+            'http://' + host + ':' + bound.port + check.path,
+            { agent: false, signal: AbortSignal.timeout(3000) },
+            (response) => {
+              response.destroy()
+              if (
+                response.statusCode === 204 &&
+                response.headers['x-dovo-listener'] === check.nonce
+              )
+                resolve()
+              else reject(new Error('Unexpected listener'))
+            },
+          ).once('error', reject)
+        })
+      }
+    } catch (cause) {
+      throw new Error('EADDRINUSE: Port ' + bound.port + ' is occupied. Choose another --port.', {
+        cause,
+      })
+    } finally {
+      claim = undefined
+    }
+  }
   const server = createServer((request, response) => {
+    if (claim && request.url === claim.path) {
+      response.writeHead(204, { 'x-dovo-listener': claim.nonce })
+      response.end()
+      return
+    }
     if (stopping) {
       response.writeHead(503, {
         Connection: 'close',
@@ -216,7 +268,12 @@ export function createRuntimeServer(
           route(
             request,
             url,
-            () => pairingAddresses(services.network?.pairingAddress() ?? server.address()),
+            () =>
+              pairingAddresses(
+                services.network?.pairingAddress() ?? server.address(),
+                undefined,
+                dns,
+              ),
             internal,
             false,
             peer,
@@ -248,6 +305,9 @@ export function createRuntimeServer(
         completeRequest(request, status, message)
         return json(request, response, status, {
           error: message,
+          ...(error instanceof HttpError && error.blockingTaskId
+            ? { blockingTaskId: error.blockingTaskId }
+            : {}),
           ...(error instanceof HttpError && error.mutationRejected
             ? { mutationRejected: true }
             : {}),
@@ -277,7 +337,7 @@ export function createRuntimeServer(
       if (cachedAddresses && cachedAddresses.key === key && now - cachedAddresses.at < 5_000) {
         return cachedAddresses.value
       }
-      const value = pairingAddresses(listener).map((entry) => entry.address)
+      const value = pairingAddresses(listener, undefined, dns).map((entry) => entry.address)
       cachedAddresses = { key, at: now, value }
       return value
     }
@@ -291,7 +351,9 @@ export function createRuntimeServer(
   server.headersTimeout = 15_000
   server.requestTimeout = 0
   server.maxHeadersCount = 64
-  server.on('error', (error) => console.error('Runtime listener error', error))
+  server.on('error', (error) => {
+    if (server.listening) console.error('Runtime listener error', error)
+  })
   server.on('connection', (socket) => {
     socket.setKeepAlive(true, 30_000)
     connections.add(socket)
@@ -566,7 +628,19 @@ export function createRuntimeServer(
         services.store.taskSummary(taskId)
         sockets.handleUpgrade(request, socket, head, (client) => {
           track(client, ticket.token)
-          attachBrowserSocket(client, taskId, ticket.token, services, true, ticket.resourceId)
+          attachBrowserSocket(
+            client,
+            taskId,
+            ticket.token,
+            services,
+            true,
+            ticket.resourceId,
+            taskId,
+            undefined,
+            false,
+            false,
+            url.searchParams.get('control') === 'explicit',
+          )
         })
         return
       }
@@ -676,6 +750,7 @@ export function createRuntimeServer(
             undefined,
             url.searchParams.get('metrics') === '1',
             url.searchParams.get('interaction') === '1',
+            url.searchParams.get('control') === 'explicit',
           )
         })
         return
@@ -839,6 +914,7 @@ export function createRuntimeServer(
   }
   return {
     server,
+    verifyOwnership,
     closeSockets,
     close: () => {
       if (closing) return closing

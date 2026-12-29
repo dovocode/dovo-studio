@@ -7,7 +7,7 @@ import {
   runtimeSyncOnline,
 } from '@dovo/protocol'
 import { Redirect, router, useLocalSearchParams } from 'expo-router'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { randomUUID } from 'expo-crypto'
 import { ActivityIndicator, ScrollView, View } from 'react-native'
 import { dismissComposerKeyboard } from '../composer/native-composer-input'
@@ -45,6 +45,7 @@ type ThreadRouteParams = {
   parentTitle?: string
   nativeAgentKey?: string
   questionId?: string
+  messageId?: string
   draft?: string
   initialProject?: string
   initialDraft?: string
@@ -70,6 +71,14 @@ export function TaskRouteScreen() {
   // Remember the selected computer in the background. The route can use its cached
   // workspace and owner-bound requests before secure storage finishes.
   const switching = useRouteComputer(owner?.id ?? '')
+  const revealed = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    if (!focused || !owner || startup || !params.messageId) return
+    const key = JSON.stringify([owner.id, params.taskId, params.messageId])
+    if (revealed.current === key) return
+    revealed.current = key
+    requestMessageReveal(owner.connection, params.taskId, params.messageId)
+  }, [focused, owner?.id, owner?.connection, startup, params.taskId, params.messageId])
   useEffect(() => {
     if (!owner || !focused || startup) return
     const stop = watchRuntimeTask(owner.connection, params.taskId)

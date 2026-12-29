@@ -12,6 +12,7 @@ import {
   ScrollView,
   View,
   findNodeHandle,
+  useWindowDimensions,
   type TextInput,
 } from 'react-native'
 import { Text } from '../../ui/content/text'
@@ -29,6 +30,7 @@ import {
   type PendingQuestion,
 } from '@dovo/protocol'
 import { QuestionField } from './question-field'
+import { computeQuestionFormHeights, countAnsweredQuestions } from './question-layout'
 import { Action } from '../../ui/controls/action'
 import { useTheme } from '../../ui/theme'
 import { notificationAnswerDraft, clearNotificationAnswerDraft } from '../../notifications/answers'
@@ -100,6 +102,29 @@ export function QuestionForm({
   const uiText = useInterfaceText()
 
   const { styles } = useTheme()
+  const dimensions =
+    typeof useWindowDimensions === 'function'
+      ? useWindowDimensions()
+      : { height: 844, fontScale: 1 }
+  const [keyboardHeight, setKeyboardHeight] = useApplicationState(0)
+  useEffect(() => {
+    if (typeof Keyboard.addListener !== 'function') return
+    const onShow = (event: { endCoordinates?: { height?: number } }) => {
+      setKeyboardHeight(event.endCoordinates?.height ?? 0)
+    }
+    const onHide = () => setKeyboardHeight(0)
+    const showSub = Keyboard.addListener('keyboardDidShow', onShow)
+    const hideSub = Keyboard.addListener('keyboardDidHide', onHide)
+    return () => {
+      showSub?.remove()
+      hideSub?.remove()
+    }
+  }, [setKeyboardHeight])
+  const { promptMaxHeight, optionsMaxHeight, bodyMaxHeight } = computeQuestionFormHeights({
+    windowHeight: dimensions.height,
+    keyboardHeight,
+    fontScale: dimensions.fontScale,
+  })
 
   const [localDrafts, setLocalDrafts] = useApplicationState<Record<string, QuestionDraft>>(() =>
       Object.fromEntries(
@@ -253,6 +278,13 @@ export function QuestionForm({
       }),
     )
   }
+  const answeredCount = countAnsweredQuestions(
+    request.prompt.questions,
+    drafts,
+    attachmentIdsByQuestion,
+    references,
+  )
+  const totalQuestions = request.prompt.questions.length
   return (
     <NotificationInputView
       input={
@@ -276,17 +308,37 @@ export function QuestionForm({
         },
       ]}
     >
-      <Text
+      <View
         style={[
-          styles.text,
-          {
-            fontSize: 13,
-            fontWeight: '600',
-          },
+          styles.row,
+          { justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
         ]}
       >
-        {request.prompt.title}
-      </Text>
+        <Text
+          numberOfLines={2}
+          style={[
+            styles.text,
+            {
+              flex: 1,
+              fontSize: 13,
+              fontWeight: '600',
+            },
+          ]}
+        >
+          {request.prompt.title}
+        </Text>
+        {totalQuestions > 0 && (
+          <Text
+            accessibilityLiveRegion="polite"
+            style={[styles.muted, { fontSize: 12, fontVariant: ['tabular-nums'] }]}
+          >
+            {uiText('{value0} of {value1} answered', {
+              value0: answeredCount,
+              value1: totalQuestions,
+            })}
+          </Text>
+        )}
+      </View>
       {request.prompt.blocking === false && (
         <Text style={styles.muted}>
           <InterfaceText>{'Answer when ready. You can keep chatting.'}</InterfaceText>
@@ -294,8 +346,9 @@ export function QuestionForm({
       )}
       <ScrollView
         ref={scroll}
+        nestedScrollEnabled
         style={{
-          maxHeight: 200,
+          maxHeight: bodyMaxHeight,
         }}
         contentContainerStyle={{
           gap: 14,
@@ -314,6 +367,8 @@ export function QuestionForm({
               // Offline edits stay recoverable. Only the actions that answer need the runtime.
               disabled={busy || attachmentsBusy}
               error={invalid?.id === q.id ? invalid.error : undefined}
+              promptMaxHeight={promptMaxHeight}
+              optionsMaxHeight={optionsMaxHeight}
               inputRef={(node) => {
                 if (node) inputs.current.set(q.id, node)
                 else inputs.current.delete(q.id)

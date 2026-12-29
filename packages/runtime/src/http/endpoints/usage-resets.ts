@@ -1,5 +1,5 @@
 import type Database from 'better-sqlite3'
-import { decode, mutableStruct, resolveTaskAgent } from '@dovo/protocol'
+import { decode, mutableStruct, resetCreditPreview, resolveTaskAgent } from '@dovo/protocol'
 import { Schema, Effect } from 'effect'
 import type { IncomingMessage } from 'node:http'
 import { readResetCredits, consumeResetCredit } from '../../agents/tasks/reset-credits.js'
@@ -57,6 +57,7 @@ export const usageResets = (request: IncomingMessage, path: string) =>
         agentId: Schema.optional(text),
         accountId: text,
         creditId: Schema.optional(text),
+        confirmation: Schema.optional(Schema.String.pipe(Schema.check(Schema.isMaxLength(16000)))),
         idempotencyKey: Schema.optional(
           Schema.String.pipe(Schema.check(Schema.isPattern(/^[A-Za-z0-9_-]{1,64}$/))),
         ),
@@ -105,6 +106,7 @@ export const usageResets = (request: IncomingMessage, path: string) =>
       const pending = accountAttempts(s.db, account.id).get(account.id)
       return {
         ...read.credits,
+        preview: resetCreditPreview(agent.provider, account.id, read.credits, read.limits),
         ...(pending && !pending.settled ? { pendingAttemptId: pending.key } : {}),
       }
     }
@@ -117,10 +119,15 @@ export const usageResets = (request: IncomingMessage, path: string) =>
         409,
         'A reset attempt is already recorded for this account. Refresh before starting another.',
       )
+    if (prior?.key === key && prior.settled && prior.result) {
+      return { outcome: yield* serviceResult(prior.result) }
+    }
     saveAttempt(s.db, account.id, key)
     const result =
       (prior?.key === key ? prior.result : undefined) ??
-      consumeResetCredit(resolved, account, input.creditId, key)
+      (input.confirmation === undefined
+        ? consumeResetCredit(resolved, account, input.creditId, key)
+        : consumeResetCredit(resolved, account, input.creditId, key, input.confirmation))
     byAccount.set(account.id, { key, result, settled: false })
     const cache = byAccount
     const outcome = yield* serviceResult(result).pipe(

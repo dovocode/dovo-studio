@@ -655,10 +655,15 @@ return <div>{h.task.messages.map(message=><div data-pending-message={message.id}
                 'spend-pause-notice': 'SpendPauseNotice',
                 'link-subthreads-dialog': 'LinkSubthreadsDialog',
                 'leapfrog-controls': 'LeapfrogControls',
+                'thread-move-notices': 'ThreadMoveNotices',
+                'supervision-strip': 'SupervisionStrip',
               }
               const name = names[args.path.split('/').at(-1)]
               if (!name) throw new Error(`Missing production fixture module ${args.path}`)
               contents = `export const ${name}=()=>null`
+              if (name === 'ThreadMoveNotices')
+                contents =
+                  'export const ScheduledMoveNotice=()=>null;export const SideConversationsElsewhere=()=>null;export const MovedWatchResults=()=>null'
             }
             return { contents, loader: 'tsx', resolveDir: root }
           })

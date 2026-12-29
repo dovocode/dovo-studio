@@ -1,4 +1,5 @@
 import { ImageViewer } from '@dovo/studio-ui/image-viewer'
+import { useImageRead } from '../use-image-read'
 import { ImageOcr } from './image-ocr'
 import {
   attachmentDocumentKind,
@@ -474,44 +475,40 @@ function AttachmentThumbnail({
   const { request, connected, connection } = useSelectedWorkspace(
     selectAttachmentThumbnailWorkspace,
   )
-  const [src, setSrc] = useApplicationState('')
-  const [failed, setFailed] = useApplicationState(false)
-  const ref = useRef<HTMLSpanElement>(null)
-  useEffect(() => {
-    setSrc('')
-    setFailed(false)
-    if (!connected || !ref.current) return
-    let cancelled = false
-    const observer = new IntersectionObserver((entries) => {
-      if (!entries.some((entry) => entry.isIntersecting)) return
-      observer.disconnect()
-      void request(
-        '/api/tasks/images/read',
-        { taskId, attachmentId: file.id, maxSize: 128 },
-        taskImageReadSchema,
-      )
-        .then((result) => {
-          if (!cancelled) setSrc(result.uri)
-        })
-        .catch(() => {
-          if (!cancelled) setFailed(true)
-        })
-    })
-    observer.observe(ref.current)
-    return () => {
-      cancelled = true
-      observer.disconnect()
-    }
-  }, [
-    connected,
-    request,
-    connection?.address,
-    connection?.token,
-    connection?.runtimeId,
+  const identity = JSON.stringify([
     taskId,
     file.id,
     file.mime,
+    connection?.runtimeId,
+    connection?.address,
+    connection?.token,
   ])
+  const [visible, setVisible] = useApplicationState(false)
+  const ref = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    if (!ref.current) return
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) {
+        observer.disconnect()
+        setVisible(true)
+      }
+    })
+    observer.observe(ref.current)
+    return () => observer.disconnect()
+  }, [])
+  const { uri: src, error: failed } = useImageRead({
+    identity,
+    connected,
+    enabled: visible,
+    load: async () =>
+      (
+        await request(
+          '/api/tasks/images/read',
+          { taskId, attachmentId: file.id, maxSize: 128 },
+          taskImageReadSchema,
+        )
+      ).uri,
+  })
   return (
     <span
       ref={ref}

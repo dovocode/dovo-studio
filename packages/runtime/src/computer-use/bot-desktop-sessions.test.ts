@@ -7,6 +7,7 @@ import * as remote from './remote-desktop.js'
 import { BotDesktops } from './bot-desktop-sessions.js'
 
 afterEach(() => {
+  vi.unstubAllEnvs()
   vi.useRealTimers()
   vi.restoreAllMocks()
 })
@@ -19,6 +20,9 @@ function fixture(enabled = () => true, settings: BotDesktopApps = {}) {
       await beforeStart()
       return {
         id: botId,
+        image: 'fixture',
+        built: false,
+        resolution: '1920x1080',
         close,
         exited: new Promise<void>(() => {}),
       }
@@ -201,3 +205,131 @@ it('rejects concurrent starts and cancels in-progress startup when the runtime s
   await expect(starting).rejects.toMatchObject({ name: 'AbortError' })
   expect(start).toHaveBeenCalledTimes(1)
 })
+
+it('previews, cancels and installs multiple allowed apps with one restart', async () => {
+  const { computers, acquire, start, close } = fixture(undefined, {
+    office: 'on-demand',
+    geany: 'on-demand',
+  })
+  const lease = await acquire()
+  const install = (apps: string[], preview = false) =>
+    computers.rpc(lease.server.envValues!.DOVO_MCP_BRIDGE_TOKEN, 'tools/call', {
+      name: 'install_app',
+      arguments: { apps, preview },
+    })
+  await expect(install(['office', 'media'])).resolves.toMatchObject({ isError: true })
+  await expect(install(['office', 'geany'], true)).resolves.toMatchObject({
+    content: [{ text: expect.stringContaining('One desktop restart') }],
+  })
+  expect(start).toHaveBeenCalledTimes(1)
+  await install(['office', 'geany'])
+  await install(['geany', 'office'])
+  expect(start).toHaveBeenCalledTimes(2)
+  expect(start.mock.calls[1][3]).toEqual(['office', 'geany'])
+  expect(close).toHaveBeenCalledTimes(1)
+  await lease.close()
+  await computers.dispose()
+})
+it('keeps Bot input blocked on disconnect until explicit handback and observation', async () => {
+  const { computers, acquire, owner } = fixture()
+  const lease = await acquire()
+  const call = (name: string) =>
+    computers.rpc(lease.server.envValues!.DOVO_MCP_BRIDGE_TOKEN, 'tools/call', {
+      name,
+      arguments: {},
+    })
+  vi.spyOn(Client.prototype, 'connect').mockResolvedValue()
+  vi.spyOn(Client.prototype, 'close').mockResolvedValue()
+  const tool = vi.spyOn(Client.prototype, 'callTool').mockResolvedValue({ content: [] })
+  const viewer = await computers.takeOver(owner)
+  viewer.setHumanControl?.(true)
+  await viewer.close()
+  await expect(call('click')).resolves.toMatchObject({ isError: true })
+  const resumed = await computers.takeOver(owner)
+  resumed.setHumanControl?.(false)
+  await resumed.close()
+  await expect(call('click')).resolves.toMatchObject({ isError: true })
+  expect(tool).not.toHaveBeenCalled()
+  await call('computer')
+  await expect(call('click')).resolves.toMatchObject({ isError: true })
+  tool.mockResolvedValueOnce({ content: [{ type: 'image', mimeType: 'image/png', data: 'AA==' }] })
+  await call('computer')
+  await call('click')
+  expect(tool).toHaveBeenCalledTimes(3)
+  await lease.close()
+  await computers.dispose()
+})
+
+it('pauses the remaining idle time during viewing and extends from the paused value', async () => {
+  vi.useFakeTimers()
+  const { computers, owner, close, acquire } = fixture()
+  vi.spyOn(desktop, 'desktopGauges').mockResolvedValue({
+    pidCount: 2,
+    memoryMb: 10,
+    diskMb: 42,
+    imageBuiltAt: null,
+  })
+  const lease = await acquire()
+  await lease.close()
+  await vi.advanceTimersByTimeAsync(120000)
+  const viewer = await computers.takeOver(owner)
+  await vi.advanceTimersByTimeAsync(900000)
+  expect(await computers.details(owner)).toMatchObject({
+    idleRemainingMs: 480000,
+    idleDeadlineAt: null,
+    viewerConnected: true,
+  })
+  await computers.manage(owner, 'extend-idle', async () => {}, { extraMinutes: 10 })
+  await viewer.close()
+  await vi.advanceTimersByTimeAsync(1079999)
+  expect(close).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(1)
+  expect(close).toHaveBeenCalledOnce()
+  await computers.dispose()
+})
+it('applies saved App Center choices without a prompt and clears choices while stopped', async () => {
+  const { computers, owner, start } = fixture(undefined, { center: 'on-demand', office: 'always' })
+  const select = vi.spyOn(desktop, 'selectedDesktopPackages').mockResolvedValue(['vlc'])
+  const disconnect = vi.fn(async () => {})
+  await computers.manage(owner, 'apply', disconnect, { packages: ['vlc'] })
+  expect(disconnect).toHaveBeenCalledOnce()
+  expect(start.mock.calls[0][5]).toEqual(['vlc'])
+  await computers.manage(owner, 'stop', disconnect, {})
+  await computers.manage(owner, 'clear', disconnect, {})
+  expect(select.mock.calls.at(-1)?.[3]).toEqual([])
+  expect(start).toHaveBeenCalledOnce()
+  await computers.dispose()
+})
+
+it('prunes only obsolete Bot tags and keeps active, enabled and unrelated images', async () => {
+  vi.stubEnv('PATH', '')
+  const cli = vi.spyOn(await import('../sandbox/container-cli.js'), 'runCli')
+  const image = (suffix: string) => 'dovo-bot-desktop:' + suffix.repeat(16)
+  const tags = [image('a'), image('b'), image('c'), 'dovo-bot-desktop:custom', 'other:latest']
+  cli.mockImplementation(async (_command, args) => ({
+    stdout: args[0] === 'ps' ? image('a') : args[1] === 'ls' ? tags.join('\n') : '',
+    stderr: '',
+    code: 0,
+  }))
+  await desktop.pruneDesktopImages(new Set([image('b')]))
+  expect(cli.mock.calls.filter(([, args]) => args[1] === 'rm').map(([, args]) => args)).toEqual([
+    ['image', 'rm', image('c')],
+  ])
+})
+
+it.each([true, false])(
+  'removes only this Bot container and respects keepDesktopData=%s',
+  async (keep) => {
+    const owner = { botId: 'test', runtimeId: 'fixture' }
+    const name = desktop.botDesktopName(owner)
+    vi.stubEnv('PATH', '')
+    const cli = vi
+      .spyOn(await import('../sandbox/container-cli.js'), 'runCli')
+      .mockResolvedValue({ stdout: '', stderr: 'No such container', code: 1 })
+    await desktop.removeBotDesktop(owner, keep)
+    expect(cli.mock.calls.map(([, args]) => args)).toEqual([
+      ['rm', '-f', name],
+      ...(keep ? [] : [['volume', 'rm', name]]),
+    ])
+  },
+)

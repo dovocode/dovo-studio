@@ -29,6 +29,7 @@ export const RoundedRectangle = boundary('@expo/ui/swift-ui RoundedRectangle')
 export const Toolbar = boundary('@expo/ui/swift-ui Toolbar')
 export const Picker = boundary('@expo/ui/swift-ui Picker')
 export const Divider = boundary('@expo/ui/swift-ui Divider')
+export const ColorPicker = boundary('@expo/ui/swift-ui ColorPicker')
 
 export const accessibilityAddTraits = boundary('SwiftUI accessibility modifier')
 export const accessibilityLabel = boundary('SwiftUI accessibility modifier')

@@ -73,6 +73,7 @@ export interface AgentRun {
   /** Execute a user-authored native goal command, without the conversation wrapper. */
   goal?: import('@dovo/protocol').GoalCommand
   sessionId?: string
+  resumeAfter?: string
   /** Fork from `sessionId` instead of resuming in-place, preserving the parent's cached prefix. */
   forkSession?: boolean
   /** Disable provider-native subagent delegation for this run (e.g. read-only User fork). */

@@ -263,3 +263,33 @@ it('groups runs by a Bot matter without hiding an active review behind a newer r
     attention: true,
   })
 })
+
+it('reports one silent user turn by stable ID and ignores background, cancelled and visible answers', async () => {
+  const { silentOrchestratorTurn } = await import('./bot-work')
+  const turn = {
+    id: 'turn',
+    assistantId: 'answer',
+    status: 'completed' as const,
+    agentId: 'agent',
+    provider: 'codex' as const,
+    model: 'm',
+    reasoning: '',
+    startedAt: '',
+  }
+  const input = { id: 'prompt', role: 'user' as const, turnId: turn.id, text: 'status' }
+  const silent = { turns: [turn], messages: [input] }
+  expect(silentOrchestratorTurn(silent)).toBe('turn')
+  expect(silentOrchestratorTurn(structuredClone(silent))).toBe('turn')
+  expect(
+    silentOrchestratorTurn({ ...silent, turns: [{ ...turn, trigger: 'subagent' }] }),
+  ).toBeUndefined()
+  expect(
+    silentOrchestratorTurn({ ...silent, turns: [{ ...turn, status: 'cancelled' }] }),
+  ).toBeUndefined()
+  expect(
+    silentOrchestratorTurn({
+      ...silent,
+      messages: [input, { id: 'answer', role: 'assistant', text: 'done' }],
+    }),
+  ).toBeUndefined()
+})

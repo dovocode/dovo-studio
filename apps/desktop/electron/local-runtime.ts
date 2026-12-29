@@ -1,11 +1,14 @@
+import { runtimeEnvironment } from './linux-window-backend.js'
 import {
   createRuntimeClient,
   RUNTIME_PROTOCOL_VERSION,
   mutableStruct,
   newerRuntimeVersion,
   taskSchema,
+  snapshotSchema,
   nativeAgentWorking,
 } from '@dovo/protocol'
+import { activeWork } from './active-work.js'
 import { readListenAddress, writeListenAddress } from '@dovo/api/listen-address'
 import { rotateRuntimeLog } from '@dovo/runtime/log-rotation'
 import { desktopRuntimeDirectory } from './runtime-data-directory.js'
@@ -383,7 +386,7 @@ const runtimeOptions = () =>
       const savedPort =
         !app.isPackaged && (saved?.port === '8787' || saved?.port === '0') ? undefined : saved?.port
       const env: NodeJS.ProcessEnv = {
-        ...process.env,
+        ...runtimeEnvironment(process.env, process.platform),
         DOVO_RELEASE_DISTRIBUTION: 'desktop',
         DOVO_DICTATION_BINARY:
           process.env.DOVO_DICTATION_BINARY ??
@@ -718,6 +721,24 @@ function stopOwnedRuntime() {
   })
 }
 /** Quit: stop the owned runtime and never relaunch it afterwards. */
+export async function ownedRuntimeWork() {
+  const connection =
+    owned && !exited(owned.child)
+      ? owned.connection
+      : wslRuntimeOwned()
+        ? wslRuntimeConnection()
+        : undefined
+  if (!connection) return []
+  return activeWork(
+    await createRuntimeClient(connection).request(
+      '/api/snapshot?scope=overview',
+      undefined,
+      snapshotSchema,
+      { method: 'GET', signal: AbortSignal.timeout(5000) },
+    ),
+  )
+}
+
 export function stopLocalRuntime() {
   quitting = true
   clearTimeout(relaunchTimer)

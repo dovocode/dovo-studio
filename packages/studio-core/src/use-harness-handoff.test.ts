@@ -158,6 +158,46 @@ describe('useHarnessHandoff recovery and idempotence', () => {
     expect(calls[1]).toEqual(calls[0])
   })
 
+  it('asks before a switch that holds queued messages, and sends nothing when cancelled', async () => {
+    const calls: unknown[] = []
+    const request = async (input: unknown) => {
+      calls.push(structuredClone(input))
+      return { ok: true }
+    }
+    const task = makeTask({
+      id: 'task-held-queue',
+      queue: [
+        { id: 'first', role: 'user', text: 'First', createdAt: '2026-12-12T10:01:00.000Z' },
+        { id: 'second', role: 'user', text: 'Second', createdAt: '2026-12-12T10:02:00.000Z' },
+      ],
+    })
+    const render = (keepsQueue: boolean) =>
+      renderHook(() =>
+        useHarnessHandoff({
+          task,
+          scope: 'computer',
+          supported: true,
+          connected: true,
+          keepsQueue,
+          request,
+        }),
+      )
+    expect(await render(true).choose(defaultTaskHarness('claude'))).toBe(true)
+    expect(render(true).heldQueue.map((message) => message.id)).toEqual(['first', 'second'])
+    render(true).cancel()
+    expect(render(true).pending).toBeNull()
+    expect(calls).toEqual([])
+
+    await render(true).choose(defaultTaskHarness('claude'))
+    expect(await render(true).confirm()).toBe(true)
+    expect(calls).toMatchObject([{ id: 'task-held-queue', stop: false, keepQueue: true }])
+
+    // Older computers cannot hold the queue, so the previous guidance stays.
+    expect(await render(false).choose(defaultTaskHarness('claude'))).toBe(false)
+    expect(render(false).error).toContain('Send or remove queued messages')
+    expect(calls).toHaveLength(1)
+  })
+
   it('reconciles a lost reply automatically when synced snapshot confirms harnessHandoff.id', async () => {
     let sentRequestId = ''
     const request = async (input: { requestId: string }) => {

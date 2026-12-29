@@ -31,6 +31,12 @@ import { HttpError } from '../errors.js'
 import { routedStudioTool, studioComputer, studioComputerName } from './peers.js'
 import { requireStudioPart, type StudioPolicy } from './tools.js'
 import { matchesTargetedChild, targetedChildId } from './subagent-target.js'
+import {
+  workerResultPage,
+  workerResultPageSchema,
+  type WorkerResultPage,
+  type WorkerResultPageRequest,
+} from '../agents/tasks/worker-result-page.js'
 import { promoteSubthreadsToNormal } from '../agents/tasks/thread-grouping.js'
 import { agentDiscoveryCache } from '../agents/catalogs/discovery-cache.js'
 import { configuredModelCatalogKey } from '../agents/catalogs/model-cache.js'
@@ -357,31 +363,6 @@ export async function spawnChild(s: Services, input: SubagentSpawn, supplied?: S
   }
 }
 
-function sliceRemoteResult(
-  text: string | undefined,
-  offset = 0,
-  maxChars = 20_000,
-): {
-  result: string | undefined
-  resultTotalChars?: number
-  resultOffset?: number
-  resultTruncated?: boolean
-  nextOffset?: number
-} {
-  if (text === undefined) return { result: undefined }
-  if (offset === 0 && text.length <= maxChars) return { result: text }
-  const sliced = text.slice(offset, offset + maxChars)
-  const nextOffset = offset + sliced.length
-  const truncated = nextOffset < text.length
-  return {
-    result: sliced,
-    resultTotalChars: text.length,
-    resultOffset: offset,
-    resultTruncated: truncated,
-    ...(truncated ? { nextOffset } : {}),
-  }
-}
-
 export async function listChildren(
   s: Services,
   input: typeof subagentListSchema.Type,
@@ -530,6 +511,7 @@ export async function readChild(
     return s.tasks.subagentResult(input.taskId, input.id, true, input.parentRunId, {
       offset: input.offset,
       maxChars: input.maxChars,
+      resultRevision: input.resultRevision,
     })
   const resolved = parentPolicy(s, input.taskId, policy)
   requireStudioPart(s, 'threads', resolved)
@@ -537,21 +519,32 @@ export async function readChild(
     throw new HttpError(403, 'This child monitor is paused by the parent permissions')
   if (watch.status === 'stopped' && watch.stopRequested) return targetResult(watch)
   let snapshot: ThreadWatchSnapshot
+  let page: WorkerResultPage | undefined
   try {
-    snapshot = decode(
-      threadWatchSnapshotSchema,
-      await routedStudioTool(
-        s,
-        input.taskId,
-        'threads',
-        { action: 'snapshot', id: watch.threadId },
-        watch.runtimeId,
-        () => s.tasks.assertToolScope(input.taskId, input.parentRunId),
-        { ...resolved, readOnly: true },
-        undefined,
-        true,
-      ),
+    const answer = await routedStudioTool(
+      s,
+      input.taskId,
+      'threads',
+      {
+        action: 'snapshot',
+        id: watch.threadId,
+        resultPage: {
+          offset: input.offset,
+          maxChars: input.maxChars,
+          resultRevision: input.resultRevision,
+        },
+      },
+      watch.runtimeId,
+      () => s.tasks.assertToolScope(input.taskId, input.parentRunId),
+      { ...resolved, readOnly: true },
+      undefined,
+      true,
     )
+    snapshot = decode(threadWatchSnapshotSchema, answer)
+    page = decode(
+      Schema.Struct({ resultPage: Schema.optional(workerResultPageSchema) }),
+      answer,
+    ).resultPage
   } catch (error) {
     if (!(error instanceof HttpError)) throw error
     if (error.status < 500 && ![404, 408, 429].includes(error.status)) throw error
@@ -564,26 +557,53 @@ export async function readChild(
         true,
       )
     const fallback = targetResult(watch, watch.snapshot, true)
-    const slicedFallback = sliceRemoteResult(fallback.result, input.offset, input.maxChars)
+    const saved = excerptPage(
+      fallback,
+      input,
+      `The rest of this reply is on ${watch.computerName}. Read it when that computer is available.`,
+    )
     return {
       ...fallback,
-      ...slicedFallback,
-      resultTruncated: Boolean(fallback.resultTruncated || slicedFallback.resultTruncated),
-      note:
+      ...saved,
+      note: [
         watch.status === 'completed'
           ? 'Computer unavailable; showing the saved completed result.'
           : 'Computer unavailable; showing last known state. It has not been marked complete.',
+        saved.note,
+      ]
+        .filter(Boolean)
+        .join(' '),
     }
   }
   s.threadWatch.acknowledgeChild(input.taskId, watch.runtimeId, watch.threadId, snapshot)
   const full = targetResult(watch, snapshot, false)
-  const sliced = sliceRemoteResult(full.result, input.offset, input.maxChars)
   return {
     ...full,
-    ...sliced,
-    resultTruncated: Boolean(full.resultTruncated || sliced.resultTruncated),
+    // The page replaces the excerpt, also when it carries no text.
+    result: undefined,
+    resultTruncated: undefined,
+    ...(page ??
+      excerptPage(
+        full,
+        input,
+        `Update Studio on ${watch.computerName} to read past the first 20,000 characters.`,
+      )),
   }
 }
+
+/** Page the part of a reply that a snapshot carries. */
+function excerptPage(
+  saved: { result?: string; resultTruncated?: boolean },
+  input: WorkerResultPageRequest,
+  missing: string,
+): WorkerResultPage {
+  if (!saved.resultTruncated) return workerResultPage(saved.result, input)
+  if ((input.offset ?? 0) >= (saved.result?.length ?? 0))
+    return { result: undefined, resultTruncated: true, note: missing }
+  const page = workerResultPage(saved.result, input)
+  return { ...page, resultTruncated: true, note: page.note ?? missing }
+}
+
 export async function waitChild(
   s: Services,
   input: typeof subagentWaitSchema.Type,

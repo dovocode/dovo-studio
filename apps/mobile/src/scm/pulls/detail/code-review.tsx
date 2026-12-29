@@ -1,4 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
+import { runtimeIconName } from '../../../runtime/connection/runtime-icon-name'
+import type { IconName } from '../../../ui/controls/icon'
 import { ReviewActivity } from './review-activity'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react'
@@ -72,7 +74,7 @@ const selectRemoteMobileCodeReview = (runtime: Runtime) => ({
 
 type MobileReviewComputerSlice = {
   profile: Runtime['profile']
-  computers: Array<{ id: string; name: string; connected: boolean }>
+  computers: Array<{ id: string; name: string; icon: IconName; connected: boolean }>
 }
 
 const selectMobileReviewComputers = (runtime: Runtime): MobileReviewComputerSlice => ({
@@ -80,6 +82,7 @@ const selectMobileReviewComputers = (runtime: Runtime): MobileReviewComputerSlic
   computers: (runtime.overviews ?? []).map((computer) => ({
     id: computer.profile.id,
     name: runtimeComputerName(computer),
+    icon: runtimeIconName(computer.snapshot?.runtimeIcon),
     connected: computer.connected,
   })),
 })
@@ -87,7 +90,7 @@ const selectMobileReviewComputers = (runtime: Runtime): MobileReviewComputerSlic
 const sameMobileReviewComputer = (
   a: MobileReviewComputerSlice['computers'][number],
   b: MobileReviewComputerSlice['computers'][number],
-) => a.id === b.id && a.name === b.name && a.connected === b.connected
+) => a.id === b.id && a.name === b.name && a.icon === b.icon && a.connected === b.connected
 
 const sameMobileReviewComputers = (a: MobileReviewComputerSlice, b: MobileReviewComputerSlice) =>
   a.profile === b.profile && sameArrayBy(a.computers, b.computers, sameMobileReviewComputer)
@@ -1444,6 +1447,7 @@ export function MobilePullCodeReview(props: PanelProps) {
           items={computers.map((computer) => ({
             id: computer.id,
             name: computer.name + (computer.connected ? '' : ` · ${uiText('Offline')}`),
+            icon: computer.icon,
           }))}
         />
       )}

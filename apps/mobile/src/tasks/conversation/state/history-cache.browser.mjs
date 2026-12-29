@@ -39,7 +39,11 @@ const root=createRoot(document.getElementById('app'));root.render(<App/>);window
       contents: `
 const profile={connection:{address:'http://localhost',token:'device'}};
 const readCache={read:()=>new Promise((resolve,reject)=>{window.finishRestore=reject}),write:async()=>{window.writes++}};
-const read=async()=>{window.reads++;return {messages:[{id:'old'}],turns:[],historyRevision:1}};
+const read=async(_path,input)=>{window.reads++;if(window.cursors){
+  window.cursors.push(input.before)
+  if(window.cursors.length===1)return new Promise(resolve=>{window.latePage=()=>resolve({messages:[{id:'late'}],turns:[],historyRevision:1})})
+  return {messages:[{id:'old'},{id:'new'}],turns:[],historyRevision:1}
+}return {messages:[{id:'old'}],turns:[],historyRevision:1}};
 export const useRuntime=()=>({profile,connected:true,readCache,read});export const useRuntimeSelector=select=>select(useRuntime());export const sameRuntimeFields=(a,b)=>Object.keys(b).every(key=>Object.is(a[key],b[key]));
 `,
     },
@@ -82,6 +86,29 @@ try {
     0,
     'A thread that still loads never replaces its cached conversation',
   )
+  await page.setContent('<div id="app"></div>')
+  await page.clock.install()
+  await page.evaluate(() => {
+    window.loadingThread = false
+    window.cursors = []
+    window.finishRestore = undefined
+  })
+  await page.addScriptTag({ content: built.outputFiles[0].text })
+  await page.waitForFunction(() => typeof window.finishRestore === 'function')
+  await page.evaluate(() => window.finishRestore(new Error('cache unavailable')))
+  await page.waitForFunction(() => window.cursors.length === 1)
+  await page.clock.fastForward(15001)
+  await page.waitForFunction(() => !!window.historyState.olderPageTimedOut, {}, { timeout: 2000 })
+  assert.equal(await page.evaluate(() => window.historyState.lastConfirmedCursor), 'new')
+  await page.evaluate(() => window.historyState.retryOlderPage())
+  await page.waitForFunction(() => !window.historyState.busy && !window.historyState.hasMore)
+  await page.evaluate(() => window.latePage())
+  assert.deepEqual(await page.evaluate(() => window.cursors), ['new', 'new'])
+  assert.deepEqual(await page.evaluate(() => window.historyState.task.messages.map((m) => m.id)), [
+    'old',
+    'new',
+  ])
+  await page.evaluate(() => window.unmount())
   console.log(
     'Mobile history: failed cache hydration preserves storage and permits live pagination.',
   )

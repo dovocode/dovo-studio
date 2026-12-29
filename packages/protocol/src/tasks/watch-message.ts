@@ -24,6 +24,8 @@ export type WatchMessage = {
   status?: string
   commit?: string
   attempt?: number
+  attempts?: string
+  retryStatus?: string
   failedStep?: { name: string; url: string }
   thread?: WatchThreadInfo
   watching: boolean
@@ -200,6 +202,7 @@ export function watchMessage(message: {
     status,
     commit: commit || undefined,
     attempt: Number.isSafeInteger(attempt) ? attempt : undefined,
+    retryStatus: pipeline ? metadata.match(/^Retry allowance: (.+)$/m)?.[1] : undefined,
     failedStep: step && stepUrl && step.name.trim() ? { name: step.name, url: stepUrl } : undefined,
     watching: instruction.includes('continues watching'),
     details,
@@ -256,4 +259,42 @@ export function parsePipelineDetailBlocks(
     }
   }
   return blocks
+}
+
+/** Merge only trusted watch envelopes on the same forge URL and revision. Keep underlying turns intact. */
+export function pipelineCards(
+  messages: readonly { id: string; text: string; source?: MessageSource }[],
+) {
+  const result = new Map<string, WatchMessage | null>()
+  const groups = new Map<string, { id: string; watch: WatchMessage }[]>()
+  for (const message of messages) {
+    if (!message.id.startsWith('pipeline-watch:')) continue
+    const watch = watchMessage(message)
+    if (!watch?.attempt || !watch.url || !watch.commit) continue
+    const key = JSON.stringify([watch.url, watch.commit])
+    const group = groups.get(key) ?? []
+    group.push({ id: message.id, watch })
+    groups.set(key, group)
+  }
+  for (const group of groups.values()) {
+    if (group.length < 2) continue
+    const timeline = new Map<number, WatchMessage>()
+    for (const item of group) {
+      result.set(item.id, null)
+      const attempt = item.watch.attempt!
+      const previous = timeline.get(attempt)
+      if (previous && !previous.watching && item.watch.watching) continue
+      timeline.set(attempt, item.watch)
+    }
+    const ordered = [...timeline.entries()].sort(([a], [b]) => a - b)
+    const latest = ordered.at(-1)![1]
+    result.set(group.at(-1)!.id, {
+      ...latest,
+      attempts: ordered.map(([n, w]) => '#' + n + ' ' + w.status).join(' → '),
+      details: ordered
+        .map(([n, w]) => 'Attempt ' + n + ' · ' + w.status + '\n' + w.details)
+        .join('\n\n'),
+    })
+  }
+  return result
 }

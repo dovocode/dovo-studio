@@ -89,6 +89,9 @@ const threadWatchSnapshotDefinition = mutableStruct({
   failureVersion: Schema.optional(maxValue(Schema.String, 64)),
   phase: Schema.Literals(['draft', 'running', 'waiting', 'needs-input', 'completed']),
   revision: Schema.String,
+  /** Identifies the finished run and its outcome. Later metadata changes do not change it.
+   * Older computers omit it. */
+  resultRevision: Schema.optional(maxValue(Schema.String, 64)),
   attention: maxValue(mutableArray(id), 100),
   watches: threadWatchCountsSchema,
   // Flat own-thread facts prevent recursive snapshots from multiplying shared descendants.
@@ -124,6 +127,13 @@ export const threadWatchSummarySchema = mutableStruct({
   delegated: Schema.optional(Schema.Boolean),
   steering: Schema.optional(Schema.Boolean),
   stopRequested: Schema.optional(Schema.Boolean),
+  /** Set after the parent moved: its result went there once, or waits here for a stated reason. */
+  movedResult: Schema.optional(
+    mutableStruct({
+      state: Schema.Literals(['delivered', 'kept']),
+      reason: Schema.optional(maxValue(Schema.String, 1000)),
+    }),
+  ),
 })
 export type ThreadWatchSummary = typeof threadWatchSummarySchema.Type
 

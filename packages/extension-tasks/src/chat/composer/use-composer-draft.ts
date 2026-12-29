@@ -99,6 +99,7 @@ export function useComposerDraft(
         if (protectedDraft) setError('')
         return protectedDraft
       },
+      () => recovery.current?.consumed() ?? false,
     )
     if (
       recovery.current?.text !== null &&
@@ -109,6 +110,18 @@ export function useComposerDraft(
     return value
   })
   const controller = editController ?? savedController
+  useLayoutEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== key) return
+      try {
+        if (savedController.receiveSent()) setBackup('')
+      } catch (cause) {
+        report(cause)
+      }
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [key, savedController, report])
   useLayoutEffect(() => {
     const write = saveDraft(setWorkspace, task.id)
     savedController.rebind((text, expected) => {

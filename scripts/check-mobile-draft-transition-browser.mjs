@@ -226,6 +226,11 @@ mocks['../../ui/controls/field'] =
   'export const Field=({label,value,onChangeText,editable})=> <textarea aria-label={label} value={value} disabled={editable===false} onChange={event=>onChangeText(event.target.value)}/>;'
 
 const mobileRequire = createRequire(root + 'apps/mobile/package.json')
+mocks['./race-bar'] = 'export const RaceBar=()=>null;'
+mocks['../list/wait-barriers-notice'] = 'export const WaitBarriersNotice=()=>null;'
+mocks['../list/locked-use-notice'] = 'export const LockedUseNotice=()=>null;'
+mocks['../../ui/content/rich-file'] = 'export const RichFile=()=>null;'
+mocks['./markdown-export-sheet'] = 'export const MarkdownExportSheet=()=>null;'
 mocks['../ui/controls/action'] = mocks['../../ui/controls/action']
 mocks['../ui/content/text'] = mocks['../../ui/content/text']
 // The real TaskReview renders the real DraftStorageNotice, and MobileWorkSheet in

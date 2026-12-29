@@ -23,6 +23,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { TerminalSession } from '@dovo/extension-tasks/terminal-session'
 import { Button, ChoicePicker, Input } from '@dovo/studio-ui'
 import { Check, KeyRound, RefreshCw, Trash2 } from 'lucide-react'
+import { UpdateAllProviders } from './update-all-providers'
 
 const installationsResponseSchema = mutableStruct({
   installations: mutableArray(acpInstallationSchema),
@@ -178,6 +179,17 @@ export function AcpRegistry({
             </option>
           ))}
         </ChoicePicker>
+      )}
+      {management && (
+        <UpdateAllProviders
+          registry={catalog}
+          installations={installations}
+          disabled={!connected || loading || !!busyId}
+          onFinished={() => {
+            setRefresh((current) => current + 1)
+            void refreshRuntimes().catch((cause: unknown) => setError(message(cause)))
+          }}
+        />
       )}
       {management && installations.length > 0 && (
         <ChoicePicker

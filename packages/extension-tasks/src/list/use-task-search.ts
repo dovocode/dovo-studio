@@ -21,7 +21,7 @@ const selectTaskSearchWorkspace = (store: WorkspaceContextValue) => ({
   activeRuntimeId: store.activeRuntimeId,
 })
 /** Query each owning runtime instead of downloading every conversation for a search. */
-export function useTaskSearch(entries: readonly TaskEntry[], query: string) {
+export function useTaskSearch(entries: readonly TaskEntry[], query: string, bestMatch = false) {
   const { runtimeRegistry, readRuntimeEffect, requestEffect, connection, activeRuntimeId } =
     useSelectedWorkspace(selectTaskSearchWorkspace)
   const needle = query.trim()
@@ -135,7 +135,7 @@ export function useTaskSearch(entries: readonly TaskEntry[], query: string) {
         : []
     }),
   )
-  const hits = mergeMessageResults([...remoteHits, ...local])
+  const hits = mergeMessageResults([...remoteHits, ...local], 50, bestMatch ? needle : '')
   const offlineComputers = needle ? owners.filter((source) => !source.online) : []
   return {
     hits,

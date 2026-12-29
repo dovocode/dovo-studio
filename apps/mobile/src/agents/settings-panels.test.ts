@@ -25,13 +25,15 @@ export const IconButton=Action,SettingsAction=Action;
 export const Field=({label,value,onChangeText,editable=true})=><label>{label}<input aria-label={label} value={value} disabled={!editable} onChange={event=>onChangeText(event.target.value)}/></label>;
 export const SettingsField=Field,SettingsSearchField=Field;
 export const SettingsChoice=({label,value,items,onChange,disabled})=><label>{label}<select aria-label={label} value={value} disabled={disabled} onChange={event=>onChange(event.target.value)}>{items.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>;
-export const Switch=()=>null,Icon=()=>null,SettingSource=()=>null,DraftStorageNotice=()=>null,TerminalSession=()=>null,LinkedCheckoutEditor=()=>null,ModelSettings=()=>null;
+export const Switch=()=>null,Icon=()=>null,SettingSource=()=>null,DraftStorageNotice=()=>null,TerminalSession=()=>null,LinkedCheckoutEditor=()=>null,ModelSettings=()=>null,AcpSessionsSheet=()=>null;
 export const Sheet=({title,busy,onClose,children})=><section role="dialog" aria-label={title} aria-busy={!!busy}><button onClick={onClose}>Close {title}</button>{children}</section>;
 export const SettingsSheet=Sheet;
 export const useTheme=()=>({colors:{},styles:{}});
 export const useSettingsTheme=useTheme;
 export const StyleSheet={hairlineWidth:1};
 export const Linking={openURL:async()=>{}};
+export const AccessibilityInfo={announceForAccessibility:()=>{}};
+export const copyText=async()=>'copied';
 export const Alert={alert:(title,message,buttons)=>buttons.at(-1).onPress()};
 export const useNavigation=()=>({focused:true});
 export const useOpenAppLink=()=>async()=>{};
@@ -72,7 +74,7 @@ let root;
 window.show=()=>{const Panel=panels[window.fixture.panel];root??=createRoot(document.getElementById('app'));root.render(<Panel onClose={nothing} onChange={nothing} onSelect={nothing} origin={nothing} {...window.fixture.props}/>)};
 `
 const replaced =
-  /\/(?:ui|shell|screens|terminal|tasks\/detail|runtime\/(?:connection|preferences))\/|\/runtime\/state\/(?:application-state|detail-draft)|\/(?:model-settings|dry-run|routine-options)$|^(?:react-native|expo-crypto|@dovo\/client-runtime)$/
+  /\/(?:ui|shell|screens|terminal|tasks\/detail|runtime\/(?:connection|preferences))\/|\/runtime\/state\/(?:application-state|detail-draft)|\/(?:model-settings|dry-run|routine-options|acp-sessions-sheet)$|^(?:react-native|expo-crypto|@dovo\/client-runtime)$/
 
 let browser: Awaited<ReturnType<typeof chromium.launch>>
 let bundle = ''

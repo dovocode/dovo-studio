@@ -1142,3 +1142,24 @@ it('reports active watches only while a run is watched and watching is enabled',
   await f.s.pipelineWatch.command({ taskId: f.taskId, action: 'stop' })
   expect(active()).toBe(false)
 })
+
+it('revokes an approved retry even before the replacement watch is registered', async () => {
+  const { s, taskId } = await setup()
+  const key = { taskId, repositoryId: 'repo', runId: '7' }
+  const allowance = { limit: 3, expires: Date.now() + 60_000 }
+  const job = {
+    url: detail().run.url,
+    sha: detail().run.sha!,
+    attempt: 1,
+    jobName: 'Mac',
+    label: 'xcode-27',
+    jobId: '30',
+    dependencies: ['Publish'],
+  }
+  s.forgeWork.runnerRetries.reserve(key, job, allowance)
+  const other = { ...key, runId: '8' }
+  s.forgeWork.runnerRetries.reserve(other, { ...job, url: detail('8').run.url }, allowance)
+  await s.pipelineWatch.manage({ taskId, action: 'stop', url: job.url })
+  expect(s.forgeWork.runnerRetries.read(key)).toMatchObject({ left: 0, stopped: true })
+  expect(s.forgeWork.runnerRetries.read(other)).toMatchObject({ left: 2, stopped: false })
+})

@@ -1,4 +1,4 @@
-import type { Automation } from '../workspace.js'
+import type { Automation, Task } from '../workspace.js'
 import { automationRunNeedsReview, type JobRun } from '../runtime/connection/runtime.js'
 import type { TaskMetadata } from './task-summary.js'
 import { taskSubagents, indexTaskFamilyWorking } from './delegation.js'
@@ -209,4 +209,46 @@ export function botWorkInbox(
   return items
     .sort((a, b) => Number(b.attention) - Number(a.attention) || b.at.localeCompare(a.at))
     .slice(0, 30)
+}
+
+/** Share only explicitly followed worker metadata with the coordinator. */
+export function orchestratorWorkers(bot: TaskMetadata, tasks: readonly TaskMetadata[]) {
+  const ids = new Set(bot.bot?.followedThreadIds)
+  return tasks
+    .filter(
+      (t) =>
+        ids.has(t.id) && t.id !== bot.id && !t.bot && !t.example && !t.replica && !t.archivedAt,
+    )
+    .map((t) => ({
+      id: t.id,
+      title: t.title.slice(0, 200),
+      status: t.status,
+      waiting: !!t.waitingForFeedback,
+      updatedAt: t.updatedAt ?? t.createdAt,
+    }))
+}
+export function silentOrchestratorTurn(task: Pick<Task, 'turns' | 'messages'>) {
+  const turn = task.turns?.at(-1)
+  if (!turn || turn.status !== 'completed' || turn.trigger === 'subagent') return
+  const related = task.messages.filter((m) => m.id === turn.assistantId || m.turnId === turn.id)
+  if (
+    !related.some(
+      (m) =>
+        m.role === 'user' &&
+        (!m.source || m.source.kind === 'user') &&
+        !m.subagentResultId &&
+        m.audience !== 'agent',
+    )
+  )
+    return
+  if (
+    related.some(
+      (m) =>
+        m.role === 'assistant' &&
+        m.audience !== 'agent' &&
+        (m.text.trim() || m.attachments?.length),
+    )
+  )
+    return
+  return turn.id
 }

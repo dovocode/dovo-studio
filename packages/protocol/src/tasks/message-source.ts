@@ -24,6 +24,8 @@ const messageSourceVariants = [
     runtimeId: Schema.String,
     runtimeIdentity: Schema.optional(Schema.String),
     threadId: Schema.String,
+    messageId: Schema.optional(Schema.String),
+    senderKind: Schema.optional(Schema.Literals(['bot', 'thread'])),
     title: maxValue(Schema.String, 400),
     computerName: Schema.optional(maxValue(Schema.String, 200)),
   }),
@@ -82,7 +84,7 @@ export function messageSourceLabel(source?: MessageSource): string {
     case 'pull-request':
       return 'PR watch'
     case 'thread':
-      return `${source.title || 'Thread'}${source.computerName ? ` · ${source.computerName}` : ''}`
+      return `${source.senderKind === 'bot' ? 'Bot · ' : ''}${source.title || 'Thread'}${source.computerName ? ` · ${source.computerName}` : ''}`
     case 'automation':
       return `Automation · ${source.title || 'Untitled'}`
     case 'system':

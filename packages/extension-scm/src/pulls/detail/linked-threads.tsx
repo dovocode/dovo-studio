@@ -1,7 +1,12 @@
 import { useEffect, useEffectEvent, useState } from 'react'
 import { AddPullsToThread } from '../list/add-to-thread'
 import type { PullSummary } from '@dovo/protocol'
-import { pullLinkedTasks, runtimeComputerName, watchRuntimeSettled } from '@dovo/protocol'
+import {
+  orderLinkedThreads,
+  pullLinkedTasks,
+  runtimeComputerName,
+  watchRuntimeSettled,
+} from '@dovo/protocol'
 import { useStudioHost, useWorkspace } from '@dovo/studio-core'
 import { Button } from '@dovo/studio-ui'
 import { MessageSquare } from 'lucide-react'
@@ -18,12 +23,14 @@ export function PullLinkedThreads({ pull }: { pull: PullSummary }) {
     const stops = subscribe()
     return () => stops.forEach((stop) => stop())
   }, [connections])
-  const threads = runtimes.flatMap((runtime) =>
-    pullLinkedTasks(
-      (runtime.profile.id === activeRuntimeId ? workspace : runtime.snapshot?.workspace)?.tasks ??
-        [],
-      pull.url,
-    ).map((task) => ({ task, runtime })),
+  const threads = orderLinkedThreads(
+    runtimes.flatMap((runtime) =>
+      pullLinkedTasks(
+        (runtime.profile.id === activeRuntimeId ? workspace : runtime.snapshot?.workspace)?.tasks ??
+          [],
+        pull.url,
+      ).map((task) => ({ task, runtime })),
+    ),
   )
   return (
     <section aria-label="Linked Studio threads" className="space-y-2">
@@ -62,6 +69,7 @@ export function PullLinkedThreads({ pull }: { pull: PullSummary }) {
               <span className="min-w-0">
                 <span className="block truncate font-medium text-ink-primary">{task.title}</span>
                 <span className="block text-micro text-ink-tertiary">
+                  {task.archivedAt ? 'Archived · ' : task.archived ? 'Settled · ' : ''}
                   {runtimeComputerName(runtime)}
                   {runtime.connected ? '' : ' · Offline'}
                 </span>

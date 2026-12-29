@@ -221,3 +221,39 @@ it('counts copied CLI requests once across different hosts', () => {
   )
   expect(result.total).toMatchObject({ turns: 1, tokens: 100 })
 })
+
+it('separates localhost usage by computer, combining only confirmed accounts without changing totals', () => {
+  const summarize = createUsageSummary()
+  const account = { id: 'shared', label: 'Personal' }
+  const started = '2026-10-01T00:00:00Z'
+  const now = Date.parse(started) + 60000
+  const source = (computer: string, tokens: number) => ({
+    id: computer,
+    computer,
+    sourceId: 'http://localhost:8317',
+    tasks: [
+      task('t', [
+        { ...turn(started, 1, 'gpt-5', tokens), usageAccount: account },
+        { ...turn(started, 1, 'gpt-5'), id: 'unknown' },
+      ]),
+    ],
+  })
+  const mac = source('Mac', 1200)
+  const linux = source('Linux', 800)
+  const inputs = [mac, linux, mac]
+  const first = summarize(inputs, 0, now, 'computer')
+  expect(first.accounts).toHaveLength(4)
+  expect(first.accounts.map((row) => row.detail)).toEqual(
+    expect.arrayContaining(['codex · Mac', 'codex · Linux']),
+  )
+  expect(first.total).toMatchObject({ turns: 4, tokens: 2000 })
+  expect(first.hasSharedAccount).toBe(true)
+  const combined = summarize(inputs, 0, now, 'shared')
+  expect(combined.accounts).toHaveLength(3)
+  expect(combined.accounts.find((row) => row.label === 'Personal')).toMatchObject({
+    tokens: 2000,
+    detail: 'codex · Mac, Linux',
+  })
+  expect(combined.total).toEqual(first.total)
+  expect(summarize([mac, mac], 0, now, 'shared').hasSharedAccount).toBe(false)
+})

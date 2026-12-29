@@ -1,3 +1,6 @@
+import { localThreadMessageSource } from './message-source.js'
+import { workerResultPage, type WorkerResultPageRequest } from './worker-result-page.js'
+import { userCancellationMessage } from '../execution/turn-end.js'
 import type { Sandboxes } from '../../sandbox/sandboxes.js'
 import type { AgentThreadStore } from '../../storage/agent-thread.js'
 import type { BriefService } from '../../briefs/brief-service.js'
@@ -125,6 +128,8 @@ import {
   runtimeOperation,
   type RuntimeFailure,
 } from '../../errors.js'
+const accessReviewMessage =
+  'This message was queued with less access. Review its new access before you send it.'
 const hasAgentInput = (task: Pick<TaskMetadata, 'queue' | 'subagentInbox'>) =>
   !!nextQueuedMessage(task) || !!task.subagentInbox?.length
 
@@ -165,8 +170,6 @@ const delegatedAnswer = (task: Task) => {
     .map((message) => message.text)
     .join('\n\n')
 }
-
-const userCancellationMessage = 'Cancelled by user'
 
 type Running = {
   waitingForCapacity?: boolean
@@ -698,8 +701,12 @@ export class Tasks {
     let transientFailure = false
     try {
       if (continuation.resume && ready()) {
+        const paused = current()
+        // Results from workers that outlived the limit must still reach their parent.
+        const ownsWorkers =
+          !!paused?.subagentInbox?.length || !!paused?.subagents?.some(nativeAgentWorking)
         const { completion } = await runClientEffect(
-          this.startEffect(id, true, ready, undefined, continuation.requested === true),
+          this.startEffect(id, !ownsWorkers, ready, undefined, continuation.requested === true),
         )
         this.clearWakeRetry(id)
         if (completion !== Effect.void)
@@ -974,11 +981,36 @@ export class Tasks {
     return this.withCheckoutMutation(cwd, async () => {
       const tree = before ?? (await this.git.headTree(cwd))
       this.requireExecutionOwner(id)
-      await this.git.restoreSnapshot(cwd, tree, `refs/dovo/file-restore/${randomUUID()}`, [path])
+      const verified = linked
+        ? await this.checkouts.linked.checkpointDirectory(linked, true)
+        : await this.checkouts.selectedDirectory(id, checkoutId)
+      if (verified !== cwd)
+        throw new HttpError(409, 'Checkout changed. Refresh the diff and try again.')
+      const backupRef = `refs/dovo/file-restore/${randomUUID()}`
+      if (turnId) {
+        const after = linked ? linked.after : saved?.after
+        const changed =
+          after &&
+          (await this.git.command(cwd, [
+            '--literal-pathspecs',
+            'diff',
+            '--no-renames',
+            '--name-only',
+            '-z',
+            tree,
+            after,
+            '--',
+            path,
+          ]))
+        if (!changed || !changed.split('\0').includes(path))
+          throw new HttpError(409, 'Only files changed during this turn can be reverted.')
+      }
+      await this.git.restoreSnapshot(cwd, tree, backupRef, [path])
       const files = await this.git.changes(cwd).catch(() => undefined)
-      const note = turnId
+      const outcome = turnId
         ? `I reverted ${path} to how it was before one of your earlier turns. Check it before continuing.`
         : `I discarded the uncommitted changes to ${path}; it matches the last commit again.`
+      const note = outcome + ' Git saved the previous files in ' + backupRef + '.'
       this.store.updateTaskHistory(id, (current) => ({
         ...current,
         ...(!checkoutId && files ? { files: retainChangedFiles(current.files, files) } : {}),
@@ -2615,6 +2647,8 @@ export class Tasks {
         if (!input) throw new HttpError(409, 'The sent message is no longer available.')
         this.saveMentionCopies(parent, input, copies.targets, copies.head)
       }
+      // A restarted turn keeps the model and access that its interrupted turn ran with.
+      const restartSettings = nativeSteer ? undefined : task.runAttempt?.turnSettings
       const token = Symbol()
       this.steering.set(id, token)
       this.store.updateTask(id, (task) => ({
@@ -2624,7 +2658,12 @@ export class Tasks {
         queue: [
           ...(task.queue ?? [])
             .filter((message) => message.id === messageId)
-            .map((message) => ({ ...message, steering: true, paused: undefined })),
+            .map((message) => ({
+              ...message,
+              steering: true,
+              paused: undefined,
+              ...(restartSettings ? { turnSettings: restartSettings } : {}),
+            })),
           ...(task.queue ?? []).filter((message) => message.id !== messageId),
         ],
       }))
@@ -2860,6 +2899,16 @@ export class Tasks {
         next.runPhase !== 'finalizing'
       )
         return Effect.fail(new HttpError(409, 'Resume the first queued message to continue'))
+      if (
+        !savingOnly &&
+        !continuingRunId &&
+        (!retryFailed || preparationMessageId) &&
+        this.queue.holdForAccessReview(id, firstMessage?.id, !!direct?.expectedVersion) &&
+        (direct || !hasAgentInput(this.store.taskSummary(id)))
+      )
+        return direct
+          ? Effect.fail(new HttpError(409, accessReviewMessage))
+          : Effect.succeed({ completion: Effect.void })
       // Held, not failed: the input stays queued and the thread shows the spend pause.
       if (!savingOnly && !continuingRunId && this.holdForSpendLimit(id, firstMessage?.id))
         return Effect.succeed({ completion: Effect.void })
@@ -3273,6 +3322,27 @@ export class Tasks {
                 }))
                 return
               }
+              // Access can also change while the worker prepares the checkout.
+              if (
+                !resumeInterruptedTurn &&
+                !(firstAttempt && retryFailed && !preparationMessageId) &&
+                this.queue.holdForAccessReview(
+                  id,
+                  (firstAttempt && (direct?.id ?? preparationMessageId)) ||
+                    nextQueuedMessage(this.store.taskSummary(id))?.id,
+                  firstAttempt && !!direct?.expectedVersion,
+                ) &&
+                !hasAgentInput(this.store.taskSummary(id))
+              ) {
+                this.store.updateTask(id, (current) => ({
+                  ...current,
+                  status: firstAttempt ? task.status : current.status,
+                  runPhase: undefined,
+                  preparation: undefined,
+                  activity: undefined,
+                }))
+                return
+              }
               recoveringQueue = false
               const continuing = resumeInterruptedTurn
               if (!firstAttempt) {
@@ -3668,22 +3738,26 @@ export class Tasks {
     return Effect.acquireUseRelease(
       Effect.try({
         try: () => {
+          const blocker = [...this.running].find(
+            ([, run]) =>
+              !run.cwd ||
+              checkoutPathsOverlap(run.cwd, cwd) ||
+              run.directories?.some((owned) => checkoutPathsOverlap(cwd, owned)),
+          )?.[0]
+          const owner = blocker && this.store.get().tasks.find((t) => t.id === blocker)
           if (
             [...this.checkoutMutations].some((owned) => checkoutPathsOverlap(cwd, owned)) ||
             [...this.checkoutEdits.keys()].some((owned) => checkoutPathsOverlap(cwd, owned)) ||
-            [...this.running.values()].some(
-              (run) =>
-                !run.cwd ||
-                checkoutPathsOverlap(run.cwd, cwd) ||
-                run.directories?.some((owned) => checkoutPathsOverlap(cwd, owned)),
-            ) ||
+            blocker ||
             [...this.nativeDirectories.values()].some(
               (owned) => !owned.length || owned.some((path) => checkoutPathsOverlap(cwd, path)),
             )
           )
             throw new HttpError(
               409,
-              'Wait for the running agent or checkout operation to finish before changing this checkout.',
+              'Wait for the running agent or checkout operation to finish before changing this checkout.' +
+                (owner ? ` Thread “${owner.title}” on this computer is using the checkout.` : ''),
+              owner ? { blockingTaskId: owner.id } : undefined,
             )
           this.checkoutMutations.add(cwd)
         },
@@ -6264,30 +6338,6 @@ export class Tasks {
     if (!run || run.id !== parentRunId || run.retiring || run.controller.signal.aborted)
       throw new HttpError(409, 'This parent turn has ended')
   }
-  private sliceSubagentResult(
-    text: string | undefined,
-    offset = 0,
-    maxChars = 20_000,
-  ): {
-    result: string | undefined
-    resultTotalChars?: number
-    resultOffset?: number
-    resultTruncated?: boolean
-    nextOffset?: number
-  } {
-    if (text === undefined) return { result: undefined }
-    if (offset === 0 && text.length <= maxChars) return { result: text }
-    const sliced = text.slice(offset, offset + maxChars)
-    const nextOffset = offset + sliced.length
-    const truncated = nextOffset < text.length
-    return {
-      result: sliced,
-      resultTotalChars: text.length,
-      resultOffset: offset,
-      resultTruncated: truncated,
-      ...(truncated ? { nextOffset } : {}),
-    }
-  }
   private stripSubagentFields<T extends { prompt?: string; result?: string }>(
     record: T | undefined,
     options: { stripPrompt?: boolean; stripResult?: boolean },
@@ -6312,7 +6362,7 @@ export class Tasks {
     id: string,
     includeResult = true,
     parentRunId?: string,
-    options?: { offset?: number; maxChars?: number; compactSubagent?: boolean },
+    options?: WorkerResultPageRequest & { compactSubagent?: boolean },
   ) {
     this.assertToolScope(taskId, parentRunId)
     const parent = this.store.taskSummary(taskId)
@@ -6363,7 +6413,7 @@ export class Tasks {
           stripPrompt: options?.compactSubagent,
           stripResult: true,
         }),
-        ...this.sliceSubagentResult(rawResult, options?.offset, options?.maxChars),
+        ...workerResultPage(rawResult, options),
       }
     }
     const child = this.store.taskSummary(id)
@@ -6440,7 +6490,7 @@ export class Tasks {
         .list()
         .filter((question) => question.taskId === child.id && question.routing === 'parent'),
       subagent: this.stripSubagentFields(record, { stripPrompt: options?.compactSubagent }),
-      ...this.sliceSubagentResult(rawResult, options?.offset, options?.maxChars),
+      ...workerResultPage(rawResult, options),
     }
   }
   async subagentSend(
@@ -6478,13 +6528,9 @@ export class Tasks {
       )
     let added = false
     this.store.transaction(() => {
+      const sender = this.store.taskSummary(taskId)
       added = this.queue.add(id, messageId, prompt, [], undefined, false, true, undefined, {
-        source: {
-          kind: 'thread',
-          runtimeId: 'local',
-          threadId: taskId,
-          title: this.store.taskSummary(taskId).title.slice(0, 400),
-        },
+        source: localThreadMessageSource(sender),
       })
       if (!added) return
       this.store.updateTask(id, (task) => ({
@@ -6939,12 +6985,7 @@ export class Tasks {
       harness,
       ...(parent.budget ? { budget: parent.budget } : {}),
       origin: 'dovo-subagent',
-      messageSource: {
-        kind: 'thread',
-        runtimeId: 'local',
-        threadId: parent.id,
-        title: parent.title.slice(0, 400),
-      },
+      messageSource: localThreadMessageSource(parent),
       clearSetupDefaults: true,
       delegation: {
         parentTaskId: parent.id,
@@ -7437,12 +7478,22 @@ export class Tasks {
     title: string
     messageId: string
     source: MessageSource
+    /** The caller checked that no usage limit holds this thread's account now. */
+    accountAvailable?: boolean
   }): string {
     const owner = this.store.taskSummary(input.taskId)
+    // A refused turn pauses its queue. That pause ends with the limit; a person's pause stays.
+    const endsLimitPause =
+      input.accountAvailable === true &&
+      owner.queuePaused === true &&
+      owner.history.latestTurn?.status === 'failed' &&
+      !!owner.history.latestTurn.quotaRetryAt &&
+      !owner.queue?.length
     if (owner.delegation) {
       if (owner.delegation.completion !== 'disposed') {
         this.store.updateTask(owner.id, (task) => ({
           ...task,
+          ...(endsLimitPause ? { queuePaused: false } : {}),
           delegation: task.delegation
             ? {
                 ...task.delegation,
@@ -7526,7 +7577,7 @@ export class Tasks {
         resultVersion: input.messageId,
       },
     })
-    if (owner.queuePaused) {
+    if (owner.queuePaused && !endsLimitPause) {
       this.store.updateTask(child.id, (task) => ({ ...task, queuePaused: true }))
     }
     return child.id

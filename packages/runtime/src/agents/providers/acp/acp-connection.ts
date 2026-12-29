@@ -38,8 +38,8 @@ export function openAcpConnection(
   const mcp = new McpOverAcpProvider()
   const app = acpClient({ name: 'dovo-studio' })
     .onRequest(methods.client.mcp.message, mcp.handleRequest)
-    .onRequest(methods.client.session.requestPermission, ({ params }) =>
-      client.requestPermission(params),
+    .onRequest(methods.client.session.requestPermission, ({ params, signal }) =>
+      client.requestPermission(params, signal),
     )
     .onNotification(methods.client.session.update, ({ params }) => client.sessionUpdate(params))
     .onRequest(methods.client.fs.readTextFile, ({ params }) =>
@@ -66,8 +66,11 @@ export function openAcpConnection(
     .onRequest(methods.client.terminal.release, ({ params }) =>
       required(client.releaseTerminal?.bind(client), methods.client.terminal.release)(params),
     )
-    .onRequest(methods.client.elicitation.create, ({ params }) =>
-      required(client.createElicitation?.bind(client), methods.client.elicitation.create)(params),
+    .onRequest(methods.client.elicitation.create, ({ params, signal }) =>
+      required(client.createElicitation?.bind(client), methods.client.elicitation.create)(
+        params,
+        signal,
+      ),
     )
   const transport = openAcpTransport(launch, (stream) => app.connect(stream), cwd, signal, onStderr)
   return {

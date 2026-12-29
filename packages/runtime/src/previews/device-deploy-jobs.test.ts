@@ -112,3 +112,34 @@ it('persists completed deployment receipts across runtime restarts', async () =>
   })
   expect(replay).not.toHaveBeenCalled()
 })
+
+it('requires the receipt owner and exact target and launches only once after expiry', async () => {
+  let saved: import('./device-deploy-jobs.js').PersistedDeviceDeployReceipt[] = []
+  const store = {
+    load: () => saved,
+    save: (next: typeof saved) => {
+      saved = next
+    },
+  }
+  const first = new DeviceDeployJobs(store)
+  first.start(input, 'owner', undefined, 'mac', async () => ({
+    installed: true,
+    launched: false,
+    message: 'locked',
+    blocker: 'locked',
+  }))
+  await first.follow(status, 'owner')
+  const expired = new DeviceDeployJobs(store)
+  const launch = vi.fn<() => Promise<typeof launched>>(async () => launched)
+  const recover = { ...input, action: 'launch-installed' as const }
+  expect(() => expired.start(recover, 'other', undefined, 'mac', launch)).toThrow('Confirm')
+  expect(() =>
+    expired.start({ ...recover, buildNumber: 7 }, 'owner', undefined, 'mac', launch),
+  ).toThrow('different')
+  const open = () => expired.start(recover, 'owner', undefined, 'mac', launch)
+  open()
+  open()
+  await expect(expired.follow(status, 'owner')).resolves.toMatchObject(launched)
+  expect(open()).toMatchObject(launched)
+  expect(launch).toHaveBeenCalledOnce()
+})

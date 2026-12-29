@@ -1,6 +1,6 @@
 import { realpath, stat, lstat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { resolve, relative, dirname, isAbsolute } from 'node:path'
+import { resolve, relative, dirname, isAbsolute, sep } from 'node:path'
 import { HttpError } from '../../errors.js'
 export async function repositoryPath(path: string) {
   const full = await realpath(
@@ -17,7 +17,7 @@ export async function repositoryPath(path: string) {
 export async function safeFile(
   root: string,
   path: string,
-  options: { followFinalSymlink?: boolean } = {},
+  options: { followFinalSymlink?: boolean; dataDir?: string } = {},
 ) {
   if (!path || isAbsolute(path) || path.includes('\0') || path.split(/[\\/]/).includes('.git'))
     throw new HttpError(400, 'Invalid file path')
@@ -38,6 +38,19 @@ export async function safeFile(
   }
   // Resolve the nearest existing ancestor, including symlinks. A dangling symlink fails closed.
   const actual = resolve(await realpath(ancestor), relative(ancestor, full))
+  if (options.dataDir) {
+    const directory = await realpath(options.dataDir).catch(() => {
+      throw new HttpError(403, 'Cannot verify the runtime data directory.')
+    })
+    const contains = (parent: string, target: string) => {
+      const child = relative(parent, target)
+      return child !== '..' && !child.startsWith('..' + sep) && !isAbsolute(child)
+    }
+    const resolved =
+      options.followFinalSymlink === false ? await realpath(full).catch(() => actual) : actual
+    if (contains(directory, actual) || contains(directory, resolved) || contains(actual, directory))
+      throw new HttpError(403, 'Workspace operations cannot change runtime data.')
+  }
   const actualRelative = relative(root, actual)
   if (actualRelative.startsWith('..') || isAbsolute(actualRelative))
     throw new HttpError(400, 'Symlink points outside the repository')

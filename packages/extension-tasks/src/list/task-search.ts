@@ -1,5 +1,5 @@
 import type { TaskEntry } from './task-collection'
-import { buildThreadTree, taskSearchHit, taskSearchNeedle } from '@dovo/protocol'
+import { buildThreadTree, taskSearchHit, taskSearchNeedle, messageResultRank } from '@dovo/protocol'
 
 /** Letters of the query in order, like "fxlg" for "Fix login"; undefined when they do not all
  * appear. Lower is better: earlier and tighter matches win. */
@@ -59,12 +59,16 @@ export function switcherThreadGroups(entries: readonly TaskEntry[], query: strin
 export type MessageHit = { entry: TaskEntry; messageId: string; snippet: string; role: string }
 
 /** Rank the combined computers before limiting; connection order is not recency. */
-export function mergeMessageResults(hits: readonly MessageHit[], limit = 50) {
+export function mergeMessageResults(hits: readonly MessageHit[], limit = 50, bestMatch = '') {
+  const rank = ({ entry, snippet }: MessageHit) =>
+    messageResultRank(bestMatch, entry.task.title, snippet)
   return [...new Map(hits.map((hit) => [`${hit.entry.key}:${hit.messageId}`, hit])).values()]
-    .sort((a, b) =>
-      (b.entry.task.updatedAt ?? b.entry.task.createdAt).localeCompare(
-        a.entry.task.updatedAt ?? a.entry.task.createdAt,
-      ),
+    .sort(
+      (a, b) =>
+        rank(a) - rank(b) ||
+        (b.entry.task.updatedAt ?? b.entry.task.createdAt).localeCompare(
+          a.entry.task.updatedAt ?? a.entry.task.createdAt,
+        ),
     )
     .slice(0, limit)
 }

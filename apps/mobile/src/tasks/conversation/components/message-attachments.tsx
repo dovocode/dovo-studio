@@ -574,6 +574,8 @@ try{
         onShouldStartLoadWithRequest={(request) => request.url === 'about:blank'}
         mediaPlaybackRequiresUserAction
         allowsInlineMediaPlayback
+        // Android needs this for the fullscreen button. It rotates freely until fullscreen ends.
+        allowsFullscreenVideo={tag === 'video'}
         onMessage={(event) => {
           if (
             event.nativeEvent.data === 'loading' ||

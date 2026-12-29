@@ -292,6 +292,7 @@ const BotTile = memo(function BotTile({
         >
           <View style={{ opacity: restingAvatarOpacity }}>
             <BotAvatar
+              botId={row.task.id}
               avatar={row.task.bot?.avatar}
               name={row.task.title}
               round

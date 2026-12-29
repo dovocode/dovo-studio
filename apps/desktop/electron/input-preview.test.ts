@@ -293,7 +293,9 @@ it.each([
   vi.stubGlobal('fetch', fetcher)
   const { invoke } = await fixture()
   await invoke('answer', { key: inputPreviewKey(item), answer: {}, ...details })
-  expect(JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body))).toMatchObject(details)
+  const body = fetcher.mock.calls[0]?.[1]?.body
+  if (typeof body !== 'string') throw new Error('Expected a JSON answer body')
+  expect(JSON.parse(body)).toMatchObject(details)
 })
 
 it('keeps failed answers visible and permits retry with the same request ID after a lost response', async () => {

@@ -13,6 +13,7 @@ export function projectFolderSlug(value: string): string {
     value
       .normalize('NFKD')
       .replace(/[\u0300-\u036f]/g, '')
+      .replace(/['\u2018\u2019\u02BC]/g, '')
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-|-$/g, '')
@@ -29,13 +30,45 @@ export const safeFolderNameSchema = refine(
   'Enter a single folder name without slashes',
 )
 
-// Only repository roots or PR/issue/commit links on github.com are accepted, never credentials, query strings, or arbitrary remotes.
+const GITHUB_SUBPAGES = new Set([
+  'tree',
+  'blob',
+  'codespaces',
+  'settings',
+  'actions',
+  'releases',
+  'branches',
+  'tags',
+  'pulls',
+  'issues',
+  'commits',
+  'discussions',
+  'projects',
+  'wiki',
+  'security',
+  'pulse',
+  'graphs',
+  'network',
+  'search',
+  'find',
+  'compare',
+])
+
+// Only repository roots, clone commands, or standard GitHub subpage links on github.com are accepted, never credentials, query strings, or arbitrary remotes.
 export const githubRepositorySchema = maxValue(
   Schema.String.pipe(Schema.decodeTo(Schema.Trim)),
   500,
 ).pipe(
   Schema.decodeTo(mutableStruct({ name: Schema.String, url: Schema.String }), {
-    decode: SchemaGetter.transformEffect((value) => {
+    decode: SchemaGetter.transformEffect((raw) => {
+      const value = raw.replace(/^(?:gh\s+repo\s+clone|git\s+clone)\s+(?!-)/i, '').trim()
+      if (!value || /\s/.test(value)) {
+        return Effect.fail(
+          new SchemaIssue.InvalidValue(undefined, {
+            message: 'Enter owner/repo or https://github.com/owner/repo',
+          }),
+        )
+      }
       const fullGithubUrl = /^https:\/\/github\.com\//i.test(value)
       let slug = value.replace(/^https:\/\/github\.com\//i, '')
       if (fullGithubUrl) {
@@ -55,7 +88,8 @@ export const githubRepositorySchema = maxValue(
         fullGithubUrl &&
         ((resource === 'pull' && /^\d+$/.test(target ?? '')) ||
           (resource === 'issues' && /^\d+$/.test(target ?? '')) ||
-          (resource === 'commit' && /^[a-f0-9]{7,40}$/i.test(target ?? '')))
+          (resource === 'commit' && /^[a-f0-9]{7,40}$/i.test(target ?? '')) ||
+          (resource !== undefined && GITHUB_SUBPAGES.has(resource.toLowerCase())))
       const name = rawName?.replace(/\.git$/i, '')
       if (
         (parts.length !== 2 && !isGithubResourceLink) ||

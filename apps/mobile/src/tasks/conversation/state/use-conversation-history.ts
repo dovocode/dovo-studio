@@ -16,6 +16,11 @@ import {
   sameRuntimeFields,
   type useRuntime,
 } from '../../../runtime/connection/provider'
+import {
+  DEFAULT_OLDER_HISTORY_DEADLINE_MS,
+  OlderHistoryTimeoutError,
+  runWithHistoryDeadline,
+} from './older-history-recovery'
 
 const selectHistoryConnection = (value: ReturnType<typeof useRuntime>) => ({
   profile: value.profile,
@@ -53,10 +58,18 @@ export function useConversationHistory<
     revision,
     pages: [],
   })
-  const [delivery, setDelivery] = useState<{ scope: string; busy: boolean; error: string }>({
+  const [delivery, setDelivery] = useState<{
+    scope: string
+    busy: boolean
+    error: string
+    timedOut?: boolean
+    lastConfirmedCursor?: string
+  }>({
     scope,
     busy: false,
     error: '',
+    timedOut: false,
+    lastConfirmedCursor: undefined,
   })
   const active = useRef(scope)
   const generation = useRef(0)
@@ -337,28 +350,40 @@ export function useConversationHistory<
         (pending.current?.scope === scope && pending.current.generation === generation.current)
       )
         return
+      const confirmedCursor = cursor
       const operation = { scope, generation: generation.current, controller: new AbortController() }
       pending.current = operation
-      setDelivery({ scope, busy: true, error: '' })
+      setDelivery({
+        scope,
+        busy: true,
+        error: '',
+        timedOut: false,
+        lastConfirmedCursor: confirmedCursor,
+      })
       try {
-        const page = await request(
-          '/api/tasks/history',
-          {
-            id: live.id,
-            before: cursor,
-            ...(recentHistorySupported && targetMessages
-              ? {
-                  recent: {
-                    targetMessages: Math.min(recentMessageCount, targetMessages),
-                    historyRevision: revision,
-                  },
-                }
-              : {}),
-            ...(savedCheckpointPreviewSupported ? { checkpoints: 'metadata' as const } : {}),
-          },
-          conversationPageSchema,
-          'POST',
-          { signal: operation.controller.signal },
+        const page = await runWithHistoryDeadline(
+          (deadlineSignal) =>
+            request(
+              '/api/tasks/history',
+              {
+                id: live.id,
+                before: confirmedCursor,
+                ...(recentHistorySupported && targetMessages
+                  ? {
+                      recent: {
+                        targetMessages: Math.min(recentMessageCount, targetMessages),
+                        historyRevision: revision,
+                      },
+                    }
+                  : {}),
+                ...(savedCheckpointPreviewSupported ? { checkpoints: 'metadata' as const } : {}),
+              },
+              conversationPageSchema,
+              'POST',
+              { signal: deadlineSignal },
+            ),
+          DEFAULT_OLDER_HISTORY_DEADLINE_MS,
+          operation.controller.signal,
         )
         if (
           (page.historyRevision ?? 0) !== (latest.current.historyRevision ?? 0) &&
@@ -367,13 +392,13 @@ export function useConversationHistory<
           throw new Error(
             'Conversation changed. Wait for the latest snapshot, then reload history.',
           )
-        if (page.before === cursor || (!page.messages.length && page.before))
+        if (page.before === confirmedCursor || (!page.messages.length && page.before))
           throw new Error('History did not advance. Reload the conversation before trying again.')
         if (
           active.current === scope &&
           operation.generation === generation.current &&
           (page.historyRevision ?? 0) === (latest.current.historyRevision ?? 0)
-        )
+        ) {
           setLoaded((value) => ({
             scope,
             revision,
@@ -383,12 +408,22 @@ export function useConversationHistory<
               { messages: live.messages, turns: live.turns ?? [], historyRevision: revision },
             ]),
           }))
+          setDelivery({
+            scope,
+            busy: false,
+            error: '',
+            timedOut: false,
+            lastConfirmedCursor: page.before,
+          })
+        }
       } catch (cause) {
         if (active.current === scope && operation.generation === generation.current)
           setDelivery({
             scope,
             busy: false,
             error: cause instanceof Error ? cause.message : String(cause),
+            timedOut: cause instanceof OlderHistoryTimeoutError,
+            lastConfirmedCursor: confirmedCursor,
           })
       } finally {
         if (pending.current === operation) pending.current = null
@@ -470,6 +505,10 @@ export function useConversationHistory<
     setBookmark,
     task,
     load,
+    retryOlderPage: load,
+    lastConfirmedCursor:
+      delivery.scope === scope ? (delivery.lastConfirmedCursor ?? cursor) : cursor,
+    olderPageTimedOut: delivery.scope === scope && Boolean(delivery.timedOut),
     hasMore: !!cursor,
     busy: delivery.scope === scope && delivery.busy,
     error: delivery.scope === scope ? delivery.error : '',

@@ -74,6 +74,8 @@ export const subagentReadSchema = mutableStruct({
       Schema.check(Schema.isBetween({ minimum: 256, maximum: 200000 })),
     ),
   ),
+  /** Send the value from the first page so that every page comes from the same reply. */
+  resultRevision: Schema.optional(maxValue(Schema.String, 64)),
 })
 export const subagentWaitSchema = mutableStruct({
   ...subagentScopeSchema.fields,

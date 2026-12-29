@@ -4,6 +4,7 @@ import type Database from 'better-sqlite3'
 import { decode, mutableStruct, runtimePreferencesSchema } from '@dovo/protocol'
 import { Schema } from 'effect'
 import { statSync } from 'node:fs'
+import { isDeepStrictEqual } from 'node:util'
 import { dirname, join, resolve, isAbsolute } from 'node:path'
 import { homedir } from 'node:os'
 import { HttpError } from '../errors.js'
@@ -112,6 +113,26 @@ export class RuntimePreferences {
     )
       return { previous, settings: previous }
     const settings = decode(runtimePreferencesSchema, { ...previous, ...changes })
+    if ('expectedPreferences' in changes) {
+      const expected = decode(
+        Schema.Record(Schema.String, Schema.Unknown),
+        changes.expectedPreferences,
+      )
+      for (const field of Object.keys(changes)) {
+        if (!Object.hasOwn(runtimePreferencesSchema.fields, field)) continue
+        const key = field as keyof RuntimeSettings
+        if (
+          !isDeepStrictEqual(previous[key], expected[key]) &&
+          !isDeepStrictEqual(previous[key], settings[key])
+        )
+          throw new HttpError(
+            409,
+            'Computer preferences changed. Review the current value for ' +
+              key +
+              ' before saving again.',
+          )
+      }
+    }
     this.policy?.validatePreferences(settings)
     const root = settings.worktreesRoot.trim()
     if (root && root !== '~' && !root.startsWith('~/') && !isAbsolute(root))

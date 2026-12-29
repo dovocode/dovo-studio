@@ -1,7 +1,8 @@
 import { studioContents } from './studio-window.js'
 import { readLocalSettingsSection, writeLocalSettingsSection } from '@dovo/protocol/local-settings'
 import { ManagedPolicy } from '@dovo/runtime/managed-policy'
-import { decode, fetchRuntimeReleases, nativeAgentWorking } from '@dovo/protocol'
+import { activeWork } from './active-work.js'
+import { decode, fetchRuntimeReleases } from '@dovo/protocol'
 import { fetchGitHubRelease } from '@dovo/protocol/github-release-auth'
 import { app, dialog, Menu, BrowserWindow, shell, type MenuItemConstructorOptions } from 'electron'
 import updater from 'electron-updater'
@@ -44,7 +45,50 @@ export function registerUpdates(
   configureChannel()
   autoUpdater.autoDownload = false
   let busy = false
-  let state: DesktopUpdateState = { status: 'idle', channel }
+  const record = readLocalSettingsSection('installedRelease')
+  let installed: DesktopUpdateState['installed'] =
+    record &&
+    typeof record === 'object' &&
+    'version' in record &&
+    record.version === app.getVersion() &&
+    typeof record.version === 'string' &&
+    'previous' in record &&
+    typeof record.previous === 'string' &&
+    'notes' in record &&
+    typeof record.notes === 'string'
+      ? {
+          version: record.version,
+          previous: record.previous,
+          notes: record.notes,
+          dismissed: 'dismissed' in record && record.dismissed === true,
+        }
+      : undefined
+  let state: DesktopUpdateState = { status: 'idle', channel, ...(installed ? { installed } : {}) }
+  let pending:
+    | { version: string; timer?: ReturnType<typeof setTimeout>; work: string[] }
+    | undefined
+  function cancelIdle() {
+    if (!pending) return
+    clearTimeout(pending.timer)
+    pending = undefined
+    publish({ ...state })
+  }
+  function waitUntilIdle(version: string, work: string[]) {
+    if (pending) clearTimeout(pending.timer)
+    const request: NonNullable<typeof pending> = { version, work }
+    pending = request
+    const wake = () => {
+      if (pending !== request) return
+      if (busy || checking) {
+        waitUntilIdle(version, work)
+        return
+      }
+      void check(true, undefined, request).catch(cancelIdle)
+    }
+    request.timer = setTimeout(wake, 5000)
+    request.timer.unref()
+    publish({ ...state })
+  }
   let downloadedFiles: string[] = []
   const downloadAvailable = () =>
     Promise.all(downloadedFiles.map((file) => access(file, constants.R_OK))).then(
@@ -58,7 +102,14 @@ export function registerUpdates(
     }
   }
   const publish = (next: DesktopUpdateState) => {
+    if (pending && (next.status !== 'downloaded' || next.version !== pending.version)) {
+      clearTimeout(pending.timer)
+      pending = undefined
+    }
     state = { ...next, channel }
+    if (installed) state.installed = installed
+    if (pending) state.waitingFor = pending.work
+    else delete state.waitingFor
     for (const window of BrowserWindow.getAllWindows()) {
       if (window.isDestroyed?.()) continue
       const contents = studioContents(window)
@@ -181,6 +232,7 @@ export function registerUpdates(
       version: string
       resumeInterrupted?: boolean
     },
+    idle?: NonNullable<typeof pending>,
   ) => {
     policy.require('updates')
     if (remote?.version.includes('-nightly.')) policy.require('nightlyUpdates')
@@ -218,6 +270,10 @@ export function registerUpdates(
         )
       return
     }
+    if (pending && !idle) {
+      if (remote) throw new Error('Cancel the local idle update before starting another update.')
+      cancelIdle()
+    }
     busy = true
     let resumeInterrupted = remote?.resumeInterrupted
     let restartPreparation: { address: string; token: string; id: string } | undefined
@@ -229,6 +285,7 @@ export function registerUpdates(
         throw new Error('Download this desktop update before restarting')
       if (state.status === 'downloaded' && !(await downloadAvailable()))
         publish({ status: 'available', version: state.version, notes: state.notes })
+      if (idle && pending !== idle) return
       if (
         remote?.action !== 'restart' &&
         (!direct || remote?.action === 'download' || state.status !== 'downloaded')
@@ -324,15 +381,13 @@ export function registerUpdates(
           'Could not verify active work. Reconnect the local runtime before installing.',
         )
       const snapshot = decode(snapshotSchema, await response.json())
-      if (
-        resumeInterrupted === undefined &&
-        (snapshot.workspace.tasks.some(
-          (task) =>
-            !task.replica &&
-            (task.status === 'running' || task.subagents?.some(nativeAgentWorking)),
-        ) ||
-          snapshot.runs.some((run) => run.status === 'running'))
-      ) {
+      const work = activeWork(snapshot)
+      if (idle && idle !== pending) return
+      if (resumeInterrupted === undefined && work.length) {
+        if (idle) {
+          waitUntilIdle(idle.version, work)
+          return
+        }
         if (remote)
           throw new Error('Finish running tasks and automations before restarting this desktop')
         const answer = await dialog.showMessageBox({
@@ -340,14 +395,17 @@ export function registerUpdates(
           message: 'Restart with work in progress?',
           detail:
             'The update is ready. Restarting interrupts local tasks and automations. Dovo saves their progress and resumes supported tasks after restart. You can also keep working and install later.',
-          buttons: ['Restart and resume', 'Later'],
+          buttons: ['Restart and resume', 'Later', 'Install when idle'],
           cancelId: 1,
           defaultId: 1,
         })
+        if (answer.response === 2 && state.version) waitUntilIdle(state.version, work)
         if (answer.response !== 0) return
         resumeInterrupted = true
       }
       restoreRuntime = await prepareQuit(async () => {
+        if (idle && (pending !== idle || !(await downloadAvailable()) || pending !== idle))
+          throw new Error('Idle update cancelled or installer unavailable.')
         // Hold the runtime restart lease for local and remote installs. The earlier
         // snapshot alone cannot stop another device from starting work during shutdown.
         const prepared = await fetch(
@@ -372,12 +430,27 @@ export function registerUpdates(
         )
           throw new Error('Invalid restart preparation')
         restartPreparation = { ...connection, id: result.id }
+        if (idle && pending !== idle) throw new Error('Idle update cancelled.')
+        cancelIdle()
       })
       publish({ ...state, status: 'restarting' })
+      if (state.version && state.version !== app.getVersion()) {
+        try {
+          writeLocalSettingsSection('installedRelease', () => ({
+            previous: app.getVersion(),
+            version: state.version,
+            notes: state.notes ?? '',
+            dismissed: false,
+          }))
+        } catch (error) {
+          console.warn('Could not save update notes', error)
+        }
+      }
       // Show local Windows installation progress. Remote updates must finish unattended
       // so paired devices can reconnect without someone clicking Finish on this computer.
       autoUpdater.quitAndInstall(process.platform === 'win32' && remote !== undefined, true)
     } catch (error) {
+      cancelIdle()
       let message = error instanceof Error ? error.message : String(error)
       try {
         await recover()
@@ -497,6 +570,21 @@ export function registerUpdates(
       configureChannel()
       publish({ status: 'idle' })
       await refresh()
+    },
+    cancelIdle,
+    dismissNotes: () => {
+      if (!installed) return
+      const next = { ...installed, dismissed: true }
+      writeLocalSettingsSection('installedRelease', (previous) =>
+        previous &&
+        typeof previous === 'object' &&
+        'version' in previous &&
+        previous.version === next.version
+          ? next
+          : previous,
+      )
+      installed = next
+      publish({ ...state })
     },
     state: () => state,
     refresh,

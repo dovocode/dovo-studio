@@ -7,10 +7,23 @@ if (process.platform !== 'darwin')
   throw new Error('Native iOS smoke requires a macOS host with Xcode')
 const root = resolve(import.meta.dirname, '../..'),
   mobile = resolve(root, 'apps/mobile')
-const run = (command, args, cwd = root) =>
-  execFileSync(command, args, { cwd, env: process.env, stdio: 'inherit' })
+const run = (command, args, cwd = root) => {
+  const stage = [command, ...args.slice(0, 2)].join(' ')
+  const start = performance.now()
+  try {
+    execFileSync(command, args, { cwd, env: process.env, stdio: 'inherit' })
+  } finally {
+    console.log(stage + ' took ' + ((performance.now() - start) / 1000).toFixed(2) + 's')
+  }
+}
 const xcrun = (...args) => execFileSync('xcrun', args, { encoding: 'utf8' }).trim()
 run('xcodebuild', ['-checkFirstLaunchStatus'])
+if (!process.argv.includes('--prepared')) {
+  run('pnpm', ['run', 'build:mobile-smoke'])
+  run('pnpm', ['exec', 'expo', 'prebuild', '--platform', 'ios', '--no-install'], mobile)
+  run('pod', ['install'], resolve(mobile, 'ios'))
+}
+if (process.argv.includes('--prepare-only')) process.exit(0)
 const runtimes = JSON.parse(xcrun('simctl', 'list', 'runtimes', '--json')).runtimes
 const runtime = runtimes
   .filter((item) => item.isAvailable && item.identifier.includes('.iOS-'))
@@ -31,9 +44,6 @@ const device = xcrun(
 try {
   // The simulator finishes booting during the build. Only the installation needs it ready.
   run('xcrun', ['simctl', 'boot', device])
-  run('pnpm', ['run', 'build:mobile-smoke'])
-  run('pnpm', ['exec', 'expo', 'prebuild', '--platform', 'ios', '--no-install'], mobile)
-  run('pod', ['install'], resolve(mobile, 'ios'))
   const derived = resolve(root, 'work/mobile-smoke-build')
   run(
     'xcodebuild',
@@ -51,6 +61,7 @@ try {
       'CODE_SIGNING_ALLOWED=YES',
       'CODE_SIGN_IDENTITY=-',
       'ONLY_ACTIVE_ARCH=YES',
+      '-showBuildTimingSummary',
       'build',
     ],
     mobile,

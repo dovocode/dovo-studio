@@ -35,15 +35,21 @@ export function changeTypeDistribution(
   }
 }
 const lockfiles = new Set([
+  '.pnp.cjs',
+  '.pnp.loader.mjs',
+  'buf.lock',
   'bun.lock',
   'bun.lockb',
   'cargo.lock',
+  'chart.lock',
   'composer.lock',
   'deno.lock',
   'flake.lock',
   'gemfile.lock',
+  'gems.locked',
   'go.sum',
   'gradle.lockfile',
+  'mise.lock',
   'mix.lock',
   'npm-shrinkwrap.json',
   'package-lock.json',
@@ -60,14 +66,16 @@ const lockfiles = new Set([
 /** Path conventions, as used by T3 Code: test support is separate from executable tests.
  * This is a review aid, not source analysis; explicit generated attributes take precedence. */
 export function pullFileKind(file: File): FileKind {
-  const parts = file.path.replaceAll('\\', '/').split('/')
+  const path = file.path.replaceAll('\\', '/')
+  const parts = path.split('/')
   const name = parts.pop() ?? ''
   const directories = new Set(parts.map((part) => part.toLowerCase()))
   const inside = (...names: string[]) => names.some((name) => directories.has(name))
   if (
     file.attributes?.generated ||
     lockfiles.has(name.toLowerCase()) ||
-    /\.(?:generated|gen)\.|\.g\.dart$|\.pb\.(?:go|cc|h)$|_pb2(?:_grpc)?\.py$|\.min\.(?:js|css)$|\.(?:js|css)\.map$/.test(
+    /(?:^|\/)graph\/model\/models_gen\.go$/.test(path) ||
+    /\.(?:generated|gen)\.|\.g\.dart$|\.pb\.(?:go|cc|h)$|_pb2(?:_grpc)?\.py$|\.min\.(?:js|mjs|cjs|css)$|\.(?:js|css)\.map$/.test(
       name,
     ) ||
     inside('generated', '__generated__', '_generated')
@@ -91,6 +99,7 @@ export function pullFileKind(file: File): FileKind {
     )
   )
     return 'mocks'
+  if (/(?:^|\/)src\/main\/(?:java|kotlin)\/.*\.(?:java|kt|kts)$/.test(path)) return 'normal'
   if (
     /[._](?:test|spec|e2e|cy|eval)\.[^.]+$|^test_.+\.py$|^conftest\.py$|^(?:vitest|jest)\.setup\.[^.]+$/i.test(
       name,

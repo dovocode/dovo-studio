@@ -39,11 +39,12 @@ export function loadMobileModelCatalog(
   snapshot?: RuntimeSnapshot | null,
   cachedRequest?: () => Promise<import('@dovo/protocol').ModelCatalog | null>,
 ) {
+  const scope = mobileModelCatalogScope(profile, agent, snapshot)
   return cache.load(
-    mobileModelCatalogScope(profile, agent, snapshot),
-    () => request({ ...modelDiscoveryInput(agent), refresh }),
+    scope,
+    () => request({ ...modelDiscoveryInput(agent), refresh: refresh || !!scope.accountScoped }),
     refresh,
-    cachedRequest,
+    scope.accountScoped ? undefined : cachedRequest,
   )
 }
 /** Rows only read cached metadata. Discovery is shared by composer and model settings. */
@@ -141,17 +142,19 @@ export function useModelCatalog(agent: AgentDiscovery | undefined, active = true
             readRuntime(
               profile,
               '/api/agents/models',
-              { ...modelDiscoveryInput(agent), refresh: force },
+              { ...modelDiscoveryInput(agent), refresh: force || !!scope.accountScoped },
               modelCatalogSchema,
             ),
           force,
-          () =>
-            readRuntime(
-              profile,
-              '/api/agents/models/cached',
-              modelDiscoveryInput(agent),
-              cachedSchema,
-            ),
+          scope.accountScoped
+            ? undefined
+            : () =>
+                readRuntime(
+                  profile,
+                  '/api/agents/models/cached',
+                  modelDiscoveryInput(agent),
+                  cachedSchema,
+                ),
         )
         .then(() => {
           if (!stopped) setState({ key, loading: false, error: '' })

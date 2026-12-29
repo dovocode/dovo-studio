@@ -111,7 +111,7 @@ createRoot(document.getElementById('app')).render(<App/>);`,
       path: '../../composer/attachment-picker',
       importer: actions,
       contents:
-        'export const useAttachmentPicker=()=>({submissionFiles:[],failedUploads:[],canSubmitWhileUploading:false,waitForUploads:async()=>{},busy:false,pick(){},upload(){}});',
+        'export const useAttachmentPicker=()=>({submissionFiles:[],orderedAttachments:files=>files,failedUploads:[],canSubmitWhileUploading:false,waitForUploads:async()=>{},busy:false,pick(){},upload(){}});',
     },
     {
       path: '../../composer/use-server-file-uploads',

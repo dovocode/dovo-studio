@@ -33,6 +33,7 @@ import { useSettingsTheme as useTheme } from '../screens/settings-theme'
 import { useAction } from '../ui/controls/use-action'
 import {
   automationChanges,
+  mergeAutomation,
   linearNodes,
   newAutomationNode,
   withLinearNodes,
@@ -670,6 +671,11 @@ export function AutomationEditor({ flow, onClose }: { flow?: Automation; onClose
               act(() =>
                 mobileWorkflow(function* () {
                   if (!focus.current) return
+                  const saved = snapshot?.workspace.automations.find((item) => item.id === draft.id)
+                  if (baseline && !saved) throw new Error('The automation is no longer available.')
+                  const merged = baseline && saved ? mergeAutomation(baseline, draft, saved) : draft
+                  if (automationIssues(merged, workspace).length)
+                    throw new Error('Check the merged steps before saving.')
                   yield* callEffect(
                     '/api/workspace',
                     {
@@ -677,7 +683,7 @@ export function AutomationEditor({ flow, onClose }: { flow?: Automation; onClose
                       id: draft.id,
                       ...(baseline
                         ? {
-                            changes: automationChanges(baseline, draft),
+                            changes: automationChanges(saved ?? baseline, merged),
                           }
                         : {
                             create: {

@@ -1,4 +1,5 @@
 import { designTokens } from '@dovo/design'
+import { runtimeIconName } from '../runtime/connection/runtime-icon-name'
 import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Schema } from 'effect'
@@ -659,7 +660,7 @@ export function WorkspaceStarter({
                   items={runtime.overviews.map((entry) => ({
                     id: entry.profile.id,
                     name: `${runtimeComputerName(entry)}${entry.connected ? '' : ' · offline'}`,
-                    icon: 'device',
+                    icon: runtimeIconName(entry.snapshot?.runtimeIcon),
                   }))}
                   onChange={(value) => {
                     invalidate()
@@ -930,6 +931,7 @@ export function WorkspaceStarter({
                 ...runtime.overviews.map((entry) => ({
                   id: entry.profile.id,
                   name: `${runtimeComputerName(entry)}${entry.connected ? '' : ' · offline'}`,
+                  icon: runtimeIconName(entry.snapshot?.runtimeIcon),
                 })),
               ]}
               onChange={(id) => {

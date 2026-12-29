@@ -32,14 +32,19 @@ export function installBrowserTabActivity(
     })
   }
   const apply = Reflect.apply
-  const then = Promise.prototype.then
+  // Capture native functions before page scripts run. Each call below supplies its receiver.
+  const getter = (prototype: object, key: string) => {
+    const descriptor = Object.getOwnPropertyDescriptor(prototype, key)
+    return descriptor && Reflect.get(descriptor, 'get')
+  }
+  const then = Reflect.get(Promise.prototype, 'then')
   // Track HTML media playback in both HTTPS and plain HTTP (LAN/VPN) pages,
   // including muted videos, Shadow DOM players, and detached Audio() instances.
   if (typeof HTMLMediaElement !== 'undefined') {
     const mediaProto = HTMLMediaElement.prototype
-    const pausedGetter = Object.getOwnPropertyDescriptor(mediaProto, 'paused')?.get
-    const endedGetter = Object.getOwnPropertyDescriptor(mediaProto, 'ended')?.get
-    const nativePlay = mediaProto.play
+    const pausedGetter = getter(mediaProto, 'paused')
+    const endedGetter = getter(mediaProto, 'ended')
+    const nativePlay = Reflect.get(mediaProto, 'play')
     if (pausedGetter && endedGetter) {
       const playingMedia = new Set<HTMLMediaElement>()
       const watchedMedia = new WeakSet<HTMLMediaElement>()
@@ -115,13 +120,13 @@ export function installBrowserTabActivity(
     }
   }
   if (!navigator.mediaDevices || typeof MediaStreamTrack === 'undefined') return
-  const getTracks = MediaStream.prototype.getTracks
+  const getTracks = Reflect.get(MediaStream.prototype, 'getTracks')
   const prototype = MediaStreamTrack.prototype
-  const ready = Object.getOwnPropertyDescriptor(prototype, 'readyState')!.get!
-  const enabled = Object.getOwnPropertyDescriptor(prototype, 'enabled')!.get!
-  const muted = Object.getOwnPropertyDescriptor(prototype, 'muted')!.get!
-  const kind = Object.getOwnPropertyDescriptor(prototype, 'kind')!.get!
-  const clone = prototype.clone
+  const ready = getter(prototype, 'readyState')!
+  const enabled = getter(prototype, 'enabled')!
+  const muted = getter(prototype, 'muted')!
+  const kind = getter(prototype, 'kind')!
+  const clone = Reflect.get(prototype, 'clone')
   const tracks = new Map<MediaStreamTrack, 'camera' | 'microphone' | 'screenSharing'>()
   let timer: ReturnType<typeof setInterval> | undefined
   let previous = ''

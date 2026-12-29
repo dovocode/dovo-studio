@@ -140,19 +140,26 @@ export async function handoffTask(s: HandoffServices, id: string, target: 'workt
       'The project folder has uncommitted changes. Commit or stash them before moving this task there.',
     )
   const cwd = await s.checkouts.directory(id)
-  if (
-    s.store
+  const requireAvailable = () => {
+    const owner = s.store
       .get()
-      .tasks.some(
+      .tasks.find(
         (other) => other.id !== id && !other.archivedAt && other.existingWorktreePath === cwd,
       )
-  )
-    throw new HttpError(409, 'Another task uses this worktree. Move or archive that task first.')
+    if (owner)
+      throw new HttpError(
+        409,
+        `Another task uses this worktree. Move or archive “${owner.title}” on this computer first.`,
+        { blockingTaskId: owner.id },
+      )
+  }
+  requireAvailable()
   const { branch } = await s.git.inspect(cwd)
   if (branch === 'detached HEAD')
     throw new HttpError(409, 'The task’s worktree is not on a branch.')
   return s.tasks.withCheckoutMutation(cwd, () =>
     s.tasks.withCheckoutMutation(root, async () => {
+      requireAvailable()
       const stash = await stashAll(s, cwd, id, label)
       try {
         await s.git.command(root, ['worktree', 'remove', cwd])

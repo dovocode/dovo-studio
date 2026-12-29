@@ -151,6 +151,7 @@ async function readCli(command: string, cwd: string, signal: AbortSignal) {
   })
   signal.addEventListener('abort', abort, { once: true })
   if (signal.aborted) abort()
+  let cleanupFailed = false
   try {
     const code = await Promise.race([closed, failed])
     if (failure) throw failure
@@ -159,7 +160,6 @@ async function readCli(command: string, cwd: string, signal: AbortSignal) {
         502,
         code === null ? 'The command stopped' : `The command exited with code ${code}`,
       )
-    return parseOutput(Buffer.concat(chunks).toString('utf8'))
   } finally {
     clearTimeout(timer)
     signal.removeEventListener('abort', abort)
@@ -168,9 +168,11 @@ async function readCli(command: string, cwd: string, signal: AbortSignal) {
     } catch {
       child.stdout.destroy()
       child.stderr.destroy()
-      throw new HttpError(502, 'The command did not shut down cleanly')
+      cleanupFailed = true
     }
   }
+  if (cleanupFailed) throw new HttpError(502, 'The command did not shut down cleanly')
+  return parseOutput(Buffer.concat(chunks).toString('utf8'))
 }
 
 export async function readStudioData(

@@ -39,7 +39,7 @@ it('groups visible members once across computers and keeps ungrouped rows', () =
   })
   collapsed.add(threadSectionKey('none', sections[0].key))
   const closed = groupThreads(computers, rows, collapsed)
-  expect(closed.sections[0]).toMatchObject({ count: 1, tasks: [] })
+  expect(closed.sections[0]).toMatchObject({ count: 1, members: [local], tasks: [] })
   expect(closed.ungrouped).toEqual([other])
   collapsed.delete(threadSectionKey('project', sections[0].key))
   expect(groupThreads(computers, rows, collapsed).sections).toEqual(sections)

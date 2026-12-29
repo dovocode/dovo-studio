@@ -53,7 +53,11 @@ export function createDesktopBuilderConfig({
     electronVersion: electron.version,
     electronDist: electron.archive,
     protocols: [
-      { name: 'Dovo Studio links', schemes: ['dovo-studio'], role: 'Viewer' },
+      {
+        name: 'Dovo Studio links',
+        schemes: target.platform === 'linux' ? ['dovo-studio', 'dovo'] : ['dovo-studio'],
+        role: 'Viewer',
+      },
       ...(target.platform === 'win32'
         ? []
         : [{ name: 'Web links', schemes: ['http', 'https'], role: 'Viewer' }]),
@@ -65,9 +69,7 @@ export function createDesktopBuilderConfig({
       { from: cuaBundle, to: 'cua' },
       ...(lockedUseBundle ? [{ from: lockedUseBundle, to: 'locked-use' }] : []),
       { from: ripgrepBundle, to: 'ripgrep' },
-      ...(target.platform === 'linux'
-        ? [{ from: join(root, 'apps/desktop/build/icon.png'), to: 'icon.png' }]
-        : []),
+      { from: join(root, 'apps/desktop/build/icon.png'), to: 'icon.png' },
     ],
     ...(beforePack ? { beforePack } : {}),
     ...(afterPack ? { afterPack } : {}),
@@ -128,6 +130,7 @@ export function createDesktopBuilderConfig({
     linux: {
       icon: join(root, 'apps/desktop/build/icon.png'),
       syncDesktopName: true,
+      desktop: { entry: { StartupNotify: 'true' } },
       mimeTypes: [
         'x-scheme-handler/http',
         'x-scheme-handler/https',

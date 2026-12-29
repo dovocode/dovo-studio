@@ -19,6 +19,7 @@ export const readAppPreferences = () => preferences;
 export const useAppPreferences = () => useSyncExternalStore(subscribePreferences,readAppPreferences);
 export const updateAppPreferences = changes => {preferences={...preferences,...changes};preferenceListeners.forEach(listener=>listener())};
 export const useStudioHost = () => ({});
+export const useToast = () => ({notify() {}});
 export const resolveTaskAgent = () => null;
 export const compareTasks = (a,b) => a.title.localeCompare(b.title);
 export const isSnoozed = () => false;
@@ -29,11 +30,12 @@ const store = { activeRuntimeId:null, connection:null, runtimeRegistry:{profiles
 window.store=store;export const useWorkspace = () => store;
 export const useWorkspaceSelector = select => select(store);
 export const sameWorkspaceFields = () => false;`,
-  '@dovo/studio-ui': `
+  '@dovo/studio-ui': `export {cn} from './src/lib/utils';
 export const SidebarHeader=()=>null;export const BotAvatar=()=>null;
 
 import React from 'react';
 export * as ContextMenu from '../studio-ui/src/components/ui/context-menu';
+export * as DropdownMenu from '../studio-ui/src/components/ui/dropdown-menu';
 export * as Popover from '../studio-ui/src/components/ui/popover';
 export const Button = ({variant,size,children,...props}) => React.createElement('button',props,children);
 export const IconButton = ({label,children,...props}) => React.createElement('button',{'aria-label':label,...props},children);

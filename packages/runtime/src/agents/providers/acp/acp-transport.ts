@@ -1,3 +1,4 @@
+import { ProviderConnectionLost } from '../../execution/turn-end.js'
 import { spawnHarness } from '../../../sandbox/launcher.js'
 import { basename } from 'node:path'
 import { ndJsonStream, type Stream } from '@agentclientprotocol/sdk/unstable'
@@ -100,17 +101,22 @@ export function openAcpTransport<T extends Lifecycle>(
   void exited.catch(() => {})
   void active.closed.then(() => {
     rejectExit(
-      active.signal.reason instanceof Error
-        ? active.signal.reason
-        : new Error('ACP connection closed'),
+      new ProviderConnectionLost(
+        active.signal.reason instanceof Error
+          ? active.signal.reason.message
+          : 'ACP connection closed',
+        { cause: active.signal.reason },
+      ),
     )
     void close()
   })
   child.on('error', rejectExit)
   // An agent that exits closes stdin; an unobserved pipe 'error' would crash the runtime.
-  child.stdin.on('error', (error) => rejectExit(error))
+  child.stdin.on('error', (error) =>
+    rejectExit(new ProviderConnectionLost(error.message, { cause: error })),
+  )
   child.on('exit', (code) =>
-    rejectExit(new Error(`ACP ${basename(launch.command)} exited (${code})`)),
+    rejectExit(new ProviderConnectionLost(`ACP ${basename(launch.command)} exited (${code})`)),
   )
   const close = () => {
     signal?.removeEventListener('abort', abort)

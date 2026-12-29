@@ -68,8 +68,48 @@ export function MobileDictationProvider({
   const { colors, styles } = useTheme()
   const owner = service.owner
   const speech = owner?.remote ? service.runtime : service.local
+  const pendingRecording = service.runtime.pendingRecording
   return (
     <DictationContext.Provider value={service}>
+      {pendingRecording && (
+        <View
+          accessibilityRole="alert"
+          style={{
+            paddingHorizontal: 16,
+            paddingVertical: 8,
+            gap: 6,
+            borderBottomWidth: 1,
+            borderColor: colors.border,
+          }}
+        >
+          <Text style={styles.muted}>
+            {pendingRecording.reason === 'destination-changed'
+              ? uiText(
+                  'Dictation destination changed. Transcribe on {value0} or discard the local recording.',
+                  { value0: pendingRecording.origin.computerName },
+                )
+              : uiText('Dictation was interrupted. Audio stays on this phone until you choose.')}
+          </Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            <Action
+              label={
+                pendingRecording.reason === 'destination-changed'
+                  ? uiText('Transcribe on {value0}', {
+                      value0: pendingRecording.origin.computerName,
+                    })
+                  : uiText('Resume transcription')
+              }
+              onPress={() => void service.runtime.resumePendingRecording()}
+            />
+            <Action
+              label={uiText('Discard')}
+              secondary
+              destructive
+              onPress={() => void service.runtime.discardPendingRecording()}
+            />
+          </View>
+        </View>
+      )}
       {owner && owner.key !== draftKey && (service.busy || speech.error) && (
         <View
           style={{

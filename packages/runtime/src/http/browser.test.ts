@@ -1209,3 +1209,81 @@ it('acknowledges scoped file transfers, hides internal errors and rechecks owner
   )
   expect(delivered).toBe(1)
 })
+
+it('hands a live tab to another viewer and invalidates queued upload IO on release', async () => {
+  const { randomUUID } = await import('node:crypto')
+  vi.spyOn(RemoteBrowsers.prototype, 'attach').mockResolvedValue(() => {})
+  const disconnect = vi.spyOn(RemoteBrowsers.prototype, 'disconnectUploads').mockResolvedValue()
+  const upload = vi.spyOn(RemoteBrowsers.prototype, 'upload').mockResolvedValue()
+  const runtime = await startRuntime({
+    databasePath: ':memory:',
+    ownerToken: randomUUID(),
+    port: 0,
+  })
+  cleanups.push(() => runtime.close())
+  async function connect(name: string) {
+    const device = randomUUID()
+    runtime.services.devices.add(name, device)
+    const ticket = runtime.services.browserTickets.issue(device, 'shared-tab', STUDIO_BROWSER_SCOPE)
+    const socket = new WebSocket(
+      `ws://127.0.0.1:${runtime.port}/ws/browser?ticket=${ticket}&control=explicit`,
+    )
+    cleanups.unshift(async () => {
+      socket.terminate()
+    })
+    const messages: unknown[] = []
+    socket.on('message', (raw) => {
+      const bytes = Array.isArray(raw)
+        ? Buffer.concat(raw)
+        : Buffer.isBuffer(raw)
+          ? raw
+          : Buffer.from(raw)
+      messages.push(JSON.parse(bytes.toString()))
+    })
+    await once(socket, 'open')
+    return {
+      messages,
+      control: (take: boolean) => socket.send(JSON.stringify({ type: 'viewerControl', take })),
+      upload: () =>
+        socket.send(
+          JSON.stringify({
+            type: 'fileUploadStart',
+            chooserId: randomUUID(),
+            requestId: randomUUID(),
+            name: 'fixture.csv',
+            mimeType: 'text/csv',
+            size: 3,
+          }),
+        ),
+    }
+  }
+  const first = await connect('Phone')
+  first.control(true)
+  const owned = { type: 'viewerControl', owned: true, busy: true }
+  await vi.waitFor(() => expect(first.messages).toContainEqual(owned))
+  const second = await connect('Laptop')
+  await vi.waitFor(() => expect(second.messages).toContainEqual({ ...owned, owned: false }))
+  second.upload()
+  await vi.waitFor(() =>
+    expect(second.messages).toContainEqual(expect.objectContaining({ type: 'error' })),
+  )
+  expect(upload).not.toHaveBeenCalled()
+  first.upload()
+  await vi.waitFor(() => expect(upload).toHaveBeenCalledOnce())
+  const authorize = upload.mock.calls[0][2]
+  expect(authorize).not.toThrow()
+  first.control(false)
+  await vi.waitFor(() => expect(disconnect).toHaveBeenCalledWith('shared-tab', authorize))
+  expect(authorize).toThrow('control released')
+  second.control(true)
+  await vi.waitFor(() => expect(second.messages).toContainEqual(owned))
+  second.upload()
+  await vi.waitFor(() => expect(upload).toHaveBeenCalledTimes(2))
+  expect(upload.mock.calls[1][2]).not.toThrow()
+  second.control(false)
+  await vi.waitFor(() => expect(disconnect).toHaveBeenCalledTimes(2))
+  first.control(true)
+  first.upload()
+  await vi.waitFor(() => expect(upload).toHaveBeenCalledTimes(3))
+  expect(authorize).toThrow('control released')
+})

@@ -44,7 +44,8 @@ export function pullReferencesInText(text: string) {
   const links = new Map<string, { number: number; url: string }>()
   for (const match of text.matchAll(/https?:\/\/[^\s<>"'`]+/gi)) {
     try {
-      const reference = pullReference(match[0].replace(/[.,;:!?)\]}]+$/, ''))
+      const input = match[0].replace(/[.,;:!?)\]}]+$/, '')
+      const reference = forgePullTarget(input) ?? pullReference(input)
       if (reference.url) links.set(reference.url, { number: reference.number, url: reference.url })
     } catch {
       /* Other web links are not PR references. */

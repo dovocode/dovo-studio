@@ -10,6 +10,7 @@ import {
   modelMentionWithReasoning,
   matchingModelMentions,
   modelMentionsSchema,
+  parseModelMention,
   type Agent,
   type HarnessBrandTarget,
   type HarnessIconProvider,
@@ -18,6 +19,7 @@ import {
   type RuntimeConnection,
   type RuntimeSnapshot,
 } from '@dovo/protocol'
+import { readAppPreferences, updateAppPreferences } from './preferences'
 
 const FRESH_TTL_MS = 60_000
 const PARTIAL_TTL_MS = 10_000
@@ -169,6 +171,50 @@ export function modelMentionSuggestion(
   }
 }
 
+export function canonicalModelMentionKey(reference: string): string {
+  const parsed = parseModelMention(reference)
+  return parsed ? modelMentionWithReasoning(reference, undefined) : reference
+}
+
+export function getStickyModelReasoning(
+  reference: string,
+  stickyMap?: Readonly<Record<string, string>>,
+): string | undefined {
+  const map = stickyMap ?? readAppPreferences().modelMentionStickyReasoning
+  const value = map[canonicalModelMentionKey(reference)]
+  return typeof value === 'string' && value.trim() ? value : undefined
+}
+
+export function rememberModelMentionReasoning(reference: string, reasoning: string): void {
+  const key = canonicalModelMentionKey(reference)
+  const trimmed = reasoning.trim()
+  if (!key || !trimmed) return
+  updateAppPreferences((current) => {
+    const entries = Object.entries(current.modelMentionStickyReasoning).filter(
+      ([existingKey]) => existingKey !== key,
+    )
+    entries.push([key, trimmed])
+    if (entries.length > 100) entries.splice(0, entries.length - 100)
+    return { modelMentionStickyReasoning: Object.fromEntries(entries) }
+  })
+}
+
+export function resolvePreferredModelReasoning(
+  model: Pick<ModelMention, 'reference' | 'defaultReasoning' | 'reasoningLevels'>,
+  stickyMap?: Readonly<Record<string, string>>,
+): { reasoning?: string; source: 'sticky' | 'default' | 'first' | 'none' } {
+  const levels = model.reasoningLevels ?? []
+  if (!levels.length) return { source: 'none' }
+  const sticky = getStickyModelReasoning(model.reference, stickyMap)
+  if (sticky && levels.some((level) => level.id === sticky)) {
+    return { reasoning: sticky, source: 'sticky' }
+  }
+  if (model.defaultReasoning && levels.some((level) => level.id === model.defaultReasoning)) {
+    return { reasoning: model.defaultReasoning, source: 'default' }
+  }
+  return { reasoning: levels[0]?.id, source: 'first' }
+}
+
 export function modelMentionSuggestions(
   models: readonly ModelMention[],
   agents: readonly (Pick<Agent, 'id'> & HarnessBrandTarget)[],
@@ -176,11 +222,13 @@ export function modelMentionSuggestions(
 ): ModelMentionSuggestion[] {
   const reasoningSupported = options.reasoningSupported === true
   const query = options.query ?? ''
+  const trailingColon = /:$/.test(query.trim())
+  const expandAllLevelsOnColon = trailingColon && models.length === 1
   const items: ModelMentionSuggestion[] = []
   for (const model of models) {
     const matchedLevels =
       reasoningSupported && query ? matchedModelMentionReasoningLevels(model, query) : []
-    if (matchedLevels.length > 0) {
+    if (matchedLevels.length > 0 && (!trailingColon || expandAllLevelsOnColon)) {
       for (const level of matchedLevels) {
         items.push(
           modelMentionSuggestion(model, agents, {

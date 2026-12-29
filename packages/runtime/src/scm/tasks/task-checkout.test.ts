@@ -1001,7 +1001,7 @@ it('fetches only the known default branch on origin and falls back if origin ren
   // First checkout discovers refs/remotes/origin/HEAD -> refs/remotes/origin/main.
   await createAndResolve()
   expect(await git('symbolic-ref', 'refs/remotes/origin/HEAD')).toBe('refs/remotes/origin/main')
-  const initialOther = await git('rev-parse', 'refs/remotes/origin/other-branch')
+  expect(await git('for-each-ref', 'refs/remotes/origin/other-branch')).toBe('')
 
   // Both main and an unrelated branch advance on origin.
   const nextMain = await bare('commit-tree', 'main^{tree}', '-p', 'main', '-m', 'Advance main')
@@ -1028,7 +1028,7 @@ it('fetches only the known default branch on origin and falls back if origin ren
     '+refs/heads/main:refs/remotes/origin/main',
   ])
   // Unrelated remote branches were not fetched on the critical path.
-  expect(await git('rev-parse', 'refs/remotes/origin/other-branch')).toBe(initialOther)
+  expect(await git('for-each-ref', 'refs/remotes/origin/other-branch')).toBe('')
 
   // Now origin renames its default branch from main -> trunk.
   const trunkCommit = await bare('commit-tree', `${nextMain}^{tree}`, '-p', nextMain, '-m', 'Trunk')
@@ -1041,7 +1041,17 @@ it('fetches only the known default branch on origin and falls back if origin ren
   const renameFetches = calls.mock.calls.filter(([, args]) => args[0] === 'fetch')
   expect(renameFetches).toHaveLength(2)
   expect(renameFetches[0]![1]).toContain('+refs/heads/main:refs/remotes/origin/main')
-  expect(renameFetches[1]![1]).toEqual(['fetch', '--quiet', '--no-tags', '--prune', 'origin'])
+  expect(renameFetches[1]![1]).toEqual([
+    'fetch',
+    '--quiet',
+    '--no-tags',
+    'origin',
+    '+refs/heads/trunk:refs/remotes/origin/trunk',
+  ])
+  expect(
+    calls.mock.calls.some(([, args]) => args.join(' ') === 'ls-remote --symref origin HEAD'),
+  ).toBe(true)
+  expect(await git('for-each-ref', 'refs/remotes/origin/other-branch')).toBe('')
   expect(await git('symbolic-ref', 'refs/remotes/origin/HEAD')).toBe('refs/remotes/origin/trunk')
 
   // Subsequent checkout targets the newly learned default branch directly.

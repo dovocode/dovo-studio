@@ -159,3 +159,13 @@ it('uses programmatic ACP tool names when a display title is omitted', () => {
     status: 'in_progress',
   })
 })
+
+it('exposes manual playback metadata only for relative Codex sound clips', () => {
+  const clip = (path: string) =>
+    toolEvent('codex', 'item/completed', { item: { id: 's', type: 'audioGeneration', path } })
+  expect(clip('out/sound.wav')).toMatchObject({
+    soundClips: [{ path: 'out/sound.wav', mimeType: 'audio/wav', autoplay: false }],
+  })
+  for (const path of ['https://example.org/a.wav', '../file.mp3', '/absolute.wav', 'out/test.html'])
+    expect(clip(path)).not.toHaveProperty('soundClips')
+})

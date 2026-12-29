@@ -46,6 +46,8 @@ export const taskWaitingSchema = mutableStruct({
       checkedAt: Schema.String,
       lastSuccessAt: Schema.optional(Schema.String),
       pausedReason: Schema.optional(Schema.String),
+      /** Agent work waits for the provider usage limit until this time. Checks continue. */
+      heldUntil: Schema.optional(Schema.String),
       error: Schema.optional(Schema.String),
     }),
   ),

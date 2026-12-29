@@ -68,7 +68,7 @@ def show(apps):
 
     def update_status():
         status.set_text(f'{len(chosen)} of {limit} selected. Changes are saved automatically. '
-                        'Save your work, disconnect the viewer and send the Bot a message. '
+                        'Save your work and apply Ubuntu app changes in Studio. '
                         'The desktop restarts to install or remove apps. Presets stay available.')
 
     def refresh(_):
@@ -109,6 +109,17 @@ def show(apps):
 
 if sys.argv[1:] == ['--build-catalog']:
     make_catalog()
+elif sys.argv[1:2] == ['--select']:
+    names = sys.argv[2:]
+    if len(names) > limit or not set(names) <= json.loads(catalog.read_text()).keys():
+        sys.exit('Invalid Ubuntu App Center selection.')
+    selection.parent.mkdir(exist_ok=True)
+    if selection.parent.is_symlink():
+        sys.exit('Invalid configuration folder.')
+    with tempfile.NamedTemporaryFile('w', dir=selection.parent, delete=False) as out:
+        json.dump(sorted(set(names)), out)
+    os.replace(out.name, selection)
+    print(' '.join(sorted(set(names))))
 elif sys.argv[1:] == ['--selected']:
     print(' '.join(sorted(selected(json.loads(catalog.read_text())))))
 else:

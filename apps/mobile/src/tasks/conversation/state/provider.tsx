@@ -18,6 +18,7 @@ import { AssistantRuntimeProvider } from '@assistant-ui/react-native'
 import { useExternalStoreRuntime } from '@assistant-ui/core/react'
 import {
   startingConversationMessage,
+  pipelineCards,
   createConversationTimeline,
   conversationPresentation,
   type PendingMessage,
@@ -46,6 +47,7 @@ type Conversation = {
   task: Task
   presentation: ReturnType<typeof conversationPresentation>
   childResultIds: ReadonlySet<string>
+  cards: ReturnType<typeof pipelineCards>
   messageSources: ReadonlyMap<string, MessageSource>
   actions: ReturnType<typeof useConversationActions>
   send: (
@@ -182,6 +184,7 @@ export function ConversationProvider({
     return next
   }, [task.messages])
   const previousMessageSources = useRef<ReadonlyMap<string, MessageSource>>(new Map())
+  const cards = useMemo(() => pipelineCards(task.messages), [task.messages])
   const messageSources = useMemo(() => {
     const next = new Map(
       task.messages.flatMap((message) =>
@@ -405,6 +408,7 @@ export function ConversationProvider({
     task,
     presentation,
     childResultIds,
+    cards,
     messageSources,
     history,
     visible,

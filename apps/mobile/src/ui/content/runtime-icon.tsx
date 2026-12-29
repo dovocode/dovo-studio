@@ -1,15 +1,9 @@
 import type { RuntimeIcon as RuntimeIconName } from '@dovo/protocol'
-import { Icon, type IconName } from '../controls/icon'
+import { Icon } from '../controls/icon'
 import type { ComponentProps } from 'react'
-const icons = {
-  desktop: 'device',
-  laptop: 'laptop',
-  server: 'server',
-  cloud: 'cloud',
-  cpu: 'cpu',
-  terminal: 'terminal',
-} satisfies Record<RuntimeIconName, IconName>
-export const runtimeIconName = (icon: RuntimeIconName = 'desktop'): IconName => icons[icon]
+import { runtimeIconName } from '../../runtime/connection/runtime-icon-name'
+
+export { runtimeIconName }
 export function RuntimeIcon({
   icon,
   ...props

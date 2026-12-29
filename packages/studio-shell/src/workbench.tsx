@@ -31,6 +31,7 @@ import { AppInterfaceLanguage } from './interface-language'
 import { PreferenceSaveNotice } from './preference-save-notice'
 import { previewUrl, browserLinkProfile } from '@dovo/protocol'
 import { RemoteDesktopSharing } from './remote-desktop-sharing'
+import { LockedUseIndicator } from './locked-use-indicator'
 import { ExternalBrowserLinkChooser } from './external-browser-link-chooser'
 import { BrowserMediaControls } from './browser-media-controls'
 import {
@@ -639,6 +640,8 @@ function WorkbenchContent({
   const settingsNavigation = useRef({ target, settingsTarget, extensions })
   settingsNavigation.current = { target, settingsTarget, extensions }
   const history = useRef<Array<{ target: StudioNavigation; runtimeId: string | null }>>([])
+  const forwardHistory = useRef<Array<{ target: StudioNavigation; runtimeId: string | null }>>([])
+  const closedViews = useRef<Array<{ target: StudioNavigation; runtimeId: string | null }>>([])
   const navigationAttempt = useRef(0)
   const mounted = useRef(true)
   useEffect(() => {
@@ -751,6 +754,11 @@ function WorkbenchContent({
     const attempt = ++navigationAttempt.current
     if (!(await canLeave('settings')) || !mounted.current || attempt !== navigationAttempt.current)
       return false
+    const closing = settingsNavigation.current.settingsTarget
+    if (closing) {
+      closedViews.current.push({ target: closing, runtimeId: currentRuntime.current })
+      if (closedViews.current.length > 25) closedViews.current.shift()
+    }
     settingsNavigation.current.settingsTarget = null
     setSettingsTarget(null)
     return true
@@ -806,6 +814,7 @@ function WorkbenchContent({
       ) {
         history.current.push({ target, runtimeId: currentRuntime.current })
         if (history.current.length > 50) history.current.shift()
+        forwardHistory.current.length = 0
       }
       settingsNavigation.current.target = next
       updateTarget(next)
@@ -891,7 +900,13 @@ function WorkbenchContent({
         await switchRuntime(previous.runtimeId)
       }
       if (!mounted.current || attempt !== navigationAttempt.current) return true
+      const currentEntry = {
+        target: settingsNavigation.current.target,
+        runtimeId: currentRuntime.current,
+      }
       history.current.pop()
+      forwardHistory.current.push(currentEntry)
+      if (forwardHistory.current.length > 50) forwardHistory.current.shift()
       settingsNavigation.current.target = previous.target
       updateTarget(previous.target)
       setNavigationKey((key) => key + 1)
@@ -902,6 +917,86 @@ function WorkbenchContent({
       return true
     }
   }, [canLeave, closeSettings, updateTarget, switchRuntime, setSwitchError])
+  const goForward = useCallback(async () => {
+    if (browserHistory.current) {
+      window.history.forward()
+      return true
+    }
+    const nextEntry = forwardHistory.current.at(-1)
+    const attempt = ++navigationAttempt.current
+    const runtimeId = currentRuntime.current
+    if (!nextEntry) return false
+    if (
+      !(await canLeave()) ||
+      !mounted.current ||
+      attempt !== navigationAttempt.current ||
+      runtimeId !== currentRuntime.current
+    )
+      return true
+    try {
+      if (
+        nextEntry.target.viewId === 'tasks' &&
+        nextEntry.runtimeId &&
+        nextEntry.runtimeId !== currentRuntime.current
+      ) {
+        const nextProfile = currentProfiles.current.find(
+          (entry) => entry.id === nextEntry.runtimeId,
+        )
+        if (nextProfile && nextEntry.target.entityId)
+          prepareRuntimeTask(nextProfile.connection, nextEntry.target.entityId)
+        await switchRuntime(nextEntry.runtimeId)
+      }
+      if (!mounted.current || attempt !== navigationAttempt.current) return true
+      const currentEntry = {
+        target: settingsNavigation.current.target,
+        runtimeId: currentRuntime.current,
+      }
+      forwardHistory.current.pop()
+      history.current.push(currentEntry)
+      if (history.current.length > 50) history.current.shift()
+      settingsNavigation.current.target = nextEntry.target
+      updateTarget(nextEntry.target)
+      setNavigationKey((key) => key + 1)
+      return true
+    } catch (cause) {
+      if (attempt === navigationAttempt.current)
+        setSwitchError(cause instanceof Error ? cause.message : String(cause))
+      return true
+    }
+  }, [canLeave, updateTarget, switchRuntime, setSwitchError])
+  const recordClosedView = useCallback((entry: StudioNavigation, runtimeId?: string | null) => {
+    closedViews.current.push({
+      target: entry,
+      runtimeId: runtimeId === undefined ? currentRuntime.current : runtimeId,
+    })
+    if (closedViews.current.length > 25) closedViews.current.shift()
+  }, [])
+  const reopenClosedView = useCallback(async () => {
+    const closed = closedViews.current.pop()
+    if (!closed) return false
+    const attempt = ++navigationAttempt.current
+    const runtimeId = currentRuntime.current
+    if (
+      !(await canLeave()) ||
+      !mounted.current ||
+      attempt !== navigationAttempt.current ||
+      runtimeId !== currentRuntime.current
+    ) {
+      closedViews.current.push(closed)
+      return true
+    }
+    try {
+      if (closed.runtimeId && closed.runtimeId !== currentRuntime.current) {
+        await switchRuntime(closed.runtimeId)
+      }
+      if (!mounted.current || attempt !== navigationAttempt.current) return true
+      return commitNavigation(closed.target, { runtimeId: closed.runtimeId })
+    } catch (cause) {
+      if (attempt === navigationAttempt.current)
+        setSwitchError(cause instanceof Error ? cause.message : String(cause))
+      return true
+    }
+  }, [canLeave, commitNavigation, setSwitchError, switchRuntime])
   // Hiding normal modes moves a section landing there to the unified workspace. Pop-out windows
   // keep their dedicated view, and explicit item links still open.
   const fallbackTarget =
@@ -1407,6 +1502,9 @@ function WorkbenchContent({
     () => ({
       navigate,
       goBack,
+      goForward,
+      recordClosedView,
+      reopenClosedView,
       taskNavigationGuard,
       openThread,
       popOutThread,
@@ -1445,6 +1543,9 @@ function WorkbenchContent({
     [
       navigate,
       goBack,
+      goForward,
+      recordClosedView,
+      reopenClosedView,
       taskNavigationGuard,
       openThread,
       popOutThread,
@@ -1633,7 +1734,7 @@ function WorkbenchContent({
         void goBack()
       } else if (event.button === 4) {
         event.preventDefault()
-        window.history.forward()
+        void goForward()
       }
     }
     const onBracketNav = (event: KeyboardEvent) => {
@@ -1645,6 +1746,18 @@ function WorkbenchContent({
       )
         return
       if (
+        (event.metaKey || event.ctrlKey) &&
+        event.shiftKey &&
+        !event.altKey &&
+        event.key.toLowerCase() === 't'
+      ) {
+        if (closedViews.current.length > 0) {
+          event.preventDefault()
+          void reopenClosedView()
+        }
+        return
+      }
+      if (
         ((event.metaKey || event.ctrlKey) && event.key === '[') ||
         (event.altKey && event.key === 'ArrowLeft')
       ) {
@@ -1655,7 +1768,7 @@ function WorkbenchContent({
         (event.altKey && event.key === 'ArrowRight')
       ) {
         event.preventDefault()
-        window.history.forward()
+        void goForward()
       }
     }
     window.addEventListener('mouseup', onMouseNav)
@@ -1665,7 +1778,7 @@ function WorkbenchContent({
       window.removeEventListener('mouseup', onMouseNav)
       window.removeEventListener('keydown', onBracketNav)
     }
-  }, [palette, navigate, goBack, setPalette])
+  }, [palette, navigate, goBack, goForward, reopenClosedView, setPalette])
   useEffect(() => {
     const onStartPrompt = (event: Event) => {
       const prompt = (event as CustomEvent<{ prompt?: string }>).detail?.prompt?.trim()
@@ -1859,6 +1972,7 @@ function WorkbenchContent({
                 <span className="studio-titlebar-brand">{uiText('Settings')}</span>
               </header>
             </HeaderFallback>
+            <LockedUseIndicator />
             <PreferenceSaveNotice />
             <div className="flex min-h-0 min-w-0 flex-1 flex-col md:flex-row">
               <SettingsNav
@@ -1939,6 +2053,7 @@ function WorkbenchContent({
         <div className="studio" data-platform={desktopPlatform} data-thread-window={!!threadWindow}>
           <StudioSkinOverlay />
           <div className="studio-header-corner" aria-hidden="true" />
+          <LockedUseIndicator />
           <TaskNotificationNotice
             notice={taskNotice.notice}
             pendingCount={taskNotice.pendingCount}
@@ -2414,6 +2529,17 @@ function WorkbenchContent({
                       aliases: ['inbox', 'triage', 'approvals', 'attention'],
                       run: () => navigate({ viewId: 'activity-inbox', entityId: 'needs-you' }),
                     },
+                    ...(closedViews.current.length > 0
+                      ? [
+                          {
+                            id: 'dovo.navigation.reopen-closed',
+                            title: uiText('Reopen closed view'),
+                            category: uiText('Navigation'),
+                            aliases: ['reopen', 'undo close', 'closed tab', 'restore'],
+                            run: () => void reopenClosedView(),
+                          },
+                        ]
+                      : []),
                     ...(
                       [
                         ['general', 'General settings', ['preferences', 'language']],

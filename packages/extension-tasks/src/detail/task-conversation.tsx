@@ -63,6 +63,7 @@ import type { EvidenceAction } from '../chat/thread/task-evidence'
 import { ChatThread } from '../chat/thread/chat-thread'
 import { Composer } from '../chat/composer/composer'
 import { MachineHandoffNotice } from './machine-handoff-notice'
+import { ScheduledMoveNotice, SideConversationsElsewhere } from './thread-move-notices'
 import { SpendPauseNotice } from './spend-pause-notice'
 import { QuotaResumeNotice } from './quota-resume-notice'
 import type { SelectRemoteProject } from '../chat/composer/composer-project'
@@ -72,6 +73,7 @@ import { PreparationProgress } from '../chat/thread/preparation-progress'
 import { ReviewCommentsTray } from '../chat/thread/review-comments-tray'
 import { ReviewFindings } from '../chat/thread/review-findings'
 import { ActiveSubagentsStrip } from './active-subagents-strip'
+import { SupervisionStrip } from '../bots/orchestrator/supervision-strip'
 import { useUserAction } from './use-user-action'
 import { useTaskViewed } from '../chat/thread/use-task-viewed'
 import { Button } from '@dovo/studio-ui'
@@ -141,6 +143,7 @@ export function TaskConversation({
   onReview,
   onCodeReview,
   onOpenAgents,
+  onOpenBotSettings,
   onTerminal,
   onBrowser,
   onPullLink,
@@ -181,6 +184,7 @@ export function TaskConversation({
   onReview: () => void
   onCodeReview?: (finding?: CodeFinding) => void
   onOpenAgents?: () => void
+  onOpenBotSettings?: () => void
   onTerminal?: (terminalId: string) => void
   onBrowser?: (url: string) => void
   onPullLink?: (url: string) => boolean
@@ -316,6 +320,9 @@ export function TaskConversation({
         worktreeCherryPickSupported,
         sharedWorktreeThreadSupported: store.snapshot?.sharedWorktreeThreadSupported === true,
         threadBarriersSupported: store.snapshot?.threadBarriersSupported === true,
+        barrierRevision: store.snapshot?.activeBarriers
+          ?.map((barrier) => `${barrier.id}:${barrier.status}:${barrier.updatedAt}`)
+          .join(),
         threadParentLinkingSupported: store.snapshot?.threadParentLinkingSupported === true,
         subthreadPromotionSupported: store.snapshot?.subthreadPromotionSupported === true,
         smartBotsSupported: store.snapshot?.smartBotsSupported === true,
@@ -363,6 +370,7 @@ export function TaskConversation({
     worktreeCherryPickSupported,
     sharedWorktreeThreadSupported,
     threadBarriersSupported,
+    barrierRevision,
     threadParentLinkingSupported,
     subthreadPromotionSupported,
     smartBotsSupported,
@@ -513,7 +521,16 @@ export function TaskConversation({
       active = false
       window.removeEventListener('dovo:barriers-changed', loadBarriers)
     }
-  }, [connected, threadBarriersSupported, temporary, task.id, visible, loaded, request])
+  }, [
+    connected,
+    threadBarriersSupported,
+    barrierRevision,
+    temporary,
+    task.id,
+    visible,
+    loaded,
+    request,
+  ])
 
   useEffect(() => {
     if (!connected || !threadLaunchNotifySupported || !visible || !loaded || temporary) return
@@ -812,6 +829,13 @@ export function TaskConversation({
           data-conversation-pane
           className={`relative flex h-full min-h-0 flex-col ${welcome ? 'startup-draft overflow-y-auto' : '[container-type:size]'}`}
         >
+          {!temporary && (
+            <SupervisionStrip
+              bot={task}
+              onOpenTask={(taskId) => host.navigate({ viewId: 'tasks', entityId: taskId })}
+              onChangeHarness={onOpenBotSettings}
+            />
+          )}
           {temporary ? (
             <TaskEmptyState
               task={task}
@@ -1415,6 +1439,12 @@ export function TaskConversation({
             className={welcome ? 'mb-auto w-full shrink-0 pb-8' : undefined}
             onFocusCapture={() => setComposerCollapsed(false)}
           >
+            {!task.machineHandoff && (
+              <>
+                <ScheduledMoveNotice taskId={task.id} />
+                <SideConversationsElsewhere task={task} />
+              </>
+            )}
             {task.machineHandoff ? (
               <MachineHandoffNotice handoff={task.machineHandoff} taskId={task.id} />
             ) : (

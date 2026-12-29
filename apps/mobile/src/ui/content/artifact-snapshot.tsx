@@ -115,7 +115,7 @@ export function ArtifactSnapshot({
           {preview.excerpt}
         </Text>
       ) : (
-        <ArtifactFormatIcon format={artifact.format} large />
+        <ArtifactFormatIcon format={artifact.format} size={64} />
       )}
       {(!connected || current?.error) && (
         <Text

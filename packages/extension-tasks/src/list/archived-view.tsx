@@ -15,6 +15,7 @@ import {
   SettingsPage,
 } from '@dovo/studio-ui'
 import { Archive, Search, Trash2 } from 'lucide-react'
+import { OpenThreadArchive } from './thread-archive-dialog'
 
 type BusyState =
   | { kind: 'restore' | 'delete' | 'prepare-delete'; key: string }
@@ -89,6 +90,9 @@ export default function ArchivedTasksView() {
     row.task.machineHandoff?.state !== 'preparing'
   const canSelect = (row: ArchivedRow) => canRestore(row) || canDelete(row)
 
+  const archiveReader = sources.find(
+    (source) => source.connected && source.snapshot?.compressedThreadArchiveSupported,
+  )
   const selectableRows = rows.filter(canSelect)
   const selectedSet = new Set(selected)
   const visibleSelected = rows.filter((row) => selectedSet.has(row.key) && canSelect(row))
@@ -290,6 +294,14 @@ export default function ArchivedTasksView() {
         <p role="status" className="text-xs text-muted-foreground">
           Offline computers show saved threads. Reconnect them to restore or delete a thread.
         </p>
+      )}
+      {archiveReader && (
+        <div className="flex flex-wrap items-center gap-2">
+          <OpenThreadArchive profile={archiveReader.profile} readRuntime={readRuntime} />
+          <p className="text-xs text-muted-foreground">
+            {uiText('Reads a .dovo-thread.gz file. It does not add a thread.')}
+          </p>
+        </div>
       )}
       <div className="relative">
         <Search

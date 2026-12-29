@@ -1,0 +1,45 @@
+#!/usr/bin/python3 -I
+"""Operate on regular files through an open Downloads directory, without following links."""
+import datetime
+import json
+import os
+import stat
+import sys
+import tempfile
+
+action, *args = sys.argv[1:]
+home = '/home/bot'
+if action == 'reset-chrome':
+    import shutil
+    with os.scandir(home) as entries:
+        if any(e.name == '.config' and e.is_dir(follow_symlinks=False) for e in entries):
+            try:
+                shutil.rmtree(home + '/.config/google-chrome')
+            except FileNotFoundError:
+                pass
+    sys.exit()
+
+downloads = home + '/Downloads'
+os.makedirs(downloads, exist_ok=True)
+os.fchdir(os.open(downloads, os.O_DIRECTORY | os.O_NOFOLLOW))
+if args:
+    name, = args
+    if not name or '/' in name or name in ('.', '..'):
+        sys.exit('Invalid file name')
+    if action == 'upload':
+        with tempfile.NamedTemporaryFile(dir='.', delete=False) as out:
+            out.write(sys.stdin.buffer.read(16 * 1024 * 1024 + 1))
+        os.replace(out.name, name)
+    elif action == 'delete' and stat.S_ISREG(os.lstat(name).st_mode):
+        os.unlink(name)
+
+files = []
+for entry in os.scandir('.'):
+    if entry.is_file(follow_symlinks=False):
+        info = entry.stat(follow_symlinks=False)
+        files.append(dict(name=entry.name, size=info.st_size,
+                          modifiedAt=datetime.datetime.fromtimestamp(
+                              info.st_mtime, datetime.timezone.utc).isoformat()))
+        if len(files) > 2000:
+            sys.exit('Too many files in Downloads')
+print(json.dumps(files))

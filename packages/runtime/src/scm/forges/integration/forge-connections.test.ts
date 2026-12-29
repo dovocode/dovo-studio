@@ -560,3 +560,75 @@ describe('Bitbucket secret manager references', () => {
     await connections.dispose()
   })
 })
+
+it('uses a scoped PAT for Data Center REST 1.0, reads review threads and posts a comment', async () => {
+  const baseUrl = 'https://git.example/bitbucket'
+  const connection = store.save({
+    ...input,
+    baseUrl,
+    provider: 'bitbucket',
+    deployment: 'datacenter',
+  })
+  expect(store.gitAuthorization(connection.id, baseUrl + '/scm/ABC/repo.git')).toBe(
+    'Bearer secret-value',
+  )
+  expect(() =>
+    store.gitAuthorization(connection.id, 'https://bitbucket.org/scm/ABC/repo.git'),
+  ).toThrow('outside')
+  const { ForgeHttp } = await import('./forge-http')
+  const { BitbucketDataCenter } = await import('../providers/forge-bitbucket-datacenter')
+  const user = { name: 'reviewer' },
+    repository = { id: 1, slug: 'repo', name: 'repo', project: { key: 'ABC' } }
+  const ref = { repository, latestCommit: 'a'.repeat(40), displayId: 'main', id: 'refs/heads/main' }
+  const pr = {
+    id: 4,
+    title: 'Change',
+    author: { user },
+    state: 'OPEN',
+    updatedDate: 1,
+    fromRef: ref,
+    toRef: ref,
+  }
+  const requests: string[] = []
+  const http = new ForgeHttp(
+    connection,
+    () => store.authorization(connection.id),
+    async (url, init) => {
+      expect(new Headers(init?.headers).get('authorization')).toBe('Bearer secret-value')
+      const href = url instanceof Request ? url.url : url.toString()
+      const path = href.split('/pull-requests')[1]
+      expect(href).toContain(baseUrl + '/rest/api/1.0/projects/ABC/repos/repo/')
+      requests.push(path)
+      if (path.startsWith('?')) return Response.json({ values: [pr] })
+      if (path.includes('/activities'))
+        return Response.json({
+          values: [{ comment: { author: user, id: 1, text: 'Review', createdDate: 1 } }],
+        })
+      if (path.endsWith('/comments')) {
+        expect(init?.method).toBe('POST')
+        expect(init?.body).toBe(JSON.stringify({ text: 'Done' }))
+        return Response.json({ id: 3 })
+      }
+      return Response.json(pr)
+    },
+  )
+  const adapter = new BitbucketDataCenter(http, 'ABC/repo')
+  expect((await adapter.list('open', 1)).pulls[0].number).toBe(4)
+  expect((await adapter.detail(4)).comments[0]).toMatchObject({
+    body: 'Review',
+    author: 'reviewer',
+  })
+  await adapter.act({ action: 'comment', number: 4, body: 'Done', headSha: ref.latestCommit })
+  expect(requests).toContain('/4/comments')
+})
+it('maps legacy Azure URLs and removes Forgejo settings and packages links', async () => {
+  const { canonicalAzureUrl, forgeRepositoryName } = await import('./forge-url')
+  expect(
+    canonicalAzureUrl(new URL('https://team.visualstudio.com/DefaultCollection/app/_git/src')).href,
+  ).toBe('https://dev.azure.com/team/app/_git/src')
+  const connection = store.save(input)
+  for (const suffix of ['packages', 'settings'])
+    expect(forgeRepositoryName(connection, connection.baseUrl + '/team/app/' + suffix)).toBe(
+      'team/app',
+    )
+})

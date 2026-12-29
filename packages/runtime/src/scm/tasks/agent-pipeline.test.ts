@@ -197,3 +197,97 @@ it('falls back to REST job logs when a workflow run is still in progress or exce
     await f.cleanup()
   }
 })
+
+it('requires approval for a bounded runner retry and never expands it to a whole run', async () => {
+  const f = await fixture()
+  const runtime = await startRuntime({
+    databasePath: ':memory:',
+    ownerToken: 'agent-pipeline-test-token-at-least-32-characters',
+    port: 0,
+  })
+  try {
+    const s = runtime.services
+    s.store.update(() => f.workspace)
+    const task = s.tasks.create({
+      title: 'Package',
+      agentId: 'agent',
+      repositoryId: 'repo',
+      objective: '',
+    })
+    vi.spyOn(s.tasks, 'assertToolScope').mockImplementation(() => {})
+    vi.spyOn(s.pulls, 'sourceContext').mockResolvedValue({
+      host: 'github.com',
+      provider: 'github',
+      repository: 'team/project',
+      readerIdentity: 'reader',
+      destination: 'destination',
+      validate: () => {},
+    })
+    let attempt = 1
+    let reason = 'The job was not picked up by a hosted runner after 15 minutes'
+    const posts: string[] = []
+    vi.spyOn(s.git, 'githubAccount').mockImplementation(async (args) => {
+      const api = 'repos/team/project'
+      const path = args.find((arg) => arg.startsWith(api))
+      if (!path) throw Error('Missing API path')
+      if (args.includes('POST')) {
+        posts.push(path)
+        return ''
+      }
+      if (path === api + '/actions/runs/31')
+        return JSON.stringify({
+          id: 31,
+          html_url: 'https://github.com/team/project/actions/runs/31',
+          head_sha: 'a'.repeat(40),
+          status: 'completed',
+          conclusion: 'failure',
+          run_attempt: attempt,
+        })
+      if (path === api + '/actions/runs/31/attempts/' + attempt + '/jobs?per_page=100&page=1')
+        return JSON.stringify({
+          jobs: [
+            {
+              id: attempt + 10,
+              name: 'mac',
+              status: 'completed',
+              conclusion: 'cancelled',
+              steps: [],
+              labels: ['xcode-27'],
+              check_run_url: 'https://api.github.com/repos/team/project/check-runs/76',
+            },
+          ],
+        })
+      if (path === api + '/check-runs/76/annotations?per_page=100')
+        return JSON.stringify([{ message: reason, annotation_level: 'failure' }])
+      throw new Error('Unexpected GitHub path ' + path)
+    })
+    const common = { taskId: task.id, parentRunId: 'run', runId: '31', action: 'retry-failed' }
+    const retry = () =>
+      agentPipeline(s, { ...common, jobId: String(10 + attempt), retryLimit: 2 }, false)
+    const first = retry()
+    await vi.waitFor(() => expect(s.approvals.list()).toHaveLength(1))
+    const approval = s.approvals.list()[0]!
+    expect(approval.detail).toContain('publish and distribute')
+    expect(approval.detail).toContain('"maximumRetries": 2')
+    expect(posts).toEqual([])
+    s.approvals.decide(approval.id, 'approve')
+    await expect(first).resolves.toMatchObject({ remaining: 1 })
+    await expect(retry()).rejects.toThrow('mismatched')
+    attempt++
+    await expect(agentPipeline(s, common, false)).rejects.toThrow('cannot be broadened')
+    reason = 'Cancelled by the user'
+    await expect(retry()).rejects.toThrow('runner capacity')
+    reason = 'GitHub could not assign a runner'
+    await expect(retry()).resolves.toMatchObject({ remaining: 0 })
+    attempt++
+    await expect(retry()).rejects.toThrow('exhausted')
+    expect(s.approvals.list()).toEqual([])
+    expect(posts).toEqual([
+      'repos/team/project/actions/jobs/11/rerun',
+      'repos/team/project/actions/jobs/12/rerun',
+    ])
+  } finally {
+    await runtime.close()
+    await f.cleanup()
+  }
+})

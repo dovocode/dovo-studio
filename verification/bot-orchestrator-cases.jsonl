@@ -1,0 +1,10 @@
+{"followed":[1],"visible":[1]}
+{"followed":[1, 2],"visible":[1, 2]}
+{"followed":[1, 2],"visible":[1, 2]}
+{"followed":[2],"visible":[2]}
+{"followed":[],"visible":[]}
+{"followed":[2],"visible":[2]}
+{"followed":[2, 1],"visible":[1, 2]}
+{"followed":[2, 1, 3],"visible":[1, 2]}
+{"followed":[2, 1, 3, 4],"visible":[1, 2]}
+{"followed":[2, 3, 4],"visible":[2]}

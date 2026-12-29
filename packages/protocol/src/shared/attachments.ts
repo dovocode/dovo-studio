@@ -89,7 +89,26 @@ export const serverFileUploadResultSchema = mutableStruct({
 export type ServerFileUploadResult = Schema.Schema.Type<typeof serverFileUploadResultSchema>
 export type Attachment = Schema.Schema.Type<typeof attachmentSchema>
 export function isImageAttachment(file: Attachment) {
-  return ['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.mime)
+  return (
+    [
+      'image/png',
+      'image/jpeg',
+      'image/webp',
+      'image/gif',
+      'image/heic',
+      'image/heif',
+      'image/tiff',
+      'image/avif',
+    ].includes(file.mime.toLowerCase()) ||
+    /\.(?:jpe?g|jpe|png|webp|gif|heic|heif|tiff?|avif)$/i.test(file.name)
+  )
+}
+
+export function isAudioAttachment(file: Pick<Attachment, 'name' | 'mime'>) {
+  return (
+    file.mime.toLowerCase().startsWith('audio/') ||
+    /\.(?:mp3|wav|m4a|m4b|m4r|aac|ogg|opus|flac|weba)$/i.test(file.name)
+  )
 }
 
 export function attachmentDocumentKind(name: string) {

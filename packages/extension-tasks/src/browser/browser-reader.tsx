@@ -1,5 +1,6 @@
+import { markdownToSpeechText } from '@dovo/client-runtime'
+import { readAppPreferences } from '@dovo/studio-core'
 import { useEffect, useState } from 'react'
-import { ReadAloudController } from '@dovo/client-runtime'
 import {
   Button,
   Dialog,
@@ -10,6 +11,7 @@ import {
 } from '@dovo/studio-ui'
 import type { BrowserSelection } from './shared-browser-actions'
 import { browserQuote } from './shared-browser-tabs'
+import { createSpeechPlayer, type SpeechState } from './speech-player'
 
 export function BrowserReader({
   page,
@@ -20,17 +22,13 @@ export function BrowserReader({
   onClose: () => void
   onDraft: (value: BrowserSelection) => void
 }) {
-  const [speech] = useState(() => new ReadAloudController())
-  const [state, setState] = useState(() => speech.state())
+  const [speaking, setSpeaking] = useState<SpeechState>('idle')
+  const [speech] = useState(() =>
+    'speechSynthesis' in window ? createSpeechPlayer(window.speechSynthesis, setSpeaking) : null,
+  )
   const [language, setLanguage] = useState('')
   const [size, setSize] = useState(18)
-  useEffect(() => {
-    const unsubscribe = speech.subscribe(setState)
-    return () => {
-      unsubscribe()
-      if (speech.state().speaking) speech.stop()
-    }
-  }, [speech])
+  useEffect(() => () => speech?.stop(), [speech])
   const prepare = (instruction: string) => {
     const excerpt = { ...page, text: page.text.slice(0, 16000) }
     onDraft({
@@ -72,9 +70,29 @@ export function BrowserReader({
           >
             A+
           </Button>
-          {state.supported && (
-            <Button size="sm" variant="outline" onClick={() => speech.toggle('article', page.text)}>
-              {state.speaking ? 'Stop reading' : 'Read aloud'}
+          {speech && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                if (speaking !== 'idle') speech.stop()
+                else
+                  void speech.play(
+                    markdownToSpeechText(page.text),
+                    readAppPreferences().readAloudVoice,
+                  )
+              }}
+            >
+              {speaking === 'idle' ? 'Read aloud' : 'Stop reading'}
+            </Button>
+          )}
+          {speech && speaking !== 'idle' && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => (speaking === 'playing' ? speech.pause() : speech.resume())}
+            >
+              {speaking === 'playing' ? 'Pause' : 'Resume'}
             </Button>
           )}
           <Button

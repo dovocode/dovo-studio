@@ -79,10 +79,12 @@ export class ExternalListener {
         }
         next.server.once('error', error)
         next.server.once('listening', listening)
-        next.server.listen(port, host)
+        next.server.listen({ port, host, exclusive: true })
       })
+      await next.verifyOwnership()
     } catch (cause) {
       next.closeSockets()
+      if (next.server.listening) await next.close()
       const message = cause instanceof Error ? cause.message : String(cause)
       this.current = { ...this.current, error: message }
       throw cause

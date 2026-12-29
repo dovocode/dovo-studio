@@ -1,3 +1,4 @@
+import { ProviderConnectionLost } from '../../execution/turn-end.js'
 import { spawnHarness } from '../../../sandbox/launcher.js'
 import { setImmediate as nextTurn } from 'node:timers/promises'
 import { createMessageConnection } from 'vscode-jsonrpc/node'
@@ -164,13 +165,16 @@ export function createVibeAdapter(): AgentAdapter {
         lifetime.abort(error)
       }
       child.on('error', fail)
-      child.on('exit', (code) => fail(new Error(`Vibe exited (${code}). ${stderr.trim()}`.trim())))
+      child.on('exit', (code) =>
+        fail(new ProviderConnectionLost(`Vibe exited (${code}). ${stderr.trim()}`.trim())),
+      )
       child.stderr.on('data', (chunk: Buffer) => {
         stderr = (stderr + String(chunk)).slice(-4000)
       })
       rpc.onError(([error]) => fail(error))
       rpc.onClose(() => {
-        if (!closing) fail(new Error(`Vibe connection closed. ${stderr.trim()}`.trim()))
+        if (!closing)
+          fail(new ProviderConnectionLost(`Vibe connection closed. ${stderr.trim()}`.trim()))
       })
       const policy = effectivePermissionPolicy(run.agent)
       const publishEntry = (entry: Record<string, unknown>) => {

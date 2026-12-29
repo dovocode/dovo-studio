@@ -62,6 +62,8 @@ async function bundle(mobile) {
     '../theme': `export const useTheme=()=>({mode:'dark',colors:{},styles:{}});`,
     './text': `export {Text} from 'react-native';`,
     '../../ui/theme': `export const styles={},colors={selection:'#29203e',border:'#403040'};export const useTheme=()=>({styles,colors,mode:'dark'});`,
+    '../../../ui/layout/safe-modal': 'export const SafeModal=()=>null;',
+    '../../composer/chat-image-edit-context': 'export const EditChatImage=()=>null;',
     '../../../ui/content/server-image': `export const ServerImage=({label})=><div data-image>{label}</div>;`,
     '../../ui/content/text': `export {Text} from 'react-native';`,
     '../../ui/controls/icon': `export const Icon=()=>null;`,
@@ -89,7 +91,7 @@ const Component=components.Message;return <MessageContext.Provider value={messag
 }};`,
     'react-native': `
 import {useEffect,useImperativeHandle} from 'react';
-export const Platform={OS:'ios'};export const AppState={currentState:'active',addEventListener:()=>({remove(){}})};export const AccessibilityInfo={announceForAccessibility(){},announceForAccessibilityWithOptions(){}};
+export const Image=()=>null,useWindowDimensions=()=>({width:390,height:844});export const Platform={OS:'ios'};export const AppState={currentState:'active',addEventListener:()=>({remove(){}})};export const AccessibilityInfo={announceForAccessibility(){},announceForAccessibilityWithOptions(){}};
 const flat=style=>Array.isArray(style)?Object.assign({},...style.flat(Infinity)):style;
 export const View=({children,style,pointerEvents,accessibilityRole,accessibilityLabel})=><div style={{position:'relative',...flat(style),pointerEvents}} role={accessibilityRole==='image'?'img':undefined} aria-label={accessibilityLabel}>{children}</div>,Text=({children,style})=><span style={flat(style)}>{children}</span>;export const SectionList=()=>null;export const ScrollView=View;
 export const Pressable=({children,onPress,accessibilityRole,accessibilityLabel,accessibilityState,style,testID})=>accessibilityRole==='button'?<button aria-label={accessibilityLabel} aria-expanded={accessibilityState?.expanded} aria-pressed={accessibilityState?.selected} style={{position:'relative',...flat(typeof style==='function'?style({pressed:false}):style)}} onClick={onPress}>{children}</button>:<div data-testid={testID} style={Array.isArray(style)?Object.assign({},...style):typeof style==='function'?style({pressed:false}):style} onClick={onPress}>{children}</div>;
@@ -105,6 +107,8 @@ export const FlatList=({data,renderItem,keyExtractor,ListHeaderComponent,ListFoo
     '../../../ui/content/text',
     '../../../ui/theme',
     '../../../ui/controls/icon',
+    '../../../ui/controls/action',
+    '../../../ui/controls/icon-button',
   ])
     mocks[path] = mocks[path.replace('../../../', '../../')]
   mocks['./thread-markdown'] = mocks['./components/thread-markdown']

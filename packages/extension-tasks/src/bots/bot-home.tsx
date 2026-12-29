@@ -27,15 +27,25 @@ import {
   SelectValue,
 } from '@dovo/studio-ui'
 import { BotItemDecision, useBotHomeDraft } from './bot-item-decision'
-import { BotRoomsPanel, BotSecurityTransparencyPanel } from './bot-rooms-and-trust'
+import { BotCapabilityBar } from './bot-capability-bar'
+import { BotIntelligenceSummary } from './bot-intelligence-summary'
+import { BotSecurityTransparencyPanel } from './bot-rooms-and-trust'
+import { BotRoomsPanel } from './rooms/bot-rooms-panel'
+import { unreadRooms } from './rooms/room-model'
+import { useSeenRooms } from './rooms/use-seen-rooms'
+import { OrchestratorPanel } from './orchestrator/orchestrator-panel'
 import { LiveUsageRosterPanel } from './usage-roster-and-handoff'
 
 export function BotHomePanel({
   task,
   onOpenTask,
+  onOpenSettings,
+  onOpenRoutines,
 }: {
   task: Task
   onOpenTask?: (taskId: string) => void
+  onOpenSettings?: () => void
+  onOpenRoutines?: () => void
 }) {
   const uiText = useInterfaceText()
   const { workspace, snapshot, activeRuntimeId, connected, request } = useWorkspace()
@@ -63,6 +73,8 @@ export function BotHomePanel({
   }, [connected, snapshot?.botAsksLedgerSupported, request, task.id])
   const [sectionTab, setSectionTab] = useState<'items' | 'rooms' | 'trust' | 'usage'>('items')
   const [rosterEntries, setRosterEntries] = useState<UsageRosterEntry[]>([])
+  const { seen } = useSeenRooms()
+  const unread = unreadRooms(snapshot?.botRooms ?? [], seen)
 
   useEffect(() => {
     if (sectionTab !== 'usage' || !connected || !snapshot?.usageRosterSupported) return
@@ -368,6 +380,17 @@ export function BotHomePanel({
 
   return (
     <section aria-label={uiText('Bot Home')} className="flex flex-col gap-3 p-3">
+      <BotCapabilityBar
+        task={task}
+        snapshot={snapshot}
+        onOpen={(target) => {
+          if (target === 'rooms') setSectionTab('rooms')
+          else if (target === 'routines') onOpenRoutines?.()
+          else onOpenSettings?.()
+        }}
+      />
+      <BotIntelligenceSummary botId={task.id} onSettings={onOpenSettings} />
+      <OrchestratorPanel bot={task} onOpenTask={onOpenTask} onChangeHarness={onOpenSettings} />
       {(snapshot?.botRoomsSupported ||
         snapshot?.botExternalTrustSupported ||
         snapshot?.usageRosterSupported) && (
@@ -386,6 +409,14 @@ export function BotHomePanel({
               onClick={() => setSectionTab('rooms')}
             >
               {uiText('Bot Rooms')}
+              {unread > 0 && (
+                <span
+                  aria-label={uiText('{value0} unread rooms', { value0: unread })}
+                  className="rounded-full bg-primary px-1.5 text-micro font-semibold text-primary-foreground tabular-nums"
+                >
+                  {unread}
+                </span>
+              )}
             </Button>
           )}
           {snapshot?.botExternalTrustSupported && (

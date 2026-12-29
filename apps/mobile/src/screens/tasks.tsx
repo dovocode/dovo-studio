@@ -6,6 +6,7 @@ import { BotStrip } from '../bots/bot-strip'
 import { requestMessageReveal } from '../tasks/conversation/message-reveal'
 import {
   taskIsWorking,
+  messageResultRank,
   watchRuntimeSettled,
   omittedSettledCount,
   settledSummaryPageSize,
@@ -49,8 +50,11 @@ import {
 } from '@dovo/protocol'
 import { useNavigation } from '../shell/navigation'
 import { useKeyboardSearch } from '../shell/keyboard-search'
+import { threadJump, type ThreadJumpTarget } from '../shell/thread-jump'
 import { useMoreActions } from '../shell/more-actions'
 import { groupThreads, threadSectionKey } from '../workspace/thread-group-section'
+import { LockedUseNotice } from '../tasks/list/locked-use-notice'
+import { WaitBarriersNotice } from '../tasks/list/wait-barriers-notice'
 import { MobileActivityInboxSheet } from '../workspace/activity-inbox-sheet'
 import {
   useCallback,
@@ -80,7 +84,8 @@ import { sameRuntimeFields, useRuntimeSelector, type Runtime } from '../runtime/
 import { FleetOverview } from '../runtime/connection/fleet-overview'
 import { ProjectThreadFilter } from '../tasks/list/project-thread-filter'
 import { TaskListRow, type TaskListRowActions } from '../tasks/list/task-list-row'
-import { ListSectionHeader, NeedsInputMarker } from '../tasks/list/list-section'
+import { ThreadGroupMenu } from '../tasks/list/thread-group-menu'
+import { ListSectionHeader, NeedsInputMarker, ThreadJumpBadge } from '../tasks/list/list-section'
 import {
   taskListProjection,
   mobileThreadTree,
@@ -103,7 +108,14 @@ import { ScreenHeader } from '../ui/layout/screen-header'
 import { useTheme } from '../ui/theme'
 type TaskListItem =
   | { kind: 'history'; count: number }
-  | { kind: 'group'; key: string; name: string; count: number }
+  | {
+      kind: 'group'
+      key: string
+      name: string
+      count: number
+      /** Set for a thread group, also while it is collapsed. */
+      members?: readonly RuntimeTask[]
+    }
   | { kind: 'task'; entry: RuntimeTask; section?: string }
 const sortOptions = taskSortOptions.filter((option) => option.id !== 'status')
 const selectTasksScreenRuntime = (runtime: Runtime) => ({
@@ -165,6 +177,10 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
   const filtersActive = !!(search.trim() || project || (!archived && source !== 'all'))
   const [showAllSettled, setShowAllSettled] = useApplicationState(false)
   const [settledLimit, setSettledLimit] = useApplicationState(settledSummaryPageSize)
+  const [groupMenu, setGroupMenu] = useApplicationState<{
+    name: string
+    members: readonly RuntimeTask[]
+  } | null>(null)
   const [details, setDetails] = useApplicationState(''),
     [now, setNow] = useApplicationState(Date.now())
   const [selected, setSelected] = useApplicationState<Set<string>>(() => new Set())
@@ -497,10 +513,10 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
           ]
         : []
     const otherSections = [
-      ...sections.map(({ key, name, count, tasks }) => ({
+      ...sections.map(({ key, name, count, members, tasks }) => ({
         key,
         items: [
-          { kind: 'group', key, name, count },
+          { kind: 'group', key, name, count, members },
           ...tasks.map((entry): TaskListItem => ({ kind: 'task', entry })),
         ] satisfies TaskListItem[],
       })),
@@ -613,6 +629,31 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
         .filter((item): item is Extract<TaskListItem, { kind: 'group' }> => item.kind === 'group'),
     }
   }, [listItems, collapsed, sectionKey])
+  const jumpTargets = useMemo(
+    () =>
+      archived || car || selecting || !focused
+        ? []
+        : expandedItems.flatMap((item) =>
+            item.kind === 'task'
+              ? [
+                  {
+                    key: item.entry.key,
+                    runtimeId: item.entry.runtimeId,
+                    taskId: item.entry.task.id,
+                  },
+                ]
+              : [],
+          ),
+    [archived, car, selecting, focused, expandedItems],
+  )
+  const openJumpTarget = useEffectEvent((target: ThreadJumpTarget) => {
+    navigate('tasks', target.taskId, target.runtimeId)
+  })
+  useEffect(
+    () =>
+      archived ? undefined : threadJump.offer(jumpTargets, (target) => openJumpTarget(target)),
+    [archived, jumpTargets],
+  )
   const botEntries = useMemo(() => {
     if (archived || car) return []
     const needle = query.trim().toLowerCase()
@@ -668,6 +709,12 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
           value1: item.count,
         })}
         spaced={showDivider}
+        onActions={
+          item.members && !car && !selecting
+            ? () => setGroupMenu({ name: item.name, members: item.members! })
+            : undefined
+        }
+        actionsLabel={uiText('Actions for {value0}', { value0: item.name })}
         onPress={() => {
           const closing = !collapsed.has(key)
           setMobileThreadSectionCollapsed(key, closing)
@@ -772,30 +819,42 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
     requestMessageReveal(owner.profile.connection, hit.taskId, hit.messageId)
     navigate('tasks', hit.taskId, hit.runtimeId)
   }
+  const [bestMatch, setBestMatch] = useApplicationState(false)
   const messageHits = useMemo(() => {
     if (!query || !historySearch.hits.length) return []
-    return historySearch.hits.flatMap((hit) => {
-      const owner = entries.find((entry) => entry.profile.id === hit.runtimeId)
-      const task = owner?.snapshot?.workspace.tasks.find((task) => task.id === hit.taskId)
-      if (!owner || (task && !!task.archivedAt !== archived)) return []
-      if (
-        project &&
-        (!task ||
-          !(
-            (project === 'scratch' && !task.repositoryId) ||
-            projectMembers.has(runtimeResourceKey(hit.runtimeId, task.repositoryId))
-          ))
+    return historySearch.hits
+      .flatMap((hit) => {
+        const owner = entries.find((entry) => entry.profile.id === hit.runtimeId)
+        const task = owner?.snapshot?.workspace.tasks.find((task) => task.id === hit.taskId)
+        if (!owner || (task && !!task.archivedAt !== archived)) return []
+        if (
+          project &&
+          (!task ||
+            !(
+              (project === 'scratch' && !task.repositoryId) ||
+              projectMembers.has(runtimeResourceKey(hit.runtimeId, task.repositoryId))
+            ))
+        )
+          return []
+        const projectName = task?.repositoryId
+          ? (owner.snapshot?.workspace.repositories.find(({ id }) => id === task.repositoryId)
+              ?.name ?? uiText('Project unavailable'))
+          : task
+            ? uiText('General')
+            : undefined
+        return [{ ...hit, owner, task, projectName }]
+      })
+      .sort(
+        (a, b) =>
+          (bestMatch
+            ? messageResultRank(query, a.task?.title ?? '', a.snippet) -
+              messageResultRank(query, b.task?.title ?? '', b.snippet)
+            : 0) ||
+          (b.task?.updatedAt ?? b.task?.createdAt ?? '').localeCompare(
+            a.task?.updatedAt ?? a.task?.createdAt ?? '',
+          ),
       )
-        return []
-      const projectName = task?.repositoryId
-        ? (owner.snapshot?.workspace.repositories.find(({ id }) => id === task.repositoryId)
-            ?.name ?? uiText('Project unavailable'))
-        : task
-          ? uiText('General')
-          : undefined
-      return [{ ...hit, owner, task, projectName }]
-    })
-  }, [query, historySearch.hits, entries, archived, project, projectMembers, uiText])
+  }, [query, historySearch.hits, entries, archived, project, projectMembers, uiText, bestMatch])
   const commands = {
     open: (key) => {
       if (selecting) return toggleSelected(key)
@@ -1125,10 +1184,23 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
                   onOpen={onOpenBot}
                 />
               )}
+              <LockedUseNotice />
+              {!archived && !query && <WaitBarriersNotice />}
               {!!refreshError && (
                 <Text accessibilityRole="alert" style={[styles.error, { paddingBottom: 10 }]}>
                   {refreshError}
                 </Text>
+              )}
+              {!!query && !!messageHits.length && (
+                <Action
+                  secondary
+                  label={
+                    bestMatch
+                      ? uiText('Best match · Sort by recent')
+                      : uiText('Recent · Sort by best match')
+                  }
+                  onPress={() => setBestMatch((value) => !value)}
+                />
               )}
               {historySearch.failures.map(({ runtimeId, name, error }) => (
                 <View key={runtimeId} style={{ gap: 4 }}>
@@ -1290,6 +1362,7 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
                       }
                     />
                     {!archived && item.section === 'needs-input' && <NeedsInputMarker />}
+                    {!archived && <ThreadJumpBadge threadKey={item.entry.key} />}
                   </View>
                 )
               })()
@@ -1377,6 +1450,7 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
         />
       </ClearScrollEdge>
       {!selecting && <StatusBarFade />}
+      {groupMenu && <ThreadGroupMenu {...groupMenu} onClose={() => setGroupMenu(null)} />}
       {detail && (
         <Sheet title={uiText('Task details')} onClose={() => setDetails('')}>
           <Text style={styles.title}>{detail.task.title}</Text>

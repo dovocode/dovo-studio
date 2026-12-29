@@ -1,0 +1,142 @@
+import { z } from 'zod'
+import type { Services } from '../../services.js'
+import { HttpError } from '../../errors.js'
+import { storageMaintenance } from '../../storage/storage-cleanup.js'
+import { desktopControl } from './desktop-controls.js'
+import { threadPortability } from './thread-portability.js'
+import { PrivateDesktopManager } from '../../computer-use/private-desktop.js'
+import { readAloudVoices } from '../../speech/speech-models.js'
+
+export const computerPaths = new Set([
+  '/api/bots/orchestrator/preflight',
+  ...['status', 'lifecycle', 'apps', 'files', 'clipboard', 'export'].map(
+    (action) => '/api/bots/desktop/' + action,
+  ),
+  '/api/locked-use/self-test',
+  '/api/locked-use/panic-relock',
+  '/api/locked-use/audit',
+  '/api/scm/repositories/relink',
+  '/api/storage/breakdown',
+  '/api/storage/cleanup',
+  '/api/tasks/move-project',
+  '/api/tasks/archive-export',
+  '/api/tasks/archive-inspect',
+  '/api/share/links/list',
+  '/api/share/links/revoke',
+  '/api/speech/voices',
+  '/api/speech/voices/select',
+])
+export async function computerSettings(s: Services, path: string, value: unknown, actor: string) {
+  try {
+    if (path.startsWith('/api/bots/')) return await desktopControl(s, path, value)
+    if (path.startsWith('/api/storage/'))
+      return storageMaintenance(s.db, path.endsWith('/cleanup') ? 'cleanup' : 'breakdown', value)
+    if (
+      path === '/api/scm/repositories/relink' ||
+      path.startsWith('/api/tasks/') ||
+      path.startsWith('/api/share/')
+    )
+      return await threadPortability(s, path, value)
+    if (path === '/api/speech/voices/select') {
+      const { voiceId } = z.object({ voiceId: z.string() }).parse(value)
+      if (!readAloudVoices.some((v) => v.id === voiceId)) throw new HttpError(400, 'Unknown voice.')
+      s.db
+        .prepare("INSERT OR REPLACE INTO documents(id,value) VALUES('read-aloud-voice',?)")
+        .run(JSON.stringify(voiceId))
+      return { ok: true, selectedVoiceId: voiceId }
+    }
+    if (path === '/api/speech/voices') {
+      const row = s.db.prepare("SELECT value FROM documents WHERE id='read-aloud-voice'").get() as
+        | { value: string }
+        | undefined
+      return {
+        voices: readAloudVoices,
+        selectedVoiceId: row ? JSON.parse(row.value) : 'default',
+        soundClipsSupported: true,
+      }
+    }
+    if (path === '/api/locked-use/audit') {
+      const { limit } = z.object({ limit: z.int().min(1).max(500).default(50) }).parse(value)
+      return {
+        events: s.db
+          .prepare(
+            "SELECT id,summary AS action,json_extract(payload,'$.actor') AS actor,time AS timestamp,json_extract(payload,'$.detail') AS detail FROM activity WHERE scope='locked-use' ORDER BY time DESC,rowid DESC LIMIT ?",
+          )
+          .all(limit),
+      }
+    }
+    if (path === '/api/locked-use/self-test') {
+      const result = await s.lockedUseProvider.selfTest()
+      const desktop = s.privateDesktop.detect()
+      if (!desktop.supported) return result
+      const probe = new PrivateDesktopManager()
+      let started = false
+      let stopped = false
+      if (desktop.available) {
+        try {
+          started = await probe.ensureStarted().then(
+            (session) => session.running,
+            () => false,
+          )
+        } finally {
+          stopped = await probe.dispose().then(
+            () => !probe.status().running,
+            () => false,
+          )
+        }
+      }
+      const checks = [
+        {
+          id: 'xvfb',
+          label: 'Start a test private display',
+          status: started ? 'pass' : 'fail',
+          detail: started
+            ? 'OK'
+            : (desktop.detail ?? 'Check Xvfb, xauth and dbus-run-session on the runtime.'),
+        },
+        ...result.checks.filter((c) => c.id === 'signature'),
+        {
+          id: 'relock',
+          label: 'Stop the test display',
+          status: started && stopped ? 'pass' : 'fail',
+          detail: !started
+            ? 'Fix the private display startup check first.'
+            : stopped
+              ? 'OK'
+              : 'Restart Studio and check the private display processes.',
+        },
+      ]
+      return { ...result, checks, ok: checks.every((check) => check.status === 'pass') }
+    }
+    if (path === '/api/locked-use/panic-relock') {
+      const revokedAt = new Date().toISOString()
+      const turns = s.computerUseBroker.lockedTurns()
+      const ids = new Set(turns.map((t) => t.taskId))
+      const grant = s.lockedUseProvider.snapshot().grant
+      if ('taskId' in grant) ids.add(grant.taskId)
+      const revoke = s.lockedUseProvider.revoke({ reason: 'Emergency relock' })
+      let cancelledRuns = 0
+      for (const task of s.store.get().tasks)
+        if (ids.has(task.id) && task.activeRunId) {
+          s.tasks.cancel(task.id, task.activeRunId)
+          cancelledRuns++
+        }
+      await Promise.all([
+        revoke,
+        ...turns.map((turn) => s.computerUseBroker.releaseTurn(turn.turnId, 'Emergency relock')),
+        s.privateDesktop.stop(),
+      ])
+      const relocked =
+        s.lockedUseProvider.snapshot().grant.state === 'none' && !s.privateDesktop.status().running
+      s.activity.add('integration', 'locked-use', 'panic-relock', {
+        actor,
+        detail: relocked ? 'Revoked' : 'Relock unconfirmed',
+      })
+      return { ok: relocked, relocked, cancelledRuns, revokedAt }
+    }
+    throw new HttpError(404, 'Unknown operation.')
+  } catch (error) {
+    if (error instanceof z.ZodError) throw new HttpError(400, 'Invalid input for ' + path)
+    throw error
+  }
+}

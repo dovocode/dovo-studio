@@ -392,10 +392,17 @@ export function useConversationActions(task: Task, visible = true, historyLoaded
     editing && snapshot?.fullTurnSettingsSupported
       ? {
           messageId: editing.messageId,
+          session: editing.session,
+          version: editing.version,
           files: editing.draft.files,
           uploaded: (file, replaceId) => {
             const current = queueEdit.current()
-            if (current?.session !== editing.session) return false
+            if (
+              current?.session !== editing.session ||
+              current?.messageId !== editing.messageId ||
+              current?.version !== editing.version
+            )
+              return false
             if (replaceId && !current.draft.files.some((item) => item.id === replaceId))
               return false
             updateEdit(editing.session, (draft) =>
@@ -418,14 +425,14 @@ export function useConversationActions(task: Task, visible = true, historyLoaded
   )
   const [attachmentPreviewBusy, setAttaching] = useApplicationState(false)
   const attaching = attachmentPreviewBusy || attachmentPicker.busy || serverUploads.busy
-  const submissionFiles = [
+  const submissionFiles = attachmentPicker.orderedAttachments([
     ...new Map(
       [...(task.draftAttachments ?? []), ...attachmentPicker.submissionFiles].map((file) => [
         file.id,
         file,
       ]),
     ).values(),
-  ]
+  ])
   useEffect(() => {
     if (!storedDraft.ready) return
     const scopeKey = JSON.stringify(scope)

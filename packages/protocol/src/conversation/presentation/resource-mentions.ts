@@ -17,6 +17,74 @@ export type NativeSkill = Schema.Schema.Type<typeof nativeSkillsSchema>[number]
 export type MentionTrigger = '@file:' | '@symbol:' | '@' | '$' | '/' | '#' | ':'
 export type ComposerMention = { trigger: MentionTrigger; start: number; query: string }
 
+const EFFORT_QUERY_TOKENS = [
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'x-high',
+  'extra',
+  'extra-high',
+  'max',
+  'maximum',
+  'none',
+  'off',
+  'auto',
+  'deep',
+  'fast',
+  'balanced',
+  'thinking',
+  'default',
+] as const
+
+const AMBIGUOUS_PROSE_WORDS = new Set([
+  'hi',
+  'he',
+  'me',
+  'my',
+  'no',
+  'of',
+  'on',
+  'or',
+  'at',
+  'as',
+  'an',
+  'am',
+  'do',
+  'to',
+  'in',
+  'is',
+  'it',
+  'if',
+  'be',
+  'by',
+  'we',
+  'us',
+  'up',
+  'so',
+  'go',
+  'ok',
+  'fa',
+  'de',
+  'ex',
+  'ma',
+  'mi',
+  'au',
+  'ba',
+  'th',
+  'not',
+  'for',
+  'off',
+])
+
+function isSpaceSeparatedEffortToken(token: string) {
+  const lower = token.toLowerCase()
+  if (lower === 'x' || lower === 'off') return true
+  if (lower.length < 2 || AMBIGUOUS_PROSE_WORDS.has(lower)) return false
+  return EFFORT_QUERY_TOKENS.some((candidate) => candidate.startsWith(lower))
+}
+
 /** The mention being typed at the caret, or undefined. "@" and "$" must start the text or
  * follow whitespace; "/" only starts a line, so paths and URLs in prose do not trigger it. */
 export function composerMention(text: string, caret: number): ComposerMention | undefined {
@@ -25,6 +93,12 @@ export function composerMention(text: string, caret: number): ComposerMention | 
   const symbol = symbolMentionQuery(text, caret)
   if (symbol) return { trigger: '@symbol:', ...symbol }
   const before = text.slice(0, caret)
+  const atEffort = /(^|\s)@([^\s@]{2,})[ \t]+([a-zA-Z0-9._-]{1,20})$/.exec(before)
+  if (atEffort && isSpaceSeparatedEffortToken(atEffort[3])) {
+    const query = `${atEffort[2]} ${atEffort[3]}`
+    const start = atEffort.index + atEffort[1].length
+    return { trigger: '@', start, query }
+  }
   const at = /(^|\s)@([^\s@]*)$/.exec(before)
   if (at) return { trigger: '@', start: caret - at[2].length - 1, query: at[2] }
   const skill = /(^|\s)\$([\w.-]*)$/.exec(before)

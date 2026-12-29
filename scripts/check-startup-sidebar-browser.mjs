@@ -25,7 +25,7 @@ const mocks = {
     export const useAppPreferences=readAppPreferences;
     export const updateAppPreferences=changes=>Object.assign(window.preferences, changes);
   `,
-  '@dovo/studio-ui': `
+  '@dovo/studio-ui': `export {cn} from './src/lib/utils';
 export {ConversationHistory,useConversationHistory,Conversation,ConversationContent,ConversationScrollButton} from '../studio-ui/src/components/ai-elements/conversation';
 export const SidebarHeader=()=>null;export const BotAvatar=()=>null;
 

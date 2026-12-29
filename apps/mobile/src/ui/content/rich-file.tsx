@@ -34,6 +34,7 @@ import { MobileFileTypeIcon } from './file-tree'
 import { Sheet } from '../layout/sheet'
 import { ConversationVisibilityContext } from './conversation-visibility'
 import { openAppLink } from './open-link'
+import { readTextWithLimit } from './read-text-limit'
 import * as Clipboard from 'expo-clipboard'
 
 const NON_TEXT_FILE =
@@ -131,6 +132,7 @@ export function RichFile({
     key: string
     url?: string
     text?: string
+    truncated?: boolean
     bridgeId?: string
     error?: string
   }>()
@@ -197,19 +199,17 @@ export function RichFile({
       .then(async (share) => {
         if (!active) return
         const resolvedUrl = createRuntimeClient(connection).url(share.url)
-        let text: string | undefined
+        let content: { text: string; truncated: boolean } | undefined
         if (!video && !NON_TEXT_FILE.test(localPath ?? path)) {
           try {
             const response = await fetch(`${resolvedUrl}?content=1`, { signal: controller.signal })
             const contentType = response.headers.get('content-type') ?? ''
-            const contentLength = Number(response.headers.get('content-length') ?? '0')
-            if (
-              response.ok &&
-              /^text\/plain\b/i.test(contentType) &&
-              (!contentLength || contentLength <= MAX_NATIVE_TEXT_BYTES)
-            ) {
-              const body = await response.text()
-              if (body.length <= MAX_NATIVE_TEXT_BYTES) text = body
+            if (response.ok && /^text\/plain\b/i.test(contentType)) {
+              const body = await readTextWithLimit(response, MAX_NATIVE_TEXT_BYTES)
+              const line = localMarkdownLine(path)
+              // The web preview can still open a line past the part that was read here.
+              if (body && !(body.truncated && line && line > body.text.split('\n').length))
+                content = body
             } else {
               void response.body?.cancel?.()
             }
@@ -221,7 +221,7 @@ export function RichFile({
           setResult({
             key,
             url: resolvedUrl,
-            text,
+            ...content,
             bridgeId: Crypto.randomUUID(),
           })
       })
@@ -281,13 +281,22 @@ export function RichFile({
   const location = local ? displayFileLocation(localPath, label) : ''
   const nativeCode =
     !video && opened && current?.text !== undefined ? (
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 12 }}>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 12, gap: 8 }}>
+        {current.truncated && (
+          <Text accessibilityRole="alert" style={styles.muted}>
+            <InterfaceText>
+              {
+                'This file is too large to preview completely. Only the start is shown. Download the original to read all of it.'
+              }
+            </InterfaceText>
+          </Text>
+        )}
         <CodeBlock
           content={current.text}
           path={localPath}
           showLineNumbers
           highlightLine={line}
-          onCopy={copySource}
+          onCopy={current.truncated ? undefined : copySource}
           copied={copied}
         />
       </ScrollView>
@@ -358,6 +367,8 @@ export function RichFile({
         style={{ flex: 1, backgroundColor: colors.surface }}
         javaScriptEnabled={local}
         allowsInlineMediaPlayback
+        // Android needs this for the fullscreen button. It rotates freely until fullscreen ends.
+        allowsFullscreenVideo={video}
         mediaPlaybackRequiresUserAction
         originWhitelist={['http://*', 'https://*']}
         onShouldStartLoadWithRequest={(event) => {

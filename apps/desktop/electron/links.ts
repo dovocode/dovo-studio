@@ -133,7 +133,7 @@ export function queueExternalLinks(inputs: readonly string[]) {
     try {
       const link = new URL(input)
       const raw =
-        link.protocol === 'dovo-studio:' && link.hostname === 'open'
+        (link.protocol === 'dovo-studio:' || link.protocol === 'dovo:') && link.hostname === 'open'
           ? link.searchParams.get('url')
           : /^https?:$/.test(link.protocol)
             ? input

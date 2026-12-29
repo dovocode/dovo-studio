@@ -34,7 +34,7 @@ createRoot(document.getElementById('app')).render(<App/>);`,
   [
     {
       path: '@dovo/studio-core',
-      contents: 'export const useWorkspace=()=>window.workspace;',
+      contents: `export {isSnoozed,compareTaskActivity} from '${root}packages/protocol/src/index.ts';export const useWorkspace=()=>window.workspace;`,
     },
     {
       path: '@dovo/protocol',

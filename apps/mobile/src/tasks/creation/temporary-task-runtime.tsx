@@ -1,9 +1,19 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import { Effect, Schema } from 'effect'
 import { runClientEffect } from '@dovo/client-runtime'
 import {
   confirmedThreadStart,
   decode,
+  runtimeComputerName,
   sameRuntimeConnection,
   taskSchema,
   threadStartMessage,
@@ -12,6 +22,19 @@ import {
 import * as runtimeProvider from '../../runtime/connection/provider'
 import { useRuntime } from '../../runtime/connection/provider'
 import { RuntimeValueScope } from '../../runtime/connection/selector'
+import { resolveFirstReplyStatus, type FirstReplyStatus } from './first-reply-status'
+
+export type FirstReplyStatusContextValue = {
+  readonly status: FirstReplyStatus | null
+  readonly refreshing: boolean
+  readonly refreshConversation: () => Promise<void>
+}
+
+const FirstReplyStatusContext = createContext<FirstReplyStatusContextValue | null>(null)
+
+export function useTemporaryFirstReplyStatus(): FirstReplyStatusContextValue | null {
+  return useContext(FirstReplyStatusContext)
+}
 
 const taskPatch = Schema.Struct({
   collection: Schema.Literal('tasks'),
@@ -38,6 +61,11 @@ export function TemporaryTaskRuntime({
   const committedCallback = useRef(onCommit)
   committedCallback.current = onCommit
   const [draft, setDraft] = useState(task)
+  const [startPhase, setStartPhase] = useState<{
+    postInFlight: boolean
+    acceptedByComputer: boolean
+  }>({ postInFlight: false, acceptedByComputer: false })
+  const [refreshingConversation, setRefreshingConversation] = useState(false)
   const current = useRef(draft)
   const creation = useRef<Promise<unknown> | null>(null)
   const hostedTask = runtime.snapshot?.workspace.tasks.find((item) => item.id === task.id)
@@ -122,12 +150,24 @@ export function TemporaryTaskRuntime({
                 : undefined
             if (start) {
               starts.current.set(id, start.createTask)
+              if (mounted.current) {
+                setStartPhase({ postInFlight: true, acceptedByComputer: false })
+              }
               // A deferred send returns after durable local admission; the outbox then
               // projects the thread until a snapshot contains it.
               const sending = runClientEffect(rootCall(path, start, schema, method, options)).then(
                 (result) => {
+                  if (mounted.current) {
+                    setStartPhase({ postInFlight: false, acceptedByComputer: true })
+                  }
                   commitStart(start.createTask)
                   return result
+                },
+                (error: unknown) => {
+                  if (mounted.current) {
+                    setStartPhase((prev) => ({ ...prev, postInFlight: false }))
+                  }
+                  throw error
                 },
               )
               starting.current = sending
@@ -205,6 +245,49 @@ export function TemporaryTaskRuntime({
     [profile, readRuntimeEffect, requestEffect, task.id],
   )
   const visibleTask = committed.current ? (hostedTask ?? draft) : draft
+  const computerName = runtimeComputerName({
+    profile: runtime.profile,
+    snapshot: runtime.snapshot,
+  })
+  const firstReplyStatus = useMemo(
+    () =>
+      resolveFirstReplyStatus({
+        computerName: computerName || runtime.profile?.name || 'your computer',
+        hasPendingLocalPrompt: starts.current.size > 0,
+        postInFlight: startPhase.postInFlight,
+        acceptedByComputer: startPhase.acceptedByComputer,
+        hasHostedSummary: Boolean(hostedTask),
+        detailLoaded: visibleTask.messages.length > 0,
+        messageCount: visibleTask.messages.length,
+        hasAssistantReply: visibleTask.messages.some((message) => message.role === 'assistant'),
+      }),
+    [
+      computerName,
+      runtime.profile?.name,
+      startPhase.postInFlight,
+      startPhase.acceptedByComputer,
+      hostedTask,
+      visibleTask.messages,
+    ],
+  )
+  // Refreshing missing conversation detail never resends /api/tasks/message (#8).
+  const refreshConversation = useCallback(async () => {
+    if (!runtime.profile || refreshingConversation) return
+    setRefreshingConversation(true)
+    try {
+      await runtime.refreshRuntime?.(runtime.profile)
+    } finally {
+      if (mounted.current) setRefreshingConversation(false)
+    }
+  }, [runtime, refreshingConversation])
+  const firstReplyContext = useMemo<FirstReplyStatusContextValue>(
+    () => ({
+      status: firstReplyStatus,
+      refreshing: refreshingConversation,
+      refreshConversation,
+    }),
+    [firstReplyStatus, refreshingConversation, refreshConversation],
+  )
   const localAttachmentDraft = useCallback(
     (id: string) =>
       id === task.id &&
@@ -246,8 +329,10 @@ export function TemporaryTaskRuntime({
     [runtime, localAttachmentDraft, snapshot, requestEffect, readOnComputer, request],
   )
   return (
-    <RuntimeValueScope mod={runtimeProvider} value={value}>
-      {children(visibleTask, temporary)}
-    </RuntimeValueScope>
+    <FirstReplyStatusContext.Provider value={firstReplyContext}>
+      <RuntimeValueScope mod={runtimeProvider} value={value}>
+        {children(visibleTask, temporary)}
+      </RuntimeValueScope>
+    </FirstReplyStatusContext.Provider>
   )
 }

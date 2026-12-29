@@ -397,7 +397,7 @@ function TaskListRowView({
     </View>
   )
   const projectBadge = task.bot ? (
-    <BotAvatar avatar={task.bot.avatar} name={task.title} size={badgeSize} round />
+    <BotAvatar botId={task.id} avatar={task.bot.avatar} name={task.title} size={badgeSize} round />
   ) : (
     projectImage
   )

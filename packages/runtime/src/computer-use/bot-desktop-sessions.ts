@@ -6,6 +6,7 @@ import { CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import {
   botDesktopAppIds,
   botDesktopAppNames,
+  type Bot,
   type BotDesktopApp,
   type BotDesktopApps,
 } from '@dovo/protocol'
@@ -14,6 +15,10 @@ import { processEnvironment } from '../process.js'
 import { proxyServer } from '../mcp-apps/proxy-server.js'
 import {
   botDesktopName,
+  desktopGauges,
+  desktopVolume,
+  pruneDesktopImages,
+  removeBotDesktop,
   selectedDesktopPackages,
   startBotDesktop,
   type BotDesktopOwner,
@@ -33,9 +38,14 @@ type Desktop = {
     signal: AbortSignal
     progress: (text: string) => void
   }
+  lastFrame?: string
   viewer?: boolean
+  humanControl?: boolean
+  needsObservation?: boolean
   pending?: Promise<unknown>
   timer?: NodeJS.Timeout
+  deadline?: number
+  remaining?: number
 }
 
 function desiredApps(settings: BotDesktopApps, installed: BotDesktopApp[]) {
@@ -48,15 +58,25 @@ function installTool(apps: BotDesktopApp[]) {
   return {
     name: 'install_app',
     description:
-      'Install an approved preset for this desktop session. Save work first. This restarts the desktop and closes open windows. ' +
+      'Install approved presets together for this Bot session. Preview apps with preview=true and wait for confirmation before restarting. Save work first. This restarts the desktop and closes open windows. ' +
       apps.map((id) => id + ' = ' + botDesktopAppNames[id]).join(', ') +
       (apps.includes('center')
         ? '. Use center to install App Center or apply saved selections after choosing Ubuntu apps in dovo-app-center.'
         : ''),
     inputSchema: {
       type: 'object' as const,
-      properties: { app: { type: 'string', enum: apps } },
-      required: ['app'],
+      properties: {
+        app: { type: 'string', enum: apps },
+        apps: {
+          type: 'array',
+          items: { type: 'string', enum: apps },
+          minItems: 1,
+          maxItems: apps.length,
+          uniqueItems: true,
+        },
+        preview: { type: 'boolean' },
+      },
+      oneOf: [{ required: ['app'] }, { required: ['apps'] }],
       additionalProperties: false,
     },
   }
@@ -88,14 +108,145 @@ export class BotDesktops {
   private starting = new Map<string, AbortController>()
   private disposed = false
 
-  constructor(private settings: (botId: string) => BotDesktopApps | undefined) {}
+  private maintenance = new Set<string>()
+  private logs = new Map<string, string[]>()
+  constructor(
+    private settings: (botId: string) => BotDesktopApps | undefined,
+    private resolution: (id: string) => Bot['desktopResolution'] = () => undefined,
+    private rememberImage?: (id: string, image: string) => Set<string>,
+  ) {}
+  private pause(computer: Desktop) {
+    clearTimeout(computer.timer)
+    if (computer.deadline !== undefined)
+      computer.remaining = Math.max(0, computer.deadline - Date.now())
+    computer.deadline = undefined
+  }
+  async details(owner: BotDesktopOwner) {
+    const containerName = botDesktopName(owner)
+    const c = this.computers.get(containerName)
+    const gauges = c
+      ? await desktopGauges(c.instance.id, c.instance.image)
+      : { pidCount: 0, memoryMb: 0, diskMb: null, imageBuiltAt: null }
+    return {
+      running: !!c,
+      containerName,
+      status: this.starting.has(containerName)
+        ? 'building'
+        : c?.humanControl
+          ? 'controlled'
+          : c
+            ? 'running'
+            : 'stopped',
+      resolution: c?.instance.resolution ?? this.resolution(owner.botId) ?? '1920x1080',
+      idleRemainingMs: c?.deadline ? Math.max(0, c.deadline - Date.now()) : (c?.remaining ?? null),
+      idleDeadlineAt: c?.deadline ? new Date(c.deadline).toISOString() : null,
+      viewerConnected: !!c?.viewer,
+      ...gauges,
+      imageTag: c?.instance.image ?? null,
+      selectedApps: c?.extra ?? [],
+      logs: this.logs.get(containerName),
+    }
+  }
+  runningId(owner: BotDesktopOwner) {
+    const c = this.computers.get(botDesktopName(owner))
+    if (!c) throw new HttpError(409, 'Please start the Bot computer first.')
+    return c.instance.id
+  }
+  requireIdle(owner: BotDesktopOwner) {
+    const name = botDesktopName(owner)
+    if (this.maintenance.has(name) || this.starting.has(name) || this.computers.get(name)?.agent)
+      throw new HttpError(409, 'Bot computer is busy.')
+  }
+  async remove(owner: BotDesktopOwner, keepData: boolean) {
+    const name = botDesktopName(owner)
+    await this.stop(name)
+    await removeBotDesktop(owner, keepData)
+  }
+  async manage(
+    owner: BotDesktopOwner,
+    action:
+      | 'start'
+      | 'stop'
+      | 'restart'
+      | 'reset-chrome'
+      | 'extend-idle'
+      | 'refresh-image'
+      | 'apply'
+      | 'clear',
+    disconnect: () => Promise<void>,
+    options: { extraMinutes?: number; resolution?: Bot['desktopResolution']; packages?: string[] },
+  ) {
+    const name = botDesktopName(owner)
+    const settings = this.settings(owner.botId)
+    if (!settings || this.disposed) throw new HttpError(403, 'Bot computer disabled.')
+    const current = this.computers.get(name)
+    this.requireIdle(owner)
+    if (action === 'extend-idle') {
+      if (!current) throw new HttpError(409, 'Please start the Bot computer first.')
+      this.pause(current)
+      current.remaining = Math.min(
+        24 * 60 * 60000,
+        (current.remaining ?? keepAliveMs) + (options.extraMinutes ?? 10) * 60000,
+      )
+      this.idle(name, current)
+      return []
+    }
+    this.maintenance.add(name)
+    const logs: string[] = []
+    this.logs.set(name, logs)
+    const progress = (line: string) => {
+      logs.push(line.slice(-1000))
+      if (logs.length > 200) logs.shift()
+    }
+    try {
+      const apps = desiredApps(settings, current?.installed ?? [])
+      if (action === 'apply' || action === 'clear') {
+        if (!settings.center) throw new HttpError(403, 'Enable App Center first.')
+        if (!apps.includes('center'))
+          apps.splice(0, apps.length, ...desiredApps(settings, [...apps, 'center']))
+        if (action === 'clear' || options.packages)
+          await selectedDesktopPackages(
+            owner,
+            AbortSignal.timeout(1200000),
+            progress,
+            action === 'clear' ? [] : options.packages,
+          )
+        if (action === 'clear' && !current) return logs
+      }
+      if (action === 'start' && current && !options.resolution) return logs
+      await disconnect()
+      if (action === 'stop' || action === 'reset-chrome') {
+        await this.stop(name)
+        if (action === 'reset-chrome') await desktopVolume(owner, action)
+        return logs
+      }
+      const desktop = await this.start(
+        owner,
+        apps,
+        AbortSignal.timeout(1500000),
+        progress,
+        current,
+        true,
+        options.resolution,
+        action === 'refresh-image',
+      )
+      desktop.remaining = keepAliveMs
+      this.idle(name, desktop)
+      return logs
+    } finally {
+      this.maintenance.delete(name)
+      this.logs.delete(name)
+    }
+  }
 
   private idle(name: string, computer: Desktop) {
     if (computer.agent || computer.viewer || this.computers.get(name) !== computer) return
     clearTimeout(computer.timer)
+    const delay = computer.remaining ?? keepAliveMs
+    computer.deadline = Date.now() + delay
     computer.timer = setTimeout(() => {
       void this.stop(name).catch((error) => console.error('Bot desktop cleanup failed', error))
-    }, keepAliveMs).unref()
+    }, delay).unref()
   }
 
   private async start(
@@ -104,6 +255,9 @@ export class BotDesktops {
     signal: AbortSignal,
     progress: (text: string) => void,
     current?: Desktop,
+    force = false,
+    resolution = this.resolution(owner.botId),
+    refresh = false,
   ) {
     const name = botDesktopName(owner)
     if (current?.viewer) throw new HttpError(409, 'Disconnect the viewer before changing Bot apps.')
@@ -126,6 +280,7 @@ export class BotDesktops {
         : []
       if (!permitted()) throw new HttpError(409, 'Bot computer settings changed. Retry.')
       if (
+        !force &&
         current &&
         this.computers.get(name) === current &&
         isDeepStrictEqual(current.installed, installed) &&
@@ -146,7 +301,16 @@ export class BotDesktops {
         await current.instance.close()
       }
       const launch = (packages: string[]) =>
-        startBotDesktop(owner, active, progress, installed, beforeStart, packages)
+        startBotDesktop(
+          owner,
+          active,
+          progress,
+          installed,
+          beforeStart,
+          packages,
+          resolution,
+          refresh,
+        )
       // On a cold start, keep App Center reachable so the owner can undo a broken selection.
       let failedSelection: string | undefined
       const instance = await launch(extra).catch((error: unknown) => {
@@ -159,6 +323,13 @@ export class BotDesktops {
         throw new HttpError(409, 'Bot computer startup cancelled.')
       }
       const desktop = current ?? { owner, instance, installed, extra }
+      if (this.rememberImage) {
+        const keep = this.rememberImage(owner.botId, instance.image)
+        if (instance.built)
+          void pruneDesktopImages(keep).catch(() =>
+            progress('Could not prune older desktop images.'),
+          )
+      }
       desktop.instance = instance
       desktop.installed = installed
       desktop.extra = failedSelection === undefined ? extra : []
@@ -193,8 +364,13 @@ export class BotDesktops {
     if (!settings) throw new HttpError(403, 'Bot computer disabled.')
     const name = botDesktopName(owner)
     const desktop = this.computers.get(name)
-    if (desktop?.agent || this.starting.has(name))
+    if (desktop?.agent || this.starting.has(name) || this.maintenance.has(name))
       throw new HttpError(409, 'Another turn is using this Bot computer. Finish that turn first.')
+    if (desktop?.humanControl && !desktop.viewer)
+      throw new HttpError(
+        409,
+        'Manual control is paused. Open Bot computer and return control before continuing.',
+      )
     const apps = desiredApps(settings, desktop?.installed ?? [])
     const computer =
       desktop &&
@@ -202,7 +378,8 @@ export class BotDesktops {
       (!apps.includes('center') || desktop.viewer)
         ? desktop
         : await this.start(owner, apps, signal, progress, desktop)
-    clearTimeout(computer.timer)
+    this.pause(computer)
+    computer.remaining = keepAliveMs
     const token = randomUUID()
     computer.agent = { token, signal, progress }
     return {
@@ -235,15 +412,16 @@ export class BotDesktops {
     if (method === 'prompts/list') return { prompts: [] }
     if (method !== 'tools/list' && method !== 'tools/call')
       throw new HttpError(400, 'Unsupported Bot computer operation.')
-    if (method === 'tools/call' && (computer.viewer || computer.pending))
+    if (method === 'tools/call' && (computer.viewer || computer.humanControl || computer.pending))
       return {
         isError: true,
         content: [
           {
             type: 'text',
-            text: computer.viewer
-              ? 'A person is using this Bot computer. Wait for them to give control back, then observe again.'
-              : 'A desktop operation is still in progress. Observe again before continuing.',
+            text:
+              computer.viewer || computer.humanControl
+                ? 'A person is using this Bot computer. Wait for them to give control back, then observe again.'
+                : 'A desktop operation is still in progress. Observe again before continuing.',
           },
         ],
       }
@@ -260,23 +438,54 @@ export class BotDesktops {
     if (!call.success) throw new HttpError(400, 'Invalid Bot computer tool call.')
     const install = async () => {
       const args = call.data.params.arguments
-      const id = allowed.find((candidate) => candidate === args?.app)
-      if (!id || !args || Object.keys(args).length !== 1)
+      const requested: unknown[] = Array.isArray(args?.apps) ? args.apps : [args?.app]
+      const ids = allowed.filter((candidate) => requested.includes(candidate))
+      if (
+        !args ||
+        !ids.length ||
+        ids.length !== requested.length ||
+        ('apps' in args && ('app' in args || !Array.isArray(args.apps))) ||
+        ('preview' in args && typeof args.preview !== 'boolean') ||
+        Object.keys(args).some((key) => !['app', 'apps', 'preview'].includes(key))
+      )
         throw new HttpError(403, 'This app is not enabled for on-demand installation.')
-      if (!computer.installed.includes(id) || id === 'center') {
-        const apps = desiredApps(settings, [...computer.installed, id])
+      const labels = ids.map((id) => botDesktopAppNames[id]).join(', ')
+      const restart = ids.some((id) => id === 'center' || !computer.installed.includes(id))
+      if (args.preview)
+        return {
+          content: [
+            {
+              type: 'text',
+              text: `Bot ${computer.owner.botId} · this session · ${labels}. ${restart ? 'One desktop restart will close open windows. Save work before applying.' : 'Already installed.'} Cancel by skipping installation.`,
+            },
+          ],
+        }
+      if (restart) {
+        const apps = desiredApps(settings, [...computer.installed, ...ids])
         await this.start(computer.owner, apps, agent.signal, agent.progress, computer)
       }
       return {
         content: [
           {
             type: 'text',
-            text:
-              botDesktopAppNames[id] + ' is installed. Observe the desktop again before acting.',
+            text: labels + ' installed. Observe the desktop again before acting.',
           },
         ],
       }
     }
+    if (
+      computer.needsObservation &&
+      !(
+        (call.data.params.name === 'apps' &&
+          Object.keys(call.data.params.arguments ?? {}).every((key) => key === 'select')) ||
+        (call.data.params.name === 'computer' &&
+          !Object.keys(call.data.params.arguments ?? {}).length)
+      )
+    )
+      return {
+        isError: true,
+        content: [{ type: 'text', text: 'Observe the Bot desktop again after manual control.' }],
+      }
     const pending =
       call.data.params.name === 'install_app'
         ? install().catch((error: unknown) => ({
@@ -286,22 +495,57 @@ export class BotDesktops {
         : client().then((c) => c.callTool(call.data.params))
     computer.pending = pending
     try {
-      return await pending
+      const result = await pending
+      if (
+        computer.needsObservation &&
+        !('isError' in result && result.isError) &&
+        call.data.params.name === 'computer' &&
+        Array.isArray(result.content) &&
+        result.content.some(
+          (part: unknown) =>
+            !!part &&
+            typeof part === 'object' &&
+            'type' in part &&
+            part.type === 'image' &&
+            'data' in part &&
+            typeof part.data === 'string' &&
+            part.data.length > 0,
+        )
+      )
+        computer.needsObservation = false
+      return result
     } finally {
       computer.pending = undefined
     }
   }
 
+  status(owner: BotDesktopOwner) {
+    const computer = this.computers.get(botDesktopName(owner))
+    return {
+      controller: computer?.humanControl
+        ? 'Human control'
+        : computer?.viewer
+          ? 'View only'
+          : computer?.agent
+            ? 'Bot'
+            : 'Idle',
+      lastFrame: computer?.lastFrame,
+      unavailable: !computer
+        ? 'Please start the Bot computer first.'
+        : computer.viewer
+          ? 'Another viewer is connected.'
+          : undefined,
+    }
+  }
   async takeOver(owner: BotDesktopOwner): Promise<DesktopDriver> {
     if (!this.settings(owner.botId)) throw new HttpError(403, 'Bot computer disabled.')
     const name = botDesktopName(owner)
-    if (this.starting.has(name))
+    if (this.starting.has(name) || this.maintenance.has(name))
       throw new HttpError(409, 'The Bot computer is starting. Retry when it is ready.')
     const computer = this.computers.get(name)
-    if (!computer)
-      throw new HttpError(409, 'Send this Bot a writable message to start its computer first.')
+    if (!computer) throw new HttpError(409, 'Please start the Bot computer first.')
     if (computer.viewer) throw new HttpError(409, 'Someone is already viewing this Bot computer.')
-    clearTimeout(computer.timer)
+    this.pause(computer)
     computer.viewer = true
     const release = () => {
       computer.viewer = false
@@ -322,7 +566,20 @@ export class BotDesktops {
           '/home/bot/.cache/cua-driver/cua-driver.sock',
         ],
       })
-      return { ...driver, close: () => driver.close().finally(release) }
+      return {
+        ...driver,
+        async call(name, args) {
+          const result = await driver.call(name, args)
+          if (!result.isError && result.content.some((part) => part.type === 'image'))
+            computer.lastFrame = new Date().toISOString()
+          return result
+        },
+        setHumanControl(enabled: boolean) {
+          computer.humanControl = enabled
+          if (enabled) computer.needsObservation = true
+        },
+        close: () => driver.close().finally(release),
+      }
     } catch (error) {
       release()
       throw error

@@ -30,13 +30,17 @@ vi.mock('react', async (original) => {
 vi.mock('react-native', () => ({
   View: 'View',
   ScrollView: 'ScrollView',
-  Keyboard: { dismiss() {} },
+  Keyboard: { dismiss() {}, addListener: () => ({ remove() {} }) },
   Alert: { alert: (...args: unknown[]) => alert(...args) },
   Platform: { OS: 'ios' },
+  useWindowDimensions: () => ({ width: 390, height: 844, scale: 3, fontScale: 1 }),
 }))
 vi.mock('expo-router', () => ({}))
 vi.mock('expo-crypto', () => ({}))
 vi.mock('expo-file-system', () => ({}))
+vi.mock('./draft-attachment-files', () => ({
+  draftAttachments: { restore: async () => [], hold: () => () => {} },
+}))
 vi.mock('expo-image-picker', () => ({}))
 vi.mock('expo-document-picker', () => ({}))
 vi.mock('expo-clipboard', () => ({}))

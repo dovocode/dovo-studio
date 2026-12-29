@@ -1,5 +1,5 @@
 import { browserModelCatalogCache } from '@dovo/studio-core'
-import { modelDisplayName, modelCatalogCacheScope } from '@dovo/protocol'
+import { modelDisplayName, modelCatalogCacheScope, modelCatalogAccountScope } from '@dovo/protocol'
 import { Schema } from 'effect'
 import { useCatalogVisible } from './catalog-demand'
 import { createModelLabels, type ModelLabelHarness } from './model-labels'
@@ -55,6 +55,7 @@ export function useHarnessCatalog(harness: TaskHarness, active: boolean) {
         snap?.runtimeId,
         snap?.runtimeInstanceId,
         snap?.catalogGenerations?.[generationId],
+        modelCatalogAccountScope(snap, harness.provider),
         installation?.version,
         installation?.installedAt,
         installation ? !!installation.needsRepair : undefined,
@@ -107,9 +108,16 @@ export function useHarnessCatalog(harness: TaskHarness, active: boolean) {
     void cachedCatalogs
       .load(
         scope,
-        () => request('/api/agents/models', { ...input, refresh }, modelCatalogSchema),
+        () =>
+          request(
+            '/api/agents/models',
+            { ...input, refresh: refresh || !!scope.accountScoped },
+            modelCatalogSchema,
+          ),
         refresh,
-        () => request('/api/agents/models/cached', input, cachedSchema),
+        scope.accountScoped
+          ? undefined
+          : () => request('/api/agents/models/cached', input, cachedSchema),
       )
       .then((value) => {
         if (!stopped) modelLabels.save(address, harness, value)

@@ -24,6 +24,7 @@ import {
   formatDraggedLinkMention,
   formatDraggedThreadMention,
   resolveComposerSendRaceFallback,
+  deliveryOrderLabel,
   resolveThreadComposerActions,
   threadActionToComposerMode,
   threadDragPayloadSchema,
@@ -1115,6 +1116,14 @@ export function Composer({
     stoppedChildResume: childStop !== undefined,
     capabilities: actionCapabilities,
   })
+  const orderOf = (action: ThreadComposerAction) =>
+    deliveryOrderLabel(action, {
+      running: effectiveRunning,
+      queueCount: effectiveQueue.length,
+      planMode: plan,
+      hasTurnSettings: Boolean(turnSettings),
+    })
+  const steerLabel = effectiveQueue.length ? orderOf('steer') : 'Steer agent'
   const defaultSteerFirst = !editing && actionPolicy.defaultAction === 'steer'
   const other = defaultSteerFirst ? 'queue' : 'steer'
   const hasBackgroundAction =
@@ -1158,6 +1167,7 @@ export function Composer({
       : actionPolicy.defaultAction
   const steerFirst = !editing && primaryAction === 'steer'
   const directFirst = !editing && primaryAction === 'sendNow'
+  const needsOwnTurn = !editing && hasInput && effectiveRunning && (plan || Boolean(turnSettings))
   const stageFirst =
     !editing &&
     primaryAction === 'queue' &&
@@ -2059,6 +2069,15 @@ export function Composer({
           onEdit={() => setWaitDialogOpen(true)}
           onClear={() => setWaitCondition(null)}
         />
+        {needsOwnTurn && (
+          <p
+            role="status"
+            data-composer-delivery-order=""
+            className="px-3 text-xs text-muted-foreground"
+          >
+            {orderOf(primaryAction)}
+          </p>
+        )}
       </div>
       {showStartupR4 && (
         <div
@@ -2282,9 +2301,13 @@ export function Composer({
                       : stageFirst
                         ? 'Queue'
                         : steerFirst
-                          ? 'Steer'
+                          ? effectiveQueue.length
+                            ? `Steer ahead of ${effectiveQueue.length}`
+                            : 'Steer'
                           : effectiveRunning
-                            ? 'Queue'
+                            ? effectiveQueue.length
+                              ? `Queue after ${effectiveQueue.length}`
+                              : 'Queue'
                             : !connected
                               ? 'Save offline'
                               : null
@@ -2315,9 +2338,9 @@ export function Composer({
                               : stageFirst
                                 ? 'Add to queue (Enter)'
                                 : steerFirst
-                                  ? `Steer agent (${submitShortcut})`
+                                  ? `${steerLabel} (${submitShortcut})`
                                   : effectiveRunning
-                                    ? `Queue follow-up (${submitShortcut})`
+                                    ? `Queue follow-up (${submitShortcut})${effectiveQueue.length ? `. ${orderOf('queue')}` : ''}`
                                     : directFirst
                                       ? 'Send now (Enter)'
                                       : 'Send message (Enter)'
@@ -2332,7 +2355,7 @@ export function Composer({
                               : stageFirst
                                 ? 'Add to queue'
                                 : steerFirst
-                                  ? 'Steer agent'
+                                  ? steerLabel
                                   : effectiveRunning
                                     ? 'Queue follow-up'
                                     : connected
@@ -2415,7 +2438,7 @@ export function Composer({
                               ) : (
                                 <ListPlus className="size-3.5" />
                               )}
-                              {other === 'steer' ? 'Steer agent' : 'Queue follow-up'}
+                              {other === 'steer' ? steerLabel : 'Queue follow-up'}
                               <span className="ml-auto text-micro text-muted-foreground">
                                 Alt+Enter
                               </span>

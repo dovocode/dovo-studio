@@ -18,6 +18,9 @@ import {
   type Task,
   type Attachment,
   type MessageSource,
+  queuedAccess,
+  queuedAccessIncreased,
+  queuedTurnAgent,
 } from '@dovo/protocol'
 import type { QuestionResponseReceipt, WorkspaceStore } from '../../storage/workspace.js'
 import type { Activity } from '../../storage/activity.js'
@@ -238,6 +241,13 @@ export class TaskQueue {
       !review &&
       !subagentResultId
     const createdAt = new Date().toISOString()
+    const accessAtQueue = humanSubmission
+      ? this.accessFor(id, {
+          id: messageId,
+          turnSettings: options.turnSettings,
+          plan: options.plan,
+        })
+      : undefined
     this.store.updateTask(
       id,
       (t) => ({
@@ -291,6 +301,7 @@ export class TaskQueue {
             createdAt,
             ...(options.steering ? { steering: true } : {}),
             ...(options.queueOnly ? { explicitQueue: true } : {}),
+            ...(accessAtQueue ? { accessAtQueue } : {}),
           },
         ],
       }),
@@ -413,6 +424,8 @@ export class TaskQueue {
             turnSettings: message.turnSettings,
             ...(message.plan ? { plan: true } : {}),
             paused: message.paused,
+            ...(message.accessAtQueue ? { accessAtQueue: message.accessAtQueue } : {}),
+            ...(message.accessReview ? { accessReview: true as const } : {}),
             createdAt,
           },
           ...(current.queue ?? []).slice(index + 1),
@@ -468,6 +481,16 @@ export class TaskQueue {
         turnSettings === undefined ? message.turnSettings : turnSettings,
         message.review,
       )
+    // New settings or Plan Mode changes are a new choice of access. A text edit keeps the earlier limit.
+    const accessAtQueue =
+      turnSettings === undefined && plan === undefined
+        ? undefined
+        : this.accessFor(id, {
+            id: messageId,
+            turnSettings:
+              turnSettings === undefined ? message.turnSettings : (turnSettings ?? undefined),
+            plan: plan === undefined ? message.plan : plan || undefined,
+          })
     this.store.updateTask(id, (current) => ({
       ...current,
       queue: current.queue?.map((item) =>
@@ -477,6 +500,7 @@ export class TaskQueue {
               text,
               source: { kind: 'user' },
               ...(turnSettings !== undefined ? { turnSettings: turnSettings ?? undefined } : {}),
+              ...(accessAtQueue ? { accessAtQueue, accessReview: undefined } : {}),
               ...(attachments ? { attachments } : {}),
               ...(plan !== undefined ? { plan: plan || undefined } : {}),
             }
@@ -484,6 +508,35 @@ export class TaskQueue {
       ),
     }))
     this.activity?.add('queue', id, 'Queued message edited', { messageId })
+  }
+  private accessFor(
+    id: string,
+    message: Pick<NonNullable<Task['queue']>[number], 'id' | 'turnSettings' | 'plan'>,
+  ) {
+    const task = this.store.taskSummary(id)
+    const agent = resolveTaskAgent(task, this.store.get().agents)
+    return agent && queuedAccess(queuedTurnAgent(agent, message, task.queue))
+  }
+  /** Pause a message whose turn would start with more access than its author saw.
+   * Send now on a message that already shows this notice counts as the review. */
+  holdForAccessReview(id: string, messageId: string | undefined, reviewed = false) {
+    const task = this.store.taskSummary(id)
+    const message = task.queue?.find((item) => item.id === messageId)
+    const agent = message && resolveTaskAgent(task, this.store.get().agents)
+    if (
+      !agent ||
+      !queuedAccessIncreased(message, queuedTurnAgent(agent, message, task.queue)) ||
+      (reviewed && message.accessReview)
+    )
+      return false
+    this.store.updateTask(id, (current) => ({
+      ...current,
+      queue: current.queue?.map((item) =>
+        item.id === messageId ? { ...item, paused: true, accessReview: true as const } : item,
+      ),
+    }))
+    this.activity?.add('queue', id, 'Queued message waits for an access review', { messageId })
+    return true
   }
   take(id: string, runId: string = randomUUID(), attemptId?: string, direct?: DirectMessage) {
     this.store.updateTaskHistory(
@@ -495,7 +548,12 @@ export class TaskQueue {
         // A selected message can still change while its worker waits for capacity.
         if (direct && !matchesDirectMessage(direct, queued))
           throw new HttpError(409, 'The queued message changed before it could be sent.')
-        const message = queued?.paused ? { ...queued, paused: undefined } : queued
+        const message = queued && {
+          ...queued,
+          paused: undefined,
+          accessAtQueue: undefined,
+          accessReview: undefined,
+        }
         const pendingSubagentInputs = [
           ...new Map(
             [
@@ -576,10 +634,22 @@ export class TaskQueue {
       })
     if (message.steering) throw new HttpError(409, 'This message is being delivered to the agent')
     if (!!message.paused === paused) return
+    if (!paused) {
+      this.validateSettings(id, message.turnSettings)
+      if (message.plan) this.validatePlan(id, message.turnSettings, message.review)
+    }
+    // Resuming a message that waits for review accepts the access that its turn has now.
+    const reviewed = !paused && message.accessReview ? this.accessFor(id, message) : undefined
     this.store.updateTask(id, (task) => ({
       ...task,
       queue: task.queue?.map((item) =>
-        item.id === messageId ? { ...item, paused: paused || undefined } : item,
+        item.id === messageId
+          ? {
+              ...item,
+              paused: paused || undefined,
+              ...(reviewed ? { accessAtQueue: reviewed, accessReview: undefined } : {}),
+            }
+          : item,
       ),
     }))
     this.activity?.add('queue', id, paused ? 'Queued message paused' : 'Queued message resumed', {

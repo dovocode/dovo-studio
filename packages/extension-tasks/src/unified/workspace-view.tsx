@@ -111,6 +111,8 @@ import {
   type WorkspaceRowStatus,
   type WorkspaceThreadCommands,
 } from './workspace-rows'
+import { ThreadRenameHost } from '../detail/rename-thread'
+import { MiniPlayerHost } from '../detail/mini-player'
 import {
   closeWorkspaceTab,
   openWorkspaceTab,
@@ -1732,6 +1734,8 @@ function WorkspaceContent({
           </div>
         </div>
       </section>
+      <ThreadRenameHost />
+      <MiniPlayerHost />
     </StudioHostProvider>
   )
 }

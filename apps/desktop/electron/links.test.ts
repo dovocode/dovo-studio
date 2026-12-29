@@ -191,6 +191,7 @@ it('queues cold-start external links until Studio is ready and delivers once', a
     'javascript:alert(1)',
     'dovo-studio://open?url=javascript%3Aalert(1)',
     'http://runtime.lan/call',
+    'dovo://open?url=http%3A%2F%2Fstudio.lan%2Ftab',
     'dovo-studio://open?url=https%3A%2F%2Fteams.microsoft.com%2Fcall',
   ])
   await flushExternalLinks(parent)
@@ -202,6 +203,7 @@ it('queues cold-start external links until Studio is ready and delivers once', a
   await flushExternalLinks(parent)
   expect(fixture.sent.mock.calls).toEqual([
     ['links:open', 'http://runtime.lan/call'],
+    ['links:open', 'http://studio.lan/tab'],
     ['links:open', 'https://teams.microsoft.com/call'],
   ])
   expect(fixture.answer).not.toHaveBeenCalled()

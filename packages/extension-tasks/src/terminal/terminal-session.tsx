@@ -31,6 +31,7 @@ import { copyTextToClipboard, readTextFromClipboard } from '@dovo/studio-ui/clip
 
 import { useForegroundCompletion } from '../use-foreground-completion'
 import { TerminalFindBar, isTerminalFindShortcut } from './terminal-find-bar'
+import { importedAppTheme, importedTerminalTheme } from './terminal-theme'
 
 const menuItem =
   'cursor-default rounded-[var(--radius-inner)] px-2 py-1.5 text-xs text-ink-primary outline-none data-[highlighted]:bg-control-hover data-[disabled]:text-ink-disabled'
@@ -120,7 +121,9 @@ export function TerminalSession({
       actionScope.current++
     }
   }, [id, connection, request, active, connected, readOnly])
-  const { terminalFontFamily, terminalFontSize, colorVision, highContrast } = useAppPreferences()
+  const preferences = useAppPreferences()
+  const { terminalFontFamily, terminalFontSize, colorVision, highContrast } = preferences
+  const appTheme = importedAppTheme(preferences)
   const colors = useStudioTheme()
   const mode = useResolvedTheme()
   const status = useMemo(
@@ -128,8 +131,9 @@ export function TerminalSession({
     [mode, colorVision, highContrast],
   )
   const background = inset ? colors.card : colors.background
-  const terminalTheme = useMemo(
-    () => ({
+  const terminalTheme = useMemo(() => {
+    if (appTheme) return importedTerminalTheme(appTheme)
+    return {
       background,
       foreground: colors.foreground,
       cursor: colors.primary,
@@ -151,9 +155,8 @@ export function TerminalSession({
       brightCyan: colors.signal,
       white: colors.foreground,
       brightWhite: colors.foreground,
-    }),
-    [background, colors, status],
-  )
+    }
+  }, [appTheme, background, colors, status])
   const terminalOptions = useMemo<BrowserTerminalOptions>(
     () => ({
       fontFamily: fontStack(terminalFontFamily, systemMonoFont),

@@ -1,1 +1,1 @@
-export { McpEditor } from '@dovo/studio-ui/resource-editors'
+export { McpEditor } from '@dovo/extension-tasks/mcp-editor'

@@ -8,7 +8,6 @@ import { threadDescendants, type NestedThread } from './thread-tree'
 import { taskActionClient, useTaskActionStore } from './task-row-actions'
 import { useSelectedWorkspace } from '../workspace-selector'
 import {
-  modelDisplayName,
   promoteSubthreadResultSchema,
   threadTreeSummary,
   threadInputSummary,
@@ -21,6 +20,8 @@ import {
 
 import { ThreadRowStatus } from './thread-row-status'
 import { useThreadAge } from './task-clock'
+import { childEscalations, childRun, runLabel, taskRun } from './child-run'
+import { WorkerProgressCheck } from '../detail/worker-progress'
 import { remoteChildKey, type RemoteChildFacts } from '../detail/active-subagents-strip'
 
 function ChildStatus({ child, label }: { child: NestedThread; label: string }) {
@@ -52,6 +53,28 @@ function ChildStatus({ child, label }: { child: NestedThread; label: string }) {
       tone={tone}
     />
   )
+}
+
+function ChildRunBadge({ child }: { child: NestedThread }) {
+  const own = useSelectedWorkspace((store) => {
+    const active = child.runtimeId === store.activeRuntimeId
+    const workspace = active
+      ? store.workspace
+      : store.runtimes.find((entry) => entry.profile.id === child.runtimeId)?.snapshot?.workspace
+    return taskRun(
+      workspace?.tasks.find((task) => task.id === child.threadId),
+      workspace?.agents ?? [],
+    )
+  })
+  const label = runLabel(childRun(child, own))
+  return label ? (
+    <span
+      data-child-run
+      className="ml-auto shrink-0 rounded-full border px-1.5 text-micro text-muted-foreground"
+    >
+      {label}
+    </span>
+  ) : null
 }
 
 type ThreadTarget = Parameters<NonNullable<StudioHostApi['openThread']>>[0]
@@ -189,6 +212,17 @@ function NestedThreadsView({
       >
         <span className="flex min-w-0 items-center gap-1.5 text-xs">
           <span className="min-w-0 flex-1 truncate font-medium">{child.title}</span>
+          {childEscalations(child) > 0 && (
+            <span
+              data-child-escalations={childEscalations(child)}
+              className="shrink-0 rounded-full bg-status-warning/15 px-1.5 text-micro font-medium text-status-warning tabular-nums"
+              aria-label={uiText('{value0} requests wait for you', {
+                value0: childEscalations(child),
+              })}
+            >
+              {childEscalations(child)}
+            </span>
+          )}
           <ChildStatus child={child} label={status} />
         </span>
         <span className="mt-0.5 flex min-w-0 items-center gap-1 text-micro text-muted-foreground">
@@ -196,9 +230,9 @@ function NestedThreadsView({
           <span className="truncate">
             {child.computerName}
             {child.projectName ? ` · ${child.projectName}` : ''}
-            {child.executedModel ? ` · ${modelDisplayName(child.executedModel)}` : ''}
             {child.nativeAgentKey ? ' · Transcript only' : ''}
           </span>
+          {!child.nativeAgentKey && <ChildRunBadge child={child} />}
         </span>
         {details && (
           <span className="block truncate text-micro text-muted-foreground">{details}</span>
@@ -264,6 +298,22 @@ function NestedThreadsView({
         ) : (
           button
         )}
+        {remoteFacts &&
+          !child.nativeAgentKey &&
+          parent.runtimeId === actionStore.activeRuntimeId &&
+          child.phase === 'running' && (
+            <div className="ml-2 py-1">
+              <WorkerProgressCheck
+                taskId={parent.threadId}
+                worker={{
+                  kind: 'thread',
+                  runtimeId: child.runtimeIdentity ?? child.runtimeId ?? undefined,
+                  threadId: child.threadId,
+                }}
+                onFollowUp={() => void navigate(child)}
+              />
+            </div>
+          )}
         {child.phase === 'failed' &&
           child.failureKey &&
           onAcknowledgeFailure &&

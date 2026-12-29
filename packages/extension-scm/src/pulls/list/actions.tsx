@@ -1,6 +1,7 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { integrationMutationError } from '../../connections/mutation-error'
 import { PullMarkdownEditor } from '../detail/markdown-editor'
+import { PullReplyForm, usePullReplyDraft, usePullReplyKey } from './reply-form'
 import { PullStatusSources, Signal } from '../detail/status'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { createPullStateCache, useRetainedPullState, usePullStateKey } from '../retained-state'
@@ -38,8 +39,10 @@ export type PullActionContext = {
   repositoryId: string
   detail: PullDetail
   onDone: () => void
+  /** Puts a comment into an agent draft with its author, file, line and permalink. */
+  onQuote?: (comment: PullComment) => void
 }
-type ActionKind = PullAction['action']
+type ActionKind = Exclude<PullAction['action'], 'reply'>
 type MergeStatus = {
   headSha: string
   signals: PullSignal[]
@@ -57,7 +60,6 @@ type MergeStatus = {
 const titles: Record<ActionKind, string> = {
   comment: 'Comment on PR',
   review: 'Submit review',
-  reply: 'Reply to comment',
   resolve: 'Update thread',
   edit: 'Edit pull request',
   reviewers: 'Manage reviewers',
@@ -113,11 +115,12 @@ export function PullActions(
         (!props.detail.pull.draft && !!props.detail.capabilities?.mergeMethods.length)) &&
       (item !== 'review' || props.detail.pull.state === 'open'),
   )
-  const main = pullMainAction(props.detail.pull, {
+  const preferred = pullMainAction(props.detail.pull, {
     headline: props.headline,
     failing: props.mergeStatus.signals.some((signal) => signal.tone === 'danger'),
     available,
   })
+  const main = available.find((item) => item === preferred)
   const label = (item: ActionKind) =>
     item === 'draft'
       ? props.detail.pull.draft
@@ -207,12 +210,18 @@ export function PullActions(
 }
 export function PullCommentActions({
   comment,
+  onQuote,
   ...context
 }: PullActionContext & {
   comment: PullComment
 }) {
+  const uiText = useInterfaceText()
   const connected = useSelectedWorkspace(selectConnected)
-  const [action, setAction] = useApplicationState<'reply' | 'resolve' | null>(null)
+  const [resolving, setResolving] = useApplicationState(false)
+  const [replying, setReplying] = useApplicationState(false)
+  const [posted, setPosted] = useApplicationState(false)
+  const draftKey = usePullReplyKey(context, comment.id)
+  const hasDraft = usePullReplyDraft(draftKey) !== ''
   const supported = context.detail.capabilities?.actions ?? []
   const reply =
     supported.includes('reply') &&
@@ -220,30 +229,55 @@ export function PullCommentActions({
     (context.detail.pull.provider !== 'github' || comment.kind === 'inline')
   const resolve =
     supported.includes('resolve') && comment.threadId && comment.canResolve && !comment.replyTo
-  if (!reply && !resolve) return null
+  if (!reply && !resolve && !onQuote) return null
+  if (replying)
+    return (
+      <PullReplyForm
+        {...context}
+        comment={comment}
+        draftKey={draftKey}
+        onClose={(sent) => {
+          setReplying(false)
+          setPosted(sent)
+        }}
+      />
+    )
   return (
-    <div className="flex flex-wrap gap-2 border-t px-4 py-2">
+    <div className="flex flex-wrap items-center gap-1 border-t border-border-hairline px-3 py-1.5">
       {reply && (
-        <Button size="sm" variant="ghost" disabled={!connected} onClick={() => setAction('reply')}>
-          Reply
-        </Button>
-      )}
-      {resolve && (
         <Button
           size="sm"
           variant="ghost"
           disabled={!connected}
-          onClick={() => setAction('resolve')}
+          onClick={() => {
+            setPosted(false)
+            setReplying(true)
+          }}
         >
+          {uiText(hasDraft ? 'Continue reply' : 'Reply')}
+        </Button>
+      )}
+      {onQuote && (
+        <Button size="sm" variant="ghost" onClick={() => onQuote(comment)}>
+          {uiText('Add to chat')}
+        </Button>
+      )}
+      {resolve && (
+        <Button size="sm" variant="ghost" disabled={!connected} onClick={() => setResolving(true)}>
           {comment.resolved ? 'Reopen thread' : 'Resolve thread'}
         </Button>
       )}
-      {action && (
+      {posted && (
+        <span role="status" className="px-2 text-xs text-ink-tertiary">
+          {uiText('Reply posted.')}
+        </span>
+      )}
+      {resolving && (
         <PullActionDialog
           {...context}
-          kind={action}
+          kind="resolve"
           comment={comment}
-          onClose={() => setAction(null)}
+          onClose={() => setResolving(false)}
           onCompleted={context.onDone}
         />
       )}
@@ -337,18 +371,6 @@ function PullActionDialog({
           body,
           event,
         }
-      case 'reply':
-        return {
-          ...scope,
-          action: kind,
-          body,
-          commentId: comment?.id ?? '',
-          ...(comment?.threadId
-            ? {
-                threadId: comment.threadId,
-              }
-            : {}),
-        }
       case 'resolve':
         return {
           ...scope,
@@ -402,7 +424,6 @@ function PullActionDialog({
   }
   const needsBody =
     kind === 'comment' ||
-    kind === 'reply' ||
     (kind === 'review' &&
       event !== 'approve' &&
       !(detail.pull.provider === 'bitbucket' && event === 'request-changes'))
@@ -754,7 +775,7 @@ function PullActionDialog({
                 </label>
               </>
             )}
-            {['comment', 'reply', 'review', 'edit', 'merge'].includes(kind) && (
+            {['comment', 'review', 'edit', 'merge'].includes(kind) && (
               <FormField
                 label={
                   kind === 'edit'

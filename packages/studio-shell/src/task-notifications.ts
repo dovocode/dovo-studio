@@ -24,6 +24,7 @@ import {
   type WorkspaceContextValue,
 } from '@dovo/studio-core'
 import { playSkinSound, resolveSkinSoundPack } from '@dovo/studio-core/skin-audio'
+import { systemNotificationAllowed } from './notification-filter'
 import { useSelectedWorkspace } from './workspace-selector'
 export {
   taskNotificationEvents,
@@ -313,12 +314,9 @@ export function useTaskNotifications(
     })
     if (!before || focused) return
     if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return
-    const { notifyInput, notifyDone, notifyAutomations, notifySound } = appPreferences
+    const { notifySound } = appPreferences
     for (const event of events) {
-      if (
-        event.automation ? !notifyAutomations : event.kind === 'input' ? !notifyInput : !notifyDone
-      )
-        continue
+      if (!systemNotificationAllowed(event, appPreferences)) continue
       const subject = event.automation ? 'Automation' : 'Task'
       const input = taskNoticeInput(event)
       const dovo = (

@@ -147,6 +147,7 @@ const built = await bundleBrowser(
     {
       path: '@dovo/studio-ui',
       contents: `
+    export {Badge} from './src/components/ui/badge';export * as Popover from './src/components/ui/popover';
     export {Button} from './src/components/ui/button';
     export const IconButton=({children,label,onClick})=><button aria-label={label} onClick={onClick}>{children}</button>;
     const Wrapper=({children})=><div>{children}</div>;

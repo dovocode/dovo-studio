@@ -28,6 +28,7 @@ export class RuntimeRequestError extends Data.TaggedError('RuntimeRequestError')
   readonly issues?: readonly { path: string; code: string; message: string }[]
   readonly status?: number
   readonly mutationRejected?: true
+  readonly blockingTaskId?: string
   readonly mutationRetired?: true
 }> {}
 
@@ -482,6 +483,7 @@ function runtimeRequestTransportEffect<T extends Schema.Codec<unknown, unknown>>
                 error: Schema.String,
                 mutationRejected: Schema.optional(Schema.Literal(true)),
                 mutationRetired: Schema.optional(Schema.Literal(true)),
+                blockingTaskId: Schema.optional(Schema.String),
                 issues: Schema.optional(
                   Schema.Array(
                     Schema.Struct({
@@ -498,6 +500,7 @@ function runtimeRequestTransportEffect<T extends Schema.Codec<unknown, unknown>>
               new RuntimeRequestError({
                 kind: 'response',
                 issues: error.success ? error.data.issues : undefined,
+                blockingTaskId: error.success ? error.data.blockingTaskId : undefined,
                 mutationRejected: error.success ? error.data.mutationRejected : undefined,
                 mutationRetired: error.success ? error.data.mutationRetired : undefined,
                 status: response.status,

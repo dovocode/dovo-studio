@@ -2,6 +2,7 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect } from 'react'
 import { useSettingsTarget } from '@dovo/studio-core'
 import { TaskDefaultSettings, SettingsScopePage } from '@dovo/studio-ui'
+import { ScopedCopyPanel } from './computer-settings/scoped-copy-panel'
 
 export default function TaskDefaultsView({ entityId }: { entityId?: string }) {
   const uiText = useInterfaceText()
@@ -18,7 +19,10 @@ export default function TaskDefaultsView({ entityId }: { entityId?: string }) {
       offlineRecovery
     >
       {({ scope, repository }) => (
-        <TaskDefaultSettings inline repository={repository} scope={scope} />
+        <>
+          <TaskDefaultSettings inline repository={repository} scope={scope} />
+          <ScopedCopyPanel group="taskDefaults" scope={scope} repository={repository} />
+        </>
       )}
     </SettingsScopePage>
   )

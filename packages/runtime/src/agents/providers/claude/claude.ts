@@ -7,6 +7,7 @@ import { claudeAuthenticated, claudeCommand } from '../../configuration/claude-c
 import { claudeAutoRestrictionText, decode, goalCommandText } from '@dovo/protocol'
 import { requireClaudeGoal } from './claude-goal.js'
 import { claudeMcpConfigFile, claudeMcpServers } from '../../configuration/mcp-settings.js'
+import { claudeReply, claudeSkills, resumeClaudeCompactions } from './claude-resume.js'
 import { claudeInput, claudeMessage } from './claude-input.js'
 import { Schema } from 'effect'
 import { claudeModels } from '../../catalogs/claude.js'
@@ -1122,8 +1123,11 @@ export function createClaudeAdapter(): AgentAdapter {
       detail:
         'Requires Claude CLI authenticated on this runtime host, using a Claude login or supported API credentials.',
     }),
+    nativeSkills: claudeSkills,
     async run(run) {
       run = checkedPolicyRun(run, 'claude')
+      run = { ...run, prompt: claudeReply(run.prompt) }
+      await resumeClaudeCompactions(run)
       if (run.goal) run = { ...run, prompt: goalCommandText(run.goal) }
       const requestedMode = claudePermissionMode(run.agent)
       const [restriction, command] = await Promise.all([

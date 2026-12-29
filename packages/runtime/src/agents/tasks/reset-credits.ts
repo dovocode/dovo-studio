@@ -13,6 +13,7 @@ import {
   mutableStruct,
   mutableArray,
   resetCreditsSchema,
+  resetCreditPreview,
   reportedPlanLimits,
   type Agent,
   type PlanLimit,
@@ -304,12 +305,20 @@ export async function consumeResetCredit(
   expected: { id: string; label: string; subscription?: string },
   creditId: string | undefined,
   idempotencyKey: string,
+  confirmation?: string,
 ) {
   const fresh = await readResetCredits(agent, expected)
   if (!fresh.credits.supported || fresh.credits.availableCount < 1)
     throw new Error(fresh.credits.reason ?? 'No reset credits are available.')
   if (creditId && !fresh.credits.credits.some((credit) => credit.id === creditId))
     throw new Error('This reset credit is no longer available. Refresh the list.')
+  if (confirmation !== undefined) {
+    const scope = resetCreditPreview(agent.provider, expected.id, fresh.credits, fresh.limits)
+    if (!scope || scope.confirmation !== confirmation || creditId !== fresh.credits.credits[0]?.id)
+      throw new Error(
+        'The credit or its affected limits changed. Refresh the preview before confirming.',
+      )
+  }
   if (agent.provider === 'codex')
     return codexAccount(agent, async (request) => {
       const account = reportedUsageAccount(

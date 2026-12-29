@@ -5,6 +5,7 @@ import { ValidationError } from '@dovo/protocol'
 export class HttpError extends Data.TaggedError('HttpError')<{
   readonly status: number
   readonly message: string
+  readonly blockingTaskId?: string
   readonly mutationRejected?: true
   readonly mutationRetired?: true
   readonly issues?: readonly { path: string; code: string; message: string }[]
@@ -13,6 +14,7 @@ export class HttpError extends Data.TaggedError('HttpError')<{
     status: number,
     message: string,
     details: {
+      blockingTaskId?: string
       mutationRejected?: true
       mutationRetired?: true
       issues?: readonly { path: string; code: string; message: string }[]

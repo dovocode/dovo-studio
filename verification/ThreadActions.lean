@@ -144,7 +144,7 @@ def resolveActions (i : PolicyInput) : Policy :=
       let allowed := if canSteer then [.queue, .steer] else [.queue]
       let defAct :=
         if i.retryPreserveQueuePause || !canSteer then .queue
-        else if i.preferSteer then .steer
+        else if i.preferSteer && i.queueCount == 0 then .steer
         else .queue
       let alt :=
         if canSteer then some (if defAct == .steer then .queue else .steer) else none
@@ -341,6 +341,14 @@ theorem running_stopping_only_queue (i : PolicyInput)
     (resolveActions i).allowedActions = [.queue] ∧ (resolveActions i).defaultAction = .queue := by
   simp [resolveActions, hRun, hStop]
 
+/-- An ordinary send never passes messages that already wait. Steer stays available on request. -/
+theorem running_default_keeps_queue_order (i : PolicyInput)
+    (hRun : i.running = true) (hQueue : i.queueCount > 0) :
+    (resolveActions i).defaultAction = .queue := by
+  have hNonzero : (i.queueCount == 0) = false := by simp; omega
+  unfold resolveActions
+  cases i.stopping <;> simp [hRun, hNonzero]
+
 /-- Idle threads never expose Steer. -/
 theorem idle_never_allows_steer (i : PolicyInput) (hIdle : i.running = false) :
     .steer ∉ (resolveActions i).allowedActions := by
@@ -467,7 +475,8 @@ theorem default_action_is_always_allowed (i : PolicyInput) :
     | false =>
       cases canSteerOf i with
       | true =>
-        cases i.retryPreserveQueuePause <;> cases i.preferSteer <;> simp
+        cases i.retryPreserveQueuePause <;> cases i.preferSteer <;>
+          by_cases hQ : i.queueCount = 0 <;> simp [hQ]
       | false =>
         simp
   · simp only [hRun]
@@ -695,6 +704,7 @@ def policyCases : List (String × PolicyInput) :=
   , ("normal_running_plan_mode", mkInput (running := true) (planMode := true) (preferSteer := true))
   , ("normal_running_pending_steer", mkInput (running := true) (pendingSteer := true) (preferSteer := true))
   , ("normal_running_retry_preserve_pause", mkInput (running := true) (preferSteer := true) (retryPreserveQueuePause := true))
+  , ("normal_running_prefer_steer_with_queue", mkInput (running := true) (queueCount := 1) (preferSteer := true))
   , ("normal_idle_paused_nonempty", mkInput (queueCount := 2) (queuePaused := true))
   , ("bot_active_idle_paused_nonempty", mkInput (threadKind := .bot) (queueCount := 2) (queuePaused := true))
   , ("normal_idle_head_paused", mkInput (queueCount := 2) (headPaused := true))

@@ -1,3 +1,4 @@
+import { useCheckoutBlocker } from '../../detail/checkout-blocker'
 import { CheckpointDiff } from '../../files/saved-file-diff'
 export { CheckpointDiff } from '../../files/saved-file-diff'
 import { whitespaceOnlyFile } from '@dovo/studio-core'
@@ -56,8 +57,17 @@ export function TurnCheckpoint({
   const [selected, setSelected] = useApplicationState('')
   const [kind, setKind] = useApplicationState<FileKind | undefined>(undefined)
   const [restoring, setRestoring] = useApplicationState(false)
+  const { recordBlocker, link: ownerLink } = useCheckoutBlocker()
   const [restoreError, setRestoreError] = useApplicationState('')
   const { request, connected } = useWorkspaceSelector(selectRequestConnection, sameWorkspaceFields)
+  const canRetry = useWorkspaceSelector((store) => {
+    const task = store.workspace.tasks.find((item) => item.id === taskId)
+    return (
+      task?.runPhase === 'finalizing' &&
+      task.status !== 'running' &&
+      task.turns?.at(-1)?.id === turn.id
+    )
+  })
   const files = useMemo(
     () =>
       turn.checkpoint
@@ -104,10 +114,60 @@ export function TurnCheckpoint({
         ? 'Checkpoint incomplete'
         : `${count} ${count === 1 ? 'file' : 'files'} changed`
   // Show checkpoint controls only once the turn has a result to inspect.
-  if ((!checkpoint.after && !checkpoint.error) || (!count && checkpoint.after && !checkpoint.error))
+  const linked = checkpoint.linked ?? []
+  if (
+    !linked.length &&
+    ((!checkpoint.after && !checkpoint.error) || (!count && checkpoint.after && !checkpoint.error))
+  )
     return null
   return (
     <div className="mt-2 w-full text-xs text-muted-foreground">
+      {linked.length > 0 && (
+        <details className="mb-1">
+          <summary className="cursor-pointer">
+            Checkpoint coverage ·{' '}
+            {linked.filter((link) => link.after && !link.error).length +
+              Number(
+                !!checkpoint.after && (!checkpoint.error || linked.some((link) => link.error)),
+              )}{' '}
+            of {linked.length + Number(!!checkpoint.before)} saved
+          </summary>
+          {checkpoint.before && (
+            <p>
+              {projectName || 'Primary checkout'} ·{' '}
+              {checkpoint.after && linked.some((link) => link.error)
+                ? 'Saved'
+                : checkpoint.error || (checkpoint.after ? 'Saved' : 'Unavailable')}
+            </p>
+          )}
+          {linked.map((link) => (
+            <p key={link.checkoutId}>
+              {link.repositoryName || link.repositoryId} ·{' '}
+              {link.error ||
+                (link.after
+                  ? 'Saved · ' + checkpointFiles(link).length + ' changed files'
+                  : 'Unavailable')}
+            </p>
+          ))}
+          {canRetry && taskId && linked.some((link) => link.error) && (
+            <Button
+              disabled={!connected || taskRunning || restoring}
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setRestoreError('')
+                setRestoring(true)
+                void request('/api/tasks/run', { id: taskId, saveOnly: true }, responses.ok)
+                  .catch((error) => setRestoreError(String(error)))
+                  .finally(() => setRestoring(false))
+              }}
+            >
+              Retry saving changes
+            </Button>
+          )}
+          {restoreError && !open && <p role="alert">{restoreError}</p>}
+        </details>
+      )}
       <ChangeSummary
         files={breakdownFiles}
         expanded={showFiles}
@@ -189,21 +249,27 @@ export function TurnCheckpoint({
                 onClick={() => {
                   setRestoring(true)
                   setRestoreError('')
+                  recordBlocker()
                   void request(
                     '/api/tasks/file/restore',
                     { id: taskId, path: file.path, turnId: turn.id, checkoutId },
                     responses.ok,
                   )
                     .then(() => setRestoreError(`Reverted ${file.path}.`))
-                    .catch((cause: unknown) =>
-                      setRestoreError(cause instanceof Error ? cause.message : String(cause)),
-                    )
+                    .catch((cause: unknown) => {
+                      recordBlocker(cause)
+                      setRestoreError(cause instanceof Error ? cause.message : String(cause))
+                    })
                     .finally(() => setRestoring(false))
                 }}
               >
                 <Undo2 className="size-3" /> Revert this file
               </Button>
-              {restoreError && <span className="text-muted-foreground">{restoreError}</span>}
+              {restoreError && (
+                <span className="text-muted-foreground">
+                  {restoreError} {ownerLink}
+                </span>
+              )}
             </div>
           )}
           <div className="shrink-0 border-b px-3 py-2 md:hidden">

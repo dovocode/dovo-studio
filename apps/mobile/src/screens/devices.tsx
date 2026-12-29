@@ -5,6 +5,7 @@ import { companionCopy } from '../shell/companion-copy'
 import { openQuickOpen } from '../shell/quick-open'
 import { AccountPanel } from '../runtime/connection/account-panel'
 import { ServiceUrlSettings } from '../runtime/connection/service-url-settings'
+import { ConnectedClients } from '../runtime/connection/connected-clients'
 import { RuntimeIconSettings } from '../runtime/connection/runtime-icon-settings'
 import { runtimeIconName } from '../ui/content/runtime-icon'
 import {
@@ -705,24 +706,7 @@ function ComputerSettings({ onClose }: { onClose: () => void }) {
               )
             }
           />
-          {!!snapshot?.devices.length && (
-            <SettingsGroup title={uiText('Paired devices')}>
-              {snapshot.devices.map((device) => (
-                <View
-                  key={device.id}
-                  style={{
-                    padding: settingsInset,
-                    gap: 2,
-                  }}
-                >
-                  <Text style={styles.text}>{device.name}</Text>
-                  <Text style={styles.muted}>
-                    {device.revokedAt ? uiText('Revoked') : uiText('Trusted device')}
-                  </Text>
-                </View>
-              ))}
-            </SettingsGroup>
-          )}
+          <ConnectedClients />
           <Action
             secondary
             label={help ? uiText('Hide connection help') : uiText('Connection help')}

@@ -11,6 +11,8 @@ const controls = `
 const css=style=>Object.assign({},...(Array.isArray(style)?style:[style]).flat().filter(Boolean));
 export const View=({children,style})=><div style={css(style)}>{children}</div>;
 export const ScrollView=View;
+export const useWindowDimensions=()=>({width:390,height:844});
+export const FlatList=({data,renderItem,initialScrollIndex})=>renderItem({item:data[initialScrollIndex]});
 export const Text=({children})=><span>{children}</span>;
 export const ActivityIndicator=({accessibilityLabel})=><span>{accessibilityLabel}</span>;
 export const Pressable=({children,onPress,accessibilityLabel,style})=><button aria-label={accessibilityLabel} onClick={onPress} style={{display:'block',border:0,padding:0,width:'100%',...css(typeof style==='function'?style({pressed:false}):style)}}>{children}</button>;
@@ -26,6 +28,22 @@ try {
   for (const mobile of [false, true]) {
     const stubs = mobile
       ? [
+          {
+            path: '../../composer/chat-image-edit-context',
+            importer: `${mobileDir}/src/tasks/conversation/components`,
+            contents: 'export const EditChatImage=()=>null;',
+          },
+          ...[
+            'theme',
+            'content/text',
+            'controls/action',
+            'controls/icon-button',
+            'layout/safe-modal',
+          ].map((name) => ({
+            path: '../../../ui/' + name,
+            importer: `${mobileDir}/src/tasks/conversation/components`,
+            contents: controls,
+          })),
           {
             path: '../../tasks/composer/chat-image-edit-context',
             importer: `${mobileDir}/src/ui/content`,
@@ -44,14 +62,17 @@ try {
             ...(path.startsWith('.') ? { importer: `${mobileDir}/src/ui/content` } : {}),
             contents: controls,
           })),
-          {
-            path: '../../runtime/connection/provider',
-            importer: `${mobileDir}/src/ui/content`,
+          ...[
+            ['../../runtime/connection/provider', 'ui/content'],
+            ['../../../runtime/connection/provider', 'tasks/conversation/components'],
+          ].map(([path, dir]) => ({
+            path,
+            importer: `${mobileDir}/src/${dir}`,
             contents: `
 import {Effect} from 'effect';
 const readEffect=(path,input)=>Effect.tryPromise({try:()=>window.request(path,input),catch:error=>error});
 export const useRuntime=()=>({connected:window.connected,connection:{address:'http://paired-runtime',token:'paired-token'},readEffect});`,
-          },
+          })),
         ]
       : [
           {
@@ -90,7 +111,7 @@ const item=(id,type,extra={})=>({id,scope:'thread-on-paired-computer',kind:'tool
 const canvas=document.createElement('canvas');canvas.width=120;canvas.height=60;canvas.getContext('2d').fillRect(0,0,120,60);window.png=canvas.toDataURL('image/png');
 const tools=recentTools(compactActivityEvents([item('generated','imageGeneration',{result:window.png.split(',')[1]}),item('viewed','imageView',{path:'/runtime-only/view.png'}),item('saved','imageGeneration',{result:'',savedPath:'/runtime-only/generated.png'})]));
 window.requests=[];window.connected=true;window.fail=true;
-window.request=async(path,input)=>{window.requests.push({path,input});if(window.fail&&input.eventId==='viewed')throw Error('Image temporarily unavailable');return {uri:window.png}};
+window.request=async(path,input)=>{window.requests.push({path,input});if(window.fail&&input.eventId==='viewed')throw Error('Image temporarily unavailable');if(window.fail&&input.eventId==='saved')throw Error('403 Permission denied');return {uri:window.png}};
 function App(){const[folded,setFolded]=useState(false),[revision,setRevision]=useState(0);window.fold=()=>setFolded(true);window.refresh=()=>setRevision(v=>v+1);return <div data-revision={revision}>${mobile ? '{tools.map(event=><ToolResultImages key={event.id} event={event}/>)}' : '<TaskActivity tools={tools} artifactsOnly={folded}/>'}</div>}
 createRoot(document.getElementById('app')).render(<App/>);`,
         },
@@ -119,7 +140,32 @@ createRoot(document.getElementById('app')).render(<App/>);`,
     await page.setContent('<div id="app"></div>')
     await page.addScriptTag({ content: built.outputFiles[0].text })
     await page.getByText('Image temporarily unavailable', { exact: false }).waitFor()
+    await page.getByText('403 Permission denied', { exact: false }).waitFor()
+    for (let i = 1; i <= 4; i++) {
+      await page.evaluate(
+        (online) => {
+          window.connected = online
+          window.refresh()
+        },
+        i % 2 === 0,
+      )
+      await page.locator('[data-revision="' + i + '"]').waitFor()
+      await page.evaluate(
+        () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+      )
+    }
+    const reads = await page.evaluate(() => window.requests.map((r) => r.input.eventId))
+    assert.equal(
+      reads.filter((id) => id === 'viewed').length,
+      2,
+      'Only one retry after a transient error',
+    )
+    assert.equal(reads.filter((id) => id === 'saved').length, 1, 'Never retry a permission failure')
     await page.evaluate(() => (window.fail = false))
+    await page
+      .getByRole('button', { name: /^Retry / })
+      .first()
+      .click()
     await page.getByRole('button', { name: /^Retry / }).click()
     await page.waitForFunction(
       () =>
@@ -167,7 +213,7 @@ createRoot(document.getElementById('app')).render(<App/>);`,
       window.refresh()
     })
     if (mobile) {
-      await page.locator('[data-revision="1"]').waitFor()
+      await page.locator('[data-revision="5"]').waitFor()
       assert.equal(await page.locator('img').count(), 3, 'Loaded tool images stay visible offline')
       assert.equal(await page.getByText(/Reconnect to (?:load|the image)/).count(), 0)
     } else {
@@ -182,7 +228,7 @@ createRoot(document.getElementById('app')).render(<App/>);`,
     })
     await page.waitForFunction(() => document.querySelectorAll('img').length === 3)
     if (mobile) {
-      await page.locator('[data-revision="2"]').waitFor()
+      await page.locator('[data-revision="6"]').waitFor()
       await page.evaluate(
         () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
       )

@@ -1,6 +1,7 @@
 import { WorkspaceRowLayoutSettings } from '@dovo/studio-ui/workspace-row-layout'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { BotStrip } from '../bots/bot-strip'
+import { ActiveBarriersPill } from './active-barriers-pill'
 import { DensitySegmented } from '../unified/density-menu'
 import { SearchField } from '@dovo/studio-ui/search-field'
 import {
@@ -67,6 +68,9 @@ import {
   type TaskSource,
 } from './task-collection'
 import { taskActionClient, useTaskActionStore } from './task-row-actions'
+import { archiveTerminalWarning } from './running-terminals'
+import { ThreadGroupMenu } from './thread-group-menu'
+import { useThreadJump } from './use-thread-jump'
 import { buildThreadTree, threadDescendants } from './thread-tree'
 import { useCommittedCallback } from '../detail/use-committed-callback'
 // Below this, every open row renders; above it, rows mount near the viewport.
@@ -521,7 +525,27 @@ export function TaskList({
         }))
       )
         return
-      if (
+      const running =
+        action === 'archive' &&
+        archiveTerminalWarning(
+          capturedEntries.map(({ task, source }) => ({
+            task,
+            terminals: source.snapshot?.terminals ?? [],
+          })),
+        )
+      if (running) {
+        const confirmed = await confirm({
+          title: uiText('Stop {value0} running terminals and archive {value1} threads?', {
+            value0: running.count,
+            value1: capturedEntries.length,
+          }),
+          description: uiText('Archiving stops these programs. Cancel to keep them running.'),
+          details: running.details,
+          confirmLabel: uiText('Stop and archive'),
+          destructive: true,
+        })
+        if (!confirmed) return
+      } else if (
         action === 'archive' &&
         readAppPreferences().confirmArchive &&
         !(await confirm({
@@ -965,6 +989,7 @@ export function TaskList({
       rowContextMenuCapture,
     ],
   )
+  useThreadJump(scrollRoot, openRow)
   const rowCount = groups.reduce((count, group) => count + (group.open ? group.tasks.length : 0), 0)
   const rowWindow = useMemo<TaskListWindow>(
     () => ({
@@ -1299,6 +1324,7 @@ export function TaskList({
                 })
             }}
           />
+          <ActiveBarriersPill />
           {search.loading && (
             <p role="status" className="px-3 py-2 text-xs text-muted-foreground">
               Searching conversation history…
@@ -1412,6 +1438,14 @@ export function TaskList({
                   <span className="ml-auto tabular-nums text-micro font-normal opacity-60">
                     {group.total ?? group.tasks.length}
                   </span>
+                  {group.id.startsWith('thread-group:') && (
+                    <ThreadGroupMenu
+                      name={group.name}
+                      entries={group.tasks}
+                      sources={sources}
+                      onError={setActionError}
+                    />
+                  )}
                 </summary>
                 {(rows ||
                   (group.open &&

@@ -1,5 +1,5 @@
 import type { IncomingMessage } from 'node:http'
-import { Effect } from 'effect'
+import { Effect, Schema } from 'effect'
 import {
   artifactAnnotationsRequestSchema,
   buildHighlightRecordingPlan,
@@ -296,20 +296,24 @@ export function createCompetitiveRoute(s: Services) {
 
       // #25 Terminal buffer export & #28 CR paste risk check
       if (path === '/api/terminals/export-buffer') {
-        const input = (yield* serviceResult(body(request, 8 * 1024))) as {
-          terminalId: string
-          maxLines?: number
-        }
-        const snap = s.round34.ptyReplay.getReplayBuffer(input.terminalId)
-        let text = snap.replayBase64
-          ? Buffer.from(snap.replayBase64, 'base64').toString('utf8')
-          : (s.terminals.readTranscript(input.terminalId) ?? '')
+        const input = decode(
+          Schema.Struct({
+            terminalId: Schema.String,
+            maxLines: Schema.optional(Schema.Number),
+          }),
+          yield* serviceResult(body(request, 8 * 1024)),
+        )
+        // The live transcript can outlast the smaller replay ring and knows about holder gaps.
+        const transcript = s.terminals.readTranscript(input.terminalId)
+        const snap = transcript ? undefined : s.round34.ptyReplay.getReplayBuffer(input.terminalId)
+        let text =
+          transcript?.text ?? Buffer.from(snap?.replayBase64 ?? '', 'base64').toString('utf8')
         const allLines = text ? text.split(/\r\n|\r|\n/) : []
         const maxLines =
           typeof input.maxLines === 'number' && Number.isFinite(input.maxLines)
             ? Math.min(5000, Math.max(50, Math.round(input.maxLines)))
             : undefined
-        let truncated = snap.truncated
+        let truncated = transcript?.truncated ?? snap?.truncated ?? false
         if (maxLines && allLines.length > maxLines) {
           text = allLines.slice(-maxLines).join('\n')
           truncated = true

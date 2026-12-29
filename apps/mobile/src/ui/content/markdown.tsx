@@ -1,5 +1,6 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { InterfaceText } from '@dovo/studio-core/interface-language'
+import { ChangedFileContext } from './changed-file-link'
 import { TaskVisualization } from './task-visualization'
 import { markdownCodeStyle } from './markdown-code-style'
 import { CodeBlock } from './code-block'
@@ -15,6 +16,7 @@ import { openAppLink } from './open-link'
 import { nativeEffect } from '../../runtime/state/native-effect'
 import { runClientEffect } from '@dovo/client-runtime'
 import { Effect } from 'effect'
+import { validateCheckoutCodeLocation } from './markdown-code-blocks'
 import { markdownParts } from './markdown-parts'
 import { RichFile, TemplateCard } from './rich-file'
 import {
@@ -23,6 +25,7 @@ import {
   lazy,
   Suspense,
   useCallback,
+  useContext,
   useMemo,
   useRef,
   useState,
@@ -518,6 +521,7 @@ export const Markdown = memo(function Markdown({
   const studioItems = useMemo(() => parseStudioItemsSignature(studioItemsSig), [studioItemsSig])
   const origin = useLinkOrigin(taskId)
   const navigateAfterSheet = useSheetNavigation()
+  const changedFile = useContext(ChangedFileContext)
   const [previewPath, setPreviewPath] = useState<string>()
   const previewFile = async (path: string) => {
     if (!taskId || !connection || !connected)
@@ -550,6 +554,7 @@ export const Markdown = memo(function Markdown({
     baseURL,
     fileBaseURL,
     previewFile,
+    changedFile,
     navigateAfterSheet,
     onLinkPress,
     onLinkLongPress,
@@ -561,6 +566,7 @@ export const Markdown = memo(function Markdown({
     baseURL,
     fileBaseURL,
     previewFile,
+    changedFile,
     navigateAfterSheet,
     onLinkPress,
     onLinkLongPress,
@@ -573,12 +579,18 @@ export const Markdown = memo(function Markdown({
       baseURL,
       fileBaseURL,
       previewFile,
+      changedFile,
       navigateAfterSheet,
       onLinkPress,
       origin,
       uiText,
     } = linkHandlerState.current
     if (taskId && !baseURL && !fileBaseURL && localMarkdownPath(url) !== undefined) {
+      const openChange = changedFile?.(url)
+      if (openChange) {
+        navigateAfterSheet(openChange)
+        return
+      }
       void previewFile(url).catch((error: unknown) =>
         Alert.alert(
           uiText('Could not preview file'),
@@ -760,7 +772,38 @@ export const Markdown = memo(function Markdown({
           part.language?.toLowerCase() === 'math' ? (
             <MathBlock key={part.offset} content={part.text} />
           ) : (
-            <CodeBlock key={part.offset} content={part.text} language={part.language} />
+            (() => {
+              const validatedPath =
+                taskId && !baseURL && !fileBaseURL
+                  ? validateCheckoutCodeLocation(part.filename)
+                  : undefined
+              return (
+                <CodeBlock
+                  key={part.offset}
+                  content={part.text}
+                  language={part.language}
+                  path={part.filename}
+                  locationLine={part.line}
+                  locationEndLine={part.endLine}
+                  onOpenLocation={
+                    validatedPath
+                      ? () => {
+                          const target =
+                            part.line !== undefined
+                              ? `${validatedPath}#L${part.line}`
+                              : validatedPath
+                          void previewFile(target).catch((error: unknown) =>
+                            Alert.alert(
+                              uiText('Could not preview file'),
+                              error instanceof Error ? error.message : String(error),
+                            ),
+                          )
+                        }
+                      : undefined
+                  }
+                />
+              )
+            })()
           )
         ) : part.kind === 'image' ? (
           (() => {

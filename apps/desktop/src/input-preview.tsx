@@ -15,6 +15,8 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { ApprovalButtons, ApprovalDetails } from '@dovo/extension-tasks/approval-details'
 import {
   approvalActions,
+  approvalSummary,
+  approvalVisibleText,
   type ApprovalDecision,
   type InputPreview,
   type QuestionOutcomes,
@@ -90,6 +92,13 @@ export function InputPreviewWindow({ bridge }: { bridge: InputPreviewBridge }) {
   }
   const approval = useRef<HTMLElement>(null)
   const actions = state?.request.kind === 'approval' ? approvalActions(state.request.value) : []
+  const summary =
+    state?.request.kind === 'approval' ? approvalSummary(state.request.value) : undefined
+  const approvalHeading =
+    summary &&
+    approvalVisibleText(
+      'host' in summary ? `${uiText(summary.heading)}: ${summary.host}` : uiText(summary.heading),
+    )
   const navigation = (action: 'dismiss' | 'openThread') => {
     if (!state) return
     void bridge[action](state.key).catch((cause: unknown) => {
@@ -154,7 +163,7 @@ export function InputPreviewWindow({ bridge }: { bridge: InputPreviewBridge }) {
               state.request.kind === 'approval' ? state.request.value.id : undefined
             }
             tabIndex={state.request.kind === 'approval' ? 0 : undefined}
-            aria-label={state.request.kind === 'approval' ? state.request.value.title : undefined}
+            aria-label={approvalHeading}
             aria-keyshortcuts={approvalShortcutKeys(actions) || undefined}
             aria-busy={busy}
             className="group/approval flex min-h-0 flex-1 flex-col focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
@@ -174,9 +183,9 @@ export function InputPreviewWindow({ bridge }: { bridge: InputPreviewBridge }) {
               <>
                 <h2
                   className="mx-4 mt-2.5 shrink-0 truncate text-sm font-semibold"
-                  title={state.request.value.title}
+                  title={approvalHeading}
                 >
-                  {state.request.value.title}
+                  {approvalHeading}
                 </h2>
                 <ApprovalDetails detail={state.request.value.detail} fill />
                 <div className="shrink-0 space-y-1.5 border-t bg-muted/20 px-4 py-2">

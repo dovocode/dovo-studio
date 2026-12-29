@@ -13,7 +13,7 @@ import {
 import { HttpError } from '../../../errors.js'
 import { ForgeHttp } from './forge-http.js'
 import type { ForgeCliAccounts } from './forge-cli-accounts.js'
-import { withinForgeServer } from './forge-url.js'
+import { withinForgeServer, canonicalAzureUrl, forgeWebBase } from './forge-url.js'
 import type { GithubCredentialSource } from '../../git/github-access.js'
 import { SecretReferences } from '../../../agents/configuration/secret-references.js'
 import { OwnedProcessShutdownError } from '../../../agents/execution/stop-owned-child.js'
@@ -147,7 +147,10 @@ export class ForgeConnections {
         400,
         'Use GitHub CLI authentication on the runtime for GitHub connections',
       )
-    const url = new URL(input.baseUrl)
+    const url =
+      input.provider === 'azure-devops'
+        ? canonicalAzureUrl(new URL(input.baseUrl))
+        : new URL(input.baseUrl)
     url.pathname = url.pathname.replace(/\/+$/, '')
     const baseUrl = url.toString().replace(/\/$/, '')
     if (
@@ -155,10 +158,29 @@ export class ForgeConnections {
       (url.protocol !== 'https:' || url.port !== '' || url.pathname !== '/')
     )
       throw new HttpError(400, 'Use an HTTPS GitHub hostname without a port or path')
-    if (input.provider === 'bitbucket' && baseUrl !== 'https://api.bitbucket.org/2.0')
+    if (
+      input.deployment === 'datacenter' &&
+      (input.provider !== 'bitbucket' ||
+        ['bitbucket.org', 'api.bitbucket.org'].includes(url.hostname) ||
+        url.search ||
+        url.hash ||
+        url.username ||
+        url.password)
+    )
+      throw new HttpError(400, 'Enter the address of your Bitbucket Data Center server.')
+    if (
+      input.deployment === 'datacenter' &&
+      !['token', 'environment', 'reference'].includes(input.credential)
+    )
+      throw new HttpError(400, 'Use a personal access token for Bitbucket Data Center.')
+    if (
+      input.provider === 'bitbucket' &&
+      input.deployment !== 'datacenter' &&
+      baseUrl !== 'https://api.bitbucket.org/2.0'
+    )
       throw new HttpError(
         400,
-        'Bitbucket Cloud uses https://api.bitbucket.org/2.0. Bitbucket Data Center is not supported by this connection type.',
+        'Bitbucket Cloud uses https://api.bitbucket.org/2.0. Select Data Center for a self-hosted server.',
       )
     if (
       input.provider === 'azure-devops' &&
@@ -379,9 +401,7 @@ export class ForgeConnections {
   gitAuthorization(id: string, remote: string, cwd?: string, signal?: AbortSignal) {
     const connection = this.get(id),
       url = new URL(remote)
-    const base = new URL(
-      connection.provider === 'bitbucket' ? 'https://bitbucket.org/' : `${connection.baseUrl}/`,
-    )
+    const base = new URL(forgeWebBase(connection) + '/')
     if (!withinForgeServer(url, base) || url.search || url.hash)
       throw new HttpError(
         400,
@@ -395,6 +415,7 @@ export class ForgeConnections {
   }
 }
 function bitbucketAuthorization(connection: ForgeConnection, git: boolean, token: string) {
+  if (connection.deployment === 'datacenter') return 'Bearer ' + token
   return `Basic ${Buffer.from(`${git ? 'x-bitbucket-api-token-auth' : connection.username}:${token}`).toString('base64')}`
 }
 export function connectionHttp(

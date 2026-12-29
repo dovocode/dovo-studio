@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
-import { View } from 'react-native'
+import { Platform, View } from 'react-native'
 import { SvgXml } from 'react-native-svg'
 import { WebView } from 'react-native-webview'
 import { decodeResult, mutableStruct } from '@dovo/protocol'
@@ -7,6 +7,7 @@ import { Schema } from 'effect'
 import { useApplicationState } from '../../runtime/state/application-state'
 import { Text } from './text'
 import { useTheme } from '../theme'
+import { androidSafeMarkers } from './mermaid-blocks'
 import html from '../../../assets/mermaid.json'
 const response = Schema.Union([
   mutableStruct({
@@ -132,7 +133,11 @@ export const MermaidDiagram = memo(function MermaidDiagram({ chart }: { chart: s
             else if (result.data.height > 0) {
               setHeight(Math.max(80, Math.min(600, result.data.height)))
               if (result.data.svg && !svgFallback) {
-                setRendered({ key: renderKeyRef.current, svg: result.data.svg })
+                const { svg } = result.data
+                setRendered({
+                  key: renderKeyRef.current,
+                  svg: Platform.OS === 'android' ? androidSafeMarkers(svg) : svg,
+                })
                 setReady(false)
               }
             }

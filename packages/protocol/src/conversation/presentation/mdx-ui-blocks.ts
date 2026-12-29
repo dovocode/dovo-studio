@@ -9,7 +9,7 @@
  * stays literal Markdown.
  */
 
-import { diffArtifactRevisions } from '../wave4-helpers.js'
+import { diffArtifactRevisions } from '../artifact-diff.js'
 
 export type MdxUiTone = 'neutral' | 'info' | 'success' | 'warning' | 'danger'
 export type MdxUiCalloutVariant = 'info' | 'success' | 'warning' | 'danger' | 'note'

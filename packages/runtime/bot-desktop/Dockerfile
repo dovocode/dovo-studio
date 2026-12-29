@@ -48,7 +48,7 @@ RUN set -eu; \
       > /etc/apt/sources.list.d/google-chrome.list; \
     apt-get update; \
     apt-get install -y --no-install-recommends \
-      xvfb x11-utils dbus at-spi2-core \
+      xvfb xclip x11-utils dbus at-spi2-core \
       libxkbcommon0 libx11-6 libxi6 libglib2.0-bin libgl1-mesa-dri \
       xfce4-session xfwm4 xfce4-panel xfdesktop4 xfce4-settings xfce4-appfinder \
       libxfce4ui-utils thunar xfce4-terminal mousepad \

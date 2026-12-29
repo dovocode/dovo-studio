@@ -1,3 +1,4 @@
+import { markMobileResume } from '../../runtime/state/resume-timing'
 import { TurnAnnouncer } from './components/turn-announcer'
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { ThreadActionCards } from './components/thread-actions'
@@ -81,7 +82,8 @@ import { useTheme } from '../../ui/theme'
 import { useChromeInsets, visibleFill } from '../../ui/layout/chrome-insets'
 import { ClearScrollEdge } from '../../ui/layout/clear-scroll-edge'
 import { Icon } from '../../ui/controls/icon'
-import { IconButton } from '../../ui/controls/icon-button'
+import { Action } from '../../ui/controls/action'
+import { useTemporaryFirstReplyStatus } from '../creation/temporary-task-runtime'
 import { ToolActivityRow, ReasoningActivity } from './components/tool-activity-row'
 import { TaskActivity } from './components/activity'
 import { ThreadMcpSignIn } from './components/mcp-sign-in'
@@ -277,7 +279,7 @@ function CheckpointRow({
       {turn?.checkpoint?.linked?.map((link) =>
         link.error ? (
           <Text key={link.checkoutId} style={styles.error}>
-            {link.error}
+            {link.repositoryName ?? link.repositoryId} · {link.error}
           </Text>
         ) : null,
       )}
@@ -555,11 +557,12 @@ const Message = memo(function Message() {
   const send = useConversationSelector((value) => value.send)
   const canSend = useConversationSelector((value) => value.actions?.canSend ?? false)
   const source = useConversationSelector(useCallback((value) => value.messageSources.get(id), [id]))
-  const watch = user ? watchMessage({ id, text, source }) : null
+  const card = useConversationSelector(useCallback((value) => value.cards?.get(id), [id]))
+  const watch = card ?? (user ? watchMessage({ id, text, source }) : null)
   const car = useCarMode()
   const [showActions, setShowActions] = useState(false)
   const time = createdAt && formatTime(createdAt, { hour: '2-digit', minute: '2-digit' })
-  if (!showContent && !presentation?.header) return null
+  if (card === null || (!showContent && !presentation?.header)) return null
   return (
     <MessagePrimitive.Root
       onLayout={latest ? onRecentLayout : undefined}
@@ -888,7 +891,8 @@ export function Conversation({
   const latestAssistantSignal = useMemo(() => {
     for (let i = task.messages.length - 1; i >= 0; i--) {
       const msg = task.messages[i]
-      if (msg?.role === 'assistant') return `${msg.id}:${msg.text.length}`
+      if (msg?.role === 'assistant' && msg.text && msg.audience !== 'agent')
+        return `${msg.id}:${msg.text.length}`
     }
     return ''
   }, [task.messages])
@@ -953,6 +957,27 @@ export function Conversation({
   const offsetScope = useRef(positionKey)
   const cellViews = useRef(new Map<string, ComponentRef<typeof View>>())
   const visibleIds = useRef<string[]>([])
+  const replySignal = useRef({ key: positionKey, signal: latestAssistantSignal })
+  const pendingReply = useRef<string | undefined>(undefined)
+  const reportVisibleReply = () => {
+    if (!pendingReply.current || !visibleIds.current.includes(pendingReply.current)) return
+    pendingReply.current = undefined
+    markMobileResume('visible-live-reply')
+  }
+  useEffect(() => {
+    const previous = replySignal.current
+    replySignal.current = { key: positionKey, signal: latestAssistantSignal }
+    if (!visible || !connected || previous.key !== positionKey || !latestAssistantSignal) {
+      pendingReply.current = undefined
+      return
+    }
+    if (previous.signal !== latestAssistantSignal)
+      pendingReply.current = latestAssistantSignal.slice(0, latestAssistantSignal.lastIndexOf(':'))
+    if (pendingReply.current) {
+      const frame = requestAnimationFrame(reportVisibleReply)
+      return () => cancelAnimationFrame(frame)
+    }
+  }, [visible, connected, positionKey, latestAssistantSignal])
   const currentScope = useRef({ key: positionKey, visible })
   currentScope.current = { key: positionKey, visible }
   const retryTrim = useRef<() => void>(() => {})
@@ -1188,6 +1213,7 @@ export function Conversation({
   const viewability = useRef(
     ({ viewableItems }: { viewableItems: Array<{ item: string; isViewable: boolean }> }) => {
       visibleIds.current = viewableItems.filter((item) => item.isViewable).map((item) => item.item)
+      reportVisibleReply()
       scheduleTrim()
     },
   )
@@ -1394,9 +1420,10 @@ export function Conversation({
     [emptyDraft, task.bot, task.title, styles.title, startModes, project?.kind, project?.name],
   )
   const showHistoryBusy = history.busy && (!following || !messageCount)
+  const firstReply = useTemporaryFirstReplyStatus()
   const listFooter = useMemo(
     () => (
-      <View style={{ padding: 12, minHeight: 44, alignItems: 'center' }}>
+      <View style={{ padding: 12, minHeight: 44, alignItems: 'center', gap: 6 }}>
         {!task.bot && task.autoProjectFallback && (
           <Text style={[styles.muted, { fontSize: 12 }]}>
             <InterfaceText>
@@ -1406,13 +1433,11 @@ export function Conversation({
         )}
         {showHistoryBusy && <ActivityIndicator size="small" color={colors.muted} />}
         {history.hasMore && !!history.error && (
-          <IconButton
-            icon="history"
-            label={uiText('Retry loading earlier messages')}
-            variant="plain"
-            color={colors.accent}
+          <Action
+            label={uiText('Retry older messages')}
+            variant="ghost"
             disabled={history.busy || !connected}
-            onPress={() => void history.load()}
+            onPress={() => void history.retryOlderPage()}
           />
         )}
         {!!history.error && <Text style={styles.error}>{history.error}</Text>}
@@ -1426,11 +1451,10 @@ export function Conversation({
       styles.error,
       showHistoryBusy,
       colors.muted,
-      colors.accent,
       history.hasMore,
       history.error,
       history.busy,
-      history.load,
+      history.retryOlderPage,
       history.cacheError,
       connected,
       uiText,
@@ -1444,6 +1468,28 @@ export function Conversation({
         }}
       >
         {handoffs.latest && <HarnessHandoffDivider {...handoffs.latest} />}
+        {firstReply?.status && (
+          <View
+            accessibilityRole="text"
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+              paddingVertical: 4,
+            }}
+          >
+            <Text style={[styles.muted, { fontSize: 13, flex: 1 }]}>{firstReply.status.label}</Text>
+            {firstReply.status.canRefreshConversation && (
+              <Action
+                label={uiText('Refresh conversation')}
+                variant="ghost"
+                disabled={firstReply.refreshing || !connected}
+                onPress={() => void firstReply.refreshConversation()}
+              />
+            )}
+          </View>
+        )}
         <ConversationThreadActions />
         {!car && <TaskActivity task={task} events={legacyEvents} error={activityError} />}
         {!car && visible && !task.replica && (
@@ -1455,7 +1501,20 @@ export function Conversation({
         {children && <View style={{ marginHorizontal: -20, gap: 6 }}>{children}</View>}
       </View>
     ),
-    [handoffs.latest, car, task, legacyEvents, activityError, visible, showFailure, children],
+    [
+      handoffs.latest,
+      firstReply,
+      styles.muted,
+      uiText,
+      connected,
+      car,
+      task,
+      legacyEvents,
+      activityError,
+      visible,
+      showFailure,
+      children,
+    ],
   )
   const conversation = (
     <ThreadPrimitive.Root

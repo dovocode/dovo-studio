@@ -1,5 +1,6 @@
 import ExpoModulesCore
 import Foundation
+import UIKit
 
 public class DovoPowerModule: Module {
   private var powerObserver: NSObjectProtocol?
@@ -10,6 +11,16 @@ public class DovoPowerModule: Module {
     Events("onLowPowerModeChange", "onThermalStateChange")
     Function("isLowPowerMode") { ProcessInfo.processInfo.isLowPowerModeEnabled }
     Function("getThermalState") { self.thermalStateName() }
+    AsyncFunction("getBattery") { () -> [String: Any] in
+      let device = UIDevice.current
+      let wasMonitoring = device.isBatteryMonitoringEnabled
+      device.isBatteryMonitoringEnabled = true
+      defer { device.isBatteryMonitoringEnabled = wasMonitoring }
+      return [
+        "level": Double(device.batteryLevel),
+        "charging": device.batteryState == .charging || device.batteryState == .full,
+      ]
+    }.runOnQueue(.main)
     OnStartObserving {
       self.stopObserving()
       self.powerObserver = NotificationCenter.default.addObserver(

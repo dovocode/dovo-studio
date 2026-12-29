@@ -1,4 +1,12 @@
-import { createHash, createPublicKey, randomBytes, randomUUID, verify } from 'node:crypto'
+import {
+  generateKeyPairSync,
+  sign,
+  createHash,
+  createPublicKey,
+  randomBytes,
+  randomUUID,
+  verify,
+} from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { Schema } from 'effect'
@@ -252,6 +260,7 @@ export type LockedUseProviderOptions = {
   readiness?: () => Promise<DesktopReadiness>
   transport?: LockedUseHostTransport
   now?: () => number
+  audit?: (action: string, actor: string, detail: string) => void
   onChange?: () => void
 }
 
@@ -439,6 +448,7 @@ export class LockedUseProvider {
       throw error
     }
     grant.state = 'active'
+    this.options.audit?.('unlock', deviceId, grant.taskId)
     this.schedulePoll(grant)
     this.changed()
     return this.grantStatus()
@@ -532,6 +542,79 @@ export class LockedUseProvider {
     }
   }
 
+  async selfTest() {
+    const status = await this.status()
+    const testedAt = new Date(this.now()).toISOString()
+    const { privateKey, publicKey } = generateKeyPairSync('ed25519')
+    const challenge: LockedUseChallenge = {
+      challengeId: randomUUID(),
+      runtimeId: this.options.runtimeId,
+      taskId: 'self-test',
+      turnId: randomUUID(),
+      purpose: 'Self-test',
+      scope: 'observe',
+      nonce: randomBytes(32).toString('base64url'),
+      createdAt: testedAt,
+      expiresAt: new Date(this.now() + 60000).toISOString(),
+    }
+    const signature = sign(
+      null,
+      Buffer.from(lockedUseCanonicalPayload(challenge)),
+      privateKey,
+    ).toString('base64')
+    const verified = verifyLockedUseSignature(
+      challenge,
+      publicKey.export({ format: 'der', type: 'spki' }).toString('base64'),
+      signature,
+    )
+    const check = (id: string, label: string, pass: boolean, detail: string) => ({
+      id,
+      label,
+      status: pass ? 'pass' : 'fail',
+      detail: pass ? 'OK' : detail,
+    })
+    const checks = [
+      check(
+        'plugin',
+        'SecurityAgent plug-in',
+        status.pluginInstalled,
+        'Install locked computer use from the Mac desktop app.',
+      ),
+      check(
+        'broker',
+        'Broker health',
+        status.brokerRunning && this.host?.error === null,
+        'Reinstall the Dovo LaunchDaemon on the Mac.',
+      ),
+      check(
+        'permissions',
+        'Mac privacy permissions',
+        !!this.host?.inputMonitoringGranted && this.host.accessibilityGranted,
+        'Allow Input Monitoring and Accessibility for Dovo Studio in System Settings.',
+      ),
+      check(
+        'enrollment',
+        'Paired signing device',
+        status.enrolledDevices.length > 0,
+        'Enroll a paired device for locked computer use while the Mac is unlocked.',
+      ),
+      check(
+        'signature',
+        'Local signed challenge',
+        verified,
+        'Restart Studio and enroll this device again.',
+      ),
+      check(
+        'relock',
+        'Immediate relock policy and idle broker',
+        !!status.screenLockImmediate &&
+          this.host?.grant.state === 'none' &&
+          status.grant.state === 'none',
+        'End any active grant and require a password immediately after display sleep.',
+      ),
+    ]
+    return { ok: checks.every((c) => c.status === 'pass'), checks, testedAt }
+  }
   async dispose(): Promise<void> {
     this.disposed = true
     await this.revoke({ reason: 'The Dovo runtime is closing.' })
@@ -673,6 +756,7 @@ export class LockedUseProvider {
     }
     if (this.grant === grant) this.grant = null
     this.failure = failure
+    this.options.audit?.(failure ? 'relock-failed' : 'relock', grant.deviceId, grant.taskId)
     this.changed()
   }
 }

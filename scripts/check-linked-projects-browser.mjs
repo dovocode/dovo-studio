@@ -35,6 +35,7 @@ try {
       '@dovo/studio-core/state': `export {useState as useApplicationState} from 'react';`,
       '@dovo/studio-ui':
         controls +
+        `export {HarnessFields} from '${root}/packages/studio-ui/src/harness-fields.tsx';` +
         `export * as Popover from '${root}/packages/studio-ui/src/components/ui/popover';export {PermissionPolicyFields,permissionPolicyUIIssue} from '${root}/packages/studio-ui/src/permission-policy-fields.tsx';export {LinkedCheckoutEditor} from '${root}/packages/studio-ui/src/linked-checkouts.tsx';export {useHarnessAvailability} from '${root}/packages/studio-ui/src/use-harness-availability.ts';`,
       'react-native': controls,
       'expo-crypto': `export const randomUUID=()=>crypto.randomUUID();`,

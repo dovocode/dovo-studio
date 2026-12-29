@@ -1,3 +1,4 @@
+import { ProviderConnectionLost } from '../../execution/turn-end.js'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { spawnHarness, type SandboxSession } from '../../../sandbox/launcher.js'
 import { StringDecoder } from 'node:string_decoder'
@@ -45,7 +46,7 @@ export class PiRpc {
     this.child.on('error', (error) => this.fail(error))
     this.child.stdin.on('error', (error) => this.fail(error))
     this.child.on('exit', (code) =>
-      this.fail(new Error(`Pi exited (${code}). ${this.stderr.trim()}`.trim())),
+      this.fail(new ProviderConnectionLost(`Pi exited (${code}). ${this.stderr.trim()}`.trim())),
     )
   }
 
@@ -141,7 +142,7 @@ export class PiRpc {
 
   close() {
     return (this.closing ??= (async () => {
-      this.fail(new Error('Pi RPC connection closed'))
+      this.fail(new ProviderConnectionLost('Pi RPC connection closed'))
       await stopOwnedChild(this.child)
     })())
   }

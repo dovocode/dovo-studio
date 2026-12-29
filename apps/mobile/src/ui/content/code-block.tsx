@@ -43,6 +43,9 @@ export function CodeBlock({
   path,
   showLineNumbers = false,
   highlightLine,
+  locationLine,
+  locationEndLine,
+  onOpenLocation,
   onCopy,
   copied = false,
   maxHeight,
@@ -52,6 +55,9 @@ export function CodeBlock({
   path?: string
   showLineNumbers?: boolean
   highlightLine?: number
+  locationLine?: number
+  locationEndLine?: number
+  onOpenLocation?: () => void
   onCopy?: () => void
   copied?: boolean
   maxHeight?: number
@@ -341,17 +347,100 @@ export function CodeBlock({
         }}
       >
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1, minWidth: 0 }}>
-          <Text
-            numberOfLines={1}
-            style={{
-              color: colors.muted,
-              fontSize: 12,
-              fontWeight: '600',
-              lineHeight: 16,
-            }}
-          >
-            {resolvedLanguage || uiText('Code')}
-          </Text>
+          {path ? (
+            onOpenLocation ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={
+                  locationLine !== undefined
+                    ? `${path}:${locationLine}${locationEndLine ? `-${locationEndLine}` : ''}`
+                    : path
+                }
+                onPress={onOpenLocation}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 6,
+                  minHeight: 32,
+                  flexShrink: 1,
+                }}
+              >
+                <Text
+                  numberOfLines={1}
+                  ellipsizeMode="middle"
+                  style={{
+                    color: colors.accent ?? syntaxTheme.fg,
+                    fontSize: 12,
+                    fontWeight: '600',
+                    lineHeight: 16,
+                    flexShrink: 1,
+                  }}
+                >
+                  {path}
+                  {locationLine !== undefined
+                    ? `:${locationLine}${locationEndLine ? `-${locationEndLine}` : ''}`
+                    : ''}
+                </Text>
+                {!!resolvedLanguage && (
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      color: colors.muted,
+                      fontSize: 12,
+                      fontWeight: '500',
+                      lineHeight: 16,
+                    }}
+                  >
+                    {resolvedLanguage}
+                  </Text>
+                )}
+              </Pressable>
+            ) : (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 }}>
+                <Text
+                  numberOfLines={1}
+                  ellipsizeMode="middle"
+                  style={{
+                    color: syntaxTheme.fg,
+                    fontSize: 12,
+                    fontWeight: '600',
+                    lineHeight: 16,
+                    flexShrink: 1,
+                  }}
+                >
+                  {path}
+                  {locationLine !== undefined
+                    ? `:${locationLine}${locationEndLine ? `-${locationEndLine}` : ''}`
+                    : ''}
+                </Text>
+                {!!resolvedLanguage && (
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      color: colors.muted,
+                      fontSize: 12,
+                      fontWeight: '500',
+                      lineHeight: 16,
+                    }}
+                  >
+                    {resolvedLanguage}
+                  </Text>
+                )}
+              </View>
+            )
+          ) : (
+            <Text
+              numberOfLines={1}
+              style={{
+                color: colors.muted,
+                fontSize: 12,
+                fontWeight: '600',
+                lineHeight: 16,
+              }}
+            >
+              {resolvedLanguage || uiText('Code')}
+            </Text>
+          )}
           {validHighlight !== undefined && (
             <View
               style={{

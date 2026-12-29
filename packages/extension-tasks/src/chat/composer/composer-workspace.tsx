@@ -3,6 +3,8 @@ import type { ReactNode } from 'react'
 import type { TaskSource } from '../../list/task-collection'
 import type { Repository } from '@dovo/studio-core'
 import { ComposerProject } from './composer-project'
+import { canOfferProjectMove } from './project-move'
+import { WorktreeSetupPreview } from './worktree-setup-preview'
 import { ComposerSandbox } from './composer-sandbox'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { Schema } from 'effect'
@@ -62,15 +64,25 @@ export function ComposerWorkspace({
 }) {
   const uiText = useInterfaceText()
 
-  const { repository, setWorkspace, request, connected, autoProjectSelectionEnabled } =
-    useSelectedWorkspace((store: WorkspaceContextValue) => ({
-      repository: store.workspace.repositories.find((repo) => repo.id === task.repositoryId),
-      setWorkspace: store.setWorkspace,
-      request: store.request,
-      connected: store.connected,
-      autoProjectSelectionEnabled: store.snapshot?.autoProjectSelectionEnabled === true,
-    }))
+  const {
+    repository,
+    setWorkspace,
+    request,
+    connected,
+    autoProjectSelectionEnabled,
+    projectMoveSupported,
+  } = useSelectedWorkspace((store: WorkspaceContextValue) => ({
+    repository: store.workspace.repositories.find((repo) => repo.id === task.repositoryId),
+    setWorkspace: store.setWorkspace,
+    request: store.request,
+    connected: store.connected,
+    autoProjectSelectionEnabled: store.snapshot?.autoProjectSelectionEnabled === true,
+    projectMoveSupported: store.snapshot?.threadProjectMoveSupported === true,
+  }))
   const editable = canChangeTaskCheckout(task)
+  const moveControl = !editable && projectMoveSupported && canOfferProjectMove(task) && (
+    <ComposerProject task={task} controls="project" disabled={disabled} move />
+  )
   const machineControl = editable && (
     <ComposerProject
       task={task}
@@ -213,7 +225,13 @@ export function ComposerWorkspace({
   }
   if (isPickerLayout && !editable) return picker(null)
   if (repository?.kind) {
-    if (!editable) return children ? <ComposerWorkspaceBar>{children}</ComposerWorkspaceBar> : null
+    if (!editable)
+      return children || moveControl ? (
+        <ComposerWorkspaceBar>
+          {children}
+          {moveControl}
+        </ComposerWorkspaceBar>
+      ) : null
     const scratchAction =
       repository.kind === 'scratch' ? (
         <>
@@ -466,6 +484,7 @@ export function ComposerWorkspace({
         <p className="px-2 py-1 text-xs text-muted-foreground">
           {choosingBase ? 'Create worktree from branch' : 'Switch branch'}
         </p>
+        {choosingBase && open && <WorktreeSetupPreview key={task.id} task={task} />}
         {choosingBase && (
           <label className="flex items-start gap-2 px-2 py-2 text-xs">
             <Checkbox
@@ -655,6 +674,7 @@ export function ComposerWorkspace({
   return (
     <ComposerWorkspaceBar>
       {children}
+      {moveControl}
       {machineControl}
       <ComposerSandbox task={task} disabled={disabled} />
       {editable && <span className="h-4 border-l border-border/60" aria-hidden="true" />}

@@ -7,6 +7,7 @@ import {
   studioPeerAccessSetting,
   normalizeBranchPrefix,
   runtimePreferencesSchema,
+  preferenceSaveInput,
   taskModelSelectionSchema,
   artifactRetentionChoices,
   artifactRetentionSchema,
@@ -23,6 +24,7 @@ import {
 } from '@dovo/studio-core'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { LifecycleLink } from './lifecycle-link'
+import { PreferenceLayers } from './computer-settings/preference-layers'
 import { WorkspacePowerToolsSettings } from './power-tools-settings'
 import { useSelectedWorkspace, useSelectedWorkspaceExact } from './workspace-selector'
 import {
@@ -75,7 +77,11 @@ export function formatMcpPoolSummary(pools: readonly McpPoolStat[]): string {
 }
 
 function selectPreferencesRequest(store: WorkspaceContextValue) {
-  return { requestEffect: store.requestEffect, connected: store.connected }
+  return {
+    requestEffect: store.requestEffect,
+    connected: store.connected,
+    compare: store.snapshot?.preferenceCompareSupported,
+  }
 }
 
 function selectRunningTaskCapabilities(store: WorkspaceContextValue) {
@@ -116,7 +122,7 @@ const selectRemoteDesktopSupported = (store: WorkspaceContextValue) =>
 
 /** Loads and saves the computer's own preferences; saves send only the changed fields. */
 function useRuntimePreferences(onSaved?: () => void) {
-  const { requestEffect, connected } = useSelectedWorkspace(selectPreferencesRequest)
+  const { requestEffect, connected, compare } = useSelectedWorkspace(selectPreferencesRequest)
   const [value, setValue] = useApplicationState<Preferences | null>(null)
   const [loading, setLoading] = useApplicationState(true)
   const [busy, setBusy] = useApplicationState(false)
@@ -165,7 +171,11 @@ function useRuntimePreferences(onSaved?: () => void) {
     setBusy(true)
     setError('')
     void Effect.runPromise(
-      requestEffect('/api/runtime/preferences/save', changes, runtimePreferencesSchema).pipe(
+      requestEffect(
+        '/api/runtime/preferences/save',
+        preferenceSaveInput(changes, value, compare),
+        runtimePreferencesSchema,
+      ).pipe(
         Effect.tap((settings) =>
           Effect.sync(() => {
             if (version === generation.current) {
@@ -282,6 +292,7 @@ export function RunningTaskPreferences({
       <SettingsGroup title={uiText('Prompt suggestions')}>
         <SettingRow
           label={uiText('Tab completion')}
+          source={<PreferenceLayers field="suggestNextPrompt" label={uiText('Tab completion')} />}
           description="Suggest a next prompt after a Claude or Codex turn. Press Tab to insert it without sending, or Escape to dismiss it. Each suggestion makes an extra model request and uses plan usage."
         >
           <Toggle
@@ -295,6 +306,12 @@ export function RunningTaskPreferences({
       <SettingsGroup advanced title={uiText('Model modes (experimental)')}>
         <SettingRow
           label={uiText('Tune & Maestro modes (experimental)')}
+          source={
+            <PreferenceLayers
+              field="enableSmartModelSelection"
+              label={uiText('Tune & Maestro modes (experimental)')}
+            />
+          }
           description="Tune chooses a model within the default agent. Maestro chooses the agent and model together. Both choose reasoning once before the first turn. Inherit keeps project defaults."
         >
           <Toggle
@@ -308,6 +325,12 @@ export function RunningTaskPreferences({
       <SettingsGroup advanced title={uiText('Project mode (experimental)')}>
         <SettingRow
           label={uiText('Scope mode (experimental)')}
+          source={
+            <PreferenceLayers
+              field="enableAutoProjectSelection"
+              label={uiText('Scope mode (experimental)')}
+            />
+          }
           description="Find primary and linked projects from the first message on this computer. If no project matches, continue without a project."
         >
           <Toggle
@@ -320,6 +343,12 @@ export function RunningTaskPreferences({
         {value?.enableAutoProjectSelection && (
           <SettingRow
             label={uiText('Scope model mode')}
+            source={
+              <PreferenceLayers
+                field="autoProjectModelSelection"
+                label={uiText('Scope model mode')}
+              />
+            }
             description="Independent of normal thread defaults. Inherit uses the selected project's harness/model; Tune chooses a model within it; Maestro chooses both."
           >
             <Select
@@ -354,6 +383,12 @@ export function RunningTaskPreferences({
       <SettingsGroup title={uiText('Agent tools')}>
         <SettingRow
           label={uiText('Linked projects tool')}
+          source={
+            <PreferenceLayers
+              field="enableLinkedProjectsTool"
+              label={uiText('Linked projects tool')}
+            />
+          }
           description="Let agents discover projects and stage links for their own thread’s next turn. Existing links and manual project linking are unaffected. Disabling blocks calls immediately; tool visibility updates next turn."
         >
           <Toggle
@@ -366,6 +401,12 @@ export function RunningTaskPreferences({
         {compactAgentToolsSupported && (
           <SettingRow
             label={uiText('Compact MCP tool discovery')}
+            source={
+              <PreferenceLayers
+                field="compactAgentTools"
+                label={uiText('Compact MCP tool discovery')}
+              />
+            }
             description="Advertise a lean core set of Dovo tools directly and keep specialized tools discoverable on demand via Code mode, cutting per-turn prompt overhead by over 65%."
           >
             <Toggle
@@ -379,6 +420,12 @@ export function RunningTaskPreferences({
         {mcpConnectionPoolingSupported && (
           <SettingRow
             label={uiText('Pool remote MCP connections')}
+            source={
+              <PreferenceLayers
+                field="enableMcpConnectionPooling"
+                label={uiText('Pool remote MCP connections')}
+              />
+            }
             description={
               mcpPoolSummary
                 ? `Share one connection per stateless remote HTTP MCP server across open threads and worktrees to cut latency and rate limits. Live: ${mcpPoolSummary}`
@@ -396,6 +443,12 @@ export function RunningTaskPreferences({
         {lazySubdirInstructionsSupported && (
           <SettingRow
             label={uiText('Lazy subdirectory instructions')}
+            source={
+              <PreferenceLayers
+                field="lazySubdirInstructions"
+                label={uiText('Lazy subdirectory instructions')}
+              />
+            }
             description="Deliver nested AGENTS.md and CLAUDE.md files via tool results on first access to keep LLM prompt caches warm."
           >
             <Toggle
@@ -409,6 +462,12 @@ export function RunningTaskPreferences({
         {otlpExportSupported && (
           <SettingRow
             label={uiText('Disable V8 JIT in Code Mode sandbox')}
+            source={
+              <PreferenceLayers
+                field="disableCodeModeV8Jit"
+                label={uiText('Disable V8 JIT in Code Mode sandbox')}
+              />
+            }
             description="Run Code Mode scripts without V8 JIT compilation for a smaller attack surface."
           >
             <Toggle
@@ -423,6 +482,12 @@ export function RunningTaskPreferences({
       <SettingsGroup title={uiText('Supervised mode')}>
         <SettingRow
           label={uiText('Always allow web requests')}
+          source={
+            <PreferenceLayers
+              field="allowWebRequests"
+              label={uiText('Always allow web requests')}
+            />
+          }
           description={
             webRulesSupported
               ? 'Allow browsing and search in every project and thread on this computer. Shell commands and file changes keep their existing approvals.'
@@ -440,6 +505,12 @@ export function RunningTaskPreferences({
       <SettingsGroup title={uiText('After a restart')}>
         <SettingRow
           label={uiText('Continue interrupted threads')}
+          source={
+            <PreferenceLayers
+              field="autoContinueAfterRestart"
+              label={uiText('Continue interrupted threads')}
+            />
+          }
           description="Computer default for threads set to Inherit. Resumes interrupted turns; queued messages stay paused. Stopped threads and automations still need Retry."
         >
           <Toggle
@@ -453,6 +524,9 @@ export function RunningTaskPreferences({
       <SettingsGroup title={uiText('Scheduled workers')}>
         <SettingRow
           label={uiText('Worker capacity')}
+          source={
+            <PreferenceLayers field="maxConcurrentWorkers" label={uiText('Worker capacity')} />
+          }
           description="Scheduled jobs wait when this computer reaches the threshold. One slot stays available for conversation work. Direct messages and children needed by active work can exceed it. Running work is never stopped."
         >
           <Select
@@ -483,6 +557,12 @@ export function RunningTaskPreferences({
       <SettingsGroup title={uiText('While threads run')}>
         <SettingRow
           label={uiText('Keep this computer awake')}
+          source={
+            <PreferenceLayers
+              field="preventSleepWhileRunning"
+              label={uiText('Keep this computer awake')}
+            />
+          }
           description="macOS only. Prevents idle sleep while a thread is working. The display can still sleep."
         >
           <Toggle
@@ -496,6 +576,12 @@ export function RunningTaskPreferences({
       <SettingsGroup title={uiText('Archiving')}>
         <SettingRow
           label={uiText('Auto-archive inactive threads')}
+          source={
+            <PreferenceLayers
+              field="autoArchiveDays"
+              label={uiText('Auto-archive inactive threads')}
+            />
+          }
           description="Computer fallback when no scoped archiving rule is set. A scoped On archives after time in Settled; scoped Off disables automatic archiving. Running, waiting, pinned threads and open terminals are protected."
         >
           <Select
@@ -552,6 +638,12 @@ export function PullRequestPreferences({ showSaveInfo = true }: { showSaveInfo?:
       <SettingsGroup title={uiText('Code reviews (experimental)')}>
         <SettingRow
           label={uiText('Independent code reviews (experimental)')}
+          source={
+            <PreferenceLayers
+              field="enableCodeReviews"
+              label={uiText('Independent code reviews (experimental)')}
+            />
+          }
           description="Opt in to agent reviews, findings, verification and optional review approval on this computer. Review is never required to commit or push."
         >
           <Toggle
@@ -565,6 +657,12 @@ export function PullRequestPreferences({ showSaveInfo = true }: { showSaveInfo?:
       <SettingsGroup title={uiText('Pull requests')}>
         <SettingRow
           label={uiText('Automatically link pull requests')}
+          source={
+            <PreferenceLayers
+              field="autoLinkPullRequests"
+              label={uiText('Automatically link pull requests')}
+            />
+          }
           description="Links matching branches and verified PR URLs in messages. Keeps the current checkout."
         >
           <Toggle
@@ -581,6 +679,12 @@ export function PullRequestPreferences({ showSaveInfo = true }: { showSaveInfo?:
       >
         <SettingRow
           label={uiText('Settle when the PR closes')}
+          source={
+            <PreferenceLayers
+              field="settleOnPullClose"
+              label={uiText('Settle when the PR closes')}
+            />
+          }
           description="Computer default for threads set to Inherit. Moves the thread to Settled and keeps its history. Archiving below takes priority; queued work stays put."
         >
           <Toggle
@@ -592,6 +696,12 @@ export function PullRequestPreferences({ showSaveInfo = true }: { showSaveInfo?:
         </SettingRow>
         <SettingRow
           label={uiText('Archive when the PR closes')}
+          source={
+            <PreferenceLayers
+              field="archiveOnPullMerge"
+              label={uiText('Archive when the PR closes')}
+            />
+          }
           description="Moves the thread out of your list. Restore it later from Archived threads."
         >
           <Toggle
@@ -607,7 +717,15 @@ export function PullRequestPreferences({ showSaveInfo = true }: { showSaveInfo?:
         title={uiText('Shared GitHub and Jira retrieval')}
         description="Paired computers share provider traffic. PRs use this computer's configured accounts unless you choose a preferred retrieval computer. Provider credentials stay on their computer."
       >
-        <SettingRow label={uiText('Share retrieval with paired computers')}>
+        <SettingRow
+          label={uiText('Share retrieval with paired computers')}
+          source={
+            <PreferenceLayers
+              field="enableSharedRetrieval"
+              label={uiText('Share retrieval with paired computers')}
+            />
+          }
+        >
           <Toggle
             label={uiText('Share retrieval with paired computers')}
             checked={value?.enableSharedRetrieval ?? true}
@@ -649,6 +767,12 @@ export function PullRequestPreferences({ showSaveInfo = true }: { showSaveInfo?:
       >
         <SettingRow
           label={uiText('PR feedback watcher (experimental)')}
+          source={
+            <PreferenceLayers
+              field="enablePullRequestWatching"
+              label={uiText('PR feedback watcher (experimental)')}
+            />
+          }
           description="New comments, reviews and failing checks wake the thread on this computer."
         >
           <Toggle
@@ -660,6 +784,12 @@ export function PullRequestPreferences({ showSaveInfo = true }: { showSaveInfo?:
         </SettingRow>
         <SettingRow
           label={uiText('GitHub Event Streams (experimental)')}
+          source={
+            <PreferenceLayers
+              field="enableGithubEventStreams"
+              label={uiText('GitHub Event Streams (experimental)')}
+            />
+          }
           description={
             githubEventStreamsSupported
               ? 'Refresh watched GitHub.com PRs when events arrive. Requires GitHub preview access. Periodic checks continue.'
@@ -675,6 +805,12 @@ export function PullRequestPreferences({ showSaveInfo = true }: { showSaveInfo?:
         </SettingRow>
         <SettingRow
           label={uiText('PR babysitting')}
+          source={
+            <PreferenceLayers
+              field="enablePullRequestBabysitting"
+              label={uiText('PR babysitting')}
+            />
+          }
           description="Maintain the PR for an editing thread: fix CI and review feedback, test and push fixes, and use GitHub Update branch to stay current. Merge approval stays manual. This uses agent tokens. Stop a PR watch to opt out for that thread."
         >
           <Toggle
@@ -691,6 +827,12 @@ export function PullRequestPreferences({ showSaveInfo = true }: { showSaveInfo?:
         </SettingRow>
         <SettingRow
           label={uiText('Pipeline watcher (experimental)')}
+          source={
+            <PreferenceLayers
+              field="enablePipelineWatching"
+              label={uiText('Pipeline watcher (experimental)')}
+            />
+          }
           description="Failed runs wake the thread on this computer. Successful runs finish silently."
         >
           <Toggle
@@ -715,6 +857,7 @@ export function ArtifactPreferences() {
       <SettingsGroup title={uiText('Artifacts')}>
         <SettingRow
           label={uiText('Enable artifacts')}
+          source={<PreferenceLayers field="enableArtifacts" label={uiText('Enable artifacts')} />}
           description="Let agents create documents, diagrams, code and interactive previews inside threads. Shared by desktop and mobile for this computer."
         >
           <Toggle
@@ -736,6 +879,16 @@ export function ArtifactPreferences() {
               key === 'settledArtifactRetention'
                 ? uiText('Artifacts when settled')
                 : uiText('Artifacts when archived')
+            }
+            source={
+              <PreferenceLayers
+                field={key}
+                label={
+                  key === 'settledArtifactRetention'
+                    ? uiText('Artifacts when settled')
+                    : uiText('Artifacts when archived')
+                }
+              />
             }
             description={
               key === 'settledArtifactRetention'
@@ -786,6 +939,12 @@ export function ActivityRetention() {
         {freezeProfilesSupported && (
           <SettingRow
             label={uiText('Capture repeated freezes')}
+            source={
+              <PreferenceLayers
+                field="enableFreezeProfiles"
+                label={uiText('Capture repeated freezes')}
+              />
+            }
             description="After two busy stalls, sample CPU work for two seconds. Keep up to three summaries in this runtime. At most once per ten minutes. No source paths or user code. Included only when you share diagnostics. Off by default."
           >
             <Toggle
@@ -798,6 +957,12 @@ export function ActivityRetention() {
         )}
         <SettingRow
           label={uiText('Keep activity history')}
+          source={
+            <PreferenceLayers
+              field="activityRetentionDays"
+              label={uiText('Keep activity history')}
+            />
+          }
           description={`Older requests, tool details and message history are deleted from this computer in the background. Thread conversations themselves are kept. CLI diagnostics and raw provider events expire after ${DIAGNOSTIC_RETENTION_DAYS} days, including when activity history is kept forever. Successful Git and GitHub reads are not recorded.`}
         >
           <Select
@@ -872,6 +1037,12 @@ export function WorktreePreferences({
         {worktreeCowSupported && (
           <SettingRow
             label={uiText('Pre-warm standby worktrees')}
+            source={
+              <PreferenceLayers
+                field="enableStandbyWorktrees"
+                label={uiText('Pre-warm standby worktrees')}
+              />
+            }
             description="Keep one detached standby worktree per active repository and warm Claude, Codex, and Antigravity (ACP) workers ready so new threads start in under 500ms. Disposed automatically on shutdown."
           >
             <Toggle
@@ -886,6 +1057,12 @@ export function WorktreePreferences({
       <SettingsGroup title={uiText('Cleanup')}>
         <SettingRow
           label={uiText('Remove worktrees of archived threads')}
+          source={
+            <PreferenceLayers
+              field="removeArchivedWorktrees"
+              label={uiText('Remove worktrees of archived threads')}
+            />
+          }
           description="Removes clean Dovo checkouts in the background, including ignored local files. Keeps branches and uncommitted changes. Restoring a thread recreates its checkout."
         >
           <Toggle
@@ -897,6 +1074,12 @@ export function WorktreePreferences({
         </SettingRow>
         <SettingRow
           label={uiText('Remove worktrees when deleting their last thread')}
+          source={
+            <PreferenceLayers
+              field="removeWorktreesOnThreadDelete"
+              label={uiText('Remove worktrees when deleting their last thread')}
+            />
+          }
           description="Removes clean Dovo checkouts, including ignored local files. Keeps branches and uncommitted changes. You can override this in each delete confirmation."
         >
           <Toggle
@@ -1016,6 +1199,7 @@ function BranchPrefix({
   return (
     <SettingRow
       label={uiText('Branch prefix')}
+      source={<PreferenceLayers field="branchPrefix" label={uiText('Branch prefix')} />}
       description={
         <>
           New thread branches start with this, e.g.{' '}
@@ -1072,6 +1256,12 @@ function ChildAgentLimit({
   return (
     <SettingRow
       label={uiText('Maximum concurrent child agents')}
+      source={
+        <PreferenceLayers
+          field="maxActiveChildAgents"
+          label={uiText('Maximum concurrent child agents')}
+        />
+      }
       description="Per parent thread on this computer. Extra launches are refused until a child finishes. Lowering the limit keeps existing children running. Defaults to 4."
     >
       <div className="space-y-2">
@@ -1119,6 +1309,12 @@ export function StudioToolsPreferences() {
         {studioPeerRegistrationEnabled !== undefined && (
           <SettingRow
             label={studioPeerAccessSetting.label}
+            source={
+              <PreferenceLayers
+                field="enableStudioPeerRegistration"
+                label={studioPeerAccessSetting.label}
+              />
+            }
             description={studioPeerAccessSetting.description}
           >
             <Toggle
@@ -1130,7 +1326,12 @@ export function StudioToolsPreferences() {
           </SettingRow>
         )}
         {studioToolSettings.map(({ key, label, description }) => (
-          <SettingRow key={key} label={label} description={description}>
+          <SettingRow
+            key={key}
+            label={label}
+            source={<PreferenceLayers field={key} label={label} />}
+            description={description}
+          >
             <Toggle
               label={label}
               checked={value?.[key] ?? false}
@@ -1146,6 +1347,12 @@ export function StudioToolsPreferences() {
       >
         <SettingRow
           label={uiText('Mute phone notifications while viewing on desktop')}
+          source={
+            <PreferenceLayers
+              field="mutePhonePushWhenDesktopFocused"
+              label={uiText('Mute phone notifications while viewing on desktop')}
+            />
+          }
           description="Suppresses redundant mobile push alerts for the thread currently focused on a paired desktop/web window."
         >
           <Toggle
@@ -1159,6 +1366,12 @@ export function StudioToolsPreferences() {
         </SettingRow>
         <SettingRow
           label={uiText('Smooth cursor glide & dead-time trim on agent browser clips')}
+          source={
+            <PreferenceLayers
+              field="browserClipGlideAndTrim"
+              label={uiText('Smooth cursor glide & dead-time trim on agent browser clips')}
+            />
+          }
           description="Eases the drawn cursor over 300ms and compresses long model-thinking pauses locally."
         >
           <Toggle
@@ -1170,6 +1383,12 @@ export function StudioToolsPreferences() {
         </SettingRow>
         <SettingRow
           label={uiText('Terminal OSC 133 command blocks')}
+          source={
+            <PreferenceLayers
+              field="terminalShellIntegrationBlocks"
+              label={uiText('Terminal OSC 133 command blocks')}
+            />
+          }
           description="Tracks command boundaries for prompt jumping and 1-click Send output to thread."
         >
           <Toggle
@@ -1181,6 +1400,12 @@ export function StudioToolsPreferences() {
         </SettingRow>
         <SettingRow
           label={uiText('Hold Bot wake-ups while a question or approval card is open')}
+          source={
+            <PreferenceLayers
+              field="holdBotWakesDuringOpenQuestions"
+              label={uiText('Hold Bot wake-ups while a question or approval card is open')}
+            />
+          }
           description="Prevents scheduled Bot routines from interrupting while you are answering a prompt."
         >
           <Toggle
@@ -1227,7 +1452,12 @@ function SupportedRemoteDesktopPreferences() {
         title={uiText('Remote desktop (experimental)')}
         description="Allow paired devices to view this computer’s primary display. Control is enabled separately for each session. Turning this off ends sharing. Requires Cua Driver running in the host desktop session; agent computer use can remain disabled."
       >
-        <SettingRow label={uiText('Enable remote desktop')}>
+        <SettingRow
+          label={uiText('Enable remote desktop')}
+          source={
+            <PreferenceLayers field="enableRemoteDesktop" label={uiText('Enable remote desktop')} />
+          }
+        >
           <Toggle
             label={uiText('Enable remote desktop')}
             checked={value?.enableRemoteDesktop ?? false}

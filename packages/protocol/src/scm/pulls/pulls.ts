@@ -68,6 +68,7 @@ export const pullSummarySchema = mutableStruct({
   viewerIsInvolved: Schema.optional(Schema.Boolean),
   viewerReviewRequested: Schema.optional(Schema.Boolean),
   checksState: Schema.optional(Schema.NullOr(Schema.String)),
+  requiredChecks: Schema.optional(mutableArray(Schema.String)),
   reviewDecision: Schema.optional(Schema.NullOr(Schema.String)),
   statusError: Schema.optional(Schema.String),
 })
@@ -257,6 +258,7 @@ export function combinePullSections(
       draft: lifecycleStatus ? lifecycleStatus.pull.draft : overview.pull.draft,
       mergeable: lifecycleStatus ? lifecycleStatus.pull.mergeable : overview.pull.mergeable,
       checksState: status ? status.pull.checksState : overview.pull.checksState,
+      requiredChecks: status ? status.pull.requiredChecks : overview.pull.requiredChecks,
       reviewDecision: status ? status.pull.reviewDecision : overview.pull.reviewDecision,
       statusError: status ? status.pull.statusError : overview.pull.statusError,
       behindBy: lifecycleStatus ? lifecycleStatus.pull.behindBy : overview.pull.behindBy,

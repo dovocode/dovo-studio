@@ -8,9 +8,10 @@ export type ChatImageSource =
   | { uri: string }
 
 export function chatImageData(uri: string) {
-  const match = /^data:(image\/(?:png|jpeg|webp|gif|heic|heif));base64,([a-z0-9+/]*={0,2})$/i.exec(
-    uri,
-  )
+  const match =
+    /^data:(image\/(?:png|jpeg|webp|gif|heic|heif|tiff|avif));base64,([a-z0-9+/]*={0,2})$/i.exec(
+      uri,
+    )
   if (!match || !match[2]) throw new Error('This image could not be read for editing.')
   if (match[2].length > Math.ceil(ATTACHMENT_IMAGE_MAX_SOURCE_BYTES / 3) * 4)
     throw new Error('Choose an image up to 50 MB to edit.')

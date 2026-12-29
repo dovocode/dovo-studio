@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vite-plus/test'
 import type { Automation } from '@dovo/protocol'
 import {
   automationChanges,
+  mergeAutomation,
   linearNodes,
   newAutomationNode,
   triggerSummary,
@@ -100,4 +101,21 @@ it('saves edited routine options, clears removed ones and leaves unchanged ones 
   expect(automationChanges({ ...flow, policy }, flow)).toMatchObject({
     policy: { before: policy, after: null },
   })
+})
+
+it('merges concurrent step edits and preserves a pause, rejecting overlapping schedules', () => {
+  const baseline = { ...fixture(), enabled: true }
+  const mine = structuredClone(baseline),
+    saved = structuredClone(baseline)
+  mine.nodes[1].data.objective = 'Updated'
+  saved.enabled = false
+  saved.nodes[0].data.schedule = '15 4 * * *'
+  const result = mergeAutomation(baseline, mine, saved)
+  expect(result.enabled).toBe(false)
+  expect(result.nodes[0].data.schedule).toBe('15 4 * * *')
+  expect(result.nodes[1].data.objective).toBe('Updated')
+  mine.nodes[0].data.schedule = '30 4 * * *'
+  expect(() => mergeAutomation(baseline, mine, saved)).toThrow(
+    'Yours 30 4 * * * · Saved 15 4 * * *',
+  )
 })

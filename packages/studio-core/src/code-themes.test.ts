@@ -1,10 +1,13 @@
 import { expect, it } from 'vite-plus/test'
 import { decodeResult } from '@dovo/protocol'
 import {
+  hexContrastRatio,
   importCodeTheme,
   importedCodeThemesSchema,
+  importedThemeToStudioTokens,
   nativeCodeColors,
   resolveCodeTheme,
+  validateImportedCodeThemeContrast,
 } from './code-themes'
 
 it('imports VS Code JSONC, TextMate scopes and font styles with stable immutable identities', () => {
@@ -98,4 +101,34 @@ it('normalizes real-world normal/regular TextMate font styles into the editor fo
     'real.json',
   )
   expect(theme.tokenColors.map((token) => token.settings.fontStyle)).toEqual(['', 'italic'])
+})
+
+it('checks WCAG contrast and maps imported VS Code themes into readable Studio tokens', () => {
+  expect(hexContrastRatio('#ffffff', '#000000')).toBe(21)
+  const lowContrast = importCodeTheme(
+    JSON.stringify({
+      name: 'Low Contrast',
+      type: 'dark',
+      colors: {
+        'editor.background': '#1e1e1e',
+        'editor.foreground': '#3a3a3a',
+        'sideBar.background': '#181818',
+        'sideBar.foreground': '#2d2d2d',
+        'terminal.background': '#141414',
+        'terminal.foreground': '#303030',
+        'terminal.ansiBlue': '#1c1c28',
+      },
+    }),
+    'low.json',
+  )
+  const report = validateImportedCodeThemeContrast(lowContrast)
+  expect(report.ok).toBe(false)
+  expect(report.warnings.length).toBeGreaterThanOrEqual(3)
+  expect(hexContrastRatio(report.ansiPalette.blue, '#141414')).toBeGreaterThanOrEqual(3)
+
+  const tokens = importedThemeToStudioTokens(lowContrast)
+  expect(hexContrastRatio(tokens.foreground, tokens.background)).toBeGreaterThanOrEqual(4.5)
+  expect(
+    hexContrastRatio(tokens.terminalForeground, tokens.terminalBackground),
+  ).toBeGreaterThanOrEqual(4.5)
 })

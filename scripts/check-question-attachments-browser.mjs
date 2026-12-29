@@ -4,7 +4,7 @@ import { chromium } from './browser/harness.mjs'
 import { fileURLToPath } from 'node:url'
 const root = fileURLToPath(new URL('../', import.meta.url))
 const native = `
-export const View=({children})=><div>{children}</div>;export const ScrollView=View;
+export const View=({children})=><div>{children}</div>;export const ScrollView=View;export const useWindowDimensions=()=>({width:390,height:844,scale:2,fontScale:1});
 export const StyleSheet={create:s=>s,flatten:s=>Array.isArray(s)?Object.assign({},...s.flat(Infinity)):s||{},hairlineWidth:1,absoluteFill:{position:'absolute',inset:0},absoluteFillObject:{position:'absolute',inset:0}};
 export const TextInput=({value,onChangeText,placeholder})=><input value={value??''} placeholder={placeholder} onChange={e=>onChangeText?.(e.target.value)}/>;
 export const Text=({children,accessibilityRole})=><span role={accessibilityRole}>{children}</span>;
@@ -45,7 +45,7 @@ try {
       'expo-document-picker': `export const getDocumentAsync=async()=>({canceled:false,assets:[{uri:'file://answer.txt',name:'answer.txt',mimeType:'text/plain'}]});`,
       'expo-clipboard': `export const getImageAsync=async()=>null;`,
       'expo-crypto': `let id=0;export const randomUUID=()=>"00000000-0000-4000-8000-"+String(++id).padStart(12,'0');`,
-      'expo-file-system': `export const Paths={cache:'cache'};export class File{constructor(uri){this.uri=uri}get size(){return 3}base64(){return Promise.resolve('YWJj')}delete(){}}`,
+      'expo-file-system': `const files=new Map([['file://answer.txt','abc']]);export const Paths={cache:'cache',document:'document'};export class File{constructor(...parts){this.uri=parts.join('/')}get exists(){return files.has(this.uri)}get size(){return (files.get(this.uri)??'abc').length}base64(){return Promise.resolve(btoa(files.get(this.uri)??'abc'))}async copy(destination){files.set(destination.uri,files.get(this.uri)??'abc')}write(data){files.set(this.uri,atob(data))}delete(){files.delete(this.uri)}}`,
     }
     const built = await build({
       stdin: {

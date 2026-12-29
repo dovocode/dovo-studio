@@ -37,7 +37,7 @@ export function AutomationRow({
   const { colors, styles } = useTheme()
   const botJob = automationBotJobSummary(flow, snapshot.workspace.tasks)
 
-  const { latest, summary, needsAttention } = state
+  const { latest, latestAttempt, lastSuccess, summary, needsAttention } = state
   const trigger = flow.nodes.find((node) => node.data.kind === 'trigger')
   const paused = trigger?.data.trigger !== 'manual' && !flow.enabled
   const policy = paused ? uiText('Triggers paused') : triggerSummary(flow)
@@ -124,6 +124,39 @@ export function AutomationRow({
         </View>
         {!needsAttention && <Icon name="next" size={12} color={colors.muted} />}
       </Pressable>
+      {trigger?.data.trigger === 'schedule' && latestAttempt && (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+          {(
+            [
+              ['Latest attempt', latestAttempt],
+              ['Last success', lastSuccess],
+            ] as const
+          ).map(
+            ([label, run]) =>
+              run && (
+                <Chip
+                  key={label}
+                  disabled={disabled}
+                  label={
+                    uiText(label) +
+                    ' · ' +
+                    new Date(
+                      label === 'Last success' ? (run.updatedAt ?? run.createdAt) : run.createdAt,
+                    ).toLocaleString(undefined, {
+                      timeZone: trigger.data.timezone || 'UTC',
+                      month: 'short',
+                      day: 'numeric',
+                      hour: 'numeric',
+                      minute: '2-digit',
+                      timeZoneName: 'short',
+                    })
+                  }
+                  onPress={() => onOpenRun(run.id)}
+                />
+              ),
+          )}
+        </View>
+      )}
       {needsAttention && latest && (
         <View style={{ marginLeft: 12 }}>
           <Chip

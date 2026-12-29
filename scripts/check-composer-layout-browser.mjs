@@ -1124,12 +1124,15 @@ try {
     const preview = queuedRow.locator('span[title]').first()
     const ownPreviewBounds = await preview.boundingBox()
     assert.ok(ownPreviewBounds.width >= 80, JSON.stringify(ownPreviewBounds))
+    const summary = queuedRow.locator('[data-queue-summary]')
+    const summaryBounds = await summary.boundingBox()
     assert.ok(
       Math.abs(
-        ownPreviewBounds.y + ownPreviewBounds.height / 2 - steerControl.y - steerControl.height / 2,
+        summaryBounds.y + summaryBounds.height / 2 - steerControl.y - steerControl.height / 2,
       ) < 1,
-      'Own queued text stays vertically centered beside Steer',
+      'Own queued text and its settings stay vertically centered beside Steer',
     )
+    assert.match(await summary.innerText(), / · /, 'Each queued row names its turn settings')
     if (actionsBelow) assert.ok(ownPreviewBounds.y + ownPreviewBounds.height <= secondaryActions.y)
     assert.equal(
       await preview.evaluate((element) => getComputedStyle(element).whiteSpace),
@@ -1200,15 +1203,18 @@ try {
     assert.equal(await page.getByRole('button', { name: 'Fork', exact: true }).count(), 0)
     assert.equal(await page.getByRole('button', { name: 'Steer agent', exact: true }).count(), 0)
     await page.getByRole('button', { name: 'More message actions', exact: true }).click()
-    await page.getByRole('menuitem', { name: 'Steer agent' }).waitFor()
+    await page.getByRole('menuitem', { name: 'Steer now, ahead of 1 queued message' }).waitFor()
     await page.getByRole('menuitem', { name: 'Fork', exact: true }).waitFor()
     if (screenshots) await page.screenshot({ path: screenshots + '/queue-split-' + width + '.png' })
     await page.keyboard.press('Escape')
   }
+  // Preferring Steer does not let an ordinary send pass a message that already waits.
   await page.evaluate(() => {
     window.setFollowUp('steer')
     window.setTask({})
   })
+  await page.getByRole('button', { name: 'Queue follow-up', exact: true }).waitFor()
+  await page.evaluate(() => window.setTask({ queue: [] }))
   await page.getByRole('button', { name: 'Steer agent', exact: true }).waitFor()
   await page.getByRole('button', { name: 'More message actions', exact: true }).click()
   await page.getByRole('menuitem', { name: 'Queue follow-up' }).waitFor()

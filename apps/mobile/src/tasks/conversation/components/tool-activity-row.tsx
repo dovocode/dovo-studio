@@ -19,6 +19,7 @@ import { Icon, type IconName } from '../../../ui/controls/icon'
 import { ThreadMarkdown } from './thread-markdown'
 import { useTheme } from '../../../ui/theme'
 import { CodeText, CodeWell, DiffText } from '../../../ui/content/code-well'
+import { logWindow, logWindowLines } from '../../../ui/content/log-window'
 import { activityIdentity, pendingActivity, type TaskToolEvent } from '../state/tool-events'
 const activityIcon = (kind: ReturnType<typeof toolPresentation>['kind']): IconName =>
   kind === 'computer'
@@ -46,6 +47,27 @@ function MobileMcpApp({ reference }: { reference: McpAppReference }) {
   const conversationVisible = useConversationSelector((value) => value.visible)
   const foreground = usePreviewActive()
   return <McpAppView reference={reference} visible={conversationVisible && foreground} />
+}
+/** Shows the end of a log. A long running command stays readable while it adds output. */
+function ToolLog({ text }: { text: string }) {
+  const uiText = useInterfaceText()
+  const { colors } = useTheme()
+  const [lines, setLines] = useState(logWindowLines)
+  const view = logWindow(text, lines)
+  return (
+    <CodeWell on="canvas">
+      {view.earlier && (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => setLines((value) => value + logWindowLines)}
+          style={{ minHeight: designTokens.touchTarget, justifyContent: 'center' }}
+        >
+          <Text style={{ color: colors.accent, fontSize: 13 }}>{uiText('Load earlier lines')}</Text>
+        </Pressable>
+      )}
+      <CodeText color={colors.muted}>{view.text}</CodeText>
+    </CodeWell>
+  )
 }
 export const ToolActivityRow = memo(function ToolActivityRow({
   event,
@@ -169,9 +191,7 @@ export const ToolActivityRow = memo(function ToolActivityRow({
             (detail.kind === 'reasoning' ? (
               <ThreadMarkdown text={detail.output} variant="chat" streaming={running} />
             ) : (
-              <CodeWell on="canvas">
-                <CodeText color={colors.muted}>{detail.output}</CodeText>
-              </CodeWell>
+              <ToolLog text={detail.output} />
             ))}
           {showToolDetails && !detail.output && (
             <Text style={styles.muted}>

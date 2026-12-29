@@ -1,3 +1,4 @@
+import { canonicalAzureUrl } from '../integration/forge-url.js'
 import { uuidSchema } from '@dovo/protocol'
 import { mutableStruct, mutableArray, CoercedNumber } from '@dovo/protocol'
 import { urlSchema, decode } from '@dovo/protocol'
@@ -40,7 +41,7 @@ const repository = repositoryInput.pipe(
     mutableStruct({ ...repositoryInput.fields, webUrl: urlSchema() }),
     SchemaTransformation.transform({
       decode: (value) => {
-        const web = new URL(value.webUrl ?? value.remoteUrl)
+        const web = canonicalAzureUrl(new URL(value.webUrl ?? value.remoteUrl))
         web.username = ''
         web.password = ''
         web.search = ''
@@ -300,7 +301,7 @@ export class AzureForge implements ForgeAdapter {
     })}`
   }
   private repo(value: Schema.Schema.Type<typeof repository>): ForgeRepository {
-    const clone = new URL(value.remoteUrl)
+    const clone = canonicalAzureUrl(new URL(value.remoteUrl))
     clone.username = ''
     clone.password = ''
     clone.search = ''

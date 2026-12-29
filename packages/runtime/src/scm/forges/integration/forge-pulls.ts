@@ -1,3 +1,4 @@
+import { runtimePullIdentity } from './forge-url.js'
 import type { WatchSource } from '../../tasks/watch-source.js'
 import { isDeepStrictEqual } from 'node:util'
 import {
@@ -15,7 +16,6 @@ import {
   forgeRepositorySchema,
   gitRemoteIdentity,
   forgePullTarget,
-  forgePullIdentity,
   forgeLabels,
   pullLineCommentSchema,
   type ForgeRepositoryPage,
@@ -27,6 +27,8 @@ import { PullRequests } from '../../pulls/pulls.js'
 import { pullAttributes } from '../../pulls/pull-attributes.js'
 import { GiteaForge } from '../providers/forge-gitea.js'
 import { GitLabForge } from '../providers/forge-gitlab.js'
+import { BitbucketDataCenter } from '../providers/forge-bitbucket-datacenter.js'
+import { canonicalAzureUrl, forgeRepositoryName, forgeWebBase } from './forge-url.js'
 import { BitbucketForge } from '../providers/forge-bitbucket.js'
 import { AzureForge } from '../providers/forge-azure.js'
 import { connectionHttp } from './forge-connections.js'
@@ -280,16 +282,13 @@ export class ForgePullRequests {
   /** Prefer a project binding, or require the caller to choose between unrelated accounts. */
   urlTarget(url: string, connectionId?: string, accountRepositoryId?: string | null) {
     if (!URL.canParse(url)) throw new HttpError(400, 'Enter a supported pull request URL')
-    const parsed = new URL(url)
+    const parsed = canonicalAzureUrl(new URL(url))
+    parsed.pathname = parsed.pathname.replace(/(\/pull-requests\/\d+)\/overview\/?$/, '$1')
+    url = parsed.toString()
     const repositoryUrl = `${parsed.origin}${parsed.pathname.replace(/\/(?:-\/)?(?:pull|pulls|pull-requests|pullrequest|merge_requests)\/[1-9]\d*(?:\/(?:files|commits|checks|diffs|pipelines))?\/?$/i, '')}`
     const bindings = this.connections
       .list()
-      .filter(
-        (connection) =>
-          new URL(
-            connection.provider === 'bitbucket' ? 'https://bitbucket.org' : connection.baseUrl,
-          ).origin === parsed.origin,
-      )
+      .filter((connection) => new URL(forgeWebBase(connection)).origin === parsed.origin)
       .map((connection) => ({
         provider: connection.provider,
         identity: gitRemoteIdentity(repositoryUrl) ?? undefined,
@@ -307,18 +306,15 @@ export class ForgePullRequests {
       .filter(
         (c) =>
           c.provider === target.provider &&
-          new URL(c.provider === 'bitbucket' ? 'https://bitbucket.org' : c.baseUrl).origin ===
-            new URL(target.url).origin,
+          new URL(forgeWebBase(c)).origin === new URL(target.url).origin,
       )
     const repositoryFor = (connection: (typeof candidates)[number]) => {
-      const base = new URL(
-        connection.provider === 'bitbucket' ? 'https://bitbucket.org' : connection.baseUrl,
-      ).pathname.replace(/^\/|\/$/g, '')
+      const base = new URL(forgeWebBase(connection)).pathname.replace(/^\/|\/$/g, '')
       const path =
         base && repositoryPath.startsWith(`${base}/`)
           ? repositoryPath.slice(base.length + 1)
           : repositoryPath
-      return connection.provider === 'azure-devops' ? path.replace('/_git/', '/') : path
+      return forgeRepositoryName(connection, path)
     }
     const projects = this.store
       .get()
@@ -517,7 +513,7 @@ export class ForgePullRequests {
         provider: scope.provider,
         baseUrl: `https://${scope.host}`,
       }
-      const identity = forgePullIdentity(connection, scope.repository)
+      const identity = runtimePullIdentity(connection, scope.repository)
       const target = forgePullTarget(url, [{ provider: scope.provider, identity }])
       if (
         !identity ||
@@ -673,6 +669,7 @@ export class ForgePullRequests {
     scope?: SourceContext,
   ): ForgeAdapter {
     const connection = this.connections.get(connectionId)
+    repository = forgeRepositoryName(connection, repository)
     const directory =
       cwd ??
       this.store
@@ -696,7 +693,10 @@ export class ForgePullRequests {
       throw new HttpError(400, 'Enter owner/repository, or project/repository for Azure DevOps')
     const http = scope?.http ?? connectionHttp(this.connections, connection, directory)
     if (connection.provider === 'gitlab') return new GitLabForge(http, repository)
-    if (connection.provider === 'bitbucket') return new BitbucketForge(http, repository)
+    if (connection.provider === 'bitbucket')
+      return connection.deployment === 'datacenter'
+        ? new BitbucketDataCenter(http, repository)
+        : new BitbucketForge(http, repository)
     if (connection.provider === 'azure-devops') return new AzureForge(http, repository)
     if (connection.provider === 'forgejo' || connection.provider === 'gitea')
       return new GiteaForge(http, repository)
@@ -842,18 +842,17 @@ export class ForgePullRequests {
           'Configure a source control remote and select its provider account in project settings.',
         )
       const candidates = this.connections.list().flatMap((connection) => {
-        const base = new URL(
-          connection.provider === 'bitbucket' ? 'https://bitbucket.org' : connection.baseUrl,
-        )
+        const base = new URL(forgeWebBase(connection))
         const prefix = `${base.host}${base.pathname}`.replace(/\/$/, '') + '/'
-        return identity.startsWith(prefix)
+        return (
+          connection.provider === 'azure-devops'
+            ? identity.startsWith(prefix.toLowerCase())
+            : identity.startsWith(prefix)
+        )
           ? [
               {
                 connectionId: connection.id,
-                repository:
-                  connection.provider === 'azure-devops'
-                    ? identity.slice(prefix.length).replace('/_git/', '/')
-                    : identity.slice(prefix.length),
+                repository: forgeRepositoryName(connection, identity.slice(prefix.length)),
               },
             ]
           : []

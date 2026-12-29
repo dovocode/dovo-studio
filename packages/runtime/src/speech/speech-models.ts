@@ -42,3 +42,13 @@ export function discoverLocalSpeechModels(folders: readonly string[]): Discovere
   }
   return results
 }
+
+/** Playback resolves the language against the client's installed speech synthesis voices. */
+export const readAloudVoices = [
+  { id: 'default', name: 'System default' },
+  ...['en-US', 'en-GB', 'nl-NL', 'de-DE', 'fr-FR', 'es-ES', 'ja-JP'].map((lang) => ({
+    id: lang,
+    name: new Intl.DisplayNames(['en'], { type: 'language' }).of(lang) ?? lang,
+    lang,
+  })),
+]

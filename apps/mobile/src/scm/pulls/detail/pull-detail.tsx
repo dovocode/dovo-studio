@@ -864,6 +864,7 @@ export function PullDetail({
                   <PullSectionStatus label={uiText('Activity')} section={sections.discussion} />
                   {sections.discussion.ready && (
                     <PullComments
+                      sortable
                       discussionScope={discussionScope}
                       comments={discussion}
                       fragment={fragment}

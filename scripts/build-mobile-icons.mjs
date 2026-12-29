@@ -46,6 +46,7 @@ for (const [provider, data] of Object.entries(harnessIconData)) {
 const referenceGlyphs = {
   'file-code': 'FileCode2',
   'file-image': 'FileImage',
+  'file-audio': 'FileHeadphone',
   'file-data': 'FileJson',
   'file-config': 'Settings2',
   'file-terminal': 'FileTerminal',

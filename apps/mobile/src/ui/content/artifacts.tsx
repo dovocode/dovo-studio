@@ -36,13 +36,14 @@ import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { Text } from './text'
 import { Markdown } from './markdown'
 import { Action } from '../controls/action'
-import { Icon, type IconName } from '../controls/icon'
+import { Icon } from '../controls/icon'
 import { IconButton } from '../controls/icon-button'
 import { useTheme } from '../theme'
 import { useOpenAppLink } from './open-link'
 import { ArtifactExportEditor } from './artifact-export-editor'
 import { ArtifactExportOptions } from './artifact-export-options'
 import { ArtifactFormatIcon } from './artifact-presentation'
+import { ArtifactViewerHeader } from './artifact-viewer-header'
 import { ArtifactSharing } from './artifact-sharing'
 import { ArtifactExtras } from './artifact-extras'
 
@@ -134,46 +135,6 @@ export const ArtifactCard = memo(function ArtifactCard({
     </>
   )
 })
-function ArtifactAction({
-  label,
-  caption,
-  icon,
-  onPress,
-  disabled,
-  selected,
-}: {
-  label: string
-  caption: string
-  icon: IconName
-  onPress: () => void
-  disabled?: boolean
-  selected?: boolean
-}) {
-  const { colors } = useTheme()
-
-  return (
-    <View style={{ width: 44, alignItems: 'center' }}>
-      <IconButton
-        label={label}
-        icon={icon}
-        onPress={onPress}
-        disabled={disabled}
-        selected={selected}
-      />
-      <Text
-        accessible={false}
-        numberOfLines={1}
-        style={{
-          fontSize: 11,
-          color: selected ? colors.accent : colors.muted,
-          opacity: disabled ? 0.4 : 1,
-        }}
-      >
-        {caption}
-      </Text>
-    </View>
-  )
-}
 export function ArtifactBrowser({
   taskId,
   initialId = '',
@@ -408,133 +369,106 @@ export function ArtifactBrowser({
   return (
     <SafeModal animationType="slide" onRequestClose={onClose} contentStyle={{ minHeight: 0 }}>
       <View style={{ flex: 1, minHeight: 0, backgroundColor: colors.background }}>
+        <ArtifactViewerHeader
+          title={link?.title ?? artifact?.title ?? metadata?.title ?? uiText('Thread artifacts')}
+          details={[
+            link
+              ? artifactLinkLabel(link.provider)
+              : metadata
+                ? artifactLabel(metadata)
+                : uiText('Saved in this thread'),
+            artifact &&
+              uiText(' · Version {value0}{value1}', {
+                value0: artifact.revision,
+                value1: revision === undefined ? ' · Latest' : '',
+              }),
+            sourceThread && ` · ${sourceThread.title}`,
+          ]
+            .filter(Boolean)
+            .join('')}
+          leading={
+            metadata ? (
+              <ArtifactFormatIcon format={metadata.format} size={28} />
+            ) : (
+              <Icon name="artifactList" size={18} color={colors.muted} />
+            )
+          }
+          trailing={
+            <>
+              {sourceThread && (
+                <IconButton
+                  label={uiText('Open source thread')}
+                  icon="chat"
+                  onPress={sourceThread.open}
+                />
+              )}
+              {canShare && (
+                <IconButton
+                  label={uiText('Share artifact')}
+                  icon="share"
+                  disabled={!artifact}
+                  onPress={() => setSharingArtifact(artifact)}
+                />
+              )}
+              <IconButton
+                label={uiText('Close artifact preview')}
+                icon="close"
+                variant="bordered"
+                onPress={onClose}
+              />
+            </>
+          }
+          actions={[
+            {
+              icon: 'artifactList',
+              caption: uiText('Artifacts'),
+              label: uiText('Choose artifact'),
+              selected: picker === 'artifacts',
+              onPress: () => setPicker('artifacts'),
+              disabled: !items?.length && !links.length,
+            },
+            {
+              icon: 'history',
+              caption: uiText('Versions'),
+              label: revision
+                ? uiText('Choose version · current version {value0}', { value0: revision })
+                : uiText('Choose version · latest version'),
+              selected: picker === 'versions',
+              onPress: () => setPicker('versions'),
+              disabled: !versions.length,
+            },
+            {
+              icon: source ? 'preview' : 'code',
+              caption: source ? uiText('Preview') : uiText('Code'),
+              label: source ? uiText('Show artifact preview') : uiText('View artifact source code'),
+              onPress: () => setSource((value) => !value),
+              disabled: !artifact,
+            },
+            {
+              icon: 'share',
+              caption: uiText('Export'),
+              label: uiText('Export artifact'),
+              selected: picker === 'export',
+              onPress: () => setPicker('export'),
+              disabled: !artifact || sharing,
+            },
+            {
+              icon: 'refresh',
+              caption: uiText('Reload'),
+              label: uiText('Refresh artifact'),
+              onPress: () => setReload((value) => value + 1),
+              disabled: !connected,
+            },
+          ]}
+        />
         <View
           style={{
             paddingHorizontal: 16,
-            paddingTop: 18,
-            paddingBottom: 14,
-            gap: 16,
-            borderBottomWidth: 1,
+            gap: 12,
+            borderBottomWidth: highContrast ? 1 : 0.5,
             borderBottomColor: colors.border,
           }}
         >
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-            <View
-              style={{
-                width: 36,
-                height: 36,
-                borderRadius: 10,
-                alignItems: 'center',
-                justifyContent: 'center',
-                backgroundColor: colors.elevated,
-                flexShrink: 0,
-              }}
-            >
-              {metadata ? (
-                <ArtifactFormatIcon format={metadata.format} />
-              ) : (
-                <Icon name="artifactList" size={18} color={colors.muted} />
-              )}
-            </View>
-            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-              <Text
-                numberOfLines={2}
-                style={{ fontSize: 17, fontWeight: '600', color: colors.text }}
-              >
-                {link?.title ?? artifact?.title ?? metadata?.title ?? uiText('Thread artifacts')}
-              </Text>
-              <Text numberOfLines={1} style={[styles.muted, { fontSize: 12 }]}>
-                {link
-                  ? artifactLinkLabel(link.provider)
-                  : metadata
-                    ? artifactLabel(metadata)
-                    : uiText('Saved in this thread')}
-                {artifact &&
-                  uiText(' · Version {value0}{value1}', {
-                    value0: artifact.revision,
-                    value1: revision === undefined ? ' · Latest' : '',
-                  })}
-                {sourceThread ? ` · ${sourceThread.title}` : ''}
-              </Text>
-            </View>
-            {sourceThread && (
-              <IconButton
-                label={uiText('Open source thread')}
-                icon="chat"
-                onPress={sourceThread.open}
-              />
-            )}
-            {canShare && (
-              <IconButton
-                label={uiText('Share artifact')}
-                icon="share"
-                disabled={!artifact}
-                onPress={() => setSharingArtifact(artifact)}
-              />
-            )}
-            <IconButton
-              label={uiText('Close artifact preview')}
-              icon="close"
-              variant="bordered"
-              onPress={onClose}
-            />
-          </View>
-          <View
-            style={{
-              flexDirection: 'row',
-              justifyContent: 'space-between',
-              gap: 2,
-              paddingVertical: 4,
-              paddingHorizontal: 2,
-              borderRadius: 12,
-              borderWidth: highContrast ? 1 : 0,
-              borderColor: colors.border,
-              backgroundColor: colors.surface,
-            }}
-          >
-            <ArtifactAction
-              icon="artifactList"
-              caption="Artifacts"
-              label={uiText('Choose artifact')}
-              selected={picker === 'artifacts'}
-              onPress={() => setPicker('artifacts')}
-              disabled={!items?.length && !links.length}
-            />
-            <ArtifactAction
-              icon="history"
-              caption="Versions"
-              label={
-                revision
-                  ? uiText('Choose version · current version {value0}', { value0: revision })
-                  : uiText('Choose version · latest version')
-              }
-              selected={picker === 'versions'}
-              onPress={() => setPicker('versions')}
-              disabled={!versions.length}
-            />
-            <ArtifactAction
-              icon={source ? 'preview' : 'code'}
-              caption={source ? 'Preview' : 'Code'}
-              label={source ? uiText('Show artifact preview') : uiText('View artifact source code')}
-              onPress={() => setSource((value) => !value)}
-              disabled={!artifact}
-            />
-            <ArtifactAction
-              icon="share"
-              caption="Export"
-              label={uiText('Export artifact')}
-              selected={picker === 'export'}
-              onPress={() => setPicker('export')}
-              disabled={!artifact || sharing}
-            />
-            <ArtifactAction
-              icon="refresh"
-              caption="Reload"
-              label={uiText('Refresh artifact')}
-              onPress={() => setReload((value) => value + 1)}
-              disabled={!connected}
-            />
-          </View>
           {artifact?.files && (
             <Action
               secondary

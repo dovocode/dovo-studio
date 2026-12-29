@@ -258,6 +258,7 @@ export const forgePipelineJobSchema = mutableStruct({
   status: Schema.String,
   url,
   runner: Schema.optional(Schema.String),
+  unavailableRunner: Schema.optional(Schema.String),
   steps: Schema.optional(mutableArray(forgePipelineStepSchema)),
   errors: pipelineErrors,
   ...pipelineTiming,

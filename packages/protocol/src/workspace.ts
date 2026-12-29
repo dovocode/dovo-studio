@@ -22,6 +22,7 @@ import { agentSecretReferencesSchema } from './tasks/secret-references.js'
 import { botSchema } from './tasks/bots.js'
 import { spendPauseSchema } from './tasks/spend-limit.js'
 import { threadGroupedParentSchema } from './tasks/thread-groups.js'
+import { sideConversationsSchema } from './tasks/side-conversations.js'
 import { taskStatusCheckpointSchema } from './tasks/task-checkpoints.js'
 import { maxThreadActions, threadActionSchema } from './tasks/thread-actions.js'
 import { agentTodosSchema } from './conversation/workflow/agent-interactions.js'
@@ -644,6 +645,17 @@ export const queuedMessageSchema = mutableStruct({
     steering: Schema.optional(Schema.Boolean),
     paused: Schema.optional(Schema.Boolean),
     explicitQueue: Schema.optional(Schema.Boolean),
+    /** Access that applied when a person queued this message. Older runtimes omit it. */
+    accessAtQueue: Schema.optional(
+      mutableStruct({
+        provider: providerSchema,
+        permission: agentSchema.fields.permission,
+        approvalPolicy: agentSchema.fields.approvalPolicy,
+        sandboxMode: agentSchema.fields.sandboxMode,
+      }),
+    ),
+    /** Paused by the runtime because its turn would start with more access. */
+    accessReview: Schema.optional(Schema.Literal(true)),
   },
 })
 export const linkedCheckpointSchema = mutableStruct({
@@ -717,6 +729,8 @@ export const turnSchema = mutableStruct({
   startedAt: Schema.String,
   finishedAt: Schema.optional(Schema.String),
   status: Schema.Literals(['running', 'completed', 'failed', 'cancelled']),
+  /** Who ended an unfinished turn, when the runtime recorded it. */
+  endCause: Schema.optional(Schema.Literals(['user', 'provider', 'connection'])),
   error: Schema.optional(Schema.String),
   /** Provider-reported retry time for a rate-limited turn. */
   quotaRetryAt: Schema.optional(isoDateTime(Schema.String)),
@@ -977,6 +991,9 @@ export const taskSchema = mutableStruct({
       limit: Schema.optional(
         Schema.Number.pipe(Schema.check(Schema.isFinite()), Schema.check(Schema.isGreaterThan(0))),
       ),
+      autoCompactLimit: Schema.optional(
+        Schema.Number.pipe(Schema.check(Schema.isFinite()), Schema.check(Schema.isGreaterThan(0))),
+      ),
       updatedAt: Schema.String,
     }),
   ),
@@ -1083,6 +1100,8 @@ export const taskSchema = mutableStruct({
     }),
   ),
   threadWatches: Schema.optional(mutableArray(threadWatchSummarySchema)),
+  /** Runtime-owned links to conversations that stayed on other computers when this thread moved. */
+  sideConversationsElsewhere: Schema.optional(sideConversationsSchema),
   /** Navigation provenance, never an authorization or permission grant. */
   spawnParent: Schema.optional(threadParentSchema),
   /** Explicit reversible parent link grouping a normal thread as a subthread under another thread. */
@@ -1282,6 +1301,7 @@ export const taskSchema = mutableStruct({
     mutableStruct({
       kind: Schema.Literals(['turn', 'queue']),
       automatic: Schema.Boolean,
+      pendingSetupId: Schema.optional(Schema.String),
       resumeRequested: Schema.optional(Schema.Boolean),
     }),
   ),

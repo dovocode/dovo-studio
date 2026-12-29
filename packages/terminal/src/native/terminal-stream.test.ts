@@ -519,3 +519,24 @@ it('never reports readiness for a connection that closes during the replay', asy
   await vi.advanceTimersByTimeAsync(5000)
   expect(events).toEqual(['open'])
 })
+
+it('keeps historical cursor reports off the wire on each reopen but delivers the live reply once', async () => {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const { socket, stream, written } = fixture()
+    socket.open()
+    socket.frame({ type: 'replayStart' })
+    socket.data('old\x1b[6n')
+    socket.frame({ type: 'replayEnd' })
+    await settle()
+    expect(written).toEqual([terminalResetSequence, 'old\x1b[6n', terminalStatusQuery])
+    stream.input('\x1b[1;4R')
+    stream.input(terminalStatusReport)
+    expect(socket.of('input')).toEqual([])
+    socket.data('live\x1b[')
+    socket.data('6n')
+    await settle()
+    stream.input('\x1b[1;8R')
+    expect(socket.of('input')).toEqual([{ type: 'input', data: '\x1b[1;8R' }])
+    stream.close()
+  }
+})

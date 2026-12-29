@@ -110,6 +110,9 @@ const job = mutableStruct({
   conclusion: Schema.optional(Schema.NullOr(Schema.String)),
   html_url: Schema.optional(Schema.String),
   runner_name: Schema.optional(Schema.NullOr(Schema.String)),
+  labels: Schema.optional(mutableArray(Schema.String)),
+  check_run_url: Schema.optional(Schema.NullOr(Schema.String)),
+  created_at: Schema.optional(Schema.NullOr(Schema.String)),
   started_at: Schema.optional(Schema.NullOr(Schema.String)),
   completed_at: Schema.optional(Schema.NullOr(Schema.String)),
   steps: Schema.optional(Schema.NullOr(mutableArray(step))),
@@ -514,6 +517,7 @@ export class GitForgeWork implements ForgeWorkProvider {
     id: string,
     cursor?: string,
     section?: ForgePipelineSection,
+    attemptJobs = false,
   ): Promise<ForgePipelineDetail> {
     const n = decode(
         CoercedNumber.pipe(
@@ -563,7 +567,7 @@ export class GitForgeWork implements ForgeWorkProvider {
       }
     }
     const [{ jobs: normalized, next }, workflowSource] = await Promise.all([
-      this.pipelineJobs(current, page, section),
+      this.pipelineJobs(current, page, attemptJobs ? 'jobs' : section),
       loadWorkflowSource(),
     ])
     let graph: ReturnType<typeof workflowGraph> | undefined
@@ -604,7 +608,65 @@ export class GitForgeWork implements ForgeWorkProvider {
             }),
             data,
           ).jobs
+    const capacity = new Map<number, { unavailableRunner: string; errors: string[] }>()
+    if (
+      this.provider === 'github' &&
+      current.conclusion === 'failure' &&
+      !jobs.some(
+        (j) => j.conclusion === 'failure' || j.steps?.some((step) => step.conclusion === 'failure'),
+      )
+    ) {
+      const idle = jobs.filter(
+        (j) =>
+          j.conclusion === 'cancelled' &&
+          !j.runner_name &&
+          j.steps?.length === 0 &&
+          j.check_run_url &&
+          j.labels?.length,
+      )
+      for (const v of idle.slice(0, 10)) {
+        const checkId = v.check_run_url?.match(/\/check-runs\/([1-9]\d*)$/)?.[1]
+        if (!checkId) continue
+        try {
+          const annotations = decode(
+            mutableArray(
+              mutableStruct({ message: Schema.String, annotation_level: Schema.String }),
+            ),
+            await this.get('check-runs/' + checkId + '/annotations?per_page=100'),
+          )
+          const reason = annotations.find(
+            (a) =>
+              a.annotation_level === 'failure' &&
+              /(?:unable to acquire|could not (?:acquire|assign)|failed to acquire|could not be assigned to|was not (?:assigned to|picked up by)|no available) (?:a |an |any )?(?:github[- ]hosted |hosted )?runner|insufficient (?:hosted )?runner capacity/i.test(
+                a.message,
+              ),
+          )
+          if (!reason) continue
+          const label = v.labels!.join(', ').slice(0, 180)
+          const mins = Math.round(
+            (Date.parse(v.completed_at ?? '') - Date.parse(v.created_at ?? '')) / 60000,
+          )
+          const headline = /xcode|macos/i.test(label)
+            ? 'No Mac runner assigned'
+            : 'No runner assigned'
+          capacity.set(v.id, {
+            unavailableRunner: label,
+            errors: [
+              headline +
+                ' · ' +
+                label +
+                (mins >= 0 ? ' · ' + mins + ' min' : '') +
+                ' · ' +
+                reason.message.slice(0, 500),
+            ],
+          })
+        } catch {
+          /* Missing annotations cannot establish why a job stopped. */
+        }
+      }
+    }
     const normalized = jobs.map((v) => ({
+      ...capacity.get(v.id),
       id: String(v.id),
       name: v.name,
       status: v.conclusion || v.status,

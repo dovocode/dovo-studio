@@ -1,9 +1,5 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import {
-  modelMentionSuggestions,
-  modelMentionScopeKey,
-  useModelMentions,
-} from '@dovo/studio-core/model-mentions'
+import { modelMentionScopeKey, useModelMentions } from '@dovo/studio-core/model-mentions'
 import { useNativeSkills } from '@dovo/studio-core/native-skills'
 import { useEffect, useMemo, useState } from 'react'
 import { Pressable, ScrollView, View } from 'react-native'
@@ -18,12 +14,10 @@ import {
   insertRuntimeMention,
   runtimeComputerName,
   insertModelMention,
-  modelMentionReasoningLabel,
-  modelMentionWithReasoning,
+  modelMentionReasoningCapabilitiesNote,
   type Agent,
   type HarnessBrandTarget,
   type HarnessIconProvider,
-  type ModelMentionReasoningLevel,
   type RuntimeIcon,
   commandSuggestions,
   composerMention,
@@ -35,6 +29,7 @@ import {
   mutableStruct,
   resourceSuggestions,
   type ResourceSettings,
+  parseStudioReference,
 } from '@dovo/protocol'
 import * as runtimeProvider from '../../../runtime/connection/provider'
 import { useRuntimeLiveRef, useSelectedRuntime } from '../../../runtime/connection/selector'
@@ -43,6 +38,15 @@ import { useTheme } from '../../../ui/theme'
 import { BotAvatar } from '../../../bots/bot-avatar'
 import { HarnessIcon } from '../../../agents/harness-icon'
 import { Icon } from '../../../ui/controls/icon'
+import type { MenuAction, MenuAnchor } from '../../../ui/controls/action-menu'
+import {
+  choiceReference,
+  effortWords,
+  modelChoices,
+  withStickyReasoning,
+  type ModelChoice,
+} from './model-effort'
+import { EffortStrip, ModelPill } from './model-effort-tray'
 
 const filesSchema = mutableStruct({
   files: mutableArray(Schema.String),
@@ -69,9 +73,9 @@ type Suggestion = {
   name?: string
   detail: string
   muted?: boolean
-  reasoningLevels?: readonly ModelMentionReasoningLevel[]
-  defaultReasoning?: string
+  model?: ModelChoice
 }
+export type EffortMenu = { label: string; anchor: MenuAnchor; actions: MenuAction[] }
 export type ComposerCommandId = Exclude<ReturnType<typeof commandSuggestions>[number]['id'], 'goal'>
 
 /** Show reference and command suggestions above the composer. Tap one to insert it. */
@@ -88,6 +92,9 @@ export function FileMentions({
   onCommand,
   onSideChat,
   prompts = [],
+  stickyReasoning = {},
+  onStickyReasoning,
+  onEffortMenu,
 }: {
   taskId: string
   repositoryId?: string
@@ -103,6 +110,11 @@ export function FileMentions({
   onSideChat?: (text: string) => void
   /** The project's saved prompts, inserted with "#" (edited on the desktop). */
   prompts?: readonly SavedPrompt[]
+  /** The last effort chosen for each model on this phone. */
+  stickyReasoning?: Readonly<Record<string, string>>
+  onStickyReasoning?: (sticky: Record<string, string>) => void
+  /** Opens the described effort levels. The composer owns the menu, so it survives a lost focus. */
+  onEffortMenu?: (menu: EffortMenu) => void
 }) {
   const uiText = useInterfaceText()
 
@@ -237,16 +249,7 @@ export function FileMentions({
     query: activeModelQuery,
     request: call,
   })
-  const [reasoningTarget, setReasoningTarget] = useState<{
-    reference: string
-    label: string
-    iconProvider?: HarnessIconProvider
-    levels: readonly ModelMentionReasoningLevel[]
-    defaultReasoning?: string
-  } | null>(null)
-  useEffect(() => {
-    setReasoningTarget(null)
-  }, [taskId, activeId, trigger, mention?.start, query, modelMentionReasoningSupported])
+  const [effortReference, setEffortReference] = useState<string>()
   if (!mention) return null
   const overviews = mentionOverviews ?? runtimeRef.current.overviews
   const suggestedResources =
@@ -279,6 +282,44 @@ export function FileMentions({
           muted: runtime.muted,
         }))
       : []
+  const choices = modelChoices(modelMentions.models, agents, {
+    query: activeModelQuery,
+    reasoningSupported: modelMentionReasoningSupported,
+    sticky: stickyReasoning,
+  })
+  const adjustable = choices.filter((choice) => choice.levels.length)
+  const activeChoice =
+    adjustable.find((choice) => choice.reference === effortReference) ?? adjustable[0]
+  const reasoningNote =
+    choices.length > 0 && modelMentionReasoningCapabilitiesNote(modelMentionReasoningSupported)
+  const insertModel = (reference: string) => {
+    onChange(insertModelMention(text, mention.start, caret, reference).text)
+    setLookup(undefined)
+  }
+  const chooseEffort = (choice: ModelChoice, reasoning: string | undefined) => {
+    onStickyReasoning?.(withStickyReasoning(stickyReasoning, choice.reference, reasoning))
+    insertModel(choiceReference({ ...choice, reasoning }))
+  }
+  const effortActions = (choice: ModelChoice): MenuAction[] => [
+    {
+      title: uiText('Provider default'),
+      label: uiText('Provider default'),
+      icon: choice.reasoning ? 'tune' : 'check',
+      disabled: false,
+      onPress: () => chooseEffort(choice, undefined),
+    },
+    ...choice.levels.map((level): MenuAction => {
+      const { label, description } = effortWords(level)
+      const title = `${label} · ${uiText(description)}`
+      return {
+        title,
+        label: title,
+        icon: level.id === choice.reasoning ? 'check' : 'tune',
+        disabled: false,
+        onPress: () => chooseEffort(choice, level.id),
+      }
+    }),
+  ]
   const suggestions: Suggestion[] = [
     ...(mention.trigger === '@' && !threadOnly && !runtimeOnly && runtimeId
       ? agentMentionSuggestions(runtimeId, repositoryId, agents, mention.query).map((agent) => ({
@@ -304,10 +345,13 @@ export function FileMentions({
         }))
       : []),
     ...runtimeSuggestions,
-    ...modelMentionSuggestions(modelMentions.models, agents, {
-      query: activeModelQuery,
-      reasoningSupported: modelMentionReasoningSupported,
-    }),
+    ...choices.map((model) => ({
+      kind: 'model' as const,
+      value: model.reference,
+      name: model.name,
+      detail: model.detail,
+      model,
+    })),
     ...(mention.trigger === '#'
       ? promptSuggestions(prompts, mention.query).map((prompt) => ({
           kind: 'prompt' as const,
@@ -351,120 +395,8 @@ export function FileMentions({
   const modelError = modelMentions.error
   const loadingModels = modelMentions.loading && modelMentions.models.length === 0
   const truncatedNotice = mention.trigger === '@file:' && filesTruncated
-  if (reasoningTarget) {
-    const defaultLevel = reasoningTarget.levels.find(
-      (level) => level.id === reasoningTarget.defaultReasoning,
-    )
-    const defaultLevelLabel = defaultLevel
-      ? modelMentionReasoningLabel(defaultLevel.id, defaultLevel.name)
-      : undefined
-    return (
-      <ScrollView
-        horizontal
-        keyboardShouldPersistTaps="always"
-        showsHorizontalScrollIndicator={false}
-        accessibilityLabel={`${uiText('Reasoning level')}: ${reasoningTarget.label}`}
-        contentContainerStyle={{ gap: 6, paddingHorizontal: 10, paddingVertical: 6 }}
-      >
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={uiText('Back')}
-          onPress={() => setReasoningTarget(null)}
-          style={({ pressed }) => ({
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 4,
-            paddingHorizontal: 10,
-            paddingVertical: 6,
-            borderRadius: 14,
-            backgroundColor: pressed ? colors.selection : colors.elevated,
-          })}
-        >
-          <Icon name="back" size={14} color={colors.muted} />
-          <Text numberOfLines={1} style={{ color: colors.text, fontSize: 13 }}>
-            {uiText('Back')}
-          </Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={uiText('Mention {value0} {value1}', {
-            value0: 'model',
-            value1: reasoningTarget.label,
-          })}
-          onPress={() => {
-            onChange(insertModelMention(text, mention.start, caret, reasoningTarget.reference).text)
-            setReasoningTarget(null)
-            setLookup(undefined)
-          }}
-          style={({ pressed }) => ({
-            maxWidth: 240,
-            paddingHorizontal: 10,
-            paddingVertical: 6,
-            borderRadius: 14,
-            backgroundColor: pressed ? colors.selection : colors.elevated,
-          })}
-        >
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            {reasoningTarget.iconProvider && (
-              <HarnessIcon provider={reasoningTarget.iconProvider} size={14} />
-            )}
-            <Text numberOfLines={1} style={{ color: colors.text, fontSize: 13, flexShrink: 1 }}>
-              {reasoningTarget.label}
-            </Text>
-          </View>
-          <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 12 }}>
-            {defaultLevelLabel
-              ? uiText('Default ({value0})', { value0: defaultLevelLabel })
-              : uiText('Provider default')}
-          </Text>
-        </Pressable>
-        {reasoningTarget.levels.map((level) => {
-          const effortLabel = modelMentionReasoningLabel(level.id, level.name)
-          const isDefault = level.id === reasoningTarget.defaultReasoning
-          return (
-            <Pressable
-              key={level.id}
-              accessibilityRole="button"
-              accessibilityLabel={uiText('Mention {value0} {value1}', {
-                value0: 'model',
-                value1: `${reasoningTarget.label} · ${effortLabel}`,
-              })}
-              onPress={() => {
-                onChange(
-                  insertModelMention(
-                    text,
-                    mention.start,
-                    caret,
-                    modelMentionWithReasoning(reasoningTarget.reference, level.id),
-                  ).text,
-                )
-                setReasoningTarget(null)
-                setLookup(undefined)
-              }}
-              style={({ pressed }) => ({
-                justifyContent: 'center',
-                paddingHorizontal: 12,
-                paddingVertical: 6,
-                borderRadius: 14,
-                backgroundColor: pressed ? colors.selection : colors.elevated,
-              })}
-            >
-              <Text numberOfLines={1} style={{ color: colors.text, fontSize: 13 }}>
-                {effortLabel}
-              </Text>
-              {isDefault && (
-                <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 12 }}>
-                  {uiText('Default')}
-                </Text>
-              )}
-            </Pressable>
-          )
-        })}
-      </ScrollView>
-    )
-  }
   if (!suggestions.length && !modelError && !loadingModels && !truncatedNotice) return null
-  return (
+  const strip = (
     <ScrollView
       horizontal
       keyboardShouldPersistTaps="always"
@@ -510,85 +442,23 @@ export function FileMentions({
               : item.kind === 'prompt'
                 ? `#${name}`
                 : name
-        if (item.kind === 'model' && item.reasoningLevels?.length) {
-          const levels = item.reasoningLevels
+        if (item.model) {
+          const choice = item.model
           return (
-            <View
+            <ModelPill
               key={`${item.kind}:${item.value}`}
-              style={{
-                flexDirection: 'row',
-                alignItems: 'stretch',
-                borderRadius: 14,
-                backgroundColor: colors.elevated,
-                overflow: 'hidden',
-                opacity: item.muted ? 0.75 : 1,
-              }}
-            >
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={uiText('Mention {value0} {value1}', {
-                  value0: 'model',
-                  value1: label,
-                })}
-                onPress={() => {
-                  onChange(insertModelMention(text, mention.start, caret, item.value).text)
-                  setLookup(undefined)
-                }}
-                style={({ pressed }) => ({
-                  maxWidth: 210,
-                  paddingLeft: 10,
-                  paddingRight: 8,
-                  paddingVertical: 6,
-                  backgroundColor: pressed ? colors.selection : 'transparent',
-                })}
-              >
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                  {(item.iconProvider || item.provider) && (
-                    <HarnessIcon provider={item.iconProvider ?? item.provider!} size={14} />
-                  )}
-                  <Text
-                    numberOfLines={1}
-                    style={{ color: colors.text, fontSize: 13, flexShrink: 1 }}
-                  >
-                    {label}
-                  </Text>
-                </View>
-                {!!item.detail && (
-                  <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 12 }}>
-                    {item.detail}
-                  </Text>
-                )}
-              </Pressable>
-              <View
-                style={{
-                  width: 1,
-                  alignSelf: 'stretch',
-                  marginVertical: 6,
-                  backgroundColor: colors.border,
-                }}
-              />
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`${uiText('Reasoning level')}: ${label}`}
-                onPress={() =>
-                  setReasoningTarget({
-                    reference: item.value,
-                    label,
-                    iconProvider: item.iconProvider ?? item.provider,
-                    levels,
-                    defaultReasoning: item.defaultReasoning,
-                  })
-                }
-                style={({ pressed }) => ({
-                  justifyContent: 'center',
-                  alignItems: 'center',
-                  paddingHorizontal: 10,
-                  backgroundColor: pressed ? colors.selection : 'transparent',
-                })}
-              >
-                <Icon name="tune" size={14} color={colors.muted} />
-              </Pressable>
-            </View>
+              choice={choice}
+              active={adjustable.length > 1 && choice === activeChoice}
+              onInsert={() => insertModel(choiceReference(choice))}
+              onShowEffort={() => setEffortReference(choice.reference)}
+              onLongPress={(anchor) =>
+                onEffortMenu?.({
+                  label: `${uiText('Reasoning level')}: ${choice.name}`,
+                  anchor,
+                  actions: effortActions(choice),
+                })
+              }
+            />
           )
         }
         return (
@@ -614,8 +484,7 @@ export function FileMentions({
                           })
                         : uiText('Mention {value0} {value1}', {
                             value0: item.kind === 'mcp' ? 'MCP server' : item.kind,
-                            value1:
-                              item.kind === 'model' || item.kind === 'runtime' ? label : item.value,
+                            value1: item.kind === 'runtime' ? label : item.value,
                           })
             }
             onPress={() => {
@@ -645,9 +514,7 @@ export function FileMentions({
                     reference: item.value,
                   }).text,
                 )
-              } else if (item.kind === 'model')
-                onChange(insertModelMention(text, mention.start, caret, item.value).text)
-              else if (item.kind === 'prompt') {
+              } else if (item.kind === 'prompt') {
                 const prompt = prompts.find((entry) => entry.id === item.value)
                 if (prompt) onChange(insertPrompt(text, mention.start, caret, prompt.text).text)
               } else if (item.kind === 'command') {
@@ -676,7 +543,12 @@ export function FileMentions({
             })}
           >
             {item.kind === 'bot' && (
-              <BotAvatar avatar={item.avatar} name={item.name ?? 'Bot'} size={24} />
+              <BotAvatar
+                botId={parseStudioReference(item.value)?.id}
+                avatar={item.avatar}
+                name={item.name ?? 'Bot'}
+                size={24}
+              />
             )}
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
               {item.kind === 'runtime' ? (
@@ -703,5 +575,26 @@ export function FileMentions({
         )
       })}
     </ScrollView>
+  )
+  if (!activeChoice && !reasoningNote) return strip
+  return (
+    <View>
+      {strip}
+      {!!reasoningNote && (
+        <Text
+          accessibilityRole="text"
+          style={{ color: colors.muted, fontSize: 12, paddingHorizontal: 12, paddingBottom: 6 }}
+        >
+          {uiText(reasoningNote)}
+        </Text>
+      )}
+      {activeChoice && (
+        <EffortStrip
+          choice={activeChoice}
+          showName={adjustable.length > 1}
+          onChoose={(reasoning) => chooseEffort(activeChoice, reasoning)}
+        />
+      )}
+    </View>
   )
 }

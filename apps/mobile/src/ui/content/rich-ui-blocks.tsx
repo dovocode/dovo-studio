@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import * as ReactNative from 'react-native'
 import { View, type ImageStyle, type TextStyle, type ViewStyle } from 'react-native'
 import { SvgXml } from 'react-native-svg'
@@ -6,6 +6,7 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import type { RichCardItem, RichCardList, SafeSvgDiagram } from '@dovo/protocol'
 import { Icon } from '../controls/icon'
 import { openAppLink } from './open-link'
+import { androidSafeMarkers } from './mermaid-blocks'
 import { MdxDivider, MdxPanel, MdxPressable, mdxHairline, useMdxType } from './mdx-primitives'
 import { Text } from './text'
 import { useTheme } from '../theme'
@@ -16,6 +17,10 @@ export function MobileSvgDiagram({ diagram, source }: { diagram: SafeSvgDiagram;
   const type = useMdxType()
   const [showSource, setShowSource] = useState(false)
   const [svgWidth, setSvgWidth] = useState(320)
+  const svg = useMemo(
+    () => (ReactNative.Platform.OS === 'android' ? androidSafeMarkers(diagram.svg) : diagram.svg),
+    [diagram.svg],
+  )
   const ratio = diagram.aspectRatio && diagram.aspectRatio > 0 ? diagram.aspectRatio : 16 / 10
   const svgHeight = Math.max(140, Math.min(520, Math.round(svgWidth / ratio)))
 
@@ -60,7 +65,7 @@ export function MobileSvgDiagram({ diagram, source }: { diagram: SafeSvgDiagram;
         ) : (
           <>
             <View style={styles.svgCanvas}>
-              <SvgXml xml={diagram.svg} width={svgWidth} height={svgHeight} />
+              <SvgXml xml={svg} width={svgWidth} height={svgHeight} />
             </View>
             {diagram.caption ? (
               <Text style={[type.secondary, styles.svgCaption, { color: colors.muted }]}>

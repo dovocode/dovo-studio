@@ -128,10 +128,10 @@ export function installDocumentPictureInPicture(
   const clearTimer = window.clearTimeout.bind(window)
   // Bind Function.call to each captured native method; receivers are supplied explicitly below.
   const dispatch = EventTarget.prototype.dispatchEvent.call.bind(
-    EventTarget.prototype.dispatchEvent,
+    Reflect.get(EventTarget.prototype, 'dispatchEvent'),
   )
   const add = EventTarget.prototype.addEventListener.call.bind(
-    EventTarget.prototype.addEventListener,
+    Reflect.get(EventTarget.prototype, 'addEventListener'),
   )
   const AUTOMATIC_ACTIVATION_MS = 5000
   const HANDLER_FALLBACK_DELAY_MS = 350

@@ -25,6 +25,7 @@ import {
   type WorkspaceContextValue,
 } from '@dovo/studio-core'
 import { useSelectedWorkspace } from './workspace-selector'
+import { LockedUsePanel } from './locked-use/locked-use-panel'
 import {
   Button,
   FormField,
@@ -509,6 +510,16 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
                     ))}
                 </div>
               )}
+              {locked &&
+                ((snapshot?.cuaLockedUseSupported && cua?.platform === 'darwin') ||
+                  (snapshot?.cuaPrivateDesktopSupported && cua?.platform === 'linux')) && (
+                  <LockedUsePanel
+                    devices={locked.enrolledDevices}
+                    inUse={
+                      locked.grant.state === 'active' || status?.privateDesktop.running === true
+                    }
+                  />
+                )}
               {bundledCuaSupported && cua?.bundled && (
                 <div className="space-y-2 rounded-lg border bg-card p-4 text-xs leading-relaxed">
                   <p className="font-medium">1. Bundled Cua Driver ready</p>

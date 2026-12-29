@@ -1,3 +1,4 @@
+import { fitPreview, previewPoint } from './preview-coordinates.js'
 import { createBrowserUploadPicker } from './browser-upload-viewer'
 import { createBrowserCertificateViewer } from './browser-certificate-viewer'
 import { createBrowserDownloads } from './browser-download-viewer'
@@ -151,6 +152,44 @@ const editor = element('editor', HTMLTextAreaElement)
 const preset = element('preset', HTMLSelectElement)
 const rotate = element('rotate', HTMLButtonElement)
 const reconnect = element('reconnect', HTMLButtonElement)
+const takeControl = element('takeControl', HTMLButtonElement)
+const cancelWait = element('cancelWait', HTMLButtonElement)
+let controlledViewer = false
+let ownsInput = false
+let waitingForNavigation = false
+let cancelledOpening = false
+let deadline: ReturnType<typeof setTimeout> | undefined
+function finishWait() {
+  clearTimeout(deadline)
+  deadline = undefined
+  waitingForNavigation = false
+  cancelWait.hidden = true
+}
+function waitForFrame(operation: 'Ticket' | 'Opening' | 'Navigation' | 'Capture') {
+  finishWait()
+  waitingForNavigation = operation === 'Navigation'
+  const current = socket
+  cancelWait.hidden = false
+  const stop = (reason: string) => {
+    if (current !== socket || !deadline) return
+    manualReconnect = true
+    if (operation === 'Ticket') {
+      cancelledOpening = true
+      bridge('cancelOpening')
+    }
+    suspend()
+    notice(reason, true, 'reconnect')
+  }
+  cancelWait.onclick = () => stop('Stopped waiting for this preview.')
+  deadline = setTimeout(
+    () => stop(`${operation} timed out. The thread is still running independently.`),
+    30000,
+  )
+}
+takeControl.onclick = () => {
+  if (!controlledViewer || socket?.readyState !== WebSocket.OPEN) return
+  socket.send(JSON.stringify({ type: 'viewerControl', take: !ownsInput }))
+}
 const performancePanel = element('streamPerformance', HTMLDetailsElement)
 const performanceSummary = element('streamSummary', HTMLElement)
 const performanceDetails = element('streamDetails', HTMLDivElement)
@@ -293,6 +332,7 @@ const downloads = createBrowserDownloads({
 const uploadPicker = createBrowserUploadPicker({
   send(command) {
     if (simulator || socket?.readyState !== WebSocket.OPEN) return false
+    if (controlledViewer && !ownsInput) return false
     socket.send(JSON.stringify(command))
     return true
   },
@@ -377,6 +417,7 @@ const sentinel = '\u200b'
 const bridge = (
   type:
     | 'ready'
+    | 'cancelOpening'
     | 'reconnect'
     | 'close'
     | 'screenshot'
@@ -427,7 +468,20 @@ element('screenshot', HTMLButtonElement).onclick = () => {
   }
 }
 function send(message: RemoteBrowserInput) {
-  if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message))
+  if (socket?.readyState !== WebSocket.OPEN) return
+  if (
+    controlledViewer &&
+    !ownsInput &&
+    message.type !== 'visibility' &&
+    message.type !== 'status'
+  ) {
+    if (message.type !== 'resize' && message.type !== 'pointer')
+      notice('Take control to interact with this tab.')
+    return
+  }
+  if (['navigate', 'reload', 'forward', 'back', 'navigate-history'].includes(message.type))
+    waitForFrame('Navigation')
+  socket.send(JSON.stringify(message))
 }
 type NoticeAction = 'reload' | 'reconnect' | 'reopen'
 let noticeAction: NoticeAction | undefined
@@ -450,6 +504,12 @@ function notice(message: string, error = false, action?: NoticeAction) {
 }
 function enabled(value: boolean) {
   online = value
+  takeControl.hidden = !value || !controlledViewer
+  if (!value) {
+    finishWait()
+    ownsInput = false
+    takeControl.textContent = 'Take control'
+  }
   connectionStatus(value ? 'online' : 'offline')
   const connection = { channel: 'dovo-browser', type: 'connection', online: value, manualReconnect }
   if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(JSON.stringify(connection))
@@ -531,9 +591,9 @@ rotate.onclick = () => {
   fit()
 }
 function layoutCanvas() {
-  const scale = Math.min(viewport.clientWidth / width, viewport.clientHeight / height)
-  canvas.style.width = `${Math.floor(width * scale)}px`
-  canvas.style.height = `${Math.floor(height * scale)}px`
+  const rect = fitPreview(viewport.getBoundingClientRect(), { width, height })
+  canvas.style.width = `${rect.width}px`
+  canvas.style.height = `${rect.height}px`
 }
 new ResizeObserver(layoutCanvas).observe(viewport)
 function configure(device: unknown) {
@@ -635,6 +695,7 @@ function connect(url: string, previousSessionId?: string, previousEndReason?: Br
   const previous = socket
   socket = undefined
   previous?.close()
+  if (controlledViewer) target.searchParams.set('control', 'explicit')
   const next = new WebSocket(target.href)
   next.binaryType = 'arraybuffer'
   socket = next
@@ -642,11 +703,13 @@ function connect(url: string, previousSessionId?: string, previousEndReason?: Br
   downloads.connect(target.href)
   notice(simulator ? 'Connecting to device…' : 'Connecting to host browser…')
   connectionStatus('connecting')
+  waitForFrame('Opening')
   next.onopen = () => {
     if (socket !== next) return
     retryAttempt = 0
     cancelReconnect()
     enabled(true)
+    waitForFrame('Capture')
     if (visibilityConfigured && !simulator) send({ type: 'visibility', visible })
     notice('')
     fit()
@@ -708,6 +771,7 @@ function connect(url: string, previousSessionId?: string, previousEndReason?: Br
             if (socket !== next || next.readyState !== WebSocket.OPEN) continue
             hasFrame = true
             screenshotReady = true
+            if (!waitingForNavigation) finishWait()
             const resized = width !== current.width || height !== current.height
             width = current.width
             height = current.height
@@ -750,6 +814,24 @@ function connect(url: string, previousSessionId?: string, previousEndReason?: Br
         return
       }
       const message = decode(remoteBrowserMessageSchema, JSON.parse(String(event.data)))
+      if (message.type === 'viewerControl') {
+        ownsInput = message.owned
+        takeControl.textContent = ownsInput
+          ? 'Release control'
+          : message.busy
+            ? 'View only · In use'
+            : 'Take control'
+        takeControl.disabled = message.busy && !ownsInput
+        if (ownsInput) {
+          notice('')
+          requestedSize = ''
+          fit()
+        } else {
+          setKeyboard(false)
+          editor.blur()
+        }
+        return
+      }
       if (message.type === 'frame') {
         // Backward compatibility with a host that has not been updated yet.
         const bytes = Uint8Array.from(atob(message.data), (value) => value.charCodeAt(0))
@@ -806,6 +888,10 @@ function connect(url: string, previousSessionId?: string, previousEndReason?: Br
         nativeTouch = message.touch === true
         primaryModifier = message.primaryModifier
         currentUrl = message.url
+        if (!message.loading) {
+          if (currentUrl === 'about:blank') finishWait()
+          else if (waitingForNavigation) waitForFrame('Capture')
+        }
         if (!addressEdited && document.activeElement !== address)
           address.value = currentUrl === 'about:blank' ? '' : currentUrl
         back.disabled = !message.back
@@ -880,6 +966,7 @@ function connect(url: string, previousSessionId?: string, previousEndReason?: Br
             browserSessionEnded ? 'reopen' : 'reconnect',
           )
         } else if (message.operation === 'navigation') {
+          finishWait()
           notice('Could not load this page.', true, 'reload')
         } else {
           notice(message.message, true)
@@ -1088,6 +1175,11 @@ window.addEventListener('message', (event) => {
     downloads.result({ id: message.id, requestId: message.requestId, message: message.message })
     return
   }
+  if ('type' in message && message.type === 'opening') {
+    cancelledOpening = false
+    waitForFrame('Ticket')
+    return
+  }
   if ('type' in message && message.type === 'appearance') {
     if ('theme' in message && (message.theme === 'light' || message.theme === 'dark'))
       document.documentElement.dataset.theme = message.theme
@@ -1237,6 +1329,9 @@ window.addEventListener('message', (event) => {
   ) {
     try {
       configure('device' in message ? message.device : undefined)
+      if (cancelledOpening) return
+      controlledViewer = 'viewerControl' in message && message.viewerControl === true
+      takeControl.disabled = false
       const previousSessionId =
         'previousSessionId' in message ? message.previousSessionId : undefined
       const endReason = decodeResult(
@@ -1249,6 +1344,7 @@ window.addEventListener('message', (event) => {
         endReason.success ? endReason.data : undefined,
       )
     } catch {
+      finishWait()
       notice('Invalid host browser connection.', true)
     }
   } else if (
@@ -1308,11 +1404,7 @@ reload.onclick = () => {
   send({ type: 'reload' })
 }
 function position(event: { clientX: number; clientY: number }) {
-  const rect = canvas.getBoundingClientRect()
-  return {
-    x: Math.min(width - 1, Math.max(0, ((event.clientX - rect.left) * width) / rect.width)),
-    y: Math.min(height - 1, Math.max(0, ((event.clientY - rect.top) * height) / rect.height)),
-  }
+  return previewPoint(canvas.getBoundingClientRect(), { width, height }, event)
 }
 const button = (event: PointerEvent) =>
   event.button === 2
@@ -1385,8 +1477,8 @@ function showAgentPointer(x: number, y: number, caption?: string, show = true) {
     document.body.appendChild(agentCursorEl)
   }
   const rect = canvas.getBoundingClientRect()
-  const left = rect.left + (canvas.width ? (x / canvas.width) * rect.width : x)
-  const top = rect.top + (canvas.height ? (y / canvas.height) * rect.height : y)
+  const left = rect.left + (width ? (x / width) * rect.width : x)
+  const top = rect.top + (height ? (y / height) * rect.height : y)
   agentCursorEl.style.left = `${left}px`
   agentCursorEl.style.top = `${top}px`
   agentCursorEl.innerHTML = `<span style="width:12px;height:12px;border-radius:999px;background:#38bdf8;box-shadow:0 0 0 4px rgba(56,189,248,0.28);display:inline-block;"></span>${

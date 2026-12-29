@@ -98,7 +98,10 @@ export function ApprovalDetails({ detail, fill = false }: { detail: string; fill
     <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-approval-preview>
       <div
         key={raw ? 'json' : 'fields'}
-        className={`min-h-0 overflow-auto overscroll-contain py-2.5 ${fill ? 'flex-1 px-4' : 'max-h-[min(35dvh,16rem)] px-3'}`}
+        role="region"
+        aria-label={uiText('Request details')}
+        tabIndex={0}
+        className={`min-h-0 overflow-auto overscroll-contain py-2.5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring ${fill ? 'flex-1 px-4' : 'max-h-[min(35dvh,16rem)] px-3'}`}
       >
         {raw ? (
           <CodePreview text={presentation.raw} label={uiText('Full JSON')} raw />

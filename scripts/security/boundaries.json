@@ -187,6 +187,11 @@
   {
     "file": "apps/desktop/electron/main.ts",
     "kind": "ipcMain.handle",
+    "name": "files:menu"
+  },
+  {
+    "file": "apps/desktop/electron/main.ts",
+    "kind": "ipcMain.handle",
     "name": "links:browser"
   },
   {
@@ -208,6 +213,11 @@
     "file": "apps/desktop/electron/main.ts",
     "kind": "ipcMain.handle",
     "name": "os:set-attention-badge"
+  },
+  {
+    "file": "apps/desktop/electron/main.ts",
+    "kind": "ipcMain.handle",
+    "name": "os:update-tray"
   },
   {
     "file": "apps/desktop/electron/main.ts",
@@ -267,12 +277,22 @@
   {
     "file": "apps/desktop/electron/main.ts",
     "kind": "ipcMain.handle",
+    "name": "updates:cancelIdle"
+  },
+  {
+    "file": "apps/desktop/electron/main.ts",
+    "kind": "ipcMain.handle",
     "name": "updates:channel"
   },
   {
     "file": "apps/desktop/electron/main.ts",
     "kind": "ipcMain.handle",
     "name": "updates:check"
+  },
+  {
+    "file": "apps/desktop/electron/main.ts",
+    "kind": "ipcMain.handle",
+    "name": "updates:dismissNotes"
   },
   {
     "file": "apps/desktop/electron/main.ts",

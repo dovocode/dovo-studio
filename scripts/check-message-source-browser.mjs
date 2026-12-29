@@ -28,7 +28,7 @@ try {
           {
             path: '../../../runtime/connection/provider',
             importer: mobileDir,
-            contents: `export const useRuntime=()=>({activeId:'current-profile',profiles:[{id:'saved-owner',connection:{runtimeId:'owning-computer'}}],overviews:[]});`,
+            contents: `const state={activeId:'current-profile',profiles:[{id:'saved-owner',connection:{runtimeId:'owning-computer'}}],overviews:[]};export const useRuntime=()=>state;export const useRuntimeSelector=(select)=>select(state);export const sameRuntimeFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));`,
           },
           {
             path: '../../../ui/content/open-link',
@@ -87,12 +87,14 @@ try {
     await page.getByText('You', { exact: true }).waitFor()
     await page
       .getByRole(mobile ? 'link' : 'button', {
-        name: mobile ? 'Open source: Review · Mac' : 'Open source thread: Review · Mac',
+        name: mobile
+          ? 'Open source: Forwarded from · Review (Mac)'
+          : 'Open source thread: Review · Mac',
       })
       .click()
     await page
       .getByRole(mobile ? 'link' : 'button', {
-        name: mobile ? 'Open source: Local' : 'Open source thread: Local',
+        name: mobile ? 'Open source: Forwarded from · Local' : 'Open source thread: Local',
       })
       .click()
     await page

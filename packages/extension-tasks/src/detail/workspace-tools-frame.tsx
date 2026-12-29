@@ -148,6 +148,8 @@ export function WorkspaceToolsFrame({
           side="right"
           maxFraction={0.6}
           maxWidth={960}
+          minPrimaryWidth={640}
+          onAutoCollapse={() => setLayout((current) => ({ ...current, active: 'chat' }))}
           savedWidth={layout.width}
           onWidthCommit={(width) => setLayout((current) => ({ ...current, width }))}
           label="tools sidebar"

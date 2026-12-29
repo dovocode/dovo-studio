@@ -127,6 +127,19 @@ export function RunProgress({
         gap: 6,
       }}
     >
+      {expanded &&
+        run.reviewDecisions?.map((decision) => (
+          <Text key={JSON.stringify([decision.nodeId, decision.attempt])} style={styles.muted}>
+            {steps?.find((step) => step.nodeId === decision.nodeId)?.label ?? decision.nodeId} ·{' '}
+            {uiText('Attempt')} {decision.attempt} ·{' '}
+            {decision.withdrawn
+              ? uiText('Withdrawn')
+              : decision.allow
+                ? uiText('Approved')
+                : uiText('Rejected')}
+            {decision.answeredAt ? ' · ' + new Date(decision.answeredAt).toLocaleString() : ''}
+          </Text>
+        ))}
       {expanded && (
         <RestoreDefinition
           key={`${profile?.id}:${run.id}`}

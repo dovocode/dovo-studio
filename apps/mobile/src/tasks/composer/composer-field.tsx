@@ -21,6 +21,12 @@ import type { ComposerInputHandle } from './native-composer-input.types'
 import { NavigationContext } from '../../shell/navigation'
 import { useAppActive } from '../../runtime/state/app-active'
 import { markMobileResume } from '../../runtime/state/resume-timing'
+import { useMobilePreferences } from '../../runtime/preferences/app-preferences'
+import {
+  handleComposerSubmitEvent,
+  resolveComposerSubmitProps,
+  type ComposerSubmitPreference,
+} from './composer-submit'
 
 const emptyResources: ComposerReferenceResources = { skills: [], mcpServers: [] }
 
@@ -35,6 +41,8 @@ export const ComposerField = memo(function ComposerField({
   value = '',
   revision,
   onChangeText,
+  onSubmitMessage,
+  submitPreference,
   resources = emptyResources,
   inputRef,
   ...props
@@ -47,12 +55,18 @@ export const ComposerField = memo(function ComposerField({
   trailingControlCount: number
   revision: string
   onSelectionChange: (selection: DraftSelection) => void
+  onSubmitMessage?: () => void
+  submitPreference?: ComposerSubmitPreference
   onPasteCopiedImages?: (marker: string) => void
   onRichContentImage?: (image: { uri: string; name: string; mimeType: string }) => void
   resources?: ComposerReferenceResources
   inputRef?: Ref<ComposerInputHandle>
 }) {
   const uiText = useInterfaceText()
+  const { composerEnterToSend } = useMobilePreferences()
+  const effectiveSubmitPreference: ComposerSubmitPreference =
+    submitPreference ?? (composerEnterToSend ? 'send' : 'newline')
+  const submitTextProps = resolveComposerSubmitProps(effectiveSubmitPreference)
 
   const { styles, reduceMotion } = useTheme()
   const appActive = useAppActive()
@@ -68,6 +82,8 @@ export const ComposerField = memo(function ComposerField({
   }, [focusKey])
   const initial = useRef(value)
   const nativeText = useRef(value)
+  const latestSelection = useRef<DraftSelection>({ start: value.length, end: value.length })
+  const lastSubmitAt = useRef(0)
   const richInput = useRef<ComposerInputHandle>(null)
   useImperativeHandle(
     inputRef,
@@ -102,9 +118,35 @@ export const ComposerField = memo(function ComposerField({
     [onChangeText],
   )
   const select = useCallback<NonNullable<TextInputProps['onSelectionChange']>>(
-    ({ nativeEvent }) => onSelectionChange(nativeEvent.selection),
+    ({ nativeEvent }) => {
+      latestSelection.current = nativeEvent.selection
+      onSelectionChange(nativeEvent.selection)
+    },
     [onSelectionChange],
   )
+  const handleSubmitEditing = useCallback(() => {
+    const now = Date.now()
+    if (now - lastSubmitAt.current < 80) return
+    lastSubmitAt.current = now
+    const outcome = handleComposerSubmitEvent({
+      preference: effectiveSubmitPreference,
+      text: nativeText.current,
+      selection: latestSelection.current,
+      canSend: Boolean(onSubmitMessage && props.editable !== false),
+    })
+    if (outcome.kind === 'send') {
+      onSubmitMessage?.()
+    } else if (outcome.kind === 'newline') {
+      nativeText.current = outcome.text
+      latestSelection.current = outcome.selection
+      if (Platform.OS !== 'web') input.current?.setNativeProps({ text: outcome.text })
+      onChangeText?.(outcome.text)
+      onSelectionChange(outcome.selection)
+    }
+    if (outcome.retainFocus && props.editable !== false) {
+      queueMicrotask(() => input.current?.focus())
+    }
+  }, [effectiveSubmitPreference, onChangeText, onSelectionChange, onSubmitMessage, props.editable])
   return (
     <Animated.View
       layout={LinearTransition.duration(280)
@@ -147,7 +189,10 @@ export const ComposerField = memo(function ComposerField({
           textContentType="none"
           multiline
           disableFullscreenUI={Platform.OS === 'android'}
-          submitBehavior="newline"
+          submitBehavior={submitTextProps.submitBehavior}
+          blurOnSubmit={submitTextProps.blurOnSubmit}
+          returnKeyType={submitTextProps.returnKeyType}
+          onSubmitEditing={handleSubmitEditing}
           // Fabric measures native text as it changes. A fixed height prevents that layout
           // from growing and can leave iOS content-size notifications stuck at one line.
           scrollEnabled

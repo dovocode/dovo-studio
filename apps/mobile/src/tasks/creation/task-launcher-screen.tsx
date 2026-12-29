@@ -1,5 +1,10 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { permissionPolicyUIIssue } from '../../agents/permission-policy'
+import {
+  suggestedBuildTools,
+  computerCandidate,
+  recheckSelectedComputerBeforeSend,
+} from './computer-eligibility'
 import { FolderPicker } from './folder-picker'
 import { TaskLauncherPicker } from './task-launcher-controls'
 import { useEffect, useRef } from 'react'
@@ -66,6 +71,7 @@ export function TaskLauncherScreen() {
   const [error, setError] = useApplicationState('')
   const [retry, setRetry] = useApplicationState(0)
   const attempt = useRef<LauncherAttempt | null>(null)
+  const selectedOnline = useRef<string | null>(null)
   const submitting = useRef(false)
   useEffect(() => {
     if (ready && !runtimeId) setRuntimeId(activeId ?? profiles[0]?.id ?? '')
@@ -154,6 +160,23 @@ export function TaskLauncherScreen() {
     setBusy(true)
     setError('')
     try {
+      if (!attempt.current && selectedOnline.current === runtimeId && repository && agent) {
+        const owner = overviews.find((entry) => entry.profile.id === runtimeId)
+        const project = owner?.snapshot?.workspace.repositories.find(
+          (item) => item.id === repositoryId,
+        )
+        const check = recheckSelectedComputerBeforeSend(
+          runtimeId,
+          owner ? [computerCandidate(owner, project)] : [],
+          {
+            projectName: repository.name,
+            requireProject: true,
+            requiredProvider: agent.agentId ? agent.provider : undefined,
+            requireWriteAccess: !!agent.harness && agent.harness.permission !== 'read-only',
+          },
+        )
+        if (!check.ok) throw new Error(check.diagnosis.message)
+      }
       if (!attempt.current && snapshot && profile && repository && agent)
         attempt.current = {
           task: {
@@ -280,6 +303,12 @@ export function TaskLauncherScreen() {
               <RuntimeScope runtimeId={runtimeId}>
                 <FolderPicker
                   key={runtimeId}
+                  requirements={{
+                    requiredProvider: selection?.provider,
+                    requireWriteAccess:
+                      !!selection?.harness && selection.harness.permission !== 'read-only',
+                    requiredTools: suggestedBuildTools(text),
+                  }}
                   renderControls={(_project, server, scope) => (
                     <View style={{ gap: 8 }}>
                       {scope}
@@ -305,6 +334,11 @@ export function TaskLauncherScreen() {
                   disabled={locked}
                   onChange={(id, _repository, machineId, auto) => {
                     setProjectMode(auto ? 'auto' : 'manual')
+                    selectedOnline.current = overviews.some(
+                      (entry) => entry.profile.id === machineId && entry.connected,
+                    )
+                      ? machineId
+                      : null
                     setRuntimeId(machineId)
                     setRepositoryId(id)
                   }}

@@ -1,4 +1,9 @@
+import { ChangedFileContext, changedFileLink } from '../../ui/content/changed-file-link'
+import { RichFile } from '../../ui/content/rich-file'
+import { RaceBar } from './race-bar'
 import { RaceComparison } from './race-comparison'
+import { LockedUseNotice } from '../list/locked-use-notice'
+import { WaitBarriersNotice } from '../list/wait-barriers-notice'
 import { DelegationRelationBar } from './delegation-relation-bar'
 import { ThreadFindBar } from '../conversation/components/thread-find-bar'
 import { requestMessageReveal } from '../conversation/message-reveal'
@@ -58,6 +63,7 @@ import {
   type Task,
   type RuntimeIcon as RuntimeIconName,
   type Subagent,
+  markdownFileName,
 } from '@dovo/protocol'
 import { CodeReviewCard } from '../../scm/review/code-review-card'
 import { TaskProjectSheet } from './task-project-sheet'
@@ -161,6 +167,7 @@ import { TaskReview, type FileEditDraft } from './task-review'
 import { TerminalPane } from '../../terminal/terminal-pane'
 import { useTaskViewed } from './use-task-viewed'
 import { copyText } from '../../ui/content/clipboard'
+import { MarkdownExportSheet } from './markdown-export-sheet'
 import { useCopyThreadStudioId } from './copy-thread-studio-id'
 import { PreparationProgress } from '../conversation/components/preparation-progress'
 import { ReviewComments } from '../conversation/components/review-comments'
@@ -206,6 +213,7 @@ const compactThreadToolbarWidth = 480
 
 /** Keep the title and context at the same size before and after history arrives. */
 function ThreadHeaderTitle({
+  botId,
   title,
   subtitle,
   loadingStatus,
@@ -217,6 +225,7 @@ function ThreadHeaderTitle({
   computerIcon,
 }: {
   bot?: Task['bot']
+  botId?: string
   pinned?: boolean
   project?: Repository
   title: string
@@ -231,7 +240,7 @@ function ThreadHeaderTitle({
   if (bot) {
     return (
       <View>
-        <BotAvatar avatar={bot.avatar} name={title} size={44} round />
+        <BotAvatar botId={botId} avatar={bot.avatar} name={title} size={44} round />
         {pinned && (
           <View
             style={{
@@ -845,6 +854,7 @@ function TaskDetailContent({
   const account = useOptionalMobileAccount()
   const canShare = !!account?.directory && !account.deletionPending
   const [sharingTaskId, setSharingTaskId] = useState<string>()
+  const [exportingMarkdown, setExportingMarkdown] = useState(false)
   const [evidenceAction, setEvidenceAction] = useState<HeaderAction | null>(null)
   const [checkpointReview, setCheckpointReview] = useState<HeaderAction | null>(null)
   const worktreeActions: HeaderAction[] =
@@ -1050,6 +1060,17 @@ function TaskDetailContent({
               }
             }),
         },
+        {
+          label: uiText('Export Markdown'),
+          group: 'Thread',
+          icon: 'copy',
+          overflow: true,
+          disabled: !task.messages.length,
+          onPress: () => {
+            dismissComposerKeyboard()
+            setExportingMarkdown(true)
+          },
+        },
       ]
     : []
   useEffect(() => {
@@ -1072,8 +1093,24 @@ function TaskDetailContent({
       : []
   const handoff = useAction()
   useEffect(() => {
-    if (handoff.error) Alert.alert(uiText('Could not move the task'), handoff.error)
-  }, [handoff.error])
+    if (!handoff.error) return
+    const id = handoff.blockingTaskId
+    const computer = runtimeRef.current
+    const other = id && computer.snapshot?.workspace.tasks.find((t) => t.id === id)
+    Alert.alert(
+      uiText('Could not move the task'),
+      handoff.error,
+      other
+        ? [
+            { text: uiText('Cancel'), style: 'cancel' },
+            {
+              text: uiText('Open thread'),
+              onPress: () => navigate('tasks', other.id, computer.activeId ?? undefined),
+            },
+          ]
+        : undefined,
+    )
+  }, [handoff.error, handoff.blockingTaskId])
   const inWorktree = task.execution === 'worktree'
   const repository = repositories?.find((repo) => repo.id === task.repositoryId)
   const displayProject = taskDisplayProject(task, repositories ?? [])
@@ -1199,6 +1236,9 @@ function TaskDetailContent({
   const [checkpointPath, setCheckpointPath] = useApplicationState('')
   const [checkpointCheckoutId, setCheckpointCheckoutId] = useApplicationState('')
   const [reviewLine, setReviewLine] = useApplicationState<number | undefined>(undefined)
+  /** The reply link that opened the Diff tab, for its Full file button. */
+  const [reviewLink, setReviewLink] = useState('')
+  const [fullFile, setFullFile] = useState('')
   const [reviewTab, setReviewTab] = useApplicationState<'diff' | 'findings'>('diff')
   const [terminalId, setTerminalId] = useApplicationState('')
   const openedNativeRoute = useRef('')
@@ -1227,6 +1267,32 @@ function TaskDetailContent({
   useEffect(() => {
     if (pane === 'diff' && !hasDiff) setPane('chat')
   }, [pane, hasDiff])
+  const linkTarget = useRef({ task, path: repository?.path, hasDiff })
+  linkTarget.current = { task, path: repository?.path, hasDiff }
+  const openChangedFile = useCallback(
+    (url: string) => {
+      const { task, path, hasDiff } = linkTarget.current
+      const change = hasDiff ? changedFileLink(url, task, path) : undefined
+      if (!change) return undefined
+      return () => {
+        setReviewLink(url)
+        setReviewTab('diff')
+        setCheckpoint(change.turnId ?? '')
+        setCheckpointPath(change.path)
+        setCheckpointCheckoutId('')
+        setReviewLine(change.line)
+        setPane('diff')
+      }
+    },
+    [
+      setReviewTab,
+      setCheckpoint,
+      setCheckpointPath,
+      setCheckpointCheckoutId,
+      setReviewLine,
+      setPane,
+    ],
+  )
   const [expandedPreview, setExpandedPreview] = useApplicationState(false)
   const detailWidth = inspector?.width ?? (panes.detailWidth || width)
   const compactToolbar = detailWidth < compactThreadToolbarWidth
@@ -1377,6 +1443,7 @@ function TaskDetailContent({
           startup?.temporary ? undefined : (
             <ThreadHeaderTitle
               bot={task.bot}
+              botId={task.id}
               pinned={task.pinned}
               title={task.title}
               subtitle={subtitle}
@@ -1460,6 +1527,7 @@ function TaskDetailContent({
                     setAsking(false)
                     setChildThread(undefined)
                     setNativeThread(undefined)
+                    setReviewLink('')
                     setCheckpoint('')
                     setExpandedPreview(false)
                     if (tab === 'terminal') setTerminalId('')
@@ -1785,6 +1853,7 @@ function TaskDetailContent({
           <BotWorkSummary
             task={task}
             floating={floatBotWork}
+            onLiveView={(kind) => setPane(kind)}
             onRoutines={() => setBotSettings('routines')}
             onWorkers={() => setPane('agents')}
           />
@@ -1899,396 +1968,423 @@ function TaskDetailContent({
         }}
       >
         <ChromeInsetsContext.Provider value={bodyChrome}>
-          <ConversationProvider
-            key={task.id}
-            task={task}
-            temporary={startup?.temporary}
-            historyLoaded={!renderLoading}
-            visible={
-              focused &&
-              !fullNative &&
-              chatVisible &&
-              !projectInfo &&
-              !linkingProjects &&
-              !renaming &&
-              (!asking || sideInInspector) &&
-              !transferring &&
-              !continuing &&
-              !sharingTaskId &&
-              !artifactsOpen &&
-              !linkedPulls &&
-              !threadBehavior &&
-              !editingInstructions &&
-              !editingApprovalRules
-            }
-            openTerminal={(id) => {
-              setTerminalId(id)
-              setPane('terminal')
-            }}
-            openCheckpoint={(id, path, checkoutId) => {
-              setReviewLine(undefined)
-              setReviewTab('diff')
-              setCheckpointPath(path ?? '')
-              setCheckpointCheckoutId(checkoutId ?? '')
-              setCheckpoint(id)
-              setPane('diff')
-            }}
-          >
-            {!startup?.temporary && canShare && sharingTaskId === task.id && (
-              <ThreadSharing onClose={() => setSharingTaskId(undefined)} />
-            )}
-            <View
-              style={{
-                ...contentColumn.conversation,
-                flex: 1,
-                minWidth: 0,
-                display: chatVisible ? 'flex' : 'none',
+          <ChangedFileContext.Provider value={openChangedFile}>
+            <ConversationProvider
+              key={task.id}
+              task={task}
+              temporary={startup?.temporary}
+              historyLoaded={!renderLoading}
+              visible={
+                focused &&
+                !fullNative &&
+                chatVisible &&
+                !projectInfo &&
+                !linkingProjects &&
+                !renaming &&
+                (!asking || sideInInspector) &&
+                !transferring &&
+                !continuing &&
+                !sharingTaskId &&
+                !artifactsOpen &&
+                !linkedPulls &&
+                !threadBehavior &&
+                !editingInstructions &&
+                !editingApprovalRules
+              }
+              openTerminal={(id) => {
+                setTerminalId(id)
+                setPane('terminal')
+              }}
+              openCheckpoint={(id, path, checkoutId) => {
+                setReviewLink('')
+                setReviewLine(undefined)
+                setReviewTab('diff')
+                setCheckpointPath(path ?? '')
+                setCheckpointCheckoutId(checkoutId ?? '')
+                setCheckpoint(id)
+                setPane('diff')
               }}
             >
-              {chatVisible && focused && findOpen && (
-                <ThreadFindBar
-                  messages={task.messages}
-                  onSelectMessage={(hit) => {
-                    if (connection) requestMessageReveal(connection, task.id, hit.messageId)
-                  }}
-                  onClose={() => setFindOpen(false)}
-                />
+              {!startup?.temporary && canShare && sharingTaskId === task.id && (
+                <ThreadSharing onClose={() => setSharingTaskId(undefined)} />
               )}
-              <Composer
-                onHistoryBrowsingChange={setHistoryBrowsing}
-                onStartInBackground={startup?.onStartInBackground}
-                questionId={questionId}
-                secureInputActive={focused && pane === 'chat'}
-                floatOverContent
-                renderAbove={(setup, startModes, bottomInset) =>
-                  renderLoading?.(bottomInset ?? 0) ?? (
-                    <>
-                      <Conversation
-                        setup={setup}
-                        startModes={startModes}
-                        bottomInset={bottomInset}
-                        showFailure={!preparation?.failed}
-                      >
-                        {task.watchCounts?.pipelines ? (
-                          <View style={{ paddingHorizontal: 16 }}>
-                            <TaskPipelineProgress
+              <View
+                style={{
+                  ...contentColumn.conversation,
+                  flex: 1,
+                  minWidth: 0,
+                  display: chatVisible ? 'flex' : 'none',
+                }}
+              >
+                {chatVisible && focused && findOpen && (
+                  <ThreadFindBar
+                    messages={task.messages}
+                    onSelectMessage={(hit) => {
+                      if (connection) requestMessageReveal(connection, task.id, hit.messageId)
+                    }}
+                    onClose={() => setFindOpen(false)}
+                  />
+                )}
+                <Composer
+                  onHistoryBrowsingChange={setHistoryBrowsing}
+                  onStartInBackground={startup?.onStartInBackground}
+                  questionId={questionId}
+                  secureInputActive={focused && pane === 'chat'}
+                  floatOverContent
+                  renderAbove={(setup, startModes, bottomInset) =>
+                    renderLoading?.(bottomInset ?? 0) ?? (
+                      <>
+                        <Conversation
+                          setup={setup}
+                          startModes={startModes}
+                          bottomInset={bottomInset}
+                          showFailure={!preparation?.failed}
+                        >
+                          {task.watchCounts?.pipelines ? (
+                            <View style={{ paddingHorizontal: 16 }}>
+                              <TaskPipelineProgress
+                                key={task.id}
+                                taskId={task.id}
+                                active={pane === 'chat' && focused}
+                              />
+                            </View>
+                          ) : null}
+                          {preparation ? (
+                            <PreparationProgress
+                              preparation={preparation}
+                              onRetry={
+                                connected
+                                  ? () =>
+                                      retry.act(() =>
+                                        callEffect('/api/tasks/run', { id: task.id }, responses.ok),
+                                      )
+                                  : undefined
+                              }
+                              retrying={retry.busy || !!task.activeRunId}
+                              retryError={retry.error}
+                            />
+                          ) : null}
+                          {(task.quotaContinuation || task.turns?.at(-1)?.quotaRetryAt) && (
+                            <QuotaResumeNotice task={task} />
+                          )}
+                          <SpendPauseNotice task={task} />
+                          {((chatVisible && focused && !task.replica) || parentLink) && (
+                            <DelegationRelationBar
+                              task={task}
+                              link={parentLink}
+                              promote={promoteThread}
+                              onOpenParent={(parentId) =>
+                                navigate('tasks', parentId, activeId ?? undefined)
+                              }
+                            />
+                          )}
+                          {chatVisible && focused && !task.replica && (
+                            <>
+                              <LockedUseNotice taskId={task.id} />
+                              <WaitBarriersNotice taskId={task.id} />
+                            </>
+                          )}
+                          {chatVisible && focused && !task.replica && task.raceId && (
+                            <RaceBar task={task} raceId={task.raceId} />
+                          )}
+                          {chatVisible &&
+                            focused &&
+                            !task.replica &&
+                            task.raceId &&
+                            modelRaceComparisonSupported && <RaceComparison raceId={task.raceId} />}
+                          {chatVisible &&
+                            focused &&
+                            !task.replica &&
+                            !task.bot &&
+                            !task.linkedCheckouts?.length &&
+                            checkpointReviewSupported &&
+                            connection &&
+                            task.turns?.some((t) => t.checkpoint?.after) && (
+                              <Suspense fallback={null}>
+                                <CheckpointReview
+                                  ref={setCheckpointReview}
+                                  appSupported={checkpointAppSupported}
+                                  teamSupported={engineeringTeamSupported}
+                                  pythonSupported={checkpointPythonSupported}
+                                  diagnosisSupported={checkpointDiagnosisSupported}
+                                  auditSupported={checkpointAuditSupported}
+                                  computers={runtimeRef.current.overviews}
+                                  key={JSON.stringify([activeId, task.id])}
+                                  taskId={task.id}
+                                  connection={connection}
+                                  artifacts={artifactsEnabled}
+                                  onSelect={(id) => navigate('tasks', id, activeId ?? undefined)}
+                                />
+                              </Suspense>
+                            )}
+                          {chatVisible && focused && !task.replica && taskEvidenceSupported && (
+                            <TaskEvidence
+                              ref={setEvidenceAction}
                               key={task.id}
                               taskId={task.id}
-                              active={pane === 'chat' && focused}
+                              version={JSON.stringify([
+                                task.status,
+                                latestTurn?.id,
+                                task.proofSummary,
+                              ])}
                             />
-                          </View>
-                        ) : null}
-                        {preparation ? (
-                          <PreparationProgress
-                            preparation={preparation}
-                            onRetry={
-                              connected
-                                ? () =>
-                                    retry.act(() =>
-                                      callEffect('/api/tasks/run', { id: task.id }, responses.ok),
-                                    )
-                                : undefined
-                            }
-                            retrying={retry.busy || !!task.activeRunId}
-                            retryError={retry.error}
-                          />
-                        ) : null}
-                        {(task.quotaContinuation || task.turns?.at(-1)?.quotaRetryAt) && (
-                          <QuotaResumeNotice task={task} />
-                        )}
-                        <SpendPauseNotice task={task} />
-                        {((chatVisible && focused && !task.replica) || parentLink) && (
-                          <DelegationRelationBar
-                            task={task}
-                            link={parentLink}
-                            promote={promoteThread}
-                            onOpenParent={(parentId) =>
-                              navigate('tasks', parentId, activeId ?? undefined)
-                            }
-                          />
-                        )}
-                        {chatVisible &&
-                          focused &&
-                          !task.replica &&
-                          task.raceId &&
-                          modelRaceComparisonSupported && <RaceComparison raceId={task.raceId} />}
-                        {chatVisible &&
-                          focused &&
-                          !task.replica &&
-                          !task.bot &&
-                          !task.linkedCheckouts?.length &&
-                          checkpointReviewSupported &&
-                          connection &&
-                          task.turns?.some((t) => t.checkpoint?.after) && (
-                            <Suspense fallback={null}>
-                              <CheckpointReview
-                                ref={setCheckpointReview}
-                                appSupported={checkpointAppSupported}
-                                teamSupported={engineeringTeamSupported}
-                                pythonSupported={checkpointPythonSupported}
-                                diagnosisSupported={checkpointDiagnosisSupported}
-                                auditSupported={checkpointAuditSupported}
-                                computers={runtimeRef.current.overviews}
-                                key={JSON.stringify([activeId, task.id])}
-                                taskId={task.id}
-                                connection={connection}
-                                artifacts={artifactsEnabled}
-                                onSelect={(id) => navigate('tasks', id, activeId ?? undefined)}
-                              />
-                            </Suspense>
                           )}
-                        {chatVisible && focused && !task.replica && taskEvidenceSupported && (
-                          <TaskEvidence
-                            ref={setEvidenceAction}
-                            key={task.id}
-                            taskId={task.id}
-                            version={JSON.stringify([
-                              task.status,
-                              latestTurn?.id,
-                              task.proofSummary,
-                            ])}
-                          />
-                        )}
-                        {(budget.tokenExceeded || budget.timeExceeded) && (
-                          <ThreadNotice
-                            icon="info"
-                            tone="warning"
-                            message={uiText(
-                              'Task budget reached · {value0} tokens · {value1} agent minutes. The agent can continue.',
-                              {
-                                value0: budget.tokens ?? uiText('unknown'),
-                                value1: Math.round(budget.minutes),
-                              },
-                            )}
-                          />
-                        )}
-                        {task.restartRecovery &&
-                          task.status !== 'running' &&
-                          !task.archived &&
-                          !hasActiveRun && (
+                          {(budget.tokenExceeded || budget.timeExceeded) && (
                             <ThreadNotice
-                              icon="pause"
-                              message={uiText('Interrupted')}
-                              actions={[
+                              icon="info"
+                              tone="warning"
+                              message={uiText(
+                                'Task budget reached · {value0} tokens · {value1} agent minutes. The agent can continue.',
                                 {
-                                  label:
-                                    task.runPhase === 'finalizing'
-                                      ? uiText('Retry saving changes')
-                                      : uiText('Resume task'),
-                                  disabled: !connected || resume.busy,
-                                  onPress: () =>
-                                    resume.act(() =>
-                                      callEffect(
-                                        '/api/tasks/run',
-                                        {
-                                          id: task.id,
-                                          ...(task.runPhase === 'finalizing'
-                                            ? { saveOnly: true }
-                                            : {}),
-                                        },
-                                        responses.ok,
-                                      ),
-                                    ),
+                                  value0: budget.tokens ?? uiText('unknown'),
+                                  value1: Math.round(budget.minutes),
                                 },
-                              ]}
-                              error={resume.error}
+                              )}
                             />
                           )}
-                        {task.status === 'cancelled' && !task.archived && !task.restartRecovery && (
-                          <ThreadNotice
-                            icon="stop"
-                            message={uiText('Stopped · {value0}', {
-                              value0: task.queue?.length
-                                ? uiText('{value0} queued messages ready', {
-                                    value0: task.queue.length,
-                                  })
-                                : uiText('continue with a follow-up'),
-                            })}
-                            actions={[
-                              {
-                                label: uiText('Continue'),
-                                disabled: !connected || resume.busy,
-                                onPress: () =>
-                                  resume.act(() =>
-                                    Effect.gen(function* () {
-                                      if (!task.queue?.length)
-                                        yield* callEffect(
-                                          '/api/tasks/message',
+                          {task.restartRecovery &&
+                            task.status !== 'running' &&
+                            !task.archived &&
+                            !hasActiveRun && (
+                              <ThreadNotice
+                                icon="pause"
+                                message={uiText('Interrupted')}
+                                actions={[
+                                  {
+                                    label:
+                                      task.runPhase === 'finalizing'
+                                        ? uiText('Retry saving changes')
+                                        : uiText('Resume task'),
+                                    disabled: !connected || resume.busy,
+                                    onPress: () =>
+                                      resume.act(() =>
+                                        callEffect(
+                                          '/api/tasks/run',
                                           {
                                             id: task.id,
-                                            messageId: randomUUID(),
-                                            text: 'Continue from where you stopped.',
-                                            attachmentIds: [],
+                                            ...(task.runPhase === 'finalizing'
+                                              ? { saveOnly: true }
+                                              : {}),
                                           },
                                           responses.ok,
-                                        )
-                                      yield* callEffect(
-                                        '/api/tasks/queue',
-                                        { id: task.id, action: 'resume' },
-                                        responses.ok,
-                                      )
-                                    }),
-                                  ),
-                              },
-                            ]}
-                            error={resume.error}
+                                        ),
+                                      ),
+                                  },
+                                ]}
+                                error={resume.error}
+                              />
+                            )}
+                          {task.status === 'cancelled' &&
+                            !task.archived &&
+                            !task.restartRecovery && (
+                              <ThreadNotice
+                                icon="stop"
+                                message={uiText('Stopped · {value0}', {
+                                  value0: task.queue?.length
+                                    ? uiText('{value0} queued messages ready', {
+                                        value0: task.queue.length,
+                                      })
+                                    : uiText('continue with a follow-up'),
+                                })}
+                                actions={[
+                                  {
+                                    label: uiText('Continue'),
+                                    disabled: !connected || resume.busy,
+                                    onPress: () =>
+                                      resume.act(() =>
+                                        Effect.gen(function* () {
+                                          if (!task.queue?.length)
+                                            yield* callEffect(
+                                              '/api/tasks/message',
+                                              {
+                                                id: task.id,
+                                                messageId: randomUUID(),
+                                                text: 'Continue from where you stopped.',
+                                                attachmentIds: [],
+                                              },
+                                              responses.ok,
+                                            )
+                                          yield* callEffect(
+                                            '/api/tasks/queue',
+                                            { id: task.id, action: 'resume' },
+                                            responses.ok,
+                                          )
+                                        }),
+                                      ),
+                                  },
+                                ]}
+                                error={resume.error}
+                              />
+                            )}
+                          <CodeReviewCard
+                            task={task}
+                            onOpen={(finding) => {
+                              setReviewLink('')
+                              setCheckpoint('')
+                              setCheckpointPath(finding?.path ?? '')
+                              setReviewLine(finding?.line)
+                              setReviewTab(finding ? 'diff' : 'findings')
+                              setPane('diff')
+                            }}
                           />
-                        )}
-                        <CodeReviewCard
-                          task={task}
-                          onOpen={(finding) => {
-                            setCheckpoint('')
-                            setCheckpointPath(finding?.path ?? '')
-                            setReviewLine(finding?.line)
-                            setReviewTab(finding ? 'diff' : 'findings')
-                            setPane('diff')
-                          }}
-                        />
-                        <ReviewFindings task={task} onOpen={() => setPane('diff')} />
-                        <ReviewComments task={task} />
-                        {!startup?.temporary && <InlineThreadSuggestions />}
-                      </Conversation>
-                    </>
-                  )
-                }
-                key={task.id}
-                task={task}
-                onSelectRemote={startup?.temporary ? startup.onSelectRemote : undefined}
-                onAsk={(chatId) => {
-                  if (chatId) setSelectedSideChat(chatId)
-                  dismissComposerKeyboard()
-                  setAsking(true)
-                }}
-              />
-            </View>
-            {pane === 'files' && !inspectorOpen && !childThread && (
-              <TaskFiles
-                key={`${activeId}:${task.id}`}
-                task={task}
-                draft={detailDraft.browsedFile}
-                onDraftChange={(draft) => setDraftField('browsedFile', draft)}
-                draftPersistence={draftPersistence}
-              />
-            )}
-            <View
-              style={
-                inspectorOpen
-                  ? {
-                      width: inspectorWidth,
-                      minWidth: 0,
-                      borderLeftWidth: 1,
-                      borderLeftColor: colors.border,
-                    }
-                  : fullChild || (pane !== 'chat' && pane !== 'files')
-                    ? { flex: 1, minWidth: 0 }
-                    : undefined
-              }
-            >
-              {childThread && (
-                <InlineScreenHeaderContext.Provider value>
-                  <InspectedThread
-                    key={JSON.stringify(childThread)}
-                    target={childThread}
-                    parentRuntimeId={activeId}
-                    parentTaskId={task.id}
-                    width={inspectorWidth || detailWidth}
-                    onClose={closeChild}
-                  />
-                </InlineScreenHeaderContext.Provider>
-              )}
-              {nativeInInspector && nativeView}
-              {inspectedPane && !nativeInInspector && !sideInInspector && !childThread && (
-                <View style={{ alignSelf: 'flex-end', paddingHorizontal: 8 }}>
-                  <Action secondary label={uiText('Close inspector')} onPress={backToChat} />
-                </View>
-              )}
-              {pane === 'agents' && !nativeInInspector && !sideInInspector && !childThread && (
-                <TaskAgents
-                  key={task.id}
-                  task={task}
-                  onOpenChild={openChild}
-                  onOpenThread={(thread) => {
-                    dismissComposerKeyboard()
-                    setNativeThread({ ...thread, parentKey: JSON.stringify([activeId, task.id]) })
-                  }}
-                />
-              )}
-              {asking && !childThread && (
-                <SideQuestion
-                  inline={sideInInspector}
-                  onOpenChild={openChild}
-                  task={task}
-                  selectedChatId={selectedSideChat}
-                  drafts={detailDraft.sideChat}
-                  draftPersistence={draftPersistence}
-                  setDrafts={(update) =>
-                    setDraftField(
-                      'sideChat',
-                      typeof update === 'function' ? update(detailDraft.sideChat) : update,
+                          <ReviewFindings task={task} onOpen={() => setPane('diff')} />
+                          <ReviewComments task={task} />
+                          {!startup?.temporary && <InlineThreadSuggestions />}
+                        </Conversation>
+                      </>
                     )
                   }
-                  onClose={() => setAsking(false)}
+                  key={task.id}
+                  task={task}
+                  onSelectRemote={startup?.temporary ? startup.onSelectRemote : undefined}
+                  onAsk={(chatId) => {
+                    if (chatId) setSelectedSideChat(chatId)
+                    dismissComposerKeyboard()
+                    setAsking(true)
+                  }}
                 />
-              )}
-              {pane === 'browser' && !nativeInInspector && !sideInInspector && !childThread && (
-                <BrowserPane
-                  taskId={task.id}
-                  openLink={
-                    serverLink?.taskId === task.id && serverLink.runtimeId === activeId
-                      ? serverLink
-                      : undefined
-                  }
-                  onLinkOpened={() => setServerLink(null)}
-                  expanded={expandedPreview}
-                  onExpand={setExpandedPreview}
-                />
-              )}
-              {pane === 'devices' && !nativeInInspector && !sideInInspector && !childThread && (
-                <DevicesPane
-                  taskId={task.id}
-                  expanded={expandedPreview}
-                  onExpand={setExpandedPreview}
-                />
-              )}
-              {pane === 'diff' && !inspectorOpen && !childThread && (
-                <TaskReview
-                  initialCheckpoint={checkpoint}
-                  initialPath={checkpointPath}
-                  initialCheckoutId={checkpoint ? checkpointCheckoutId : ''}
-                  initialLine={!checkpoint ? reviewLine : undefined}
-                  initialTab={!checkpoint ? reviewTab : 'diff'}
-                  edit={detailDraft.file}
-                  onEditChange={(draft) => setDraftField('file', draft)}
+              </View>
+              {pane === 'files' && !inspectorOpen && !childThread && (
+                <TaskFiles
+                  key={`${activeId}:${task.id}`}
+                  task={task}
+                  draft={detailDraft.browsedFile}
+                  onDraftChange={(draft) => setDraftField('browsedFile', draft)}
                   draftPersistence={draftPersistence}
                 />
               )}
-              {pane === 'terminal' && !inspectorOpen && !childThread && (
-                <TerminalPane
-                  task={task}
-                  selected={terminalId}
-                  onSelect={setTerminalId}
-                  visible={
-                    focused &&
-                    !native &&
-                    !projectInfo &&
-                    !linkingProjects &&
-                    !renaming &&
-                    !asking &&
-                    !transferring &&
-                    !continuing &&
-                    !sharingTaskId &&
-                    !artifactsOpen &&
-                    !linkedPulls &&
-                    !threadBehavior &&
-                    !editingInstructions &&
-                    !editingApprovalRules
-                  }
-                />
-              )}
-            </View>
-          </ConversationProvider>
+              <View
+                style={
+                  inspectorOpen
+                    ? {
+                        width: inspectorWidth,
+                        minWidth: 0,
+                        borderLeftWidth: 1,
+                        borderLeftColor: colors.border,
+                      }
+                    : fullChild || (pane !== 'chat' && pane !== 'files')
+                      ? { flex: 1, minWidth: 0 }
+                      : undefined
+                }
+              >
+                {childThread && (
+                  <InlineScreenHeaderContext.Provider value>
+                    <InspectedThread
+                      key={JSON.stringify(childThread)}
+                      target={childThread}
+                      parentRuntimeId={activeId}
+                      parentTaskId={task.id}
+                      width={inspectorWidth || detailWidth}
+                      onClose={closeChild}
+                    />
+                  </InlineScreenHeaderContext.Provider>
+                )}
+                {nativeInInspector && nativeView}
+                {inspectedPane && !nativeInInspector && !sideInInspector && !childThread && (
+                  <View style={{ alignSelf: 'flex-end', paddingHorizontal: 8 }}>
+                    <Action secondary label={uiText('Close inspector')} onPress={backToChat} />
+                  </View>
+                )}
+                {pane === 'agents' && !nativeInInspector && !sideInInspector && !childThread && (
+                  <TaskAgents
+                    key={task.id}
+                    task={task}
+                    onOpenChild={openChild}
+                    onOpenThread={(thread) => {
+                      dismissComposerKeyboard()
+                      setNativeThread({ ...thread, parentKey: JSON.stringify([activeId, task.id]) })
+                    }}
+                  />
+                )}
+                {asking && !childThread && (
+                  <SideQuestion
+                    inline={sideInInspector}
+                    onOpenChild={openChild}
+                    task={task}
+                    selectedChatId={selectedSideChat}
+                    drafts={detailDraft.sideChat}
+                    draftPersistence={draftPersistence}
+                    setDrafts={(update) =>
+                      setDraftField(
+                        'sideChat',
+                        typeof update === 'function' ? update(detailDraft.sideChat) : update,
+                      )
+                    }
+                    onClose={() => setAsking(false)}
+                  />
+                )}
+                {pane === 'browser' && !nativeInInspector && !sideInInspector && !childThread && (
+                  <BrowserPane
+                    taskId={task.id}
+                    openLink={
+                      serverLink?.taskId === task.id && serverLink.runtimeId === activeId
+                        ? serverLink
+                        : undefined
+                    }
+                    onLinkOpened={() => setServerLink(null)}
+                    expanded={expandedPreview}
+                    onExpand={setExpandedPreview}
+                  />
+                )}
+                {pane === 'devices' && !nativeInInspector && !sideInInspector && !childThread && (
+                  <DevicesPane
+                    taskId={task.id}
+                    expanded={expandedPreview}
+                    onExpand={setExpandedPreview}
+                  />
+                )}
+                {pane === 'diff' && !inspectorOpen && !childThread && (
+                  <TaskReview
+                    onOpenThread={(id) => navigate('tasks', id, activeId ?? undefined)}
+                    onFullFile={reviewLink ? () => setFullFile(reviewLink) : undefined}
+                    initialCheckpoint={checkpoint}
+                    initialPath={checkpointPath}
+                    initialCheckoutId={checkpoint ? checkpointCheckoutId : ''}
+                    initialLine={!checkpoint ? reviewLine : undefined}
+                    initialTab={!checkpoint ? reviewTab : 'diff'}
+                    edit={detailDraft.file}
+                    onEditChange={(draft) => setDraftField('file', draft)}
+                    draftPersistence={draftPersistence}
+                  />
+                )}
+                {pane === 'terminal' && !inspectorOpen && !childThread && (
+                  <TerminalPane
+                    task={task}
+                    selected={terminalId}
+                    onSelect={setTerminalId}
+                    visible={
+                      focused &&
+                      !native &&
+                      !projectInfo &&
+                      !linkingProjects &&
+                      !renaming &&
+                      !asking &&
+                      !transferring &&
+                      !continuing &&
+                      !sharingTaskId &&
+                      !artifactsOpen &&
+                      !linkedPulls &&
+                      !threadBehavior &&
+                      !editingInstructions &&
+                      !editingApprovalRules
+                    }
+                  />
+                )}
+              </View>
+            </ConversationProvider>
+          </ChangedFileContext.Provider>
         </ChromeInsetsContext.Provider>
       </View>
+      {!!fullFile && (
+        <RichFile
+          key={fullFile}
+          taskId={task.id}
+          path={fullFile}
+          label={markdownFileName(fullFile)}
+          previewOnly
+          onClose={() => setFullFile('')}
+        />
+      )}
       {transferring && repository && !task.bot && (
         <ProjectTransferDialog
           repository={repository}
@@ -2345,6 +2441,15 @@ function TaskDetailContent({
         </Sheet>
       )}
       {renaming && <RenameThread task={task} onClose={() => setRenaming(false)} />}
+      {exportingMarkdown && (
+        <MarkdownExportSheet
+          key={JSON.stringify([activeId, task.id])}
+          task={task}
+          connection={profile?.connection}
+          connected={connected}
+          onClose={() => setExportingMarkdown(false)}
+        />
+      )}
       {editingInstructions && task.repositoryId && (
         <ProjectInstructions
           repositoryId={task.repositoryId}

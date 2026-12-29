@@ -12,7 +12,7 @@ import type {
 } from '@dovo/protocol'
 import { Button, Checkbox, Input } from '@dovo/studio-ui'
 
-/** #32: Dual-Model Orchestrator (Planner + Fast/Local Executor) configuration panel. */
+/** #32: Planner + Executor Pairing. One thread plans with one model and executes with another. */
 export function OrchestratorDualModelPanel({
   supported,
   preset,
@@ -22,42 +22,49 @@ export function OrchestratorDualModelPanel({
   preset: OrchestratorPreset
   onSave: (next: OrchestratorPreset) => void
 }) {
+  const uiText = useInterfaceText()
   const [draft, setDraft] = useState(preset)
   if (!supported) return null
   return (
     <section
-      aria-label="Dual-model orchestrator"
+      aria-label={uiText('Planner + Executor Pairing')}
       className="space-y-2 rounded-lg border p-3 text-xs"
     >
       <div className="flex items-center justify-between">
-        <span className="font-medium">Dual-Model Orchestrator (Planner + Fast Executor)</span>
+        <span className="font-medium">{uiText('Planner + Executor Pairing')}</span>
         <Checkbox
+          aria-label={uiText('Planner + Executor Pairing')}
           checked={draft.enabled}
           onCheckedChange={(checked) => setDraft({ ...draft, enabled: Boolean(checked) })}
         />
       </div>
+      <p className="text-muted-foreground">
+        {uiText(
+          'One model plans and a faster model executes inside the same thread. To supervise several threads, use Orchestrator in Bot Home.',
+        )}
+      </p>
       <div className="grid grid-cols-2 gap-2">
         <Input
-          aria-label="Planner model"
+          aria-label={uiText('Planner model')}
           value={draft.planner.model}
           onChange={(e) =>
             setDraft({ ...draft, planner: { ...draft.planner, model: e.target.value } })
           }
-          placeholder="Planner model"
+          placeholder={uiText('Planner model')}
           className="h-7 text-xs"
         />
         <Input
-          aria-label="Executor model"
+          aria-label={uiText('Executor model')}
           value={draft.executor.model}
           onChange={(e) =>
             setDraft({ ...draft, executor: { ...draft.executor, model: e.target.value } })
           }
-          placeholder="Fast / local executor model"
+          placeholder={uiText('Fast or local executor model')}
           className="h-7 text-xs"
         />
       </div>
       <Button type="button" size="sm" onClick={() => onSave(draft)}>
-        Save orchestrator preset
+        {uiText('Save pairing')}
       </Button>
     </section>
   )

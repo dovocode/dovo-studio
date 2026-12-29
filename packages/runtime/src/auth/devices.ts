@@ -9,7 +9,7 @@ export const newSecret = () => randomBytes(32).toString('base64url')
 export function equalSecret(a: string, b: string) {
   return timingSafeEqual(Buffer.from(hashSecret(a)), Buffer.from(hashSecret(b)))
 }
-type DeviceRevision = { revision: number; checkAt: number }
+type DeviceRevision = { listeners: Set<(id: string) => void>; revision: number; checkAt: number }
 const revisions = new WeakMap<Database.Database, DeviceRevision>()
 export class Devices {
   private readonly ownerTokenHash: Buffer
@@ -19,7 +19,7 @@ export class Devices {
   private readonly provisionalMinStmt: Database.Statement
   private get state() {
     let state = revisions.get(this.db)
-    if (!state) revisions.set(this.db, (state = { revision: 0, checkAt: 0 }))
+    if (!state) revisions.set(this.db, (state = { revision: 0, checkAt: 0, listeners: new Set() }))
     return state
   }
   private invalidate() {
@@ -85,7 +85,7 @@ export class Devices {
     })()
     if (expired.length) this.state.revision++
     nextCheck()
-    for (const id of expired) this.onRevoked(id)
+    for (const id of expired) this.emitRevoked(id)
   }
   confirm(id: string) {
     this.expireProvisional()
@@ -118,6 +118,11 @@ export class Devices {
       owner: false,
     }
   }
+  /** Saved work runs without the device's token, so check that its pairing still exists. */
+  requirePaired(id: string) {
+    if (id !== 'owner' && !this.list().some((device) => device.id === id && !device.revokedAt))
+      throw new HttpError(403, 'The device that requested this is no longer paired.')
+  }
   add(name: string, token: string, provisionalMs?: number) {
     const id = randomUUID()
     this.db.transaction(() => {
@@ -136,6 +141,15 @@ export class Devices {
     this.expireProvisional()
     return this.listStmt.all().map((row) => decode(deviceSchema, row))
   }
+  subscribeRevoked(listener: (id: string) => void) {
+    const { listeners } = this.state
+    listeners.add(listener)
+    return () => listeners.delete(listener)
+  }
+  private emitRevoked(id: string) {
+    for (const listener of this.state.listeners) listener(id)
+    this.onRevoked(id)
+  }
   revoke(id: string) {
     const changed = this.db.transaction(() => {
       this.db.prepare('DELETE FROM provisional_devices WHERE device_id=?').run(id)
@@ -147,6 +161,6 @@ export class Devices {
     })()
     if (!changed) return
     this.invalidate()
-    this.onRevoked(id)
+    this.emitRevoked(id)
   }
 }

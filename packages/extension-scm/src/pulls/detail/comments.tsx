@@ -1,6 +1,7 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { useLayoutEffect, useSyncExternalStore } from 'react'
-import { pullDiscussionGroups } from '@dovo/protocol'
+import { useLayoutEffect, useState, useSyncExternalStore } from 'react'
+import { orderedDiscussionGroups, type PullCommentOrder } from './comment-order'
+import { githubMarkdown } from './github-markdown'
 import { PullPatch } from './patch'
 import type { PullComment } from '@dovo/studio-core'
 import { MessageResponse } from '@dovo/studio-ui'
@@ -23,10 +24,15 @@ export function PullComments({
   actionContext,
   expanded = false,
   fragment,
+  order = 'oldest',
+  anchorInline = true,
 }: {
   discussionScope: string
   expanded?: boolean
   fragment?: string
+  order?: PullCommentOrder
+  /** Only one list on the page may own the link targets of inline comments. */
+  anchorInline?: boolean
   comments: PullComment[]
   fileBaseURL?: string
   actionContext?: PullActionContext
@@ -34,7 +40,7 @@ export function PullComments({
   if (!expanded && comments.length)
     return (
       <div className="min-w-0 space-y-4">
-        {pullDiscussionGroups(comments).map((group) =>
+        {orderedDiscussionGroups(comments, order).map((group) =>
           group.resolved ? (
             <ResolvedDiscussion
               key={group.key}
@@ -44,6 +50,7 @@ export function PullComments({
               fileBaseURL={fileBaseURL}
               actionContext={actionContext}
               fragment={fragment}
+              anchorInline={anchorInline}
             />
           ) : (
             <PullComments
@@ -53,20 +60,24 @@ export function PullComments({
               comments={group.comments}
               fileBaseURL={fileBaseURL}
               actionContext={actionContext}
+              anchorInline={anchorInline}
             />
           ),
         )}
       </div>
     )
+  const anchored = (comment: PullComment) => anchorInline || comment.kind !== 'inline'
   return (
     <div className="min-w-0 space-y-4">
       {!comments.length && <p className="text-xs text-muted-foreground">No comments or reviews.</p>}
       {comments.map((comment) => (
         <article
           key={comment.id}
-          id={comment.id}
+          id={anchored(comment) ? comment.id : undefined}
           data-comment-fragment={
-            comment.url.includes('#') ? `#${comment.url.split('#')[1]}` : undefined
+            anchored(comment) && comment.url.includes('#')
+              ? `#${comment.url.split('#')[1]}`
+              : undefined
           }
           data-comment-kind={comment.kind}
           aria-label={`${comment.author} ${comment.kind}`}
@@ -106,7 +117,7 @@ export function PullComments({
                   {comment.line ? `:${comment.line}` : ''}
                 </p>
               )}
-              {comment.replyTo && (
+              {comment.replyTo && anchored(comment) && (
                 <a
                   className="block text-xs text-muted-foreground underline underline-offset-4"
                   href={`#${comment.replyTo}`}
@@ -116,33 +127,40 @@ export function PullComments({
               )}
               {comment.body && (
                 <MessageResponse baseURL={comment.url} fileBaseURL={fileBaseURL}>
-                  {comment.body}
+                  {actionContext
+                    ? githubMarkdown(comment.body, actionContext.detail.pull)
+                    : comment.body}
                 </MessageResponse>
               )}
-              {comment.diff && (
-                <details className="text-xs">
-                  <summary className="cursor-pointer py-1 text-muted-foreground">
-                    Diff context
-                  </summary>
-                  <PullPatch
-                    reviewContext
-                    file={{
-                      path: comment.path ?? 'Review context',
-                      status: 'modified',
-                      patch: comment.diff,
-                      additions: 0,
-                      deletions: 0,
-                    }}
-                    split={false}
-                  />
-                </details>
-              )}
+              {comment.diff && <DiffContext path={comment.path} patch={comment.diff} />}
             </div>
           )}
           {actionContext && <PullCommentActions {...actionContext} comment={comment} />}
         </article>
       ))}
     </div>
+  )
+}
+
+function DiffContext({ path, patch }: { path?: string; patch: string }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <details className="text-xs" onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary className="cursor-pointer py-1 text-muted-foreground">Diff context</summary>
+      {open && (
+        <PullPatch
+          reviewContext
+          file={{
+            path: path ?? 'Review context',
+            status: 'modified',
+            patch,
+            additions: 0,
+            deletions: 0,
+          }}
+          split={false}
+        />
+      )}
+    </details>
   )
 }
 

@@ -8,6 +8,7 @@ import {
 } from '../browser/signed-deep-link'
 import { parseCompanionDeepLink } from './companion-links'
 import { claimLaunchRoute } from './launch-route'
+import { followLaunchUrl } from './launch-url'
 import { openQuickOpen } from './quick-open'
 
 type ExpoLinkingNativeModule = {
@@ -43,14 +44,7 @@ export function useCompanionDeepLinks(options?: {
       openQuickOpen(target)
     }
 
-    const syncInitial = ExpoLinking.getLinkingURL()
-    if (syncInitial) {
-      handleUrl(syncInitial)
-    } else {
-      void ExpoLinking.getInitialURL()
-        .then((initialUrl) => handleUrl(initialUrl))
-        .catch(() => {})
-    }
+    const stopLaunchUrl = followLaunchUrl('companion links', handleUrl)
 
     const linkingSubscription = ExpoLinking.addEventListener('url', (event) => {
       handleUrl(event.url)
@@ -63,6 +57,7 @@ export function useCompanionDeepLinks(options?: {
 
     return () => {
       active = false
+      stopLaunchUrl()
       linkingSubscription.remove()
       nativeSubscription?.remove()
     }

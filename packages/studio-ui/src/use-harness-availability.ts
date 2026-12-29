@@ -50,6 +50,7 @@ export function useHarnessAvailability(
       snap?.runtimeInstanceId,
       snap?.acpInstallations,
       snap?.catalogGenerations,
+      snap?.workspace?.planLimits,
     ]
     const cached = keyCache.current
     let nextKey = cached?.key

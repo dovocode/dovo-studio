@@ -24,7 +24,7 @@ export interface FileSearchResult {
   path: string
 }
 
-export type FileAction = 'preview' | 'reveal' | 'open'
+export type FileAction = 'preview' | 'reveal' | 'open' | 'copy'
 
 export type SystemAction = 'volume-up' | 'volume-down' | 'mute' | 'display-settings'
 
@@ -102,7 +102,7 @@ const MAX_PREVIEW_READ_BYTES = 16 * 1024
 const MAX_PREVIEW_CHARS = 4000
 const MAX_PREVIEW_LINES = 60
 
-const FILE_ACTIONS: ReadonlySet<FileAction> = new Set(['preview', 'reveal', 'open'])
+const FILE_ACTIONS: ReadonlySet<FileAction> = new Set(['preview', 'reveal', 'open', 'copy'])
 const SYSTEM_ACTIONS: ReadonlySet<SystemAction> = new Set([
   'volume-up',
   'volume-down',
@@ -1637,7 +1637,7 @@ async function resolveVerifiedFileForAction(
   if (action === 'preview' && !privacySettings.allowPreview) {
     throw new LauncherFilesError('private', 'File previews are disabled by privacy settings.')
   }
-  if (action === 'reveal' && !privacySettings.allowReveal) {
+  if ((action === 'reveal' || action === 'copy') && !privacySettings.allowReveal) {
     throw new LauncherFilesError('private', 'Revealing files is disabled by privacy settings.')
   }
   if (action === 'open' && !privacySettings.allowOpen) {
@@ -2071,6 +2071,9 @@ export async function fileAction(id: string, action: FileAction): Promise<string
   const verified = await resolveVerifiedFileForAction(id, action, platform)
 
   switch (action) {
+    case 'copy':
+      await writeFileClipboard(verified.canonicalPath, platform)
+      return `Copied ${verified.name}`
     case 'preview':
       return previewFile(verified.canonicalPath, verified.name, platform)
     case 'reveal':
@@ -2309,4 +2312,76 @@ export async function systemAction(action: SystemAction): Promise<void> {
     return
   }
   await runLinuxSystemAction(action)
+}
+
+function assertLocalFile(path: string, platform: SupportedPlatform) {
+  const local =
+    platform === 'win32'
+      ? /^[A-Za-z]:[\\/]/.test(path) && !path.slice(2).includes(':')
+      : posix.isAbsolute(path) && !path.startsWith('//')
+  if (
+    !local ||
+    hasControlChars(path) ||
+    path.split(/[\\/]/).some((part) => part === '..' || part === '.')
+  )
+    throw new LauncherFilesError('blocked', 'Expected an absolute local file path.')
+}
+
+export async function copyLocalFile(path: string) {
+  const platform = getSupportedPlatform()
+  assertLocalFile(path, platform)
+  const id = registerOpaqueFile(path, pathBasename(path), platform)
+  return fileAction(id, 'copy')
+}
+
+export function fileClipboardFormats(path: string, platform: 'linux' | 'darwin') {
+  assertLocalFile(path, platform)
+  const uri = pathToFileURL(path).href
+  const raw = (name: string) => 'electron application/osclipboard;format="' + name + '"'
+  if (platform === 'darwin') {
+    const escaped = path.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+    return {
+      [raw('NSFilenamesPboardType')]:
+        '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><array><string>' +
+        escaped +
+        '</string></array></plist>',
+      [raw('public.file-url')]: uri,
+    }
+  }
+  return {
+    [raw('text/uri-list')]: uri + '\r\n',
+    [raw('x-special/gnome-copied-files')]: 'copy\n' + uri,
+  }
+}
+
+export function windowsFileDrop(path: string) {
+  assertLocalFile(path, 'win32')
+  // FileDrop uses the predefined CF_HDROP format. Registering "CF_HDROP" by name creates a different format.
+  const script = [
+    "$ErrorActionPreference = 'Stop'",
+    'Add-Type -AssemblyName System.Windows.Forms',
+    '$path = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadToEnd()))',
+    '$data = New-Object System.Windows.Forms.DataObject',
+    '$data.SetData([Windows.Forms.DataFormats]::FileDrop, [string[]]@($path))',
+    "$data.SetData('FileNameW', [string[]]@($path))",
+    '[Windows.Forms.Clipboard]::SetDataObject($data, $true)',
+  ].join('\n')
+  return { script, stdin: Buffer.from(path).toString('base64') }
+}
+
+async function writeFileClipboard(path: string, platform: SupportedPlatform) {
+  if (platform === 'win32') {
+    const { script, stdin } = windowsFileDrop(path)
+    await execCommand(
+      windowsPowerShellPath(),
+      ['-NoLogo', '-NoProfile', '-NonInteractive', '-STA', '-Command', script],
+      {
+        timeout: WIN32_COMMAND_TIMEOUT_MS,
+        stdin,
+      },
+    )
+    return
+  }
+  const { clipboard, ClipboardItem } = await import('electron')
+  await clipboard.write([new ClipboardItem(fileClipboardFormats(path, platform))])
 }

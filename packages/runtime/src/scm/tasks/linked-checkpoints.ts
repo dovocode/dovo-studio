@@ -51,15 +51,25 @@ export async function linkedAfter(
           return { ...checkpoint, error: errorMessage(error) }
         }
       }
-      const after =
-        checkpoint.after ??
-        (await git.turnAfterSnapshot(checkpoint.directory, turnId, checkpoint.checkoutId))
-      return {
-        ...checkpoint,
-        after,
-        error: undefined,
-        ...(await git.checkpointChanges(checkpoint.directory, checkpoint.before, after)),
+      let after = checkpoint.after
+      try {
+        after ??= await git.turnAfterSnapshot(checkpoint.directory, turnId, checkpoint.checkoutId)
+        const changes = await git.checkpointChanges(checkpoint.directory, checkpoint.before, after)
+        return { ...checkpoint, after, error: undefined, ...changes }
+      } catch (error) {
+        return { ...checkpoint, after, error: errorMessage(error) }
       }
     }),
   )
+}
+
+export function linkedCaptureError(checkpoints: readonly LinkedCheckpoint[]) {
+  const failures = checkpoints.filter(
+    (checkpoint) => checkpoint.error && !checkpoint.nestedWorktree,
+  )
+  return failures.length
+    ? failures
+        .map((link) => (link.repositoryName || link.repositoryId) + ': ' + link.error)
+        .join('\n')
+    : undefined
 }

@@ -37,6 +37,24 @@ function focusedQuestionId(target: EventTarget | null) {
     ? target.closest<HTMLElement>('[data-question-id]')?.dataset.questionId
     : undefined
 }
+function countAnsweredQuestions(
+  questions: readonly AgentQuestion[],
+  drafts: Record<string, QuestionDraft>,
+  attachments: QuestionAttachmentIds,
+  references: QuestionSecretReferences,
+) {
+  let answered = 0
+  for (const question of questions) {
+    const draft = drafts[question.id]
+    const hasSelected = (draft?.selected.length ?? 0) > 0
+    const hasText = Boolean(draft?.text.trim())
+    const hasAttachments = (attachments[question.id]?.length ?? 0) > 0
+    const hasReference = Object.hasOwn(references, question.id)
+    if (hasSelected || hasText || hasAttachments || hasReference) answered++
+  }
+  return answered
+}
+
 export function QuestionForm({
   request,
   connected,
@@ -163,22 +181,38 @@ export function QuestionForm({
       setBusy(false)
     }
   }
+  const answeredCount = countAnsweredQuestions(
+    request.prompt.questions,
+    drafts,
+    attachmentIdsByQuestion,
+    references,
+  )
+  const totalQuestions = request.prompt.questions.length
   return (
     <form
       ref={form}
       aria-label="Agent questions"
-      className="overflow-hidden rounded-xl border border-border/80 bg-card shadow-xs"
+      className="flex max-h-[min(78dvh,38rem)] flex-col overflow-hidden rounded-xl border border-border/80 bg-card shadow-xs"
       onSubmit={(event) => {
         event.preventDefault()
         void submit(questionDraftAnswers(drafts))
       }}
       onFocus={(event) => setShortcutQuestionId(focusedQuestionId(event.target))}
     >
-      <div className="flex items-center gap-2.5 border-b border-border/60 bg-muted/20 px-4 py-3 text-xs">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border/60 bg-muted/20 px-4 py-2.5 text-xs">
         <MessageCircleQuestion className="size-4 shrink-0 text-muted-foreground" />
-        <span className="min-w-0 flex-1 whitespace-pre-wrap font-medium">
+        <span className="min-w-0 flex-1 truncate font-medium" title={request.prompt.title}>
           {request.prompt.title}
         </span>
+        {totalQuestions > 0 && (
+          <span
+            aria-live="polite"
+            data-question-progress=""
+            className="shrink-0 tabular-nums text-micro text-muted-foreground"
+          >
+            {answeredCount}/{totalQuestions} answered
+          </span>
+        )}
         <span className="shrink-0 rounded-full bg-secondary px-2 py-0.5 text-micro text-muted-foreground">
           {request.prompt.blocking === false ? 'Answer when ready' : uiText('Needs input')}
         </span>
@@ -187,7 +221,7 @@ export function QuestionForm({
         role="region"
         aria-label="Questions"
         tabIndex={0}
-        className="max-h-[min(60dvh,28rem)] space-y-5 overflow-auto p-4"
+        className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4"
       >
         {request.prompt.questions.map((q) => (
           <div key={q.id} data-question-id={q.id} className="space-y-2">
@@ -249,7 +283,7 @@ export function QuestionForm({
           </div>
         ))}
       </div>
-      <div className="flex flex-wrap items-center gap-2 border-t border-border/60 bg-muted/10 px-4 py-3">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-border/60 bg-muted/10 px-4 py-3">
         <Button
           type="button"
           variant="outline"

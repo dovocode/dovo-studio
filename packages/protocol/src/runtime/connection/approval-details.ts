@@ -14,6 +14,56 @@ export function approvalVisibleText(text: string) {
   )
 }
 
+const webAddress = /^https?:\/\/\S+$/i
+const hiddenValue = (value: string) => `[hidden, ${value.length} characters]`
+
+/** Keeps the site, path and parameter names. Values, credentials and fragments stay private. */
+export function redactWebAddress(address: string) {
+  const [withoutFragment, fragment] = address.split(/#([\s\S]*)/, 2)
+  const query = withoutFragment.indexOf('?')
+  const site = (query < 0 ? withoutFragment : withoutFragment.slice(0, query)).replace(
+    /^(https?:\/\/)[^/@]*@/i,
+    '$1[hidden]@',
+  )
+  const parameters =
+    query < 0
+      ? ''
+      : `?${withoutFragment
+          .slice(query + 1)
+          .split('&')
+          .map((parameter) => {
+            const equals = parameter.indexOf('=')
+            const value = parameter.slice(equals + 1)
+            if (!value) return parameter
+            return equals < 0
+              ? hiddenValue(value)
+              : parameter.slice(0, equals + 1) + hiddenValue(value)
+          })
+          .join('&')}`
+  return site + parameters + (fragment ? `#${hiddenValue(fragment)}` : '')
+}
+
+/** Redacts every web address inside prose. */
+export const redactWebAddresses = (text: string) =>
+  text.replace(/https?:\/\/[^\s"'<>]+/gi, redactWebAddress)
+
+/** Redacts values that are web addresses. Commands and other text keep every character. */
+export function redactAddressValues(detail: string) {
+  return detail
+    .replace(/"(?:[^"\\]|\\.)*"/g, (literal) => {
+      if (!/^"https?:/i.test(literal)) return literal
+      try {
+        const value: unknown = JSON.parse(literal)
+        if (typeof value !== 'string' || !webAddress.test(value)) return literal
+        const redacted = redactWebAddress(value)
+        return redacted === value ? literal : JSON.stringify(redacted)
+      } catch {
+        return literal
+      }
+    })
+    .replace(/^https?:\/\/\S+$/gim, redactWebAddress)
+}
+
 const labels: Readonly<Record<string, string>> = {
   cwd: 'Working folder',
   workdir: 'Working folder',
@@ -29,8 +79,10 @@ const labels: Readonly<Record<string, string>> = {
   oldstring: 'Original text',
   newstring: 'Replacement text',
   url: 'URL',
+  mcprequest: 'MCP request',
 }
 const priority = [
+  'mcprequest',
   'reason',
   'justification',
   'description',
@@ -75,12 +127,13 @@ const label = (key: string) => {
   return words.charAt(0).toUpperCase() + words.slice(1)
 }
 
-/** A bounded, display-only view. The original payload remains available for inspection. */
-export function approvalDetails(detail: string): {
+/** A bounded, display-only view. Private parts of web addresses are hidden everywhere in it. */
+export function approvalDetails(source: string): {
   fields: ApprovalDetailField[]
   raw: string
   json: boolean
 } {
+  const detail = redactAddressValues(source)
   let value: unknown
   try {
     value = JSON.parse(detail)

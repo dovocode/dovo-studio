@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vite-plus/test'
 import { randomBytes } from 'node:crypto'
 import Database from 'better-sqlite3'
 import protobuf from 'protobufjs'
-import { mkdir } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { builtInAgentPresets } from '@dovo/protocol'
 import { startRuntime } from '../../index.js'
@@ -27,7 +27,7 @@ it('scans resolved transcript directories without resolving unrelated secrets or
     vi.spyOn(runtime.services.store.usagePricing, 'refresh').mockResolvedValue(undefined)
     const read = vi
       .spyOn(runtime.services.store.usageTranscripts, 'read')
-      .mockResolvedValue({ records: [], notices: [] })
+      .mockResolvedValue({ records: [], notices: [], provisional: [] })
     const call = () =>
       fetch(`http://127.0.0.1:${runtime.port}/api/usage/history/read`, {
         method: 'POST',
@@ -47,6 +47,63 @@ it('scans resolved transcript directories without resolving unrelated secrets or
     expect(read.mock.calls[1]?.[0].find((agent) => agent.id === 'agent')).toBeUndefined()
   } finally {
     vi.unstubAllEnvs()
+    await runtime.close()
+    await f.cleanup()
+  }
+})
+
+it('prices unconfirmed Codex usage apart from the records and never saves it', async () => {
+  const token = randomBytes(32).toString('base64url'),
+    f = await fixture()
+  const runtime = await startRuntime({ databasePath: ':memory:', ownerToken: token, port: 0 })
+  try {
+    const { store } = runtime.services
+    await mkdir(join(f.directory, 'codex', 'sessions'), { recursive: true })
+    const at = new Date(Date.now() - 60_000).toISOString()
+    await writeFile(
+      join(f.directory, 'codex', 'sessions', 'session.jsonl'),
+      [
+        { type: 'turn_context', payload: { model: 'priced-model' } },
+        {
+          type: 'event_msg',
+          timestamp: at,
+          payload: {
+            type: 'token_count',
+            info: { last_token_usage: { input_tokens: 1000, output_tokens: 500 } },
+          },
+        },
+      ]
+        .map((line) => `${JSON.stringify(line)}\n`)
+        .join(''),
+    )
+    // Only this fixture's history counts, whatever the test computer has.
+    vi.stubEnv('HOME', f.directory)
+    vi.stubEnv('CODEX_HOME', join(f.directory, 'codex'))
+    vi.stubEnv('CLAUDE_CONFIG_DIR', join(f.directory, 'claude'))
+    vi.stubEnv('XDG_DATA_HOME', join(f.directory, 'data'))
+    store.update(() => f.workspace)
+    vi.spyOn(store.usagePricing, 'refresh').mockResolvedValue(undefined)
+    store.usagePricing.setOverride('priced-model', {
+      input: 1,
+      output: 2,
+      cacheRead: 0,
+      cacheWrite: 0,
+    })
+    const response = await fetch(`http://127.0.0.1:${runtime.port}/api/usage/history/read`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ since: new Date(0).toISOString(), force: true }),
+    })
+    expect(await response.json()).toMatchObject({
+      records: [],
+      provisional: [
+        { from: at, to: at, reason: 'missing-total', tokens: 1500, estimatedCostUsd: 0.002 },
+      ],
+    })
+    expect(store.usage.storage().count).toBe(0)
+  } finally {
+    vi.unstubAllEnvs()
+    vi.restoreAllMocks()
     await runtime.close()
     await f.cleanup()
   }

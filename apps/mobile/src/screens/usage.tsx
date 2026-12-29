@@ -1,4 +1,6 @@
 import { UsageStorage } from './usage-storage'
+import { runtimeIconName } from '../runtime/connection/runtime-icon-name'
+import { UsageSources } from './usage-sources-settings'
 import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { designTokens } from '@dovo/design'
@@ -106,6 +108,7 @@ export default function UsageScreen() {
       ),
   )
   const [computer, setComputer] = useState('all')
+  const [combineSharedAccounts, setCombineSharedAccounts] = useState(false)
   const [view, setView] = useState<'costs' | 'tokens' | 'limits'>('costs')
   const selectedComputer = overviews.length === 1 ? 'all' : computer
   const { hosts, histories, hubs, notices, busy, refresh } = useUsageData(
@@ -126,7 +129,10 @@ export default function UsageScreen() {
               entry.snapshot
                 ? [
                     {
-                      id: entry.profile.id,
+                      id:
+                        entry.snapshot.runtimeId ??
+                        entry.profile.connection.runtimeId ??
+                        entry.profile.id,
                       sourceId: histories[entry.profile.id]?.sourceId,
                       records: histories[entry.profile.id]?.records,
                       computer: runtimeComputerName(entry),
@@ -137,8 +143,9 @@ export default function UsageScreen() {
             ),
         now - periods[period] * 86_400_000,
         now,
+        combineSharedAccounts ? 'shared' : 'computer',
       ),
-    [hosts, histories, period, now, projectUsage, view],
+    [hosts, histories, combineSharedAccounts, period, now, projectUsage, view],
   )
   const [breakdown, setBreakdown] = useState<'accounts' | 'models' | 'tasks'>('accounts')
   const total = summary.total
@@ -242,9 +249,21 @@ export default function UsageScreen() {
                       ...overviews.map((entry) => ({
                         id: entry.profile.id,
                         name: `${runtimeComputerName(entry)}${entry.connected ? '' : ' · Offline'}`,
+                        icon: runtimeIconName(entry.snapshot?.runtimeIcon),
                       })),
                     ]}
                     onChange={setComputer}
+                  />
+                )}
+                {overviews.length > 1 && selectedComputer === 'all' && summary.hasSharedAccount && (
+                  <Choice
+                    label={uiText('Shared accounts')}
+                    value={combineSharedAccounts ? 'combined' : 'per-computer'}
+                    items={[
+                      { id: 'per-computer', name: uiText('Separate per computer') },
+                      { id: 'combined', name: uiText('Combine confirmed shared accounts') },
+                    ]}
+                    onChange={(value) => setCombineSharedAccounts(value === 'combined')}
                   />
                 )}
               </SettingsGroup>
@@ -593,6 +612,7 @@ export default function UsageScreen() {
                   })}
                 </SettingsGroup>
                 <UsageSpendLimit computer={selectedComputer} />
+                <UsageSources computer={selectedComputer} />
                 <UsageStorage computer={selectedComputer} />
               </View>
             )}

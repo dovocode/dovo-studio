@@ -15,6 +15,7 @@ import type { Services } from '../../services.js'
 import { errorMessage, HttpError } from '../../errors.js'
 import { BrowserFrameEncoder } from './browser-frame-encoder.js'
 import { browserDownloadGrant } from '../endpoints/browser-downloads.js'
+import { viewerControl } from '../../previews/viewer-control.js'
 export function attachBrowserSocket(
   client: WebSocket,
   taskId: string,
@@ -26,6 +27,7 @@ export function attachBrowserSocket(
   foreignAuthorize?: () => void,
   metrics = false,
   interactive = false,
+  explicitControl = false,
 ) {
   const isDesktopTarget = !simulatorId && browserId.startsWith('desktop:')
   const source = simulatorId
@@ -143,7 +145,19 @@ export function attachBrowserSocket(
         if (frame !== attempted) drain()
       })
   }
+  const viewer = viewerControl(source).join(
+    resourceId,
+    services.devices.authenticate(token).id,
+    (owned, busy) => {
+      if (explicitControl) send({ type: 'viewerControl', owned, busy })
+    },
+    taskId,
+  )
+  const canInput = () => (explicitControl ? viewer.owns() : viewer.legacyAllowed())
   const receive = (message: BrowserOutput) => {
+    if (message.type === 'frame') viewer.frame()
+    if (message.type === 'state' && message.createdTabs?.length && !canInput())
+      message = { ...message, createdTabs: [] }
     if (closed) return
     if (message.type !== 'frame' || !encoder) send(message)
     else {
@@ -160,19 +174,33 @@ export function attachBrowserSocket(
       }, 2000)
     : undefined
   watchdog?.unref()
+  const newUploadOwner = () => {
+    const owner = () => {
+      authorize()
+      if (uploadOwner !== owner || !canInput()) throw new Error('Browser control released.')
+    }
+    return owner
+  }
+  let uploadOwner = newUploadOwner()
+  const disconnectUploads = () => {
+    const previous = uploadOwner
+    uploadOwner = newUploadOwner()
+    if (!simulatorId && !isDesktopTarget)
+      void services.browsers
+        .disconnectUploads(resourceId, previous)
+        .catch((error) => console.error('Could not release disconnected browser upload:', error))
+  }
   const cleanup = () => {
     if (closed) return
     closed = true
+    viewer.leave()
     clearTimeout(flush)
     clearInterval(watchdog)
     frame = undefined
     inFlight.clear()
     detach?.()
     detach = undefined
-    if (!simulatorId && !isDesktopTarget)
-      void services.browsers
-        .disconnectUploads(resourceId, authorize)
-        .catch((error) => console.error('Could not release disconnected browser upload:', error))
+    disconnectUploads()
   }
   client.on('close', cleanup)
   client.on('error', cleanup)
@@ -289,6 +317,28 @@ export function attachBrowserSocket(
         windowStart = Date.now()
       }
       if (++count > (simulatorId ? 200 : 400)) throw new Error('Too many browser commands')
+      if (value && typeof value === 'object' && 'type' in value) {
+        if (
+          explicitControl &&
+          value.type === 'viewerControl' &&
+          'take' in value &&
+          typeof value.take === 'boolean'
+        ) {
+          if (value.take) viewer.take()
+          else if (viewer.owns()) {
+            disconnectUploads()
+            viewer.release()
+          }
+          return
+        }
+        if (
+          !canInput() &&
+          !['visibility', 'status', 'certificateRequest'].includes(String(value.type))
+        ) {
+          send({ type: 'error', message: 'Take control before sending input to this tab.' })
+          return
+        }
+      }
       const certificate = !simulatorId && decodeResult(remoteBrowserCertificateRequestSchema, value)
       if (certificate && certificate.success) {
         const { requestId, documentId } = certificate.data
@@ -357,7 +407,7 @@ export function attachBrowserSocket(
       const upload = !simulatorId && decodeResult(remoteBrowserUploadSchema, value)
       if (upload && upload.success) {
         const command = upload.data
-        void services.browsers.upload(resourceId, command, authorize).then(
+        void services.browsers.upload(resourceId, command, uploadOwner).then(
           () => send({ type: 'fileUploadAck', requestId: command.requestId }),
           (error) =>
             send({
@@ -378,7 +428,10 @@ export function attachBrowserSocket(
         operation = (foreignAuthorize ? services.hostSimulators : services.simulators).input(
           resourceId,
           input,
-          authorize,
+          () => {
+            authorize()
+            if (!canInput()) throw new Error('Device control released.')
+          },
         )
       } else {
         const input = decode(remoteBrowserInputSchema, value)
@@ -394,9 +447,13 @@ export function attachBrowserSocket(
             input.type === 'back' ||
             input.type === 'forward' ||
             input.type === 'reload'
+          const assertInput = () => {
+            authorize()
+            if (input.type !== 'status' && !canInput()) throw new Error('Browser control released.')
+          }
           operation = isDesktopTarget
-            ? services.desktopBrowsers.input(resourceId, input, authorize)
-            : services.browsers.input(resourceId, input, authorize)
+            ? services.desktopBrowsers.input(resourceId, input, assertInput)
+            : services.browsers.input(resourceId, input, assertInput)
         }
       }
       void operation.catch((error) => {

@@ -9,14 +9,17 @@ public final class DovoKeyboardCommandsModule: Module {
       Prop("enabledCommands") { (view: DovoKeyboardCommandsView, commands: [String]) in
         view.enabledCommands = Set(commands)
       }
-      Events("onCommand")
+      Events("onCommand", "onJump", "onJumpHold")
     }
   }
 }
 
 public final class DovoKeyboardCommandsView: ExpoView {
   let onCommand = EventDispatcher()
+  let onJump = EventDispatcher()
+  let onJumpHold = EventDispatcher()
   var enabledCommands = Set<String>()
+  private var heldModifiers = Set<UIKeyboardHIDUsage>()
   private let emptyInputView = UIView(frame: .zero)
 
   public override var canBecomeFirstResponder: Bool { true }
@@ -31,6 +34,8 @@ public final class DovoKeyboardCommandsView: ExpoView {
     for name in [UITextView.textDidEndEditingNotification, UITextField.textDidEndEditingNotification, UIApplication.didBecomeActiveNotification] {
       NotificationCenter.default.addObserver(self, selector: #selector(reclaimResponder), name: name, object: nil)
     }
+    // Cmd+Tab leaves the app without a key up event.
+    NotificationCenter.default.addObserver(self, selector: #selector(releaseModifiers), name: UIApplication.willResignActiveNotification, object: nil)
   }
 
   deinit { NotificationCenter.default.removeObserver(self) }
@@ -54,11 +59,42 @@ public final class DovoKeyboardCommandsView: ExpoView {
     }
   }
 
+  public override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+    setModifiers(heldModifiers.union(jumpModifiers(in: presses)))
+    super.pressesBegan(presses, with: event)
+  }
+
+  public override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+    setModifiers(heldModifiers.subtracting(jumpModifiers(in: presses)))
+    super.pressesEnded(presses, with: event)
+  }
+
+  public override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+    setModifiers(heldModifiers.subtracting(jumpModifiers(in: presses)))
+    super.pressesCancelled(presses, with: event)
+  }
+
+  private func jumpModifiers(in presses: Set<UIPress>) -> Set<UIKeyboardHIDUsage> {
+    let modifiers: Set<UIKeyboardHIDUsage> = [.keyboardLeftGUI, .keyboardRightGUI, .keyboardLeftControl, .keyboardRightControl]
+    return Set(presses.compactMap { $0.key?.keyCode }).intersection(modifiers)
+  }
+
+  private func setModifiers(_ next: Set<UIKeyboardHIDUsage>) {
+    let changed = next.isEmpty != heldModifiers.isEmpty
+    heldModifiers = next
+    if changed && (next.isEmpty || enabledCommands.contains("jump")) {
+      onJumpHold(["held": !next.isEmpty])
+    }
+  }
+
+  @objc private func releaseModifiers() { setModifiers([]) }
+
   public override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
     guard let window, window.isKeyWindow,
       window.rootViewController?.presentedViewController == nil else { return false }
     if let responder = window.dovoFirstResponder, responder !== self {
-      if responder is UITextInput { return false }
+      // Digits with Cmd or Ctrl type nothing, so they can leave the composer.
+      if responder is UITextInput && action != #selector(jump(_:)) { return false }
       if let view = responder as? UIView {
         var ancestor: UIView? = view
         while let current = ancestor {
@@ -75,7 +111,16 @@ public final class DovoKeyboardCommandsView: ExpoView {
       command("search", input: "f", action: #selector(search), title: "Search threads"),
       command("newThread", input: "n", action: #selector(newThread), title: "New thread"),
       command("back", input: "[", action: #selector(back), title: "Back"),
-    ].compactMap { $0 }
+    ].compactMap { $0 } + jumpCommands
+  }
+
+  private var jumpCommands: [UIKeyCommand] {
+    guard enabledCommands.contains("jump") else { return [] }
+    return (1...9).flatMap { number in
+      [UIKeyModifierFlags.command, .control].map {
+        UIKeyCommand(input: String(number), modifierFlags: $0, action: #selector(jump(_:)))
+      }
+    }
   }
 
   private func command(_ identifier: String, input: String, action: Selector, title: String) -> UIKeyCommand? {
@@ -88,6 +133,10 @@ public final class DovoKeyboardCommandsView: ExpoView {
   @objc private func search() { onCommand(["command": "search"]) }
   @objc private func newThread() { onCommand(["command": "newThread"]) }
   @objc private func back() { onCommand(["command": "back"]) }
+  @objc private func jump(_ sender: UIKeyCommand) {
+    guard let number = sender.input.flatMap(Int.init) else { return }
+    onJump(["number": number])
+  }
 }
 
 private extension UIView {

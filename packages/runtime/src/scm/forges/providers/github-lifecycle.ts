@@ -3,7 +3,23 @@ import { decode, mutableStruct, type PullAction } from '@dovo/protocol'
 import { HttpError } from '../../../errors.js'
 import { githubGraphql, type GithubJSON, type GithubLocation } from './github-api.js'
 
+const contexts = mutableStruct({
+  pageInfo: mutableStruct({ hasNextPage: Schema.Boolean }),
+  nodes: Schema.Array(mutableStruct({ name: Schema.String, isRequired: Schema.Boolean })),
+})
 const lifecycle = mutableStruct({
+  commits: Schema.optional(
+    mutableStruct({
+      nodes: Schema.Array(
+        mutableStruct({
+          commit: mutableStruct({
+            oid: Schema.String,
+            statusCheckRollup: Schema.NullOr(mutableStruct({ contexts })),
+          }),
+        }),
+      ),
+    }),
+  ),
   id: Schema.String,
   headRefOid: Schema.String,
   state: Schema.Literals(['OPEN', 'CLOSED', 'MERGED']),
@@ -37,7 +53,7 @@ export async function githubLifecycle(json: GithubJSON, repo: GithubLocation, nu
     await githubGraphql(
       json,
       repo,
-      `query($owner:String!,$name:String!,$number:Int!,$head:String!){repository(owner:$owner,name:$name){pullRequest(number:$number){id headRefOid state isDraft mergeStateStatus isInMergeQueue viewerCanUpdate viewerCanUpdateBranch baseRef{compare(headRef:$head){behindBy}} viewerCanEnableAutoMerge viewerCanDisableAutoMerge autoMergeRequest{mergeMethod} reviewDecision}}}`,
+      `query($owner:String!,$name:String!,$number:Int!,$head:String!){repository(owner:$owner,name:$name){pullRequest(number:$number){id headRefOid state isDraft mergeStateStatus isInMergeQueue viewerCanUpdate viewerCanUpdateBranch baseRef{compare(headRef:$head){behindBy}} viewerCanEnableAutoMerge viewerCanDisableAutoMerge autoMergeRequest{mergeMethod} reviewDecision commits(last:1){nodes{commit{oid statusCheckRollup{contexts(first:100){pageInfo{hasNextPage} nodes{... on CheckRun{name isRequired(pullRequestNumber:$number)} ... on StatusContext{name:context isRequired(pullRequestNumber:$number)}}}}}}}}}}`,
       [
         '-f',
         `owner=${owner}`,
@@ -50,6 +66,13 @@ export async function githubLifecycle(json: GithubJSON, repo: GithubLocation, nu
       ],
     ),
   ).data.repository.pullRequest
+}
+
+export function requiredChecksForHead(pull: typeof lifecycle.Type) {
+  const commit = pull.commits?.nodes[0]?.commit
+  const checks = commit?.statusCheckRollup?.contexts
+  if (!checks || commit?.oid !== pull.headRefOid || checks.pageInfo.hasNextPage) return undefined
+  return [...new Set(checks.nodes.filter((check) => check.isRequired).map((check) => check.name))]
 }
 
 export async function changeGithubLifecycle(

@@ -2,10 +2,11 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { BotAvatar } from '@dovo/studio-ui'
 import { botCreateHosts, botPairing } from './bot-create-host'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Bot, Plus } from 'lucide-react'
+import { Bot, LayoutGrid, Plus } from 'lucide-react'
 import { buildThreadTree, compareBotActivity } from '@dovo/protocol'
 import { useStudioHost, useWorkspace, type StudioViewProps } from '@dovo/studio-core'
 import { Button, Input, SidebarHeader, useNavigationSidebar } from '@dovo/studio-ui'
+import { MiniPlayerHost } from '../detail/mini-player'
 import TasksView from '../view'
 import { TaskRow } from '../list/task-row'
 import {
@@ -17,6 +18,7 @@ import {
 } from '../list/task-collection'
 import { ResizableSidebar } from '../detail/resizable-sidebar'
 import { BotCreateForm } from './bot-create'
+import { BotFleet } from './fleet/fleet-view'
 
 export default function BotsView({ entityId, messageId, navigationKey }: StudioViewProps) {
   const uiText = useInterfaceText()
@@ -106,6 +108,15 @@ export default function BotsView({ entityId, messageId, navigationKey }: StudioV
       if (attempt === selection.current) setBusy(false)
     }
   }
+  const openFleet = () => {
+    selection.current++
+    routeEntity.current = undefined
+    setBusy(false)
+    setSelected('')
+    setCreating(false)
+    setError('')
+    host.navigate({ viewId: 'bots' })
+  }
   const beginCreate = () => {
     selection.current++
     routeEntity.current = undefined
@@ -120,6 +131,7 @@ export default function BotsView({ entityId, messageId, navigationKey }: StudioV
       .includes(search.toLowerCase()),
   )
   const showThread = !creating && !!current && current.source.runtimeId === store.activeRuntimeId
+  const fleetOpen = !creating && !current && !entityId && bots.length > 0
   return (
     <section aria-label={uiText('Bots')} className="flex min-h-0 min-w-0 flex-1">
       {!sidebar?.collapsed && (
@@ -136,15 +148,28 @@ export default function BotsView({ entityId, messageId, navigationKey }: StudioV
             <div className="studio-sidebar-controls grid shrink-0 gap-2 border-b p-3">
               <div className="flex items-center justify-between gap-2">
                 <h1 className="text-sm font-semibold">{uiText('Bots')}</h1>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={!canCreate || busy}
-                  onClick={beginCreate}
-                >
-                  <Plus className="size-4" />
-                  {uiText('New Bot')}
-                </Button>
+                <div className="flex items-center gap-1">
+                  {bots.length > 0 && (
+                    <Button
+                      size="sm"
+                      variant={fleetOpen ? 'secondary' : 'ghost'}
+                      aria-pressed={fleetOpen}
+                      onClick={openFleet}
+                    >
+                      <LayoutGrid className="size-4" />
+                      {uiText('Fleet')}
+                    </Button>
+                  )}
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={!canCreate || busy}
+                    onClick={beginCreate}
+                  >
+                    <Plus className="size-4" />
+                    {uiText('New Bot')}
+                  </Button>
+                </div>
               </div>
               <Input
                 aria-label="Search Bots"
@@ -266,6 +291,13 @@ export default function BotsView({ entityId, messageId, navigationKey }: StudioV
               Back to Bots
             </Button>
           </div>
+        ) : fleetOpen ? (
+          <BotFleet
+            entries={bots}
+            sources={sources}
+            disabled={busy}
+            onOpen={(entry) => void select(entry)}
+          />
         ) : (
           <div className="m-auto max-w-md p-6 text-center">
             <Bot className="mx-auto mb-3 size-8 text-muted-foreground" />
@@ -292,6 +324,7 @@ export default function BotsView({ entityId, messageId, navigationKey }: StudioV
           </div>
         )}
       </div>
+      <MiniPlayerHost />
     </section>
   )
 }

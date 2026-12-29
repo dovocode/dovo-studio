@@ -1,3 +1,4 @@
+import { normalizeSearchText } from '@dovo/protocol'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { constants, type Dirent, type Stats } from 'node:fs'
 import { opendir, lstat, open, realpath } from 'node:fs/promises'
@@ -285,7 +286,7 @@ export class ProjectBrowser {
     const directories = ['']
     let totalBytes = 0,
       visited = 0
-    const needle = query
+    const needle = normalizeSearchText(query)
     const expired = () =>
       Date.now() >= deadline ||
       result.scannedFiles >= MAX_FILES ||
@@ -404,16 +405,28 @@ export class ProjectBrowser {
                   const lines = text.split('\n')
                   for (let at = 0; at < lines.length; at++) {
                     const line = lines[at].replace(/\r$/, '')
-                    const found = line.indexOf(needle)
-                    if (found < 0) continue
+                    const normalized = normalizeSearchText(line)
+                    const index = normalized.indexOf(needle)
+                    if (index < 0) continue
+                    const originalOffset = (offset: number) => {
+                      if (normalized.length === line.length) return offset
+                      let consumed = 0
+                      for (const part of new Intl.Segmenter().segment(line)) {
+                        if (consumed >= offset) return part.index
+                        consumed += normalizeSearchText(part.segment).length
+                      }
+                      return line.length
+                    }
+                    const found = originalOffset(index)
+                    const end = originalOffset(index + needle.length)
                     const start = Math.max(0, found - 120)
-                    const excerpt = line.slice(start, Math.max(found + query.length, start + 512))
+                    const excerpt = line.slice(start, Math.max(end, start + 512))
                     result.matches.push({
                       path: entry.path,
                       line: at + 1,
                       excerpt,
                       matchStart: found - start,
-                      matchEnd: found - start + query.length,
+                      matchEnd: end - start,
                     })
                     if (result.matches.length === MAX_MATCHES) {
                       result.truncated = true

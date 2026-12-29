@@ -15,6 +15,7 @@ import { activeToolTitle, activityOutcome } from '../state/tool-events'
 import { artifactReferences } from '@dovo/protocol'
 import { ArtifactCard } from '../../../ui/content/artifacts'
 import { ToolResultImages } from './tool-result-images'
+import { sharedParentWorkLogState, stableWorkGroupKey } from './work-group-state'
 
 const toolSchema = mutableStruct({
   ...activitySchema.fields.events.schema.value.fields,
@@ -22,8 +23,6 @@ const toolSchema = mutableStruct({
   turnId: Schema.optional(Schema.String),
   inputPayload: Schema.optional(Schema.String),
 })
-
-const workGroupDisclosureState = new Map<string, boolean>()
 
 export const ConversationWorkGroup = memo(function ConversationWorkGroup({
   children,
@@ -49,9 +48,10 @@ export const ConversationWorkGroup = memo(function ConversationWorkGroup({
   const turn = useConversationTurn(id)
   const workStatus =
     turn?.status === 'running' && message.status?.type !== 'running' ? 'interrupted' : turn?.status
-  // Settings → General → Tool activity. Auto-expand failed tool groups and remember per-turn toggles.
+  // Settings → General → Tool activity. Anchor disclosure to the first event ID so child
+  // worker rows or appended tool calls never collapse an already expanded command output (#45).
   const { toolActivity } = useMobilePreferences()
-  const disclosureKey = `${id}:${startIndex}:${endIndex}`
+  const disclosureKey = stableWorkGroupKey(id, groupEvents, startIndex)
   const hasFailedEvent =
     workStatus === 'failed' ||
     groupEvents.some(
@@ -59,7 +59,7 @@ export const ConversationWorkGroup = memo(function ConversationWorkGroup({
         event.status === 'error' || event.status === 'failed' || /error|failed/i.test(event.status),
     )
   const [open, setOpen] = useState(() => {
-    const saved = workGroupDisclosureState.get(disclosureKey)
+    const saved = sharedParentWorkLogState.getExpanded(disclosureKey)
     if (saved !== undefined) return saved
     return toolActivity === 'expanded' || hasFailedEvent
   })
@@ -71,7 +71,7 @@ export const ConversationWorkGroup = memo(function ConversationWorkGroup({
     .filter(Boolean)
     .join(' · ')
   useEffect(() => {
-    const saved = workGroupDisclosureState.get(disclosureKey)
+    const saved = sharedParentWorkLogState.getExpanded(disclosureKey)
     if (saved !== undefined) {
       setOpen(saved)
       return
@@ -113,11 +113,7 @@ export const ConversationWorkGroup = memo(function ConversationWorkGroup({
         onPress={() => {
           setOpen((value) => {
             const next = !value
-            workGroupDisclosureState.set(disclosureKey, next)
-            if (workGroupDisclosureState.size > 400) {
-              const oldest = workGroupDisclosureState.keys().next().value
-              if (oldest !== undefined) workGroupDisclosureState.delete(oldest)
-            }
+            sharedParentWorkLogState.setExpanded(disclosureKey, next)
             return next
           })
         }}

@@ -2,6 +2,8 @@ import { expect, it } from 'vite-plus/test'
 import {
   modelMentionContext,
   modelMentionLabel,
+  modelMentionReasoningCapabilitiesNote,
+  modelMentionReasoningHint,
   modelMentionReasoningLabel,
   modelMentionReference,
   modelMentionWithReasoning,
@@ -159,4 +161,23 @@ it('passes a model from a saved draft with its separator inside inline code', ()
   expect(modelMentionContext(`${normal} and ${saved}`)).toBe(context)
   expect(modelMentionContext('`model:harness%3Aclaude/opus other text`')).toBe('')
   expect(modelMentionContext('model:harness%3Aclaude/opus')).toBe('')
+})
+
+it('normalizes structured JSON reasoning IDs and provides concise effort hints', () => {
+  const structuredReasoning = JSON.stringify({ id: 'thinking', reasoning: 'xhigh' })
+  const structuredEffort = JSON.stringify({ id: 'thinking', effort: 'minimal' })
+  expect(modelMentionReasoningLabel(structuredReasoning)).toBe('Extra')
+  expect(modelMentionReasoningLabel(structuredEffort)).toBe('Minimal')
+  expect(modelMentionReasoningHint('xhigh')).toEqual({
+    label: 'Extra',
+    subtitle: 'Max thinking',
+    tier: 'max',
+  })
+  expect(modelMentionReasoningHint('custom', 'Custom', 'Custom provider hint')).toEqual({
+    label: 'Custom',
+    subtitle: 'Custom provider hint',
+    tier: 'balanced',
+  })
+  expect(modelMentionReasoningCapabilitiesNote(true)).toBeNull()
+  expect(modelMentionReasoningCapabilitiesNote(false)).toContain('older runtime')
 })

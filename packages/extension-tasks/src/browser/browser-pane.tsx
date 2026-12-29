@@ -6064,7 +6064,7 @@ function BrowserContent({
                       favicon: undefined,
                       pinned: false,
                       homeUrl: undefined,
-                      previewOf: previewLinks.current ? tab.id : undefined,
+                      previewOf: tab.id,
                     }))
                     currentTabs.current = [...currentTabs.current, ...adopted]
                     setTabs((previous) => [

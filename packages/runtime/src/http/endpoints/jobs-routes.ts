@@ -42,6 +42,15 @@ export function jobsRoute(
     Effect.gen(function* () {
       const s = yield* RuntimeServices
       const method = request.method
+      if (method === 'POST' && path === '/api/jobs/webhook-history') {
+        if (actor.kind !== 'person')
+          throw new HttpError(403, 'Open webhook history from a paired client.')
+        const { id } = decode(
+          mutableStruct({ id: idSchema }),
+          yield* serviceResult(body(request, 4096)),
+        )
+        return s.jobs.webhookHistory(id)
+      }
       if (method === 'POST' && path === '/api/jobs/failure-draft') {
         if (actor.kind !== 'person')
           throw new HttpError(403, 'Open failure drafts from a paired client.')

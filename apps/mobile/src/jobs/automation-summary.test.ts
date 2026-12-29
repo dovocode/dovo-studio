@@ -85,3 +85,12 @@ describe('automation list and detail summaries', () => {
     })
   })
 })
+
+it('retains the last success while a later attempt is queued', () => {
+  const last = run({ id: 's', status: 'completed' })
+  const failed = run({ id: 'f', status: 'failed', createdAt: '2026-09-21T08:00:00Z' })
+  const queued = run({ id: 'q', queuedForAdmission: true, createdAt: '2026-09-22T08:00:00Z' })
+  const status = automationRuns('automation', [failed, last, queued])
+  expect(status.latestAttempt).toBe(queued)
+  expect(status.lastSuccess).toBe(last)
+})

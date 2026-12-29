@@ -226,6 +226,7 @@ const built = await bundleBrowser(
         export { Checkbox } from './src/components/ui/checkbox';
         export { Input } from './src/components/ui/input';
         export * from './src/components/ui/dialog';
+        export const MessageResponse = ({ children }) => <p>{children}</p>;
         export const SettingsPage = ({ title, description, children }) => (
           <section>
             <h1>{title}</h1>

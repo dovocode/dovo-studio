@@ -9,6 +9,11 @@ import {
   type AgentSecretReference,
 } from '@dovo/protocol'
 import { decodeResult, decode } from '@dovo/protocol'
+import {
+  isBitbucketDataCenter,
+  switchBitbucketDeployment,
+  type BitbucketDeployment,
+} from './bitbucket-deployment'
 import { CliProfilePicker } from './cli-profile-picker'
 import { GithubConnectionStatus } from './github-connection-status'
 import { SecretReferenceFields } from './secret-reference-fields'
@@ -124,10 +129,16 @@ function ConnectionForm({
 }) {
   const uiText = useInterfaceText()
 
-  const { request, connected } = useWorkspace()
+  const { request, connected, snapshot } = useWorkspace()
   const [provider, setProvider] = useApplicationState<ForgeProvider>(value?.provider ?? 'github')
   const [name, setName] = useApplicationState(value?.name ?? '')
   const [baseUrl, setBaseUrl] = useApplicationState(value?.baseUrl ?? defaults.github)
+  const [deployment, setDeployment] = useApplicationState<BitbucketDeployment>(
+    value?.deployment ?? 'cloud',
+  )
+  const dataCenter = isBitbucketDataCenter({ provider, deployment })
+  const dataCenterSupported =
+    snapshot?.bitbucketDataCenterSupported === true || value?.deployment === 'datacenter'
   const [username, setUsername] = useApplicationState(value?.username ?? '')
   const [credential, setCredential] = useApplicationState<ForgeConnection['credential']>(
     value?.credential ?? 'gh',
@@ -146,6 +157,7 @@ function ConnectionForm({
   const running = useRef(false)
   const sameAccount =
     value?.provider === provider &&
+    (value.deployment ?? 'cloud') === deployment &&
     value.baseUrl === baseUrl.trim().replace(/\/+$/, '') &&
     value.username === (username.trim() || undefined)
   const retainsToken = sameAccount && value?.credential === 'token'
@@ -185,6 +197,7 @@ function ConnectionForm({
           name: name.trim() || forgeLabels[provider],
           provider,
           baseUrl: baseUrl.trim(),
+          ...(dataCenter ? { deployment } : {}),
           credential,
           cliEnv,
           ...(credential === 'cli' || credential === 'gh'
@@ -247,6 +260,7 @@ function ConnectionForm({
             onValueChange={(next) => {
               const chosen = decode(forgeProviderSchema, next)
               setProvider(chosen)
+              setDeployment('cloud')
               setBaseUrl(defaults[chosen])
               setToken('')
               setUsername('')
@@ -268,6 +282,40 @@ function ConnectionForm({
             </SelectContent>
           </Select>
         </FormField>
+        {provider === 'bitbucket' && dataCenterSupported && (
+          <FormField label={uiText('Deployment')}>
+            <Select
+              disabled={busy || !connected}
+              value={deployment}
+              onValueChange={(next) => {
+                const chosen = next === 'datacenter' ? 'datacenter' : 'cloud'
+                const fields = switchBitbucketDeployment(chosen, credential, value)
+                setDeployment(chosen)
+                setBaseUrl(fields.baseUrl)
+                setCredential(fields.credential)
+                setUsername(fields.username)
+                setToken('')
+                setSecret(undefined)
+                setError('')
+              }}
+            >
+              <SelectTrigger aria-label={uiText('Bitbucket deployment')} className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="cloud">{uiText('Bitbucket Cloud')}</SelectItem>
+                <SelectItem value="datacenter">{uiText('Data Center (self-hosted)')}</SelectItem>
+              </SelectContent>
+            </Select>
+          </FormField>
+        )}
+        {provider === 'bitbucket' && !dataCenterSupported && (
+          <p className="text-xs text-muted-foreground">
+            {uiText(
+              'Self-hosted Bitbucket Data Center needs a newer Dovo version on this computer.',
+            )}
+          </p>
+        )}
         <FormField label={uiText('Connection name')}>
           <Input
             value={name}
@@ -282,14 +330,14 @@ function ConnectionForm({
             type="url"
             value={baseUrl}
             onChange={(e) => setBaseUrl(e.target.value)}
-            placeholder={placeholders[provider]}
+            placeholder={dataCenter ? 'https://bitbucket.example.com' : placeholders[provider]}
             spellCheck={false}
           />
         </FormField>
       </fieldset>
       <fieldset disabled={busy || !connected} className="grid gap-4 border-t pt-4">
         <legend className="text-sm font-medium">{uiText('Authentication')}</legend>
-        {provider === 'bitbucket' && credential !== 'cli' && (
+        {provider === 'bitbucket' && !dataCenter && credential !== 'cli' && (
           <FormField label={uiText('Atlassian account email')}>
             <Input
               required
@@ -373,7 +421,7 @@ function ConnectionForm({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {provider !== 'gitlab' && (
+                    {provider !== 'gitlab' && !dataCenter && (
                       <SelectItem value="cli">{uiText('Signed-in CLI account')}</SelectItem>
                     )}
                     <SelectItem value="token">{uiText('API token')}</SelectItem>
@@ -485,11 +533,15 @@ function ConnectionForm({
             )}
             {credential !== 'cli' && (
               <p className="text-xs text-muted-foreground">
-                {provider === 'bitbucket'
-                  ? 'Bitbucket Cloud: use a scoped API token with repository, pull-request and pipeline access for the features you use.'
-                  : provider === 'azure-devops'
-                    ? 'Azure DevOps Services: use a personal access token with Code, Work Items and Build permissions for the features you use.'
-                    : 'Allow access to the repositories, issues and pipeline actions you use. Add user read access to browse repositories and identify your review requests.'}{' '}
+                {dataCenter
+                  ? uiText(
+                      'Bitbucket Data Center: use an HTTP access token with repository read and pull request write permission.',
+                    )
+                  : provider === 'bitbucket'
+                    ? 'Bitbucket Cloud: use a scoped API token with repository, pull-request and pipeline access for the features you use.'
+                    : provider === 'azure-devops'
+                      ? 'Azure DevOps Services: use a personal access token with Code, Work Items and Build permissions for the features you use.'
+                      : 'Allow access to the repositories, issues and pipeline actions you use. Add user read access to browse repositories and identify your review requests.'}{' '}
                 {credential === 'environment'
                   ? 'Set the variable on the runtime host and restart it.'
                   : credential === 'reference'
@@ -657,7 +709,10 @@ function ConnectionsContent({
                 <div className="min-w-0 flex-1">
                   <p className="break-words text-sm font-medium">{connection.name}</p>
                   <p className="break-all text-xs text-muted-foreground">
-                    {forgeLabels[connection.provider]} · {connection.baseUrl}
+                    {isBitbucketDataCenter(connection)
+                      ? uiText('Bitbucket Data Center')
+                      : forgeLabels[connection.provider]}{' '}
+                    · {connection.baseUrl}
                   </p>
                   <p className="mt-1 text-xs text-muted-foreground">
                     {linked.length

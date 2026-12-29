@@ -77,6 +77,7 @@ type BotFields = Pick<Bot, 'role' | 'responsibilities' | 'state'> & {
   autoRunOnMention?: boolean | undefined
   desktop?: boolean | undefined
   desktopApps?: Bot['desktopApps']
+  followedThreadIds?: Bot['followedThreadIds']
   lookAround?: BotLookAroundConfig | undefined
 }
 
@@ -96,6 +97,7 @@ function change(
       autoRunOnMention: bot.autoRunOnMention,
       desktop: bot.desktop,
       desktopApps: bot.desktopApps,
+      followedThreadIds: bot.followedThreadIds,
       lookAround: bot.lookAround,
       ...next(bot),
     }
@@ -108,14 +110,24 @@ function change(
       isDeepStrictEqual(wanted.backupAgentIds ?? null, bot.backupAgentIds ?? null) &&
       Boolean(wanted.autoRunOnMention) === Boolean(bot.autoRunOnMention) &&
       Boolean(wanted.desktop) === Boolean(bot.desktop) &&
+      isDeepStrictEqual(wanted.followedThreadIds, bot.followedThreadIds) &&
       isDeepStrictEqual(wanted.desktopApps ?? {}, bot.desktopApps ?? {}) &&
       isDeepStrictEqual(wanted.lookAround ?? null, bot.lookAround ?? null) &&
       isDeepStrictEqual(wanted.resources ?? null, bot.resources ?? null)
     )
       return
     if (expectedRevision !== undefined && expectedRevision !== bot.revision) throw stale()
+    const changedScope = !isDeepStrictEqual(wanted.followedThreadIds, bot.followedThreadIds)
     s.store.updateTask(id, (task) => ({
       ...task,
+      ...(changedScope
+        ? {
+            sessionId: undefined,
+            sessionAgentId: undefined,
+            consumedMessageIds: undefined,
+            contextUsage: undefined,
+          }
+        : {}),
       bot: {
         ...bot,
         ...wanted,
@@ -131,15 +143,17 @@ function change(
         ? wanted.state === 'paused'
           ? 'Bot paused'
           : 'Bot resumed'
-        : wanted.desktop !== bot.desktop
-          ? wanted.desktop
-            ? 'Dedicated Bot computer enabled'
-            : 'Dedicated Bot computer disabled'
-          : !isDeepStrictEqual(wanted.desktopApps ?? {}, bot.desktopApps ?? {})
-            ? 'Bot computer apps updated'
-            : isDeepStrictEqual(wanted.resources ?? null, bot.resources ?? null)
-              ? 'Bot responsibilities updated'
-              : 'Bot MCP servers and skills updated',
+        : !isDeepStrictEqual(wanted.followedThreadIds, bot.followedThreadIds)
+          ? 'Bot orchestration updated'
+          : wanted.desktop !== bot.desktop
+            ? wanted.desktop
+              ? 'Dedicated Bot computer enabled'
+              : 'Dedicated Bot computer disabled'
+            : !isDeepStrictEqual(wanted.desktopApps ?? {}, bot.desktopApps ?? {})
+              ? 'Bot computer apps updated'
+              : isDeepStrictEqual(wanted.resources ?? null, bot.resources ?? null)
+                ? 'Bot responsibilities updated'
+                : 'Bot MCP servers and skills updated',
     )
   })
 }
@@ -536,6 +550,22 @@ export function botsRoute(request: IncomingMessage, path: string, agentAccess: b
             input.backupAgentIds.some((agentId) => !knownAgents.has(agentId))
           )
             throw new HttpError(400, 'Choose existing backup agents.')
+          if (input.followedThreadIds !== undefined) {
+            s.tasks.requireIdle(input.id)
+            const workspace = s.store.get()
+            for (const id of input.followedThreadIds ?? []) {
+              const target = workspace.tasks.find((t) => t.id === id)
+              if (
+                !target ||
+                id === input.id ||
+                target.bot ||
+                target.replica ||
+                target.example ||
+                target.archivedAt
+              )
+                throw new HttpError(409, 'Follow an available local thread on this computer.')
+            }
+          }
           const dedupedBackups = input.backupAgentIds
             ? [...new Set(input.backupAgentIds)]
             : undefined
@@ -556,6 +586,12 @@ export function botsRoute(request: IncomingMessage, path: string, agentAccess: b
             avatar: avatar === null ? undefined : (avatar ?? bot.avatar),
             desktop: (input.desktop ?? bot.desktop) || undefined,
             desktopApps: input.desktopApps ?? bot.desktopApps,
+            followedThreadIds:
+              input.followedThreadIds === undefined
+                ? bot.followedThreadIds
+                : input.followedThreadIds === null
+                  ? undefined
+                  : [...new Set(input.followedThreadIds)],
             autoRunOnMention:
               input.autoRunOnMention !== undefined
                 ? input.autoRunOnMention || undefined

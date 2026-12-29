@@ -1,6 +1,7 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { File, Paths } from 'expo-file-system'
+import { File } from 'expo-file-system'
+import { draftAttachments } from './draft-attachment-files'
 import { randomUUID } from 'expo-crypto'
 import { Alert } from 'react-native'
 import { fetch } from 'expo/fetch'
@@ -63,7 +64,7 @@ export function ChatImageEditProvider({
     locked.current = true
     setWorking(true)
     onBusy(true)
-    let file: File | undefined
+    let saved: ReturnType<typeof draftAttachments.open> | undefined
     try {
       if (!connected) throw new Error('Reconnect to edit and attach images.')
       let uri: string
@@ -83,7 +84,8 @@ export function ChatImageEditProvider({
         ).uri
       let name: string
       let mime: string
-      file = new File(Paths.cache, `chat-edit-${randomUUID()}`)
+      saved = draftAttachments.open(`chat-edit-${randomUUID()}`)
+      const file = new File(saved.uri)
       if (uri.startsWith('data:')) {
         const data = chatImageData(uri)
         name = chatImageName(label, data.extension)
@@ -113,7 +115,7 @@ export function ChatImageEditProvider({
           cause instanceof Error ? cause.message : String(cause),
         )
     } finally {
-      if (file?.exists) file.delete()
+      saved?.release()
       locked.current = false
       if (current.current) {
         setWorking(false)

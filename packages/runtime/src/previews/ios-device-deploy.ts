@@ -161,15 +161,19 @@ export class IosDeviceDeploy {
   private controller?: AbortController
   private build?: Build
 
-  run(input: Deployment, signal: AbortSignal, authorize: () => void) {
+  run(input: Deployment, signal: AbortSignal, authorize: () => void, launchOnly = false) {
     if (this.active) throw new HttpError(409, 'An iPhone deployment is already running on this Mac')
     const controller = new AbortController()
     this.controller = controller
     const combined = AbortSignal.any([signal, controller.signal])
-    const operation = this.deploy(input, combined, () => {
-      combined.throwIfAborted()
-      authorize()
-    })
+    const operation = (launchOnly ? this.launchInstalled.bind(this) : this.deploy.bind(this))(
+      input,
+      combined,
+      () => {
+        combined.throwIfAborted()
+        authorize()
+      },
+    )
     this.active = operation
     return operation.finally(() => {
       this.active = undefined
@@ -226,6 +230,55 @@ export class IosDeviceDeploy {
     return result.apps.find((item) => item.bundleIdentifier === bundleId)?.bundleVersion
   }
 
+  private async launchInstalled(
+    input: Deployment,
+    signal: AbortSignal,
+    authorize: () => void,
+  ): Promise<DeviceDeployResult> {
+    if (!input.id.startsWith('physical-ios:'))
+      throw new HttpError(400, 'Choose a physical iPhone from Device Hub.')
+    const blocker = await this.deviceBlocker(input.id, signal, authorize)
+    const stalled = {
+      built: true,
+      installed: true,
+      launched: false,
+      verification: 'unknown' as const,
+    }
+    if (blocker)
+      return {
+        ...stalled,
+        blocker,
+        message: 'Connect and unlock the iPhone to verify the installed build.',
+      }
+    const installedBuild = await this.installedBuild(input.id, signal, authorize).catch(
+      () => undefined,
+    )
+    authorize()
+    if (!installedBuild)
+      return { ...stalled, message: 'Installed version unverified. No launch attempted.' }
+    if (installedBuild !== String(input.buildNumber))
+      return {
+        ...stalled,
+        installed: false,
+        installedBuild,
+        verification: 'replaced',
+        message: `Expected build ${input.buildNumber}, found ${installedBuild}. No launch attempted.`,
+      }
+    await previewDeviceAction(
+      { taskId: input.taskId, id: input.id, action: 'relaunch', bundleId },
+      signal,
+      authorize,
+    )
+    return {
+      built: true,
+      installed: true,
+      launched: true,
+      installedBuild,
+      verification: 'matched',
+      message: 'Verified and launched the installed Dovo Studio build.',
+    }
+  }
+
   private async deploy(input: Deployment, signal: AbortSignal, authorize: () => void) {
     authorize()
     const profile = deploymentProfile()
@@ -262,6 +315,7 @@ export class IosDeviceDeploy {
       const readiness = await this.deviceStatus(device.id, signal, authorize)
       if (!readiness.installReady)
         return {
+          built: true,
           installed: build.installedOn.has(device.id),
           launched: false,
           blocker: readiness.blocker ?? 'unavailable',
@@ -282,7 +336,10 @@ export class IosDeviceDeploy {
         throw new HttpError(409, 'The iPhone did not report the expected build after installation.')
       if (readiness.blocker)
         return {
+          built: true,
           installed: true,
+          verification: 'matched' as const,
+          installedBuild: String(input.buildNumber),
           launched: false,
           blocker: readiness.blocker,
           message:
@@ -296,13 +353,21 @@ export class IosDeviceDeploy {
         signal,
         authorize,
       )
-      return { installed, launched: true, message: 'Installed and launched Dovo Studio.' }
+      return {
+        built: true,
+        installed,
+        launched: true,
+        verification: 'matched' as const,
+        installedBuild: String(input.buildNumber),
+        message: 'Installed and launched Dovo Studio.',
+      }
     } catch (error) {
       const blocker =
         !signal.aborted && signedBuild
           ? await this.deviceBlocker(input.id, signal, authorize).catch(() => undefined)
           : undefined
       return {
+        built: signedBuild,
         installed,
         launched: false,
         blocker,

@@ -1,4 +1,5 @@
 import { mobileWorkflow, nativeEffect } from '../../../runtime/state/native-effect'
+import { runtimeIconName } from '../../../runtime/connection/runtime-icon-name'
 import { useState } from 'react'
 import { pullReviewRepositories, resolvePullReviewSource } from '@dovo/studio-core/pull-code-review'
 import { runClientEffect } from '@dovo/client-runtime'
@@ -89,6 +90,7 @@ export function usePullTaskCreation(repositoryId: string, pull: PullDetail['pull
     computers: overviews.map((entry) => ({
       id: entry.profile.id,
       name: entry.profile.name,
+      icon: runtimeIconName(entry.snapshot?.runtimeIcon),
       disabled: entry.profile.id === activeId ? !connected : !entry.connected,
     })),
     chooseComputer: (id: string) => {

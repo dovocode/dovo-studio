@@ -1,4 +1,4 @@
-import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useState } from 'react'
 import { View } from 'react-native'
 import { designTokens } from '@dovo/design'
@@ -13,6 +13,7 @@ import {
   type Task,
 } from '@dovo/protocol'
 import * as runtimeProvider from '../../runtime/connection/provider'
+import { resolveHandoffDestination } from '../../runtime/connection/forgotten-computers'
 import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { useNavigation } from '../../shell/navigation'
 import { Text } from '../../ui/content/text'
@@ -32,33 +33,37 @@ export function MachineHandoffNotice({
 }) {
   const uiText = useInterfaceText()
 
-  const { connected, call, job, draftSummary, targetProfileId, targetProfileName } =
-    useSelectedRuntime(runtimeProvider, (runtime) => {
+  const { connected, call, job, draftSummary, destination } = useSelectedRuntime(
+    runtimeProvider,
+    (runtime) => {
       const foundJob = findMachineHandoffJob(handoff, taskId, runtime.snapshot?.projectTransfers)
       const task =
         handoff.state === 'staged'
           ? undefined
           : runtime.snapshot?.workspace.tasks.find((item) => item.id === taskId)
-      const foundTarget = runtime.overviews.find(
-        (entry) =>
-          (entry.profile.connection.runtimeId ?? entry.snapshot?.runtimeId) ===
-          handoff.targetRuntimeId,
+      const resolvedDestination = resolveHandoffDestination(
+        handoff,
+        runtime.overviews,
+        runtime.forgottenComputers ?? [],
+        foundJob?.targetName,
       )
       return {
         connected: runtime.connected,
         call: runtime.call,
         job: foundJob,
         draftSummary: handoff.state === 'staged' ? undefined : preservedDraftSummary(task),
-        targetProfileId: foundTarget?.profile.id,
-        targetProfileName: foundTarget?.profile.name,
+        destination: resolvedDestination,
       }
-    })
+    },
+  )
   const { navigate } = useNavigation()
   const { styles, colors, highContrast } = useTheme()
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('')
-  const name = job?.targetName ?? targetProfileName ?? 'another computer'
+  const name =
+    destination.status === 'paired' ? destination.name : (job?.targetName ?? destination.name)
   const targetTaskId = handoff.targetTaskId ?? job?.targetTaskId
+  const targetProfileId = destination.status === 'paired' ? destination.profileId : undefined
   const status = machineHandoffStatus(handoff, job, name)
   const act = async (action: () => Promise<unknown>) => {
     if (busy) return
@@ -100,21 +105,34 @@ export function MachineHandoffNotice({
             {projectTransferLabel(job)}
           </Text>
         )}
-        {status.canOpen && targetTaskId && !targetProfileId && (
+        {status.canOpen && targetTaskId && destination.status === 'removed' && (
           <Text style={styles.muted}>
-            <InterfaceText values={{ value0: name }}>
-              {'Pair {value0} to open this thread.'}
-            </InterfaceText>
+            {destination.wasForgotten
+              ? uiText(
+                  '{value0} was removed from this phone. Local thread history stays readable. Pair it again to reopen.',
+                  { value0: name },
+                )
+              : uiText('Pair {value0} to open this thread.', { value0: name })}
           </Text>
         )}
       </View>
-      {status.canOpen && targetTaskId && (
+      {status.canOpen && targetTaskId && targetProfileId && (
         <Action
           secondary
           label={uiText('Open on {value0}', { value0: name })}
-          disabled={busy || !targetProfileId}
+          disabled={busy}
           onPress={() => {
-            if (targetProfileId) navigate('tasks', targetTaskId, targetProfileId)
+            navigate('tasks', targetTaskId, targetProfileId)
+          }}
+        />
+      )}
+      {status.canOpen && destination.status === 'removed' && (
+        <Action
+          secondary
+          label={uiText('Pair computer')}
+          disabled={busy}
+          onPress={() => {
+            navigate('settings')
           }}
         />
       )}

@@ -99,6 +99,7 @@ vi.mock('electron', () => ({
       on: vi.fn<(...args: unknown[]) => void>(),
       once: vi.fn<(...args: unknown[]) => void>(),
     }
+    on = vi.fn<(...args: unknown[]) => void>()
     once = vi.fn<(...args: unknown[]) => void>()
     isDestroyed = () => fixture.closedWindows
     constructor() {
@@ -185,6 +186,7 @@ vi.mock('./local-runtime.js', () => ({
   configureCuaHostEnvironment:
     vi.fn<typeof import('./local-runtime').configureCuaHostEnvironment>(),
   startLocalRuntime: fixture.start,
+  ownedRuntimeWork: async () => [],
   pauseLocalRuntime: fixture.pause,
   stopLocalRuntime: fixture.stop,
   prepareLocalRuntimeUpdate: vi.fn<typeof import('./local-runtime').prepareLocalRuntimeUpdate>(),
@@ -242,6 +244,8 @@ it('opens the recovery UI and registers updates when the installed runtime is in
 it('rejects untrusted senders before returning runtime credentials or activating extensions', async () => {
   await import('./main')
   for (const channel of [
+    'files:menu',
+    'os:update-tray',
     'links:ready',
     'links:browser',
     'links:external',
@@ -543,7 +547,7 @@ it('keeps repeated quit requests blocked until detached tabs are saved, and perm
   beforeQuit(event)
   beforeQuit(event)
   expect(event.preventDefault).toHaveBeenCalledTimes(4)
-  expect(fixture.returnBrowserTabs).toHaveBeenCalledTimes(3)
+  await vi.waitFor(() => expect(fixture.returnBrowserTabs).toHaveBeenCalledTimes(3))
   expect(fixture.stop).not.toHaveBeenCalled()
   expect(fixture.quit).not.toHaveBeenCalled()
   saved()

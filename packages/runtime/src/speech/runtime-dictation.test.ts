@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vite-plus/test'
 import { RuntimeDictation, decodeDictationAudio, runtimeDictationBinary } from './runtime-dictation'
 import { DictationEngine } from './dictation-engine'
 import { startRuntime } from '../index'
-import { decode, taskSchema } from '@dovo/protocol'
+import { decode, dictationStatusSchema, taskSchema } from '@dovo/protocol'
 import { spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 
@@ -260,5 +260,156 @@ it('decodes 16 kHz mono PCM WAV recordings (with filler chunks) directly without
   } finally {
     if (previousFfmpeg === undefined) delete process.env.DOVO_FFMPEG
     else process.env.DOVO_FFMPEG = previousFfmpeg
+  }
+})
+
+it.skipIf(!ffmpegAvailable)(
+  'accepts native M4A, aborts on device revocation before revoke returns and releases the worker',
+  async () => {
+    const runtime = await startRuntime({
+      databasePath: ':memory:',
+      ownerToken: randomBytes(32).toString('hex'),
+      port: 0,
+    })
+    const token = randomBytes(32).toString('hex')
+    const device = runtime.services.devices.add('Phone', token)
+    const dictation = runtime.services.dictation
+    let started!: (signal: AbortSignal) => void
+    const ready = new Promise<AbortSignal>((resolve) => {
+      started = resolve
+    })
+    const start = vi.spyOn(dictation.engine, 'start').mockImplementation(async (_, signal) => ({
+      feed: async (pcm) => {
+        expect(pcm.byteLength).toBeGreaterThan(0)
+        started(signal)
+      },
+      finish: async () =>
+        new Promise<string>((resolve) =>
+          signal.addEventListener('abort', () => resolve('discard this result'), { once: true }),
+        ),
+      done: new Promise<void>((resolve) =>
+        signal.addEventListener('abort', () => resolve(), { once: true }),
+      ),
+    }))
+    try {
+      const recorded = spawnSync(process.env.DOVO_FFMPEG || 'ffmpeg', [
+        '-v',
+        'error',
+        '-f',
+        'lavfi',
+        '-i',
+        'anullsrc=r=16000:cl=mono',
+        '-t',
+        '1',
+        '-c:a',
+        'aac',
+        '-movflags',
+        'frag_keyframe+empty_moov',
+        '-f',
+        'mp4',
+        'pipe:1',
+      ])
+      expect(recorded.status).toBe(0)
+      const input = {
+        id: 'record',
+        format: 'm4a',
+        mimeType: 'audio/mp4',
+        language: 'auto',
+        data: recorded.stdout.toString('base64'),
+      }
+      const post = (body: unknown) =>
+        fetch('http://127.0.0.1:' + runtime.port + '/api/dictation/transcribe', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        })
+      expect((await post({ ...input, data: 'AAAA' })).status).toBe(400)
+      const statusBefore = await fetch(
+        'http://127.0.0.1:' + runtime.port + '/api/dictation/status',
+        {
+          method: 'POST',
+          headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+          body: '{}',
+        },
+      )
+      expect(statusBefore.status).toBe(200)
+      const idleStatus = await statusBefore.json()
+      expect(decode(dictationStatusSchema, idleStatus).model).toBeTypeOf('boolean')
+      expect(idleStatus.loaded).toBe(false)
+      const response = post(input)
+      const signal = await Promise.race([
+        ready,
+        response.then((res) => {
+          throw new Error('HTTP ' + res.status)
+        }),
+      ])
+      expect(dictation.residency().loaded).toBe(true)
+      const statusActive = await fetch(
+        'http://127.0.0.1:' + runtime.port + '/api/dictation/status',
+        {
+          method: 'POST',
+          headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+          body: '{}',
+        },
+      )
+      expect(statusActive.status).toBe(200)
+      const activeStatus = await statusActive.json()
+      expect(decode(dictationStatusSchema, activeStatus).model).toBeTypeOf('boolean')
+      expect(activeStatus.loaded).toBe(true)
+      runtime.services.devices.revoke(device)
+      expect(signal.aborted).toBe(true)
+      expect((await response).ok).toBe(false)
+      expect(await (await response).text()).not.toContain('discard this result')
+      expect(dictation.residency().loaded).toBe(false)
+    } finally {
+      start.mockRestore()
+      await runtime.close()
+    }
+  },
+)
+
+it('unloads an active speech worker, discards late text and accepts a new recording', async () => {
+  const engine = new DictationEngine('/missing', '/unused')
+  const service = new RuntimeDictation('/unused', engine)
+  let started!: () => void
+  const ready = new Promise<void>((resolve) => {
+    started = resolve
+  })
+  const start = vi
+    .spyOn(engine, 'start')
+    .mockImplementationOnce(async (_, signal) => ({
+      feed: async () => {},
+      finish: async () =>
+        new Promise<string>((resolve) => {
+          signal.addEventListener('abort', () => resolve('stale'), { once: true })
+          started()
+        }),
+      done: new Promise<void>((resolve) =>
+        signal.addEventListener('abort', () => resolve(), { once: true }),
+      ),
+    }))
+    .mockImplementationOnce(async () => ({
+      feed: async () => {},
+      finish: async () => 'fresh',
+      done: Promise.resolve(),
+    }))
+  const transcribe = (id: string) =>
+    service.transcribe(
+      'phone',
+      { id, language: 'auto', format: 'pcm', data: 'AAA=' },
+      new AbortController().signal,
+    )
+  try {
+    const first = transcribe('one')
+    const result = first.catch((error: unknown) => error)
+    await ready
+    expect(service.residency().loaded).toBe(true)
+    expect(await service.unload()).toEqual({ ok: true, unloaded: true, loaded: false })
+    expect(await result).toBeInstanceOf(Error)
+    expect(await transcribe('two')).toEqual({ text: 'fresh' })
+    expect(start).toHaveBeenCalledTimes(2)
+  } finally {
+    start.mockRestore()
+    await service.dispose()
   }
 })

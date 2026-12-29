@@ -6,6 +6,8 @@ export type DesktopUpdateState = {
   version?: string
   error?: string
   notes?: string
+  waitingFor?: string[]
+  installed?: { previous: string; version: string; notes: string; dismissed: boolean }
   progress?: number
   transferred?: number
   total?: number
@@ -17,5 +19,7 @@ export type DesktopUpdateBridge = {
   check: () => Promise<void>
   setChannel: (channel: DesktopUpdateChannel) => Promise<void>
   install: () => Promise<void>
+  cancelIdle?: () => Promise<void>
+  dismissNotes?: () => Promise<void>
   subscribe: (listener: (state: DesktopUpdateState) => void) => () => void
 }

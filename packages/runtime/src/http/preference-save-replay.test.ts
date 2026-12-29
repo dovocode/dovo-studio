@@ -138,3 +138,47 @@ it('refuses to replay an unfinished save from an older runtime over a newer limi
     await runtime.close()
   }
 })
+
+it('checks only the changed preference fields inside the write lock and still recovers a receipt', async () => {
+  const ownerToken = 'preference-compare-owner-token-at-least-32-characters'
+  const runtime = await startRuntime({ databasePath: ':memory:', ownerToken, port: 0 })
+  try {
+    const preferences = runtime.services.preferences
+    const base = preferences.get()
+    const save = (id: string, patch: unknown) =>
+      fetch(`http://127.0.0.1:${runtime.port}/api/runtime/preferences/save`, {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + ownerToken,
+          'Content-Type': 'application/json',
+          'x-dovo-mutation-id': id,
+        },
+        body: JSON.stringify(patch),
+      })
+    preferences.save({ enablePipelineWatching: !base.enablePipelineWatching })
+    const update = {
+      branchPrefix: 'feature/',
+      expectedPreferences: { branchPrefix: base.branchPrefix },
+    }
+    expect((await save('first', update)).status).toBe(200)
+    expect(preferences.get()).toMatchObject({
+      branchPrefix: 'feature/',
+      enablePipelineWatching: !base.enablePipelineWatching,
+    })
+    preferences.save({ branchPrefix: 'fix/' })
+    expect((await save('late', { ...update, branchPrefix: 'other/' })).status).toBe(409)
+    expect((await save('first', update)).status).toBe(200)
+    expect(preferences.get().branchPrefix).toBe('fix/')
+    expect(
+      (
+        await save('confirmed', {
+          branchPrefix: 'other/',
+          expectedPreferences: { branchPrefix: 'fix/' },
+        })
+      ).status,
+    ).toBe(200)
+    expect(preferences.get().branchPrefix).toBe('other/')
+  } finally {
+    await runtime.close()
+  }
+})

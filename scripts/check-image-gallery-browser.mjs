@@ -24,7 +24,11 @@ const mocks = {
       constructor(...parts){this.uri=parts.map(part=>part.uri??part).join('/')}
       write(data){window.saved.push({uri:this.uri,data})}
     }`,
-  'react-native': `export const Platform={OS:'ios'};`,
+  'react-native': `export const Platform={OS:'ios'},View=()=>null,PanResponder={},Image=()=>null,ActivityIndicator=()=>null,useWindowDimensions=()=>({width:390,height:844});`,
+  '../../../ui/content/text': 'export const Text=()=>null;',
+  '../../../ui/controls/action': 'export const Action=()=>null;',
+  '../../../ui/controls/icon-button': 'export const IconButton=()=>null;',
+  '../../../ui/theme': 'export const useTheme=()=>({styles:{},colors:{}});',
   '@dovo/protocol': `let next=0;export const randomUUID=()=>String(++next);export const attachmentReadSchema={};export const isImageAttachment=file=>file.mime==='image/png';`,
   '@dovo/client-runtime': `export const runClientEffect=effect=>effect;`,
   '@dovo/studio-core/interface-language': `export const useInterfaceText=()=>text=>text;`,

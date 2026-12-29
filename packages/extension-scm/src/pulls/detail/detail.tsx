@@ -34,8 +34,11 @@ import {
   latestPullReviews,
   forgeLabels,
   formatDateTime,
+  type PullComment,
   type PullSignal,
   type WorkspaceContextValue,
+  updateAppPreferences,
+  useAppPreferences,
 } from '@dovo/studio-core'
 import { useSelectedWorkspace } from '../../workspace-selector'
 import {
@@ -47,6 +50,7 @@ import {
   DropdownMenu,
 } from '@dovo/studio-ui'
 import {
+  ArrowDownUp,
   ArrowLeft,
   ArrowUpRight,
   CircleAlert,
@@ -60,6 +64,8 @@ import {
 } from 'lucide-react'
 import { PullArtifactsPanel } from './artifacts'
 import { PullComments } from './comments'
+import { pullCommentQuote } from './comment-quote'
+import { githubMarkdown } from './github-markdown'
 import { PullChanges } from './changes'
 import { PullStatus, Signal } from './status'
 import { StartPullTask } from '../list/start-task'
@@ -96,6 +102,8 @@ type PullDetailProps = {
   linkedThread?: {
     task: Pick<Task, 'title' | 'pullRequest' | 'linkedPullRequests' | 'example'>
     onAsk: (objective: string) => void
+    /** Adds a quoted PR comment to the thread draft and keeps earlier quotes. */
+    onQuote?: (quote: string) => void
   }
 }
 export function PullDetail(props: PullDetailProps) {
@@ -310,16 +318,27 @@ function PullDetailContent({
     { headSha: string; expectedDestination?: string } | undefined
   >(undefined)
   const [objective, setObjective] = useApplicationState<string | undefined>(undefined)
-  const [discussionFilter, setDiscussionFilter] = useApplicationState<'all' | 'review' | 'comment'>(
-    'all',
-  )
+  const [discussionFilter, setDiscussionFilter] = useApplicationState<
+    'all' | 'review' | 'comment' | 'inline'
+  >('all')
   const thread =
     linkedThread && detail && pullLinkedTasks([linkedThread.task], detail.pull.url).length
-      ? { title: linkedThread.task.title, onAsk: linkedThread.onAsk }
+      ? {
+          title: linkedThread.task.title,
+          onAsk: linkedThread.onAsk,
+          onQuote: linkedThread.onQuote,
+        }
       : undefined
   // Without a hosting thread that links this PR, agent questions go through an explicit chooser.
   const [asking, setAsking] = useApplicationState<{ selection?: PullReviewSelection } | null>(null)
-  const discussion = detail?.comments.filter((comment) => comment.kind !== 'inline') ?? []
+  const discussion = detail?.comments ?? []
+  const { prCommentSortOrder } = useAppPreferences(['prCommentSortOrder'])
+  const quoteComment = (comment: PullComment) => {
+    if (!detail) return
+    const quote = pullCommentQuote(comment, detail.pull)
+    if (thread?.onQuote) thread.onQuote(quote)
+    else setAsking({ selection: { question: quote } })
+  }
   const reviews = latestPullReviews(discussion)
   const selectTab = (value: typeof tab, updateNavigation = true) => {
     if (value !== 'review') rowReviewRun?.()
@@ -1030,7 +1049,8 @@ function PullDetailContent({
                             `${detail.pull.repositoryUrl}/blob/${detail.pull.headSha}/`
                           }
                         >
-                          {detail.pull.body || 'No description provided.'}
+                          {githubMarkdown(detail.pull.body, detail.pull) ||
+                            'No description provided.'}
                         </MessageResponse>
                       </div>
                     </section>
@@ -1058,6 +1078,12 @@ function PullDetailContent({
                                 count: discussion.filter((comment) => comment.kind === 'comment')
                                   .length,
                               },
+                              {
+                                id: 'inline',
+                                label: uiText('Code comments'),
+                                count: discussion.filter((comment) => comment.kind === 'inline')
+                                  .length,
+                              },
                             ] as const
                           ).map((filter) => (
                             <Button
@@ -1077,6 +1103,25 @@ function PullDetailContent({
                             </Button>
                           ))}
                         </div>
+                        {discussion.length > 1 && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 gap-1.5 px-2 text-xs text-ink-secondary"
+                            title={uiText('Change the comment order for every pull request')}
+                            onClick={() =>
+                              updateAppPreferences({
+                                prCommentSortOrder:
+                                  prCommentSortOrder === 'oldest' ? 'newest' : 'oldest',
+                              })
+                            }
+                          >
+                            <ArrowDownUp aria-hidden className="size-3.5" />
+                            {uiText(
+                              prCommentSortOrder === 'oldest' ? 'Oldest first' : 'Newest first',
+                            )}
+                          </Button>
+                        )}
                       </div>
                       {sections.discussion.ready && (
                         <PullComments
@@ -1086,10 +1131,19 @@ function PullDetailContent({
                             detail.fileBaseUrl ??
                             `${detail.pull.repositoryUrl}/blob/${detail.pull.headSha}/`
                           }
-                          actionContext={{ repositoryId, detail, onDone: changed }}
+                          order={prCommentSortOrder}
+                          anchorInline={false}
+                          actionContext={{
+                            repositoryId,
+                            detail,
+                            onDone: changed,
+                            onQuote: thread?.onQuote || repository ? quoteComment : undefined,
+                          }}
                           comments={discussion.filter(
                             (comment) =>
-                              discussionFilter === 'all' || comment.kind === discussionFilter,
+                              (discussionFilter === 'all' || comment.kind === discussionFilter) &&
+                              // The Changes tab renders these too, so do not keep a hidden copy.
+                              (tab === 'overview' || comment.kind !== 'inline'),
                           )}
                         />
                       )}

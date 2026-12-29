@@ -1,5 +1,9 @@
 import type { PendingQuestion } from '../conversation/workflow/questions.js'
-import { approvalVisibleText } from '../runtime/connection/approval-details.js'
+import {
+  approvalVisibleText,
+  redactAddressValues,
+  redactWebAddresses,
+} from '../runtime/connection/approval-details.js'
 import type { Approval } from '../runtime/connection/runtime.js'
 
 const maxRequestText = 300
@@ -42,19 +46,21 @@ function approvalArguments(detail: string): Record<string, unknown>[] {
 
 /** One line for a list row: the command, address or file an agent asks permission for. */
 export function approvalRequestText(approval: Pick<Approval, 'title' | 'detail'>): string {
-  const title = singleLineText(approval.title)
-  const fields = approvalArguments(approval.detail)
+  const approvalTitle = redactWebAddresses(approval.title)
+  const title = singleLineText(approvalTitle)
+  const detail = redactAddressValues(approval.detail)
+  const fields = approvalArguments(detail)
   for (const group of fields) {
     const action = fieldText(group, actionFields)
     if (action) return singleLineText(action)
   }
   for (const group of fields) {
     const file = fieldText(group, fileFields)
-    if (file) return title.includes(file) ? title : singleLineText(`${approval.title}: ${file}`)
+    if (file) return title.includes(file) ? title : singleLineText(`${approvalTitle}: ${file}`)
   }
-  const plainDetail = fields.length || /^\s*[[{]/.test(approval.detail) ? '' : approval.detail
+  const plainDetail = fields.length || /^\s*[[{]/.test(detail) ? '' : detail
   if (!plainDetail.trim() || title.includes(plainDetail.trim())) return title
-  return singleLineText(title ? `${approval.title}: ${plainDetail}` : plainDetail)
+  return singleLineText(title ? `${approvalTitle}: ${plainDetail}` : plainDetail)
 }
 
 /** One line for a list row: the first question an agent asks. Answers never appear here. */

@@ -84,6 +84,67 @@ export const scheduleChoices = automationScheduleChoices
 
 const namedSchedules = [...automationScheduleChoices, ...automationRruleChoices]
 
+/** A concurrent canvas restructure needs a fresh review. For unchanged topology,
+ * reconcile each edited field against the version the user actually saw. */
+export function mergeAutomation(
+  baseline: Automation,
+  draft: Automation,
+  current: Automation,
+): Automation {
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+  const pick = <T>(name: string, before: T, mine: T, theirs: T): T => {
+    if (same(before, mine)) return theirs
+    if (same(before, theirs) || same(mine, theirs)) return mine
+    const values = name.endsWith('.schedule')
+      ? ' · Yours ' + String(mine) + ' · Saved ' + String(theirs)
+      : ''
+    throw new Error(
+      'Both devices changed ' + name + values + '. Review the saved automation before saving.',
+    )
+  }
+  const graph = (a: Automation) => [a.nodes.map((n) => n.id).sort(), a.edges]
+  if (!same(graph(baseline), graph(current)) || !same(graph(baseline), graph(draft))) {
+    if (!same(current.nodes, baseline.nodes) || !same(current.edges, baseline.edges))
+      throw new Error('The saved steps changed. Reopen the automation to review its connections.')
+  }
+  const nodes = draft.nodes.map((node) => {
+    const before = baseline.nodes.find((item) => item.id === node.id)
+    const saved = current.nodes.find((item) => item.id === node.id)
+    if (!before || !saved) return node
+    const keys = new Set([
+      ...Object.keys(before.data),
+      ...Object.keys(node.data),
+      ...Object.keys(saved.data),
+    ])
+    const data = { ...saved.data }
+    for (const key of keys as Set<keyof AutomationData>) {
+      const field = pick(
+        node.data.label + '.' + key,
+        before.data[key],
+        node.data[key],
+        saved.data[key],
+      )
+      if (field === undefined) delete data[key]
+      else Object.assign(data, { [key]: field })
+    }
+    return {
+      ...saved,
+      position: pick('step position', before.position, node.position, saved.position),
+      data,
+    }
+  })
+  const merged = {
+    ...current,
+    nodes,
+    edges: draft.edges,
+    name: pick('name', baseline.name, draft.name, current.name),
+    policy: pick('policy', baseline.policy, draft.policy, current.policy),
+    monitor: pick('monitor', baseline.monitor, draft.monitor, current.monitor),
+  }
+  if (!linearNodes(merged)) throw new Error('The merged automation must have one connected path.')
+  return merged
+}
+
 /** Null clears an optional field, because JSON drops undefined values. */
 export function automationChanges(
   baseline: Automation,

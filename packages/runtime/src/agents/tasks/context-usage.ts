@@ -1,6 +1,6 @@
 import type { Agent } from '@dovo/protocol'
 
-export type ContextUsage = { used?: number; limit?: number }
+export type ContextUsage = { used?: number; limit?: number; autoCompactLimit?: number }
 export type TurnTokenUsage = {
   input: number
   output: number
@@ -56,7 +56,13 @@ export function contextUsage(
       const models = Object.values(record(event.modelUsage)).map(record)
       const main = models.sort((a, b) => totalInput(b) - totalInput(a))[0]
       const limit = count(main?.contextWindow)
-      return limit === undefined ? undefined : { limit }
+      if (!limit) return undefined
+      const reported = count(main?.autoCompactLimit ?? event.autoCompactLimit)
+      const reserve = Math.min(count(main?.maxOutputTokens) ?? 20000, 20000) + 13000
+      const autoCompactLimit = reported ?? limit - reserve
+      return autoCompactLimit > 0 && autoCompactLimit < limit
+        ? { limit, autoCompactLimit }
+        : { limit }
     }
     return undefined
   }

@@ -1,4 +1,5 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
+import { runtimeIconName } from '../runtime/connection/runtime-icon-name'
 import {
   quickAiTextLimit,
   type QuickAiModel,
@@ -330,6 +331,7 @@ export function QuickAiPanel({
     return {
       id: entry.profile.id,
       name: `${entry.profile.name}${suffix}`,
+      icon: runtimeIconName(entry.snapshot?.runtimeIcon),
     }
   })
 

@@ -2,6 +2,7 @@ import {
   useSettingsDraft,
   useConfirmSettingsNavigation,
 } from '../runtime/preferences/settings-target'
+import { runtimeIconName } from '../runtime/connection/runtime-icon-name'
 import { openExtensionPage } from '../shell/extension-page-route'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { ExtensionMarketplace } from './extension-marketplace'
@@ -59,6 +60,7 @@ export default function StudioExtensionsScreen() {
               items={sources.map((entry) => ({
                 id: entry.profile.id,
                 name: runtimeComputerName(entry),
+                icon: runtimeIconName(entry.snapshot?.runtimeIcon),
               }))}
               onChange={(id) => confirmNavigation(() => setOwner(id))}
             />

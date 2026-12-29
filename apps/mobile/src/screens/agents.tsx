@@ -10,6 +10,8 @@ import { Text } from '../ui/content/text'
 import { useSettingsTheme as useTheme, SettingsPage } from './settings-theme'
 import { ScopedAgents } from '../agents/scoped-agents'
 import { HarnessUpdates } from '../agents/harness-updates'
+import { ProviderAccentColors } from '../agents/provider-accent-colors'
+import { ProviderAccountsOverview } from '../resources/fleet-connections-overview'
 import { AcpRegistrySettings } from '../agents/acp-registry'
 import { TitleSettings } from '../agents/title-settings'
 import { HarnessInstructions } from '../agents/harness-instructions'
@@ -23,6 +25,7 @@ export default function AgentsScreen() {
       <ScopedSettings scrollable>
         {({ scope, repository }) => (
           <>
+            <ProviderAccountsOverview />
             <ScopedAgents scope={scope} repository={repository} />
             <View style={[styles.card, { gap: 8 }]}>
               <Text style={styles.text}>
@@ -39,6 +42,7 @@ export default function AgentsScreen() {
                 onPress={() => router.push('/settings/task-defaults')}
               />
             </View>
+            <ProviderAccentColors />
             {scope === 'environment' && (
               <>
                 <HarnessInstructions />

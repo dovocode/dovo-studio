@@ -80,6 +80,7 @@ export function StartupDraft({
   onDraftChange,
   onBackgroundStarted,
   onStartRace,
+  restoredDraft,
   renderThread,
 }: {
   onProject: () => void
@@ -88,6 +89,7 @@ export function StartupDraft({
   onDraftChange?: (task: Task | null, runtimeId: string | null) => void
   onBackgroundStarted?: () => void
   onStartRace?: (initialPrompt?: string, initialRepositoryId?: string) => void
+  restoredDraft?: { runtimeId: string | null; taskId: string; repositoryId: string } | null
   renderThread?: (
     task: Task,
     workspaceControls: WorkspaceControls | undefined,
@@ -118,8 +120,12 @@ export function StartupDraft({
       return undefined
     }
   }, [store.activeRuntimeId, store.connection?.token, repositoryIds])
+  const matchingRestoredDraft =
+    restoredDraft && restoredDraft.runtimeId === store.activeRuntimeId ? restoredDraft : null
   const selectedRepositoryId =
-    selection?.runtimeId === store.activeRuntimeId ? selection.repositoryId : recovery?.repositoryId
+    selection?.runtimeId === store.activeRuntimeId
+      ? selection.repositoryId
+      : (matchingRestoredDraft?.repositoryId ?? recovery?.repositoryId)
   const repository = store.workspace.repositories.find((item) =>
     selectedRepositoryId ? item.id === selectedRepositoryId : item.kind === 'scratch',
   )
@@ -127,6 +133,12 @@ export function StartupDraft({
     selection?.runtimeId === store.activeRuntimeId
       ? selection.autoProject
       : defaultTaskProjectSelection(store.snapshot, repository).autoProject
+  const restoredTaskId =
+    matchingRestoredDraft && matchingRestoredDraft.repositoryId === repository?.id
+      ? matchingRestoredDraft.taskId
+      : recovery && recovery.repositoryId === repository?.id
+        ? recovery.taskId
+        : undefined
   const initialTask = useMemo(
     () => ({
       ...createTask({
@@ -147,10 +159,10 @@ export function StartupDraft({
             ? { modelSelection: selection.modelSelection }
             : {}),
       }),
-      ...(recovery && recovery.repositoryId === repository?.id ? { id: recovery.taskId } : {}),
+      ...(restoredTaskId ? { id: restoredTaskId } : {}),
       harnessCustomized: selection?.modelSelection ? true : undefined,
     }),
-    [store.activeRuntimeId, repository?.id, store.connection?.token, recovery?.taskId],
+    [store.activeRuntimeId, repository?.id, store.connection?.token, restoredTaskId],
   )
   // Once saved, repository updates must not create a replacement task/provider.
   const task =

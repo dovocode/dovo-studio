@@ -3,7 +3,14 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { MobileRemoteDesktop } from '../../screens/remote-desktop'
 import { useSettingsDraft } from '../preferences/settings-target'
 import { router } from 'expo-router'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  buildPreferencePatch,
+  reconcilePreferenceConflict,
+  resolvePreferenceConflict,
+  retainUnsavedOnFailure,
+  type PreferenceConflictState,
+} from './preferences-merge'
 import { View } from 'react-native'
 import { SettingsGroup, SettingsSwitchRow } from '../../screens/settings-group'
 import { Effect } from 'effect'
@@ -13,6 +20,7 @@ import {
   studioPeerAccessSetting,
   normalizeBranchPrefix,
   runtimePreferencesSchema,
+  preferenceSaveInput,
   taskModelSelectionSchema,
   memorySettingsSchema,
   memoryProjectsSchema,
@@ -63,6 +71,10 @@ export function RuntimePreferences({ section }: { section?: RuntimePreferencesSe
   const [memoryLoading, setMemoryLoading] = useApplicationState(false)
   const [retry, setRetry] = useApplicationState(0)
   const [saved, setSaved] = useApplicationState(false)
+  const [pendingUnsaved, setPendingUnsaved] = useState<Partial<Preferences>>({})
+  const [conflict, setConflict] = useState<PreferenceConflictState<Preferences> | null>(null)
+  const committedRef = useRef<Preferences | null>(null)
+  const versionRef = useRef(0)
   const { act, busy, error } = useAction()
   useEffect(() => {
     setLoading(connected)
@@ -74,7 +86,13 @@ export function RuntimePreferences({ section }: { section?: RuntimePreferencesSe
       readEffect('/api/runtime/preferences/read', {}, runtimePreferencesSchema).pipe(
         Effect.tap((settings) =>
           Effect.sync(() => {
-            setValue(settings)
+            committedRef.current = settings
+            versionRef.current = snapshot?.revision ?? versionRef.current + 1
+            setValue(
+              Object.keys(pendingUnsaved).length > 0
+                ? { ...settings, ...pendingUnsaved }
+                : settings,
+            )
             setLoading(false)
           }),
         ),
@@ -118,15 +136,84 @@ export function RuntimePreferences({ section }: { section?: RuntimePreferencesSe
       void scope.stop()
     }
   }, [connected, readEffect, setMemoryProjects, setMemoryError, retry, section])
-  // Saves only the changed field; the runtime merges it into the rest.
-  const save = (changes: Partial<Preferences>) => {
+  // Sends only changed fields with expected version, auto-merges disjoint changes, and asks on collision (#96).
+  const save = (changes: Partial<Preferences>, forceOverwrite = false) => {
     setSaved(false)
+    const base = committedRef.current ?? value
+    const expectedVersion = versionRef.current
+    const patch = base
+      ? buildPreferencePatch(base, { ...pendingUnsaved, ...changes }, expectedVersion)
+      : {
+          expectedVersion,
+          changes,
+          changedKeys: Object.keys(changes) as (keyof Preferences)[],
+        }
+    if (patch.changedKeys.length === 0) return
+    setPendingUnsaved((current) => ({ ...current, ...patch.changes }))
+    setValue((current) => (current ? { ...current, ...patch.changes } : current))
+
     act(() =>
-      callEffect('/api/runtime/preferences/save', changes, runtimePreferencesSchema).pipe(
-        Effect.tap((settings) =>
-          Effect.sync(() => {
+      Effect.gen(function* () {
+        if (!forceOverwrite && base) {
+          const latest = yield* readEffect(
+            '/api/runtime/preferences/read',
+            {},
+            runtimePreferencesSchema,
+          )
+          const latestVersion = snapshot?.revision ?? versionRef.current + 1
+          const reconciled = reconcilePreferenceConflict({
+            baseCommitted: base,
+            patch,
+            serverVersion: latestVersion,
+            serverValue: latest,
+            existingPending: pendingUnsaved,
+          })
+          if (reconciled.status === 'conflict') {
+            setConflict(reconciled.conflict)
+            setPendingUnsaved(reconciled.pendingUnsaved)
+            return
+          }
+          if (reconciled.status === 'auto-merged') {
+            const settings = yield* callEffect(
+              '/api/runtime/preferences/save',
+              preferenceSaveInput(
+                reconciled.nextPatch.changes,
+                latest,
+                snapshot?.preferenceCompareSupported,
+              ),
+              runtimePreferencesSchema,
+            )
+            committedRef.current = settings
+            versionRef.current = snapshot?.revision ?? latestVersion + 1
+            setConflict(null)
+            setPendingUnsaved({})
             setValue(settings)
             setSaved(true)
+            return
+          }
+        }
+        const settings = yield* callEffect(
+          '/api/runtime/preferences/save',
+          preferenceSaveInput(patch.changes, base, snapshot?.preferenceCompareSupported),
+          runtimePreferencesSchema,
+        )
+        committedRef.current = settings
+        versionRef.current = snapshot?.revision ?? versionRef.current + 1
+        setConflict(null)
+        setPendingUnsaved({})
+        setValue(settings)
+        setSaved(true)
+      }).pipe(
+        Effect.tapError((failure) =>
+          Effect.sync(() => {
+            const retained = retainUnsavedOnFailure(
+              pendingUnsaved,
+              patch.changes,
+              failure instanceof Error ? failure.message : String(failure),
+            )
+            if (retained.status === 'failed') {
+              setPendingUnsaved(retained.pendingUnsaved)
+            }
           }),
         ),
       ),
@@ -149,7 +236,7 @@ export function RuntimePreferences({ section }: { section?: RuntimePreferencesSe
       ),
     )
   }
-  const disabled = !connected || busy || loading || value === null
+  const disabled = !connected || busy || loading || value === null || !!conflict
   const [prefixDraft, setPrefixDraft] = useApplicationState<string | null>(null)
   useSettingsDraft(prefixDraft !== null && prefixDraft !== (value?.branchPrefix ?? ''), busy)
   const branchPrefix = normalizeBranchPrefix(prefixDraft ?? value?.branchPrefix ?? '')
@@ -237,9 +324,56 @@ export function RuntimePreferences({ section }: { section?: RuntimePreferencesSe
         </Text>
       )}
       {!!error && (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {error}
-        </Text>
+        <View style={{ gap: 8 }}>
+          <Text accessibilityRole="alert" style={styles.error}>
+            {error}
+          </Text>
+          {Object.keys(pendingUnsaved).length > 0 && !conflict && (
+            <Action
+              secondary
+              label={uiText('Retry unsaved changes')}
+              disabled={!connected || busy}
+              onPress={() => save(pendingUnsaved)}
+            />
+          )}
+        </View>
+      )}
+      {conflict && (
+        <View style={{ gap: 8 }}>
+          <Text accessibilityRole="alert" style={styles.error}>
+            {uiText(
+              'Another device changed the same setting ({value0}). Choose which value to keep.',
+              {
+                value0: conflict.collisions.map((item) => String(item.key)).join(', '),
+              },
+            )}
+          </Text>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <Action
+              label={uiText('Keep my value')}
+              disabled={!connected || busy}
+              onPress={() => {
+                const resolved = resolvePreferenceConflict(conflict, 'keep-local')
+                committedRef.current = resolved.nextCommitted
+                versionRef.current = resolved.nextVersion
+                setConflict(null)
+                if (resolved.retryPatch) save(resolved.retryPatch.changes, true)
+              }}
+            />
+            <Action
+              secondary
+              label={uiText('Use computer value')}
+              onPress={() => {
+                const resolved = resolvePreferenceConflict(conflict, 'use-server')
+                committedRef.current = resolved.nextCommitted
+                versionRef.current = resolved.nextVersion
+                setConflict(null)
+                setPendingUnsaved({})
+                setValue(resolved.nextCommitted)
+              }}
+            />
+          </View>
+        </View>
       )}
       {value && (
         <>
@@ -365,6 +499,24 @@ export function RuntimePreferences({ section }: { section?: RuntimePreferencesSe
               )}
             </Section>
           )}
+          {show('tasks') && snapshot?.warmCacheCompactionSupported && (
+            <Section title={uiText('Idle compaction')}>
+              <SettingsSwitchRow
+                first
+                label={uiText('Compact idle threads before their cache expires')}
+                value={value.enableWarmCacheCompaction}
+                disabled={disabled}
+                onValueChange={(enableWarmCacheCompaction) => save({ enableWarmCacheCompaction })}
+              />
+              <Text style={[styles.muted, { paddingHorizontal: 16, paddingBottom: 12 }]}>
+                <InterfaceText>
+                  {
+                    'Applies to Claude threads with a scheduled next turn. A short context costs less when that turn starts.'
+                  }
+                </InterfaceText>
+              </Text>
+            </Section>
+          )}
           {show('tasks') && (
             <Section
               title={uiText('Model modes (experimental)')}
@@ -460,6 +612,24 @@ export function RuntimePreferences({ section }: { section?: RuntimePreferencesSe
                 <InterfaceText>
                   {
                     'Let agents discover projects and stage links for their own thread’s next turn. Existing links and manual linking are unaffected. Disabling blocks calls immediately; tool visibility updates next turn.'
+                  }
+                </InterfaceText>
+              </Text>
+            </Section>
+          )}
+          {show('tools') && snapshot?.mcpGatewaySupported && (
+            <Section title={uiText('Labs')}>
+              <SettingsSwitchRow
+                first
+                label={uiText('MCP gateway')}
+                value={value.enableMcpGateway}
+                disabled={disabled}
+                onValueChange={(enableMcpGateway) => save({ enableMcpGateway })}
+              />
+              <Text style={[styles.muted, { paddingHorizontal: 16, paddingBottom: 12 }]}>
+                <InterfaceText>
+                  {
+                    'Agents reach HTTP MCP servers through this computer, so they never receive the server credentials.'
                   }
                 </InterfaceText>
               </Text>

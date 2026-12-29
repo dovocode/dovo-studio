@@ -150,38 +150,145 @@ export function prepareShadowCiFix(s: Services, taskId: string) {
 // #18 Personal Compute & Model Routing Grid
 // ---------------------------------------------------------------------------
 
+export type ComputeRouteOptions = {
+  repositoryId?: string
+  projectGitIdentity?: string
+  requiresMac?: boolean
+  requiredProvider?: string
+  requiredTools?: readonly string[]
+  requireWritableAccess?: boolean
+  nowMs?: number
+}
+
+function isMacHost(overview: RuntimeOverview): boolean {
+  return /mac|darwin|osx/i.test(`${overview.profile.name} ${overview.snapshot?.runtimeHost ?? ''}`)
+}
+
+function hostMatchesProject(
+  overview: RuntimeOverview,
+  repositoryId?: string,
+  projectGitIdentity?: string,
+): boolean {
+  if (!repositoryId && !projectGitIdentity) return true
+  const repos = overview.snapshot?.workspace?.repositories ?? []
+  return repos.some(
+    (repo) =>
+      !repo.gitIdentityError &&
+      ((repositoryId && repo.id === repositoryId) ||
+        (projectGitIdentity && repo.gitIdentity === projectGitIdentity)),
+  )
+}
+
+function hostMatchesProvider(overview: RuntimeOverview, requiredProvider?: string): boolean {
+  if (!requiredProvider) return true
+  const agents = overview.snapshot?.workspace?.agents ?? []
+  return agents.some((agent) => agent.provider.toLowerCase() === requiredProvider.toLowerCase())
+}
+
+function hostMatchesTools(
+  overview: RuntimeOverview,
+  requiresMac?: boolean,
+  requiredTools?: readonly string[],
+): boolean {
+  const mac = isMacHost(overview)
+  if (requiresMac && !mac) return false
+  if (!requiredTools?.length) return true
+  const declaredTools = new Set<string>(
+    (overview.snapshot?.workspace?.agents ?? []).flatMap((agent) =>
+      (agent.resources?.mcpServers ?? [])
+        .filter((server) => server.enabled)
+        .map((server) => server.name.toLowerCase()),
+    ),
+  )
+  if (mac) {
+    declaredTools.add('macos')
+    declaredTools.add('ios')
+    declaredTools.add('xcode')
+  }
+  return requiredTools.every((tool) => declaredTools.has(tool.toLowerCase()))
+}
+
 export function selectOptimalComputeRoute(
   s: Services,
   overviews: readonly RuntimeOverview[],
-  options: { repositoryId?: string; requiresMac?: boolean } = {},
+  options: ComputeRouteOptions = {},
 ): {
   runtimeId: string
   runtimeName: string
+  eligible: boolean
   recommendedProvider?: string
   recommendedModel?: string
   reason: string
+  excluded: Array<{ runtimeId: string; runtimeName: string; reason: string }>
 } {
   const scorecard = buildModelScorecard(s, options.repositoryId)
   const topModel = scorecard[0]
-  const online = overviews.filter((o) => o.connected)
-  const preferred = options.requiresMac
-    ? (online.find((o) =>
-        /mac|darwin/i.test(`${o.profile.name} ${o.snapshot?.runtimeHost ?? ''}`),
-      ) ?? online[0])
-    : online.sort(
-        (a, b) =>
-          (a.snapshot?.workspace?.tasks.filter((t) => t.status === 'running').length ?? 0) -
-          (b.snapshot?.workspace?.tasks.filter((t) => t.status === 'running').length ?? 0),
-      )[0]
+  const excluded: Array<{ runtimeId: string; runtimeName: string; reason: string }> = []
+  const eligibleHosts: RuntimeOverview[] = []
+
+  // Filter strictly by online status, project, access, provider, and required tools BEFORE comparing activity (#30).
+  for (const overview of overviews) {
+    const runtimeName =
+      overview.profile.name || overview.snapshot?.runtimeHost || overview.profile.id
+    if (!overview.connected || !overview.snapshot) {
+      excluded.push({ runtimeId: overview.profile.id, runtimeName, reason: 'offline' })
+      continue
+    }
+    if (!hostMatchesProject(overview, options.repositoryId, options.projectGitIdentity)) {
+      excluded.push({ runtimeId: overview.profile.id, runtimeName, reason: 'project-missing' })
+      continue
+    }
+    if (
+      options.requireWritableAccess &&
+      overview.snapshot.managedPolicy?.maxPermission === 'read-only'
+    ) {
+      excluded.push({ runtimeId: overview.profile.id, runtimeName, reason: 'access-denied' })
+      continue
+    }
+    if (!hostMatchesProvider(overview, options.requiredProvider)) {
+      excluded.push({ runtimeId: overview.profile.id, runtimeName, reason: 'provider-unavailable' })
+      continue
+    }
+    if (!hostMatchesTools(overview, options.requiresMac, options.requiredTools)) {
+      excluded.push({ runtimeId: overview.profile.id, runtimeName, reason: 'missing-tools' })
+      continue
+    }
+    eligibleHosts.push(overview)
+  }
+
+  const ranked = [...eligibleHosts].sort((a, b) => {
+    const aRunning = a.snapshot?.workspace?.tasks.filter((t) => t.status === 'running').length ?? 0
+    const bRunning = b.snapshot?.workspace?.tasks.filter((t) => t.status === 'running').length ?? 0
+    if (aRunning !== bRunning) return aRunning - bRunning
+    return a.profile.name.localeCompare(b.profile.name)
+  })
+  const preferred = ranked[0]
+  if (!preferred) {
+    return {
+      runtimeId: '',
+      runtimeName: '',
+      eligible: false,
+      ...(topModel
+        ? { recommendedProvider: topModel.provider, recommendedModel: topModel.model }
+        : {}),
+      reason: 'No online computer satisfies the project, access, provider, and required tools.',
+      excluded,
+    }
+  }
+
+  const runningCount =
+    preferred.snapshot?.workspace?.tasks.filter((t) => t.status === 'running').length ?? 0
+  const preferredName =
+    preferred.profile.name || preferred.snapshot?.runtimeHost || preferred.profile.id
   return {
-    runtimeId: preferred?.profile.id ?? s.runtimeId,
-    runtimeName: preferred?.profile.name ?? 'Local',
+    runtimeId: preferred.profile.id,
+    runtimeName: preferredName,
+    eligible: true,
     ...(topModel
       ? { recommendedProvider: topModel.provider, recommendedModel: topModel.model }
       : {}),
-    reason: preferred
-      ? `Selected least-busy online host (${preferred.profile.name})${topModel ? ` with top scorecard model ${topModel.provider}/${topModel.model}` : ''}`
-      : 'Falling back to local runtime',
+    reason: `Recommended ${preferredName} (eligible for project, provider, and tools; ${runningCount} active tasks)${topModel ? ` with top scorecard model ${topModel.provider}/${topModel.model}` : ''}`,
+    excluded,
   }
 }
 

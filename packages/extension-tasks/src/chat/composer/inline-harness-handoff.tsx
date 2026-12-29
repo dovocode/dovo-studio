@@ -10,6 +10,7 @@ const selectInlineHarnessHandoffWorkspace = (store: WorkspaceContextValue) => ({
   flush: store.flush,
   runtimeId: store.snapshot?.runtimeId,
   threadHandoffsSupported: store.snapshot?.threadHandoffsSupported === true,
+  keepsQueue: store.snapshot?.harnessSwitchKeepsQueueSupported === true,
   pendingBotHarnessSupported: store.snapshot?.pendingBotHarnessSupported === true,
   acpInstallations: store.snapshot?.acpInstallations,
   connected: store.connected,
@@ -24,6 +25,7 @@ export function useInlineHarnessHandoff(task: Task, enabled = true) {
     flush,
     runtimeId,
     threadHandoffsSupported,
+    keepsQueue,
     pendingBotHarnessSupported,
     acpInstallations: rawAcpInstallations,
     connected,
@@ -38,6 +40,7 @@ export function useInlineHarnessHandoff(task: Task, enabled = true) {
     ]),
     supported: enabled && threadHandoffsSupported,
     connected,
+    keepsQueue,
     request: async (input) => {
       await flush()
       return request('/api/tasks/continue-harness', input, responses.ok)
@@ -51,6 +54,17 @@ export function useInlineHarnessHandoff(task: Task, enabled = true) {
         : undefined,
   })
   const acpInstallations = rawAcpInstallations ?? []
+  const pendingName =
+    handoff.pending &&
+    (acpHarnessName(handoff.pending, acpInstallations) ??
+      providers[handoff.pending.provider]?.short ??
+      handoff.pending.provider)
+  const switchLabel =
+    task.status === 'running'
+      ? 'Stop and switch harness'
+      : handoff.heldQueue.length
+        ? 'Switch and keep drafts'
+        : 'Retry harness switch'
   return {
     ...handoff,
     notice: (
@@ -74,24 +88,36 @@ export function useInlineHarnessHandoff(task: Task, enabled = true) {
         )}
         {handoff.pending && (
           <div className="w-full space-y-2 rounded-lg border bg-muted/30 p-3 text-xs" role="status">
-            <p>
-              Continue with{' '}
-              {acpHarnessName(handoff.pending, acpInstallations) ??
-                providers[handoff.pending.provider]?.short ??
-                handoff.pending.provider}
-              . Your saved conversation stays in this thread.
-            </p>
+            <p>Continue with {pendingName}. Your saved conversation stays in this thread.</p>
+            {handoff.heldQueue.length > 0 && (
+              <>
+                <p>
+                  Nothing is sent to {pendingName} now. When you resume a message or send a new one,{' '}
+                  {pendingName} receives this conversation and its attached files.
+                </p>
+                <p className="font-medium">Kept as paused drafts, in this order:</p>
+                <ol
+                  aria-label="Messages kept as paused drafts"
+                  className="list-decimal space-y-1 pl-5"
+                >
+                  {handoff.heldQueue.map((message) => (
+                    <li key={message.id}>
+                      <span className="line-clamp-2 break-words">
+                        {[message.text, message.files.join(', ')].filter(Boolean).join(' · ')}
+                      </span>
+                      {message.issue && <p className="text-status-warning">{message.issue}</p>}
+                    </li>
+                  ))}
+                </ol>
+              </>
+            )}
             <div className="flex flex-wrap gap-2">
               <Button
                 size="sm"
                 disabled={!connected || handoff.busy}
                 onClick={() => void handoff.confirm()}
               >
-                {handoff.busy
-                  ? 'Switching…'
-                  : task.status === 'running'
-                    ? 'Stop and switch harness'
-                    : 'Retry harness switch'}
+                {handoff.busy ? 'Switching…' : switchLabel}
               </Button>
               <Button size="sm" variant="ghost" disabled={handoff.busy} onClick={handoff.cancel}>
                 {uiText('Cancel')}

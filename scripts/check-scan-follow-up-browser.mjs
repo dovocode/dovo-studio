@@ -32,7 +32,7 @@ try {
     const mocks = {
       '@dovo/studio-core': preferences,
       '../runtime/preferences/app-preferences': preferences,
-      '@dovo/studio-ui': `export {Button} from '${root}packages/studio-ui/src/components/ui/button';export {Input} from '${root}packages/studio-ui/src/components/ui/input';export * from '${root}packages/studio-ui/src/components/ui/select';export {SettingsPage,SettingsGroup} from '${root}packages/studio-ui/src/settings-layout';`,
+      '@dovo/studio-ui': `export {Button} from '${root}packages/studio-ui/src/components/ui/button';export {Input} from '${root}packages/studio-ui/src/components/ui/input';export * from '${root}packages/studio-ui/src/components/ui/select';export {SettingsPage,SettingsGroup,SettingRow,Segmented,Toggle} from '${root}packages/studio-ui/src/settings-layout';`,
       '@dovo/studio-core/interface-language': `export const useInterfaceText=()=>text=>text;`,
       'react-native': native,
       '../ui/controls/action': native,

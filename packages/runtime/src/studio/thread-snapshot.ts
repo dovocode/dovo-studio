@@ -231,15 +231,7 @@ export function threadSnapshot(s: Services, id: string): ThreadWatchSnapshot {
             remote.some((w) => w.status === 'watching' && !w.paused && (w.offline || !w.snapshot))
           ? 'waiting'
           : 'completed'
-  let answer: string | undefined
-  if (phase === 'completed' && task.status !== 'failed' && task.status !== 'cancelled') {
-    const turn = task.history.latestTurn
-    if (!turn) answer = s.store.latestAssistantText(id)
-    else if (turn.status === 'completed') {
-      const message = s.store.taskMessage(id, turn.assistantId)
-      if (message?.role === 'assistant') answer = message.text
-    }
-  }
+  const answer = phase === 'completed' ? finishedAnswer(s, task) : undefined
   const repository = s.store
     .get()
     .repositories.find((repository) => repository.id === task.repositoryId)
@@ -338,6 +330,13 @@ export function threadSnapshot(s: Services, id: string): ThreadWatchSnapshot {
         ),
       )
       .digest('hex'),
+    ...(phase === 'completed'
+      ? {
+          resultRevision: createHash('sha256')
+            .update(JSON.stringify([task.history.latestTurn?.id, task.status, task.error, answer]))
+            .digest('hex'),
+        }
+      : {}),
     entries: merged.entries,
     threads: [...presentation.values()].slice(0, 200),
     partial: partial || undefined,
@@ -346,6 +345,16 @@ export function threadSnapshot(s: Services, id: string): ThreadWatchSnapshot {
     result: answer?.slice(0, 20000),
     resultTruncated: answer && answer.length > 20000 ? true : undefined,
   }
+}
+
+/** The complete reply of the last finished turn. Snapshots carry only its first part. */
+export function finishedAnswer(s: Services, task: TaskSummary) {
+  if (task.status === 'failed' || task.status === 'cancelled') return undefined
+  const turn = task.history.latestTurn
+  if (!turn) return s.store.latestAssistantText(task.id)
+  if (turn.status !== 'completed') return undefined
+  const message = s.store.taskMessage(task.id, turn.assistantId)
+  return message?.role === 'assistant' ? message.text : undefined
 }
 
 /** Build local family rollups from own counts and provenance, never from prior rollups. */

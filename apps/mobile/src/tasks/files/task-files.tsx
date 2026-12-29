@@ -351,10 +351,11 @@ export function TaskFiles({
           }
         >
           <ProjectFileBrowser
-            key={JSON.stringify([owner, folder])}
+            key={JSON.stringify([task.id, folder])}
             taskId={task.id}
             checkoutId={checkoutId}
             revision={revision}
+            rootFingerprint={owner}
             selected={selected}
             active={treeVisible}
             folder={folder}

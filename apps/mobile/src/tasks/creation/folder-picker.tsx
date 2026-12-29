@@ -27,6 +27,12 @@ import { ProjectTransferDialog } from '../../scm/connections/project-transfer'
 import { AddProject } from '../../screens/repositories'
 import { dismissComposerKeyboard } from '../composer/native-composer-input'
 import { ThreadScopeBar, type ThreadScope } from './thread-scope-bar'
+import {
+  diagnoseComputerStartBlocker,
+  recommendEligibleComputer,
+  computerCandidate,
+  type ComputerSelectionRequirements,
+} from './computer-eligibility'
 
 /** The project's own icon, or its initials on its color. */
 export function ProjectMark({ repository, size = 22 }: { repository: Repository; size?: number }) {
@@ -64,6 +70,7 @@ export function FolderPicker({
   onChange,
   onAdded,
   allowMachineChange = true,
+  requirements,
   allowOffline = false,
   chatOnly = false,
   onMoving,
@@ -95,6 +102,7 @@ export function FolderPicker({
   onAdded?: (repository: Repository, runtimeId: string) => void
   chatOnly?: boolean
   allowMachineChange?: boolean
+  requirements?: ComputerSelectionRequirements
   /** Only for local draft configuration; remote mutations still need a connection. */
   allowOffline?: boolean
   onMoving?: (moving: boolean) => void
@@ -524,54 +532,97 @@ export function FolderPicker({
                       value0: selected?.kind === 'scratch' ? 'No Project' : selected?.name,
                     })}
               </Text>
-              {sources.map((source) => {
-                const target = (
-                  source.profile.id === runtime.activeId
-                    ? repositories
-                    : (source.snapshot?.workspace.repositories ?? [])
-                ).find((item) =>
-                  autoProject || selected?.kind === 'scratch'
-                    ? item.kind === 'scratch'
-                    : selected?.gitIdentity
-                      ? item.gitIdentity === selected.gitIdentity
-                      : source.profile.id === runtime.activeId && item.id === value,
+              {(() => {
+                const targets = sources.map((source) => {
+                  const sourceRepos =
+                    source.profile.id === runtime.activeId
+                      ? repositories
+                      : (source.snapshot?.workspace.repositories ?? [])
+                  const target = sourceRepos.find((item) =>
+                    autoProject || selected?.kind === 'scratch'
+                      ? item.kind === 'scratch'
+                      : selected?.gitIdentity
+                        ? item.gitIdentity === selected.gitIdentity
+                        : source.profile.id === runtime.activeId && item.id === value,
+                  )
+                  return target
+                })
+                const serverCandidates = sources.map((source, index) =>
+                  computerCandidate(source, targets[index]),
                 )
-                if (!target) return null
-                const unavailable = !available(source) || !!target.gitIdentityError
+                const needs = { ...requirements, projectName: selected?.name, requireProject: true }
+                const recommendation = recommendEligibleComputer(serverCandidates, needs)
                 return (
-                  <Pressable
-                    key={source.profile.id}
-                    accessibilityRole="button"
-                    accessibilityLabel={runtimeComputerName(source)}
-                    accessibilityState={{
-                      selected: source.profile.id === runtime.activeId,
-                      disabled: locked || unavailable,
-                    }}
-                    disabled={locked || unavailable}
-                    onPress={() => void choose(target, source.profile.id, true)}
-                    style={[
-                      styles.row,
-                      {
-                        padding: 12,
-                        minHeight: 48,
-                        borderRadius: 10,
-                        opacity: unavailable ? 0.45 : 1,
-                      },
-                    ]}
-                  >
-                    <RuntimeIcon icon={source.snapshot?.runtimeIcon} size={18} />
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.text}>{runtimeComputerName(source)}</Text>
-                      {unavailable && (
-                        <Text style={styles.muted}>
-                          {!source.connected ? uiText('Offline') : target.gitIdentityError}
-                        </Text>
-                      )}
-                    </View>
-                    {source.profile.id === runtime.activeId && <Icon name="check" size={17} />}
-                  </Pressable>
+                  <>
+                    {recommendation.recommended && multipleMachines && (
+                      <Text style={styles.muted}>{recommendation.reason}</Text>
+                    )}
+                    {sources.map((source, idx) => {
+                      const candidate = serverCandidates[idx]!
+                      const target = targets[idx]
+                      const diagnosis = diagnoseComputerStartBlocker(candidate, needs)
+                      const unavailable =
+                        !target ||
+                        !!target.gitIdentityError ||
+                        !available(source) ||
+                        (!diagnosis.ok && !(allowOffline && diagnosis.kind === 'offline'))
+                      const isRecommended =
+                        recommendation.recommended?.runtimeId === source.profile.id
+                      return (
+                        <View key={source.profile.id} style={{ gap: 4 }}>
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={runtimeComputerName(source)}
+                            accessibilityState={{
+                              selected: source.profile.id === runtime.activeId,
+                              disabled: locked || unavailable,
+                            }}
+                            disabled={locked || unavailable}
+                            onPress={() => {
+                              if (target) void choose(target, source.profile.id, true)
+                            }}
+                            style={[
+                              styles.row,
+                              {
+                                padding: 12,
+                                minHeight: 48,
+                                borderRadius: 10,
+                                opacity: unavailable ? 0.55 : 1,
+                              },
+                            ]}
+                          >
+                            <RuntimeIcon icon={source.snapshot?.runtimeIcon} size={18} />
+                            <View style={{ flex: 1 }}>
+                              <Text style={styles.text}>
+                                {runtimeComputerName(source)}
+                                {isRecommended && multipleMachines ? uiText(' · Recommended') : ''}
+                              </Text>
+                              {!diagnosis.ok && (
+                                <Text style={styles.muted}>{diagnosis.message}</Text>
+                              )}
+                            </View>
+                            {source.profile.id === runtime.activeId && (
+                              <Icon name="check" size={17} />
+                            )}
+                          </Pressable>
+                          {!diagnosis.ok &&
+                            diagnosis.kind === 'project-removed' &&
+                            source.connected &&
+                            selected &&
+                            selected.kind !== 'scratch' && (
+                              <Action
+                                secondary
+                                label={diagnosis.recovery.label}
+                                disabled={locked}
+                                onPress={() => setTransferring(true)}
+                              />
+                            )}
+                        </View>
+                      )
+                    })}
+                  </>
                 )
-              })}
+              })()}
             </>
           )}
           {mode === 'servers' && !autoProject && selected && selected.kind !== 'scratch' && (

@@ -141,6 +141,7 @@ describe('LockedUseProvider', () => {
 
   async function setup() {
     const mac = fakeMac()
+    const audit = vi.fn()
     let saved: LockedUseEnrolledDevice[] = []
     const provider = new LockedUseProvider({
       runtimeId: 'mac-1',
@@ -148,6 +149,7 @@ describe('LockedUseProvider', () => {
       platform: 'darwin',
       readiness: async () => ({ platform: 'darwin', state: mac.state.desktop }),
       transport: mac.transport,
+      audit,
       loadDevices: () => saved,
       saveDevices: (devices) => {
         saved = devices
@@ -166,8 +168,33 @@ describe('LockedUseProvider', () => {
       await approve(challenge)
       return challenge
     }
-    return { ...mac, provider, key, approve, activate, saved: () => saved }
+    return { ...mac, provider, audit, key, approve, activate, saved: () => saved }
   }
+
+  it('checks broker health without unlocking or disrupting an active grant and audits the actual relock', async () => {
+    const mac = await setup()
+    expect(await mac.provider.selfTest()).toMatchObject({ ok: true })
+    mac.state.host.brokerRunning = false
+    const failed = await mac.provider.selfTest()
+    expect(failed.ok).toBe(false)
+    expect(failed.checks.find((c) => c.id === 'broker')).toMatchObject({
+      status: 'fail',
+      detail: expect.stringContaining('LaunchDaemon'),
+    })
+    expect(mac.actions()).not.toContain('activate')
+    mac.state.host.brokerRunning = true
+    await mac.activate()
+    const active = await mac.provider.selfTest()
+    expect(active.checks.find((c) => c.id === 'relock')?.status).toBe('fail')
+    expect(mac.provider.isGrantActive()).toBe(true)
+    await mac.provider.revoke({ reason: 'Emergency relock' })
+    expect(mac.state.desktop).toBe('locked')
+    expect(mac.audit.mock.calls).toEqual([
+      ['unlock', 'iphone', 'task-1'],
+      ['relock', 'iphone', 'task-1'],
+    ])
+    expect(await mac.provider.selfTest()).toMatchObject({ ok: true })
+  })
 
   it('unlocks after one signature and locks again when the turn ends', async () => {
     const mac = await setup()

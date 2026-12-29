@@ -5,6 +5,7 @@ import Constants from 'expo-constants'
 import * as Clipboard from 'expo-clipboard'
 import { randomUUID } from 'expo-crypto'
 import { router } from 'expo-router'
+import { requireOptionalNativeModule } from 'expo'
 import {
   createLauncherTask,
   defaultProblemReportInclude,
@@ -31,6 +32,9 @@ import { useRuntime } from '../runtime/connection/provider'
 import { useApplicationState } from '../runtime/state/application-state'
 import { appBuild, appChannel, appVersion } from '../runtime/preferences/app-build'
 import { readLastCrash } from '../runtime/diagnostics/crash-log'
+import { syncDiagnostics, type WatchStatus } from '../runtime/diagnostics/sync-health'
+import { useMobilePreferences } from '../runtime/preferences/app-preferences'
+import { getThermalState, isLowPowerMode, readBattery } from '../runtime/state/power'
 import { permissionPolicyUIIssue } from '../agents/permission-policy'
 import { TaskLauncherPicker } from '../tasks/creation/task-launcher-controls'
 import { taskHref } from '../shell/task-route'
@@ -56,6 +60,12 @@ const client: ProblemReportClient = {
     ? { commit: Constants.expoConfig.extra.sourceCommit.slice(0, 64) }
     : {}),
 }
+
+// Absent on Android, on iPad and in an app build that predates the reading.
+const readWatchStatus = () =>
+  requireOptionalNativeModule<{ getWatchStatus?: () => WatchStatus | null }>(
+    'DovoKeyboard',
+  )?.getWatchStatus?.() ?? null
 
 export default function ReportProblemScreen() {
   const uiText = useInterfaceText()
@@ -120,7 +130,37 @@ export default function ReportProblemScreen() {
     : undefined
   const locked = busy || !!attempt.current
   const local = !reviewed && !busy && (showLocal || !available.length)
-  const diagnostics = local
+  const { widgetUpdates } = useMobilePreferences()
+  const runningThreads = overviews
+    .flatMap((entry) => entry.snapshot?.workspace.tasks ?? [])
+    .filter((task) => task.status === 'running' && !task.archived).length
+  const facts = useRef({ widgetsEnabled: widgetUpdates, runningThreads })
+  facts.current = { widgetsEnabled: widgetUpdates, runningThreads }
+  const [device, setDevice] = useApplicationState<ReturnType<typeof syncDiagnostics> | undefined>(
+    undefined,
+  )
+  // Read once when the page opens. The ages would otherwise change under a text selection.
+  useEffect(() => {
+    if (!local) return
+    let active = true
+    void readBattery().then((battery) => {
+      if (active)
+        setDevice(
+          syncDiagnostics({
+            ...facts.current,
+            platform: Platform.OS,
+            watch: readWatchStatus(),
+            battery,
+            lowPowerMode: isLowPowerMode(),
+            thermalState: getThermalState(),
+          }),
+        )
+    })
+    return () => {
+      active = false
+    }
+  }, [local, setDevice])
+  const appDiagnostics = local
     ? localProblemDiagnostics(
         client,
         {
@@ -130,6 +170,9 @@ export default function ReportProblemScreen() {
         },
         errors,
       )
+    : ''
+  const diagnostics = appDiagnostics
+    ? JSON.stringify({ ...JSON.parse(appDiagnostics), device }, null, 2)
     : ''
 
   const preview = async () => {

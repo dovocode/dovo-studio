@@ -712,6 +712,12 @@ it('reverts one file, forks from a turn with its files, retries, and marks revie
   }
   const turnId = s.store.task(task.id).turns?.at(-1)?.id ?? ''
 
+  await writeFile(join(f.directory, 'later.txt'), 'created after the turn')
+  const outside = await call('/api/tasks/file/restore', { id: task.id, path: 'later.txt', turnId })
+  expect(outside.status).toBe(409)
+  expect(await readFile(join(f.directory, 'later.txt'), 'utf8')).toBe('created after the turn')
+  await rm(join(f.directory, 'later.txt'))
+
   // One file back to before the turn; the other keeps the agent's edit.
   expect(
     (await call('/api/tasks/file/restore', { id: task.id, path: 'hello.txt', turnId })).status,

@@ -48,6 +48,7 @@ export interface DesktopDriver {
   call(name: Tool, args: Record<string, unknown>): Promise<CallToolResult>
   close(): Promise<void>
   tools?: ReadonlySet<string>
+  setHumanControl?(enabled: boolean): void
 }
 
 const OPTIONAL_TOOL_ARGS = new Set([
@@ -862,6 +863,7 @@ export class RemoteDesktop {
       const driver = await this.ensureDriver(session, authorize)
       this.assert(session, authorize)
       if (command.type === 'control') {
+        driver.setHumanControl?.(command.enabled)
         session.control = command.enabled
         this.changed()
         return { locked: false as const, session: this.status() }
@@ -999,6 +1001,7 @@ export class RemoteDesktop {
         if (await this.refreshLockState(session, authorize)) return { session: this.status() }
         this.assert(session, authorize)
         if (input.action === 'control') {
+          driver.setHumanControl?.(input.enabled)
           session.control = input.enabled
           this.changed()
           return { session: this.status() }

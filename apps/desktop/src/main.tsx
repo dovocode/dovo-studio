@@ -1,6 +1,10 @@
+import { installLinuxSpeech } from './linux-speech'
 import { lazy, StrictMode, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
 import './styles.css'
+
+if (window.dovo?.platform === 'linux' && window.speechSynthesis)
+  installLinuxSpeech(window.speechSynthesis)
 
 const InputPreviewSurface = lazy(async () => {
   const [{ ApplicationStateProvider }, { AppInterfaceLanguage }, { InputPreviewWindow }] =

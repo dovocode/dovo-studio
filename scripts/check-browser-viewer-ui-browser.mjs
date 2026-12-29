@@ -640,6 +640,46 @@ try {
         )
       })
     }
+    if (width === 1100) {
+      await post({ type: 'opening' })
+      await page.getByRole('button', { name: 'Cancel wait' }).click()
+      await page.getByText('Stopped waiting for this preview.').waitFor()
+      await post({ type: 'connect', url: 'ws://fixture/late' })
+      await post({ type: 'opening' })
+      await post({ type: 'connect', url: 'ws://fixture/second', viewerControl: true })
+      const take = page.getByRole('button', { name: 'Take control', exact: true })
+      await take.click()
+      assert.deepEqual(await page.evaluate(() => window.outbox.at(-1)), {
+        type: 'viewerControl',
+        take: true,
+      })
+      await page.evaluate(() =>
+        window.socket.onmessage({
+          data: JSON.stringify({ type: 'viewerControl', owned: true, busy: true }),
+        }),
+      )
+      await page.getByRole('button', { name: 'Release control' }).click()
+      await page.evaluate(() =>
+        window.socket.onmessage({
+          data: JSON.stringify({ type: 'viewerControl', owned: false, busy: false }),
+        }),
+      )
+      await take.waitFor()
+      await page.evaluate(() => {
+        window.outbox.length = 0
+      })
+      await post({ type: 'input', input: { type: 'text', text: 'observer' } })
+      await page.getByText('Take control to interact with this tab.').waitFor()
+      assert.deepEqual(
+        await page.evaluate(() => window.outbox.filter((m) => m.type === 'text')),
+        [],
+      )
+      await page.getByRole('button', { name: 'Cancel wait' }).click()
+      await page.getByText('Stopped waiting for this preview.').waitFor()
+      await post({ type: 'opening' })
+      await post({ type: 'connect', url: 'ws://fixture/recovered', viewerControl: true })
+      await take.waitFor()
+    }
     // Device previews keep hardware actions, without irrelevant browser viewport settings.
     await post({ type: 'configure', device: { platform: 'ios', kind: 'physical' } })
     await page.getByRole('button', { name: 'Home', exact: true }).waitFor()

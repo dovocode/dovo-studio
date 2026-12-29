@@ -11,7 +11,10 @@ import {
   projectTransferBatchSchema,
   projectTransferPlanInputSchema,
   projectTransferProjectSchema,
+  movedWatchResultSchema,
 } from '@dovo/protocol'
+import { threadMoveReview } from '../../agents/tasks/thread-move-review.js'
+import { receiveMovedWatchResult } from '../../studio/moved-watch-result.js'
 import { HttpError } from '../../errors.js'
 import { RuntimeServices } from '../../runtime-services.js'
 import { body } from '../support/body.js'
@@ -45,6 +48,14 @@ export function projectTransferRoute(
               s.devices.authenticate(token)
             }),
           )
+        case 'review':
+          return threadMoveReview(s, decode(idSchema, input).id)
+        case 'schedule':
+          return s.scheduledMoves.schedule(decode(projectTransferStartSchema, input), device)
+        case 'unschedule':
+          return s.scheduledMoves.cancel(decode(idSchema, input).id)
+        case 'watch-result':
+          return receiveMovedWatchResult(s, decode(movedWatchResultSchema, input))
         case 'plan':
           return yield* serviceResult(
             transfers.plan(

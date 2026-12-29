@@ -1,3 +1,4 @@
+import { ProviderConnectionLost } from '../../execution/turn-end.js'
 import { checkedPolicyRun } from '../shared/permission-policy.js'
 import { existsSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
@@ -736,7 +737,9 @@ export function createMuseAdapter(): AgentAdapter {
         void connection.connection.closed
           .then(async () => {
             session?.hostExited({ kind: 'transportEof' })
-            const error = new Error('Muse connection closed before the turn completed')
+            const error = new ProviderConnectionLost(
+              'Muse connection closed before the turn completed',
+            )
             lifetime.abort(error)
             reject(error)
             await host.close()
@@ -747,7 +750,7 @@ export function createMuseAdapter(): AgentAdapter {
         void host.exited.then((exit) => {
           const tail = host.child.stderrTail.slice(-8).join('').trim()
           reject(
-            new Error(
+            new ProviderConnectionLost(
               `Muse host exited (${exit.code ?? exit.signal})${tail ? `: ${tail.slice(-500)}` : ''}`,
             ),
           )

@@ -6,6 +6,7 @@ import LocalAuthentication
 import Security
 import UIKit
 import UniformTypeIdentifiers
+import WatchConnectivity
 
 /// Shared Keychain helper moving device tokens out of App Group `catalog.json` (#37).
 private enum DovoSharedTokenKeychain {
@@ -131,6 +132,18 @@ public class DovoKeyboardModule: Module {
 
     OnCreate {
       self.notifyWatchBridge("startBridge")
+    }
+
+    Function("getWatchStatus") { () -> [String: Bool]? in
+      guard WCSession.isSupported() else { return nil }
+      let session = WCSession.default
+      let activated = session.activationState == .activated
+      return [
+        "activated": activated,
+        "paired": activated && session.isPaired,
+        "appInstalled": activated && session.isWatchAppInstalled,
+        "reachable": activated && session.isReachable,
+      ]
     }
 
     AsyncFunction("readFile") { (name: String) -> String? in

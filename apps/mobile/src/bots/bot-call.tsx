@@ -92,7 +92,7 @@ export function BotCall({ task, onClose }: { task: Task; onClose: () => void }) 
   return (
     <Sheet title={uiText('Call {value0}', { value0: task.title })} onClose={close}>
       <View style={{ gap: 16, alignItems: 'center', paddingVertical: 24 }}>
-        <BotAvatar avatar={task.bot?.avatar} name={task.title} size={96} />
+        <BotAvatar botId={task.id} avatar={task.bot?.avatar} name={task.title} size={96} />
         <Text style={styles.text} accessibilityLiveRegion="polite">
           {label}
         </Text>

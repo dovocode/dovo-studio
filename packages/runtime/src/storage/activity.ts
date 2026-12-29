@@ -277,6 +277,16 @@ export class Activity {
         for (const notify of watched.listeners) notify()
       }
   }
+  lastToolAt(scope: string) {
+    return (
+      decode(
+        mutableStruct({ time: Schema.NullOr(Schema.String) }),
+        this.db
+          .prepare("SELECT MAX(time) AS time FROM activity WHERE scope=? AND kind='tool'")
+          .get(scope),
+      ).time ?? undefined
+    )
+  }
   private pendingMessages = new Map<string, Map<string, ChatMessage>>()
   private readonly addStmt: Database.Statement
   private readonly upsertToolIndexStmt: Database.Statement

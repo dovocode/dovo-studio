@@ -17,6 +17,7 @@ async function files(root, paths) {
       throw error
     }
     for (const entry of entries) {
+      if (path === 'scripts' && entry.name === 'node_modules') continue
       if (entry.name === '.dovo-build.json' || /\.(?:test\.[jt]sx?|tsbuildinfo)$/.test(entry.name))
         continue
       const name = `${path}/${entry.name}`

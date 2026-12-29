@@ -4,6 +4,8 @@ import { chromium } from 'playwright'
 
 const resolveDir = new URL('../packages/studio-ui/', import.meta.url).pathname
 const mocks = {
+  './dialogs/task-search-dialog':
+    'export const TaskSearchDialog=()=>null,collectLocalStartupDraftEntries=()=>[];',
   './bot-create-dialog': 'export const BotCreateDialog=()=>null;',
   './race/model-race-dialog': 'export const ModelRaceDialog=()=>null;',
   // Bot settings have their own browser coverage; this fixture checks normal-thread startup.
@@ -66,6 +68,7 @@ import {useState as useSidebarState} from 'react';export const useLeftSidebar=in
     export const StudioToastProvider=({children})=>children;
     export const IconButton=({children,label,...props})=><button aria-label={label} {...props}>{children}</button>;
     export const Input=props=><input {...props}/>;
+    export {FormField} from '../studio-ui/src/components/form-field';
     export const Textarea=props=><textarea {...props}/>;
     export const ChoicePicker=({children,onValueChange,...props})=><select {...props} onChange={event=>onValueChange(event.target.value)}>{children}</select>;
     export const ComposerSurface=({children,controls,leadingActions,actions,tray,onSubmit,error,onPasteCapture,onDrop})=><form onSubmit={onSubmit} onPasteCapture={onPasteCapture} onDrop={onDrop}>{children}{leadingActions}{controls}{actions}{tray}{error&&<p role="alert">{error}</p>}</form>;
@@ -106,10 +109,12 @@ for (const [path, names] of [
   ['./detail/linked-projects', ['LinkedProjects']],
   ['./chat/artifacts', ['ThreadArtifacts']],
   ['./browser/browser-pane', ['BrowserPane', 'DevicesPane']],
+  ['./detail/mini-player', ['MiniPlayerHost']],
+  ['../detail/mini-player', ['MiniPlayerHost']],
   ['./review/review-pane', ['ReviewPane']],
   ['./detail/task-files', ['TaskFiles']],
   ['./terminal/terminal-dock', ['TerminalDock']],
-  ['./dialogs/task-search-dialog', ['TaskSearchDialog']],
+  ['@dovo/extension-runtime/remote-desktop-viewer', ['RemoteDesktopViewer']],
   ['./task-creation/project-selection-dialog', ['ProjectSelectionDialog']],
   ['./chat/thread/side-question', ['SideQuestion']],
   ['../chat/composer/composer-activity', ['ComposerActivity']],

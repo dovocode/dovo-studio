@@ -22,6 +22,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { flushSync } from 'react-dom'
 import {
   useConfirmation,
+  useToast,
   clientScopeKey,
   generatedTitleSchema,
   hasUnviewedTaskCompletion,
@@ -67,7 +68,13 @@ import {
   Sparkles,
   Undo2,
 } from 'lucide-react'
+import { AttachToOrchestratorMenu } from '../bots/orchestrator/attach-menu'
 import type { TaskOwner } from '../list/task-collection'
+import { archiveTerminalWarning } from '../list/running-terminals'
+import { threadArchiveExportSchema, threadArchiveName } from '../list/thread-archive'
+import { downloadFile } from '../file-transfer'
+import { useWorkspaceLiveRef } from '../workspace-selector'
+import { openThreadRename } from './rename-thread'
 import {
   taskActionClient,
   taskRowValues,
@@ -128,6 +135,8 @@ export function TaskContextMenu({
   const Menu = dropdown ? DropdownMenu : ContextMenu
   const host = useStudioHost()
   const store = useTaskActionStore()
+  const workspace = useWorkspaceLiveRef()
+  const toast = useToast()
   const client = taskActionClient(store, source)
   const actionScope = JSON.stringify([
     store.activeRuntimeId,
@@ -158,7 +167,6 @@ export function TaskContextMenu({
   const pendingRef = useRef(false)
   const [error, setError] = useApplicationState('')
   const [dialog, setDialog] = useApplicationState<
-    | 'rename'
     | 'delete'
     | 'template'
     | 'project'
@@ -179,7 +187,6 @@ export function TaskContextMenu({
     : []
   const templates = repository?.templates ?? []
   const local = source.runtimeId === store.activeRuntimeId
-  const [title, setTitle] = useApplicationState(task.title)
   const blocked = busy || pending || !!task.replica
   const [menuOpen, setMenuOpen] = useState(false)
   const active = menuOpen || dialog !== null || pending
@@ -226,6 +233,23 @@ export function TaskContextMenu({
     await copyTextToClipboard(
       taskTranscript({ title: task.title, messages: pages.flatMap((page) => page.messages) }),
     )
+  }
+  const exportArchive = async () => {
+    const notice = toast.notify({ title: uiText('Preparing download…'), durationMs: 60_000 })
+    try {
+      const archive = await client.request(
+        '/api/tasks/archive-export',
+        { taskId: task.id, redactSecrets: true },
+        threadArchiveExportSchema,
+      )
+      downloadFile(
+        threadArchiveName(task.title, archive.filename),
+        Uint8Array.from(atob(archive.dataBase64), (char) => char.charCodeAt(0)),
+        'application/gzip',
+      )
+    } finally {
+      toast.dismiss(notice)
+    }
   }
   const patch = (updates: TaskRowChanges) => client.patch(task, updates)
   const canSettle = canEdit && !task.bot && !task.archivedAt && task.status !== 'running'
@@ -296,7 +320,26 @@ export function TaskContextMenu({
   const archive = () =>
     void run(async () => {
       if (!canArchive) return
-      if (
+      const { activeRuntimeId, runtimes, snapshot } = workspace.current
+      const owner =
+        source.runtimeId === activeRuntimeId
+          ? snapshot
+          : runtimes.find((entry) => entry.profile.id === source.runtimeId)?.snapshot
+      const terminals = owner?.terminals ?? []
+      const running = task.archivedAt ? null : archiveTerminalWarning([{ task, terminals }])
+      if (running) {
+        const confirmed = await confirm({
+          title: uiText('Stop the running terminal and archive?'),
+          description: uiText(
+            'Archiving “{value0}” stops these programs. Cancel to keep them running.',
+            { value0: task.title },
+          ),
+          details: running.details,
+          confirmLabel: uiText('Stop and archive'),
+          destructive: true,
+        })
+        if (!confirmed) return
+      } else if (
         !task.archivedAt &&
         readAppPreferences().confirmArchive &&
         !(await confirm({
@@ -459,11 +502,14 @@ export function TaskContextMenu({
           <Menu.Item
             className={itemClass}
             disabled={!canEdit}
-            onSelect={() => {
-              setError('')
-              setTitle(task.title)
-              setDialog('rename')
-            }}
+            onSelect={() =>
+              openThreadRename({
+                runtimeId: source.runtimeId,
+                taskId: task.id,
+                title: task.title,
+                context: `${repository?.name ?? uiText('Thread')} · ${source.name}`,
+              })
+            }
           >
             <Pencil />
             Rename…
@@ -597,6 +643,17 @@ export function TaskContextMenu({
               Promote to normal thread
             </Menu.Item>
           )}
+          {!task.bot && (
+            <AttachToOrchestratorMenu
+              task={task}
+              owner={source}
+              dropdown={dropdown}
+              itemClass={itemClass}
+              menuClass={menuClass}
+              disabled={!canEdit}
+              run={(action) => void run(action)}
+            />
+          )}
           {!task.bot && source.threadHandoffsSupported && task.status !== 'draft' && (
             <Menu.Item
               className={itemClass}
@@ -717,6 +774,16 @@ export function TaskContextMenu({
               >
                 Conversation as Markdown
               </Menu.Item>
+              {!task.bot && source.compressedThreadArchiveSupported && (
+                <Menu.Item
+                  className={itemClass}
+                  disabled={blocked || !source.online}
+                  title={uiText('Secrets that Studio recognizes are removed from the file.')}
+                  onSelect={() => void run(exportArchive)}
+                >
+                  {uiText('Thread file (.dovo-thread.gz)')}
+                </Menu.Item>
+              )}
               {(
                 [
                   ['Title', task.title],
@@ -1162,59 +1229,6 @@ export function TaskContextMenu({
                 disabled={!canEdit || !templateName.trim() || templates.length >= 30}
               >
                 Save template
-              </Button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
-      <Dialog
-        open={dialog === 'rename'}
-        onOpenChange={(open) => {
-          if (!open && !pending) setDialog(null)
-        }}
-      >
-        <DialogContent className="max-w-md">
-          <DialogTitle>Rename thread</DialogTitle>
-          <DialogDescription>
-            {repository?.name ?? 'Thread'} · {source.name}
-          </DialogDescription>
-          <form
-            className="grid gap-4"
-            onSubmit={(event) => {
-              event.preventDefault()
-              if (title.trim())
-                void run(async () => {
-                  await patch({
-                    title: title.trim(),
-                  })
-                  setDialog(null)
-                })
-            }}
-          >
-            <FormField label={uiText('Title')}>
-              <Input
-                autoFocus
-                value={title}
-                onChange={(event) => setTitle(event.target.value)}
-                disabled={pending}
-              />
-            </FormField>
-            {error && (
-              <p role="alert" className="text-xs text-destructive">
-                {error}
-              </p>
-            )}
-            <div className="flex justify-end gap-2">
-              <Button
-                type="button"
-                variant="ghost"
-                disabled={pending}
-                onClick={() => setDialog(null)}
-              >
-                {uiText('Cancel')}
-              </Button>
-              <Button type="submit" disabled={!canEdit || !title.trim()}>
-                {pending ? uiText('Saving…') : 'Save title'}
               </Button>
             </div>
           </form>

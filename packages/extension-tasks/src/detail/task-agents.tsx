@@ -25,6 +25,7 @@ import {
 import { Schema } from 'effect'
 import { taskRowPatch } from '../list/task-row-actions'
 import { NestedThreads } from '../list/nested-threads'
+import { WorkerProgressCheck } from './worker-progress'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { useEffect, useMemo } from 'react'
 import { subagentElapsed, subagentMetadata } from '@dovo/studio-core'
@@ -940,6 +941,21 @@ export function TaskAgents({
                   >
                     View native thread · {agent.provider}
                   </Button>
+                )}
+                {agent.status === 'working' && owner && (
+                  <WorkerProgressCheck
+                    taskId={owner.id}
+                    worker={
+                      childId
+                        ? { kind: 'thread', threadId: childId }
+                        : { kind: 'native', agentId: agent.id }
+                    }
+                    onFollowUp={
+                      childId
+                        ? () => host.navigate({ viewId: 'tasks', entityId: childId })
+                        : undefined
+                    }
+                  />
                 )}
                 {active &&
                   agent.source !== 'dovo' &&

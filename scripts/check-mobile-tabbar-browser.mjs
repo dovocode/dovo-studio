@@ -39,7 +39,7 @@ const stubs = [
   {
     path: 'expo-linking',
     contents: `
-export const getLinkingURL=()=>null, getInitialURL=async()=>null;
+export const getLinkingURL=()=>null, getInitialURL=async()=>null, clearInitialURL=()=>{};
 export const addEventListener=(_name,listener)=>{window.receiveLink=listener;return {remove(){delete window.receiveLink}}};`,
   },
   {

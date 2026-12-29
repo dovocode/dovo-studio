@@ -83,8 +83,7 @@ describe('mobile design tokens & hardcoded-color guard (#34)', () => {
         'scm/pulls/detail/pull-comments.tsx',
         'screens/repositories.tsx',
         'tasks/list/task-list-row.tsx',
-        // The 44px captions, document thumbnail, diff line numbers and chart labels.
-        'ui/content/artifacts.tsx',
+        // Document thumbnail, diff line numbers and chart labels.
         'ui/content/artifact-snapshot.tsx',
         'tasks/preview/interactive-diff-view.tsx',
         'ui/content/mdx-ui-blocks.tsx',

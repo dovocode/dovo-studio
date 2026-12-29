@@ -60,6 +60,8 @@ type Options = {
   recovery(): CuaComputerUseStatus['recovery']
   onReleaseAgentViewer(taskId: string): Promise<unknown>
   changed(): void
+  botResolution?: ConstructorParameters<typeof BotDesktops>[1]
+  rememberImage?: ConstructorParameters<typeof BotDesktops>[2]
   botDesktopApps?: (botId: string) => BotDesktopApps | undefined
   humanViewerActive?(): boolean
   proxyUrl: string | (() => string)
@@ -83,7 +85,11 @@ export class ComputerUseBroker {
   private queue = Promise.resolve()
   private disposed = false
   constructor(private options: Options) {
-    this.botDesktops = new BotDesktops(options.botDesktopApps ?? (() => undefined))
+    this.botDesktops = new BotDesktops(
+      options.botDesktopApps ?? (() => undefined),
+      options.botResolution,
+      options.rememberImage,
+    )
   }
   registerTurn(owner: TurnOwner) {
     if (this.disposed || this.turns.has(owner.turnId))
@@ -218,6 +224,16 @@ export class ComputerUseBroker {
         .filter((t) => t.owner.connectionId === connectionId)
         .map((t) => this.releaseTurn(t.owner.turnId, 'disconnect')),
     )
+  }
+  lockedTurns() {
+    return [...this.turns.values()]
+      .filter(
+        (turn) =>
+          turn.target === 'private-desktop' ||
+          turn.status?.pendingChallenge ||
+          this.options.lockedUseProvider.isGrantActive({ turnId: turn.owner.turnId }),
+      )
+      .map((turn) => turn.owner)
   }
   async revokeAll(reason: string) {
     await Promise.all(Array.from(this.turns.keys(), (id) => this.releaseTurn(id, reason)))

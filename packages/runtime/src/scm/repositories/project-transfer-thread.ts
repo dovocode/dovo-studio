@@ -179,6 +179,9 @@ export function receiveThreadTransfer(
     draftPlan: thread.draftPlan,
     draftAttachments: remap(thread.draftAttachments),
     nativeTodos: thread.nativeTodos,
+    ...(thread.sideConversationsElsewhere?.length
+      ? { sideConversationsElsewhere: thread.sideConversationsElsewhere }
+      : {}),
   }))
   return task.id
 }

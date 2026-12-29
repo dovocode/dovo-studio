@@ -46,3 +46,13 @@ it('does not inherit the production supervisor settings or port', () => {
   expect(environment.PORT).toBe('8789')
   expect(environment.DOVO_SETTINGS_PATH).toBe(join('/home/test', '.dovo-dev', 'settings.json'))
 })
+
+it('requires explicit opt-in to use the live database in development', () => {
+  const env = { DOVO_DATABASE_PATH: '/home/test/.dovo/runtime.sqlite' }
+  expect(() => configureDevelopmentEnvironment({ ...env }, '/home/test')).toThrow(
+    'live Dovo database',
+  )
+  expect(() =>
+    configureDevelopmentEnvironment({ ...env, DOVO_ALLOW_LIVE_DEV_DB: '1' }, '/home/test'),
+  ).not.toThrow()
+})

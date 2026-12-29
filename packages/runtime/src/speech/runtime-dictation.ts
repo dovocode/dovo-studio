@@ -190,12 +190,32 @@ export class RuntimeDictation {
       if (this.active === entry) this.active = undefined
     }
   }
+  private resident?: {
+    controller: AbortController
+    modelId?: DictationModelId
+  }
+  residency() {
+    // The native worker owns its model only for the lifetime of a recording.
+    return {
+      loaded: !!this.resident,
+      loadedModelId: this.resident?.modelId,
+    }
+  }
+  async unload() {
+    const worker = this.resident
+    if (worker) {
+      worker.controller.abort()
+      await this.active?.done.catch(() => {})
+    }
+    return { ok: true, unloaded: !!worker, loaded: !!this.resident }
+  }
   async transcribe(
     owner: string,
     input: {
       id: string
       data: string
-      format: 'pcm' | 'encoded'
+      format: 'pcm' | 'encoded' | 'm4a'
+      mimeType?: string
       language: DictationLanguage
       modelId?: DictationModelId
     },
@@ -205,25 +225,34 @@ export class RuntimeDictation {
       const data = Buffer.from(input.data, 'base64')
       if (data.toString('base64') !== input.data) throw new HttpError(400, 'Invalid audio encoding')
       if (data.length > maxDictationSamples * 2) throw new HttpError(413, 'Recording is too large')
+      if (
+        input.format === 'm4a' &&
+        (data.toString('ascii', 4, 8) !== 'ftyp' ||
+          (input.mimeType && !/^audio\/(mp4|x-m4a|m4a)(;|$)/i.test(input.mimeType)))
+      )
+        throw new HttpError(400, 'Expected an M4A audio recording')
       const pcm =
         input.format === 'pcm'
           ? Uint8Array.from(data).buffer
           : await decodeDictationAudio(data, operation)
       if (!pcm.byteLength || pcm.byteLength % 2) throw new HttpError(400, 'Invalid PCM recording')
       const controller = new AbortController()
-      const session = await this.engine.start(
-        input.language,
-        AbortSignal.any([operation, controller.signal]),
-        () => {},
-        input.modelId,
-      )
+      const signal = AbortSignal.any([operation, controller.signal])
+      const session = await this.engine.start(input.language, signal, () => {}, input.modelId)
+      this.resident = { controller, modelId: input.modelId }
       try {
         for (let at = 0; at < pcm.byteLength; at += 64 * 1024)
           await session.feed(pcm.slice(at, at + 64 * 1024))
-        return { text: await session.finish() }
+        const text = await session.finish()
+        if (signal.aborted) throw new HttpError(409, 'Recording cancelled.')
+        return { text }
       } finally {
         controller.abort()
-        await session.done
+        try {
+          await session.done
+        } finally {
+          this.resident = undefined
+        }
       }
     })
   }

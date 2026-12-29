@@ -31,6 +31,7 @@ import {
 import { useRuntime } from '../connection/provider'
 import { SettingsField as Field } from '../../screens/settings-controls'
 import { SettingsAction as Action } from '../../screens/settings-controls'
+import { LockedUseControls } from '../../tasks/list/locked-use-controls'
 import { useAction } from '../../ui/controls/use-action'
 import { useTheme } from '../../ui/theme'
 type ComputerSwitch =
@@ -104,7 +105,7 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
 
   const { styles } = useTheme()
 
-  const { read, connected, callEffect, readEffect, snapshot } = useRuntime()
+  const { call, read, connected, callEffect, readEffect, snapshot } = useRuntime()
   const cuaPerceptionSupported = snapshot?.cuaPerceptionSupported === true
   const { busy, error, act } = useAction()
   const [settings, setSettings] = useApplicationState<Settings | null>(null)
@@ -380,6 +381,11 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
                       />
                     </View>
                   ),
+              )}
+              {snapshot?.lockedUseSelfTestSupported && (
+                <View style={styles.card}>
+                  <LockedUseControls request={call} disabled={!connected} />
+                </View>
               )}
               {snapshot?.cuaLockedUseSupported && cua?.platform === 'darwin' && locked && (
                 <View style={styles.card}>

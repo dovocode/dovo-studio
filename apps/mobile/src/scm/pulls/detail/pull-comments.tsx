@@ -1,17 +1,22 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
-import { pullDiscussionGroups } from '@dovo/protocol'
 import { type ComponentRef, useEffect, useRef, type ReactNode } from 'react'
 import { pullFragment } from './pull-destination'
+import { orderedDiscussionGroups } from './pull-comment-order'
 import { Markdown } from '../../../ui/content/markdown'
 import { Pressable, View } from 'react-native'
 import { Text } from '../../../ui/content/text'
 import { pullCommentSignal, type PullComment, type ForgeCapabilities } from '@dovo/protocol'
 import type { PullActionTarget } from '../list/pull-actions'
 import { Action } from '../../../ui/controls/action'
+import { Chip } from '../../../ui/controls/chip'
 import { Icon } from '../../../ui/controls/icon'
 import { useTheme } from '../../../ui/theme'
 import { formatShortDateTime } from '../../../ui/content/format-date'
 import { PullCommentLabel } from './pull-status'
+import {
+  updateMobilePreferences,
+  useMobilePreferences,
+} from '../../../runtime/preferences/app-preferences'
 import { createDetailDrafts, useDetailDraft } from '../../../runtime/state/detail-drafts'
 
 const resolvedDiscussions = createDetailDrafts<{ open: boolean }>({
@@ -57,9 +62,11 @@ export function PullComments({
   fragment,
   onAnchor,
   expanded = false,
+  sortable = false,
 }: {
   discussionScope: string
   expanded?: boolean
+  sortable?: boolean
   comments: PullComment[]
   onOpen: (url: string) => void
   fileBaseURL?: string
@@ -71,11 +78,13 @@ export function PullComments({
   const uiText = useInterfaceText()
 
   const { colors, styles, typography } = useTheme()
+  const { prCommentSortOrder } = useMobilePreferences()
 
   if (!expanded && comments.length)
     return (
       <View style={{ gap: 12, minWidth: 0 }}>
-        {pullDiscussionGroups(comments).map((group) =>
+        {sortable && comments.length > 1 && <CommentOrder />}
+        {orderedDiscussionGroups(comments, sortable ? prCommentSortOrder : 'oldest').map((group) =>
           group.resolved ? (
             <ResolvedDiscussion
               key={group.key}
@@ -255,6 +264,24 @@ function ResolvedDiscussion(props: Parameters<typeof PullComments>[0] & { discus
         <Icon name={open ? 'down' : 'next'} size={16} color={colors.muted} />
       </Pressable>
       {open && <PullComments {...props} expanded />}
+    </View>
+  )
+}
+
+/** The chosen order applies to every pull request on this phone. */
+function CommentOrder() {
+  const uiText = useInterfaceText()
+  const { prCommentSortOrder } = useMobilePreferences()
+  return (
+    <View style={{ flexDirection: 'row', gap: 8 }}>
+      {(['oldest', 'newest'] as const).map((order) => (
+        <Chip
+          key={order}
+          label={order === 'oldest' ? uiText('Oldest first') : uiText('Newest first')}
+          selected={prCommentSortOrder === order}
+          onPress={() => updateMobilePreferences({ prCommentSortOrder: order })}
+        />
+      ))}
     </View>
   )
 }

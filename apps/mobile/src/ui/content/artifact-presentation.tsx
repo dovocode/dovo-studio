@@ -13,10 +13,10 @@ const presentation = {
 
 export function ArtifactFormatIcon({
   format,
-  large = false,
+  size = 44,
 }: {
   format: ArtifactReference['format']
-  large?: boolean
+  size?: 28 | 44 | 64
 }) {
   const { colors } = useTheme()
   const icon = presentation[format]
@@ -30,15 +30,15 @@ export function ArtifactFormatIcon({
   return (
     <View
       style={{
-        width: large ? 64 : 44,
-        height: large ? 64 : 44,
-        borderRadius: large ? 16 : 12,
+        width: size,
+        height: size,
+        borderRadius: size === 64 ? 16 : size === 44 ? 12 : 8,
         alignItems: 'center',
         justifyContent: 'center',
         backgroundColor: `${color}12`,
       }}
     >
-      <Icon name={icon} color={color} size={large ? 28 : 22} />
+      <Icon name={icon} color={color} size={size === 64 ? 28 : size === 44 ? 22 : 16} />
     </View>
   )
 }

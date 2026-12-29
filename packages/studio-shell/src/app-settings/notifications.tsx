@@ -6,6 +6,8 @@ import { SettingRow, SettingsGroup, SettingsPage, Toggle } from './layout'
 
 function NotificationSettingsRows() {
   const uiText = useInterfaceText()
+  // The desktop app adds its own switch for this preference below these rows.
+  const desktopApp = 'dovo' in window
 
   const preferences = useAppPreferences()
   const [notice, setNotice] = useApplicationState('')
@@ -92,6 +94,22 @@ function NotificationSettingsRows() {
             onChange={(enabled) => void notify('notifyAutomations', enabled)}
           />
         </SettingRow>
+        {!desktopApp && (
+          <SettingRow
+            label={uiText('Only notify when input is needed or a turn fails')}
+            description={uiText(
+              'Skips finished turns and passed checks. Questions, approvals and failures still follow the switches above.',
+            )}
+          >
+            <Toggle
+              label={uiText('Only notify when input is needed or a turn fails')}
+              checked={preferences.notifySkipFinishedTurns}
+              onChange={(notifySkipFinishedTurns) =>
+                updateAppPreferences({ notifySkipFinishedTurns })
+              }
+            />
+          </SettingRow>
+        )}
       </SettingsGroup>
       {requesting && (
         <p role="status" className="text-xs text-muted-foreground">

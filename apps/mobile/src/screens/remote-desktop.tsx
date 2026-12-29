@@ -142,6 +142,13 @@ export function MobileRemoteDesktop({
         </Text>
         <IconButton label={uiText('Close')} icon="close" variant="bordered" onPress={onClose} />
       </View>
+      {isBot && (
+        <Text style={styles.muted}>
+          {uiText(
+            'Switch to view only before closing to return control. Disconnecting during control keeps the Bot paused.',
+          )}
+        </Text>
+      )}
       {!isBot &&
         !live.current.id &&
         (session?.lockedUseActive ? (

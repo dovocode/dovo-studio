@@ -190,6 +190,12 @@ export interface StudioHostApi {
   ) => void | Promise<boolean>
   /** False means there is no history. A canceled Back request is handled. */
   goBack?: () => Promise<boolean>
+  /** False means there is no forward history. */
+  goForward?: () => Promise<boolean>
+  /** Record a closed pane or view so Cmd/Ctrl+Shift+T can restore it. */
+  recordClosedView?: (entry: StudioNavigation, runtimeId?: string | null) => void
+  /** Reopen the most recently closed view or pane. */
+  reopenClosedView?: () => Promise<boolean>
   navigate: (target: StudioNavigation, options?: { replace?: boolean }) => void
   registerCommand: (command: StudioCommand) => () => void
 }

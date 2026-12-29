@@ -161,6 +161,20 @@ async function setup(
 }
 
 describe('agent-primitives end-to-end', () => {
+  it('preserves tabs, newlines and Unicode in staged commit proposals', async () => {
+    const { repoDir, taskId, runId, post } = await setup({}, true)
+    const name = process.platform === 'win32' ? 'café test.txt' : ' café\tfile\ncopy.txt'
+    writeFileSync(join(repoDir!, name), 'example')
+    execFileSync('git', ['add', '--', name], { cwd: repoDir })
+    const response = await post('/api/agent/git-context', {
+      taskId,
+      parentRunId: runId,
+      command: { action: 'prepare_commit' },
+    })
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({ files: [name], unrelatedStaged: [] })
+  })
+
   it('supports gated git prepare_commit/commit, stale HEAD rejection, and push approval gate', async () => {
     const { repoDir, taskId, runId, post } = await setup({}, true)
     writeFileSync(join(repoDir!, 'index.ts'), 'export const v = 2\n', 'utf8')

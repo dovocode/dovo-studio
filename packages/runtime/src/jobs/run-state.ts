@@ -15,6 +15,7 @@ import { readStepResult } from './step-result.js'
 import { redact } from '../storage/activity.js'
 export const storedRunSchema = mutableStruct({
   readyToAdvance: Schema.optional(Schema.Literal(true)),
+  recoveredSetupNode: Schema.optional(Schema.String),
   pausedDurationMs: Schema.optional(Schema.Number),
   stepAdmission: Schema.optional(
     mutableStruct({
@@ -275,4 +276,35 @@ export function reconcileCompletedTasks(
     outputs,
     steps,
   }
+}
+
+/** Only a fresh worker with a durable, undispatched start can resume unattended. */
+export function canResumeSetup(run: StoredRun, task: Task | undefined, pending: boolean) {
+  if (
+    !pending ||
+    !task?.restartRecovery?.pendingSetupId ||
+    !task.restartRecovery.automatic ||
+    task.status !== 'failed' ||
+    task.bot ||
+    task.botJob ||
+    task.queue?.length ||
+    task.turns?.length ||
+    task.runAttempt ||
+    run.pause ||
+    run.stepAdmission ||
+    run.status !== 'running' ||
+    !run.currentNodeId ||
+    run.recoveredSetupNode === run.currentNodeId
+  )
+    return false
+  const source = task.messages[0]?.source
+  const step = run.steps?.find((step) => step.nodeId === run.currentNodeId)
+  return (
+    source?.kind === 'automation' &&
+    source.runId === run.id &&
+    source.automationId === run.automationId &&
+    step?.kind === 'task' &&
+    step.taskId === task.id &&
+    step.status === 'running'
+  )
 }

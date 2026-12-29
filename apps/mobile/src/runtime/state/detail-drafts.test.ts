@@ -539,4 +539,38 @@ describe('saved detail drafts', () => {
     expect(comments.storageStatus?.(review)).toBeUndefined()
     expect(storage.saved(review)).toEqual({ line: '1', body: 'Short again' })
   })
+
+  it('keeps typing uninterrupted and offers a scoped saved-reply preview when storage finishes late (#14)', async () => {
+    const storage = deviceStorage({
+      [prefix + review]: JSON.stringify({ line: '14', body: 'Saved reply from earlier' }),
+      [prefix + other]: JSON.stringify({ line: '22', body: 'Unrelated saved reply' }),
+    })
+    const release = storage.hold()
+    const drafts = launch(storage)
+
+    // User opens field and starts typing before delayed storage finishes loading.
+    drafts.subscribe(review, () => {})
+    drafts.write(review, { line: '14', body: 'Fresh typed text' }, ['body'])
+    expect(drafts.read(review)?.body).toBe('Fresh typed text')
+    expect(drafts.savedOffer?.(review)).toBeUndefined()
+
+    // Delayed storage resolves: typing stays uninterrupted, both versions are visible, scoped to review only.
+    release()
+    await settle()
+    expect(drafts.read(review)?.body).toBe('Fresh typed text')
+    expect(drafts.savedOffer?.(review)).toEqual({
+      key: review,
+      saved: { line: '14', body: 'Saved reply from earlier' },
+      fields: ['body'],
+    })
+    // Unrelated reply loads normally with no conflict offer.
+    expect(drafts.read(other)).toEqual({ line: '22', body: 'Unrelated saved reply' })
+    expect(drafts.savedOffer?.(other)).toBeUndefined()
+
+    // Restoring applies the saved version and clears the offer.
+    drafts.restoreSavedOffer?.(review)
+    await settle()
+    expect(drafts.read(review)).toEqual({ line: '14', body: 'Saved reply from earlier' })
+    expect(drafts.savedOffer?.(review)).toBeUndefined()
+  })
 })

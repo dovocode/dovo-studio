@@ -7,6 +7,7 @@ import {
   mutableStruct,
   runtimeComputerName,
   terminalGroups,
+  terminalBufferExportSchema,
   terminalViewChange,
   splitTerminal,
   type TerminalGroup,
@@ -29,6 +30,7 @@ import { useTheme } from '../ui/theme'
 import { useAction } from '../ui/controls/use-action'
 import { TerminalSession } from './terminal-session'
 import { TerminalRename } from './terminal-rename'
+import { terminalCopyPreview, type TerminalCopyScopeAssessment } from './terminal-copy-guard'
 const terminalSearchResponseSchema = mutableStruct({
   matches: mutableArray(
     mutableStruct({
@@ -37,21 +39,13 @@ const terminalSearchResponseSchema = mutableStruct({
     }),
   ),
 })
-const terminalExportResponseSchema = mutableStruct({
-  export: mutableStruct({
-    terminalId: Schema.String,
-    title: Schema.String,
-    lines: Schema.Number,
-    text: Schema.String,
-    truncated: Schema.Boolean,
-    exportedAt: Schema.String,
-  }),
-})
+const terminalExportResponseSchema = mutableStruct({ export: terminalBufferExportSchema })
 
 const selectMobileTerminalPane = (runtime: Runtime) => ({
   allTerminals: runtime.snapshot?.terminals,
   terminalTurnsSupported: runtime.snapshot?.terminalTurnsSupported,
   terminalExportBufferSupported: runtime.snapshot?.terminalExportBufferSupported === true,
+  terminalExportRangeSupported: runtime.snapshot?.terminalExportRangeSupported === true,
   repositories: runtime.snapshot?.workspace?.repositories,
   computerName: runtimeComputerName({ profile: runtime.profile, snapshot: runtime.snapshot }),
   connected: runtime.connected,
@@ -78,6 +72,7 @@ export function TerminalPane({
       allTerminals,
       terminalTurnsSupported,
       terminalExportBufferSupported,
+      terminalExportRangeSupported,
       repositories,
       computerName,
       connected,
@@ -91,6 +86,13 @@ export function TerminalPane({
     Array<{ line: number; preview: string }>
   >([])
   const [exportNote, setExportNote] = useApplicationState('')
+  const [pendingCopyExport, setPendingCopyExport] = useApplicationState<{
+    terminalId: string
+    text: string
+    assessment: TerminalCopyScopeAssessment
+    fullLogText: string | null
+    showFull: boolean
+  } | null>(null)
   const [savedGroups, setGroups] = useApplicationState<TerminalGroup[]>([])
   const scope = JSON.stringify([
     connection?.runtimeId,
@@ -142,6 +144,12 @@ export function TerminalPane({
           ?.sessions.includes(terminal.id),
       ) ??
       terminals[0]
+  const selectedTerminal = useRef<string | undefined>(active?.id)
+  selectedTerminal.current = visible ? active?.id : undefined
+  useEffect(() => {
+    setPendingCopyExport(null)
+    setExportNote('')
+  }, [scope, visible, active?.id])
   const view = terminalViewChange(active, terminalTurnsSupported)
   const renameTarget = terminals.find((terminal) => terminal.id === renaming)
   const groups = terminalGroups(
@@ -360,14 +368,41 @@ export function TerminalPane({
                   act(() =>
                     mobileWorkflow(function* () {
                       setExportNote('')
+                      const generation = owner.current.generation
                       const result = yield* callEffect(
                         '/api/terminals/export-buffer',
-                        { terminalId: active.id, maxLines: 2000 },
+                        {
+                          terminalId: active.id,
+                          ...(!terminalExportRangeSupported && { maxLines: 2000 }),
+                        },
                         terminalExportResponseSchema,
                       )
+                      if (
+                        generation !== owner.current.generation ||
+                        result.export.terminalId !== active.id ||
+                        selectedTerminal.current !== active.id
+                      )
+                        return
+                      const { assessment, partialText, fullLogText } = terminalCopyPreview(
+                        result.export,
+                        terminalExportRangeSupported,
+                      )
+                      if (assessment.requiresAdvanceWarning) {
+                        setPendingCopyExport({
+                          terminalId: active.id,
+                          text: partialText,
+                          assessment,
+                          fullLogText,
+                          showFull: false,
+                        })
+                        return
+                      }
                       yield* nativeEffect(() => copyText(result.export.text))
                       setExportNote(
-                        `${result.export.lines} lines copied${result.export.truncated ? ' (latest 2000)' : ''}`,
+                        uiText('{value0} lines copied ({value1})', {
+                          value0: result.export.lines,
+                          value1: assessment.rangeLabel,
+                        }),
                       )
                     }),
                   )
@@ -493,7 +528,7 @@ export function TerminalPane({
                   readOnly={!!terminal.exited}
                   reconnectToken={reconnectTokens[terminal.id]}
                   visible={visible}
-                  covered={!!renameTarget || !!closing}
+                  covered={!!renameTarget || !!closing || !!pendingCopyExport}
                 />
               </View>
             ))}
@@ -504,6 +539,75 @@ export function TerminalPane({
             ? uiText('No terminal open. Tap New terminal to open a shell in this checkout.')
             : uiText('Send the first message to create this worktree before opening a shell.')}
         </Text>
+      )}
+      {pendingCopyExport && (
+        <Sheet title={uiText('Partial terminal log')} onClose={() => setPendingCopyExport(null)}>
+          <View style={{ gap: 12 }}>
+            <Text style={styles.text}>{pendingCopyExport.assessment.rangeLabel}</Text>
+            {pendingCopyExport.assessment.warning && (
+              <Text accessibilityRole="alert" style={styles.muted}>
+                {pendingCopyExport.assessment.warning}
+              </Text>
+            )}
+            {pendingCopyExport.showFull && pendingCopyExport.fullLogText !== null && (
+              <ScrollView
+                style={{
+                  maxHeight: 240,
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                  borderRadius: 8,
+                  padding: 8,
+                }}
+              >
+                <Text selectable style={{ fontSize: 12 }}>
+                  {pendingCopyExport.fullLogText}
+                </Text>
+              </ScrollView>
+            )}
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              {pendingCopyExport.fullLogText !== null && !pendingCopyExport.showFull && (
+                <Action
+                  secondary
+                  label={uiText('Open full saved log')}
+                  onPress={() =>
+                    setPendingCopyExport((current) => current && { ...current, showFull: true })
+                  }
+                />
+              )}
+              {pendingCopyExport.showFull && pendingCopyExport.fullLogText !== null && (
+                <Action
+                  label={uiText('Copy full log')}
+                  onPress={() => {
+                    const text = pendingCopyExport.fullLogText
+                    if (!text) return
+                    void copyText(text).then(() => {
+                      setExportNote(uiText('Full terminal log copied'))
+                      setPendingCopyExport(null)
+                    })
+                  }}
+                />
+              )}
+              <Action
+                secondary={pendingCopyExport.showFull}
+                label={uiText('Copy retained range')}
+                onPress={() => {
+                  const current = pendingCopyExport
+                  void copyText(current.text).then(() => {
+                    setExportNote(
+                      uiText('{value0} copied', { value0: current.assessment.rangeLabel }),
+                    )
+                    setPendingCopyExport(null)
+                  })
+                }}
+              />
+              <Action
+                secondary
+                label={uiText('Cancel')}
+                onPress={() => setPendingCopyExport(null)}
+              />
+            </View>
+          </View>
+        </Sheet>
       )}
     </View>
   )

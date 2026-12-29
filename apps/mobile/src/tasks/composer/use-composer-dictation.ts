@@ -202,6 +202,20 @@ export function useComposerDictation({
       }),
     )
   }
+  const resolvedTarget = resolution.mode === 'runtime' ? resolution.target : undefined
+  const m4aSupported =
+    overviews?.find(({ profile }) => profile.id === resolvedTarget?.profileId)?.snapshot
+      ?.dictationM4aSupported === true
+  const latestDestination = useRef({
+    runtimeId: resolvedTarget?.runtimeId ?? runtimeId,
+    computerName: resolvedTarget?.name ?? computerName,
+    modelId: preferences.dictationModelId,
+  })
+  latestDestination.current = {
+    runtimeId: resolvedTarget?.runtimeId ?? runtimeId,
+    computerName: resolvedTarget?.name ?? computerName,
+    modelId: preferences.dictationModelId,
+  }
   const speechRef = useRef(speech)
   speechRef.current = { ...speech, clearError: owns ? speech.clearError : () => {} }
   const update = useCallback(
@@ -273,6 +287,12 @@ export function useComposerDictation({
               ready: resolution.canTranscribe && !!targetProfile,
               unavailableReason,
               language: preferences.dictationLanguage,
+              originRuntimeId: resolution.target?.runtimeId ?? runtimeId,
+              originComputerName: resolution.target?.name ?? computerName,
+              originDraftKey: draftKey,
+              retainOnInterrupt: preferences.retainInterruptedDictation,
+              m4aSupported,
+              getCurrentDestination: () => latestDestination.current,
               ...(resolution.target?.dictationModelSelectionSupported
                 ? { modelId: preferences.dictationModelId }
                 : {}),

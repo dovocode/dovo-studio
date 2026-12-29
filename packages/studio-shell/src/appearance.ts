@@ -15,7 +15,9 @@ import {
   type CustomSkinHeadingWeight,
   type StudioThemeColors,
 } from '@dovo/studio-core'
+import { importedThemeToStudioTokens } from '@dovo/studio-core/code-themes'
 import { skinSvgToCssDataUrl } from '@dovo/studio-core/skin-svg'
+import { appThemeState, readableOn } from './code-theme-report'
 import { useSkinPreviewOverride } from './skin-preview-store'
 
 let skinsStylesheetLoader: (() => Promise<unknown>) | null = null
@@ -108,6 +110,7 @@ const customPaletteRootVars = [
   '--surface-l0-canvas',
   '--surface-l1-shell',
   '--surface-l2-module',
+  '--surface-l3-raised',
   '--surface-l4-overlay',
   '--surface-selection',
   '--ink-primary',
@@ -128,6 +131,9 @@ const customPaletteRootVars = [
   '--action',
   '--action-foreground',
   '--ring',
+  '--border',
+  '--terminal-bg',
+  '--terminal-fg',
 ] as const
 
 const customSkinDatasetKeys = [
@@ -179,10 +185,13 @@ export function useAppearance(onWindowColors?: (colors: WindowColors) => unknown
     navigationLabels,
     appFontFamily,
     codeFontFamily,
+    codeTheme,
+    importedCodeThemes,
+    applyCodeThemeToApp,
     colorVision,
     highContrast,
   } = useAppPreferences()
-  const mode = useResolvedTheme()
+  const deviceMode = useResolvedTheme()
   const baseColors = useStudioTheme()
   const previewSkin = useSkinPreviewOverride()
   const resolvedSkin = useMemo(
@@ -192,10 +201,37 @@ export function useAppearance(onWindowColors?: (colors: WindowColors) => unknown
         : resolveStudioSkin(skin, customSkins),
     [previewSkin, skin, customSkins],
   )
+  const importedAppThemeTokens = useMemo(() => {
+    const imported = importedCodeThemes.find((candidate) => candidate.name === codeTheme)
+    const state = appThemeState({
+      applyCodeThemeToApp,
+      imported: !!imported,
+      highContrast,
+      customSkin: resolvedSkin.kind === 'custom',
+    })
+    return imported && state === 'applied' ? importedThemeToStudioTokens(imported) : null
+  }, [applyCodeThemeToApp, highContrast, resolvedSkin.kind, importedCodeThemes, codeTheme])
+  // Surfaces, borders and status colors all follow the mode, so an imported theme brings its own.
+  const mode = importedAppThemeTokens?.type ?? deviceMode
   const lastAxisSignature = useRef<string | null>(null)
 
   // Effective colors for Electron native window chrome and optional custom-skin deep palette overrides.
   const effectiveColors = useMemo<StudioThemeColors>(() => {
+    if (importedAppThemeTokens) {
+      return {
+        ...baseColors,
+        background: importedAppThemeTokens.background,
+        sidebar: importedAppThemeTokens.sidebar,
+        card: importedAppThemeTokens.card,
+        popover: importedAppThemeTokens.card,
+        foreground: importedAppThemeTokens.foreground,
+        'muted-foreground': importedAppThemeTokens.mutedForeground,
+        action: importedAppThemeTokens.accent,
+        'action-foreground': readableOn(importedAppThemeTokens.accent),
+        primary: importedAppThemeTokens.accent,
+        selection: importedAppThemeTokens.selection,
+      }
+    }
     if (highContrast || resolvedSkin.kind !== 'custom') return baseColors
     const palette = resolvedSkin.skin[mode]
     if (
@@ -223,7 +259,7 @@ export function useAppearance(onWindowColors?: (colors: WindowColors) => unknown
       ...(palette.selection ? { selection: palette.selection } : {}),
       ...(palette.ring ? { primary: palette.ring } : {}),
     }
-  }, [baseColors, highContrast, mode, resolvedSkin])
+  }, [baseColors, highContrast, importedAppThemeTokens, mode, resolvedSkin])
 
   // Load any embedded offline font faces from the active custom skin via FontFace API.
   const fontFaces: readonly CustomSkinFontFace[] =
@@ -634,6 +670,39 @@ export function useAppearance(onWindowColors?: (colors: WindowColors) => unknown
     } else {
       for (const key of customSkinDatasetKeys) delete root.dataset[key]
       for (const prop of customSkinRootVars) root.style.removeProperty(prop)
+      if (importedAppThemeTokens) {
+        root.style.setProperty('--surface-l0-canvas', importedAppThemeTokens.background)
+        root.style.setProperty('--background', importedAppThemeTokens.background)
+        root.style.setProperty('--surface-l1-shell', importedAppThemeTokens.sidebar)
+        root.style.setProperty('--sidebar', importedAppThemeTokens.sidebar)
+        root.style.setProperty('--surface-l2-module', importedAppThemeTokens.card)
+        root.style.setProperty(
+          '--surface-l3-raised',
+          `color-mix(in oklch, ${importedAppThemeTokens.card} 94%, ${importedAppThemeTokens.foreground})`,
+        )
+        root.style.setProperty('--surface-l4-overlay', importedAppThemeTokens.card)
+        root.style.setProperty('--card', importedAppThemeTokens.card)
+        root.style.setProperty('--popover', importedAppThemeTokens.card)
+        root.style.setProperty('--ink-primary', importedAppThemeTokens.foreground)
+        root.style.setProperty('--foreground', importedAppThemeTokens.foreground)
+        root.style.setProperty('--ink-secondary', importedAppThemeTokens.mutedForeground)
+        root.style.setProperty('--muted-foreground', importedAppThemeTokens.mutedForeground)
+        root.style.setProperty('--action-solid', importedAppThemeTokens.accent)
+        root.style.setProperty('--action', importedAppThemeTokens.accent)
+        const onAccent = readableOn(importedAppThemeTokens.accent)
+        root.style.setProperty('--action-on-solid', onAccent)
+        root.style.setProperty('--action-foreground', onAccent)
+        root.style.setProperty('--ink-accent', importedAppThemeTokens.accent)
+        root.style.setProperty('--primary', importedAppThemeTokens.accent)
+        root.style.setProperty('--border-focus', importedAppThemeTokens.accent)
+        root.style.setProperty('--ring', importedAppThemeTokens.accent)
+        root.style.setProperty('--border', importedAppThemeTokens.border)
+        root.style.setProperty('--surface-selection', importedAppThemeTokens.selection)
+        root.style.setProperty('--selection', importedAppThemeTokens.selection)
+        root.style.setProperty('--secondary', importedAppThemeTokens.selection)
+        root.style.setProperty('--terminal-bg', importedAppThemeTokens.terminalBackground)
+        root.style.setProperty('--terminal-fg', importedAppThemeTokens.terminalForeground)
+      }
     }
 
     return () => {
@@ -646,6 +715,7 @@ export function useAppearance(onWindowColors?: (colors: WindowColors) => unknown
     materialSkin,
     density,
     resolvedSkin,
+    importedAppThemeTokens,
     skinEffects,
     themeGlow,
     themeGradients,

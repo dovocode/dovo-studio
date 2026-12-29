@@ -15,6 +15,7 @@ import {
   projectTransferProjectSchema,
   type ProjectTransfer,
   type ProjectTransferStart,
+  type MovedWatchResult,
   type ProjectTransferManifest,
   type RuntimeConnection,
   type Repository,
@@ -43,6 +44,7 @@ import {
   validateWorktreeDestination,
   type TransferOwnership,
 } from './project-transfer-worktrees.js'
+import { threadMoveIssue } from '../../agents/tasks/thread-move-review.js'
 import { withThreadCheckpoint, requireHandoffInputIdle } from '../../agents/tasks/thread-handoff.js'
 import { clearFence, createFenceTable, recordFence } from './project-transfer-fences.js'
 import {
@@ -59,6 +61,7 @@ const statusSchema = mutableStruct({
   batchesSupported: Schema.optional(Schema.Boolean),
   linkedWorktreesSupported: Schema.optional(Schema.Boolean),
   threadHandoffsSupported: Schema.optional(Schema.Boolean),
+  movedWatchResultsSupported: Schema.optional(Schema.Literal(true)),
 })
 const discardSchema = mutableStruct({
   discarded: Schema.optional(Schema.Literal(true)),
@@ -245,10 +248,55 @@ export class ProjectTransfers {
   destination(project: typeof projectTransferProjectSchema.Type) {
     return transferDestinations(this.services(), project)
   }
+  /** Ask the destination before a move locks its source thread. */
+  async requireThreadDestination(
+    input: Pick<ProjectTransferStart, 'targetId' | 'ssh'>,
+    authorize: () => void,
+    device: string,
+  ) {
+    await this.withDestination(input, authorize, device, async (request) => {
+      const status = await request('status', { id: randomUUID() }, statusSchema)
+      if (!status.threadHandoffsSupported)
+        throw new HttpError(409, 'Update the destination computer to continue threads there')
+    })
+  }
+  /** Send a late watch result over the pairing, and the route, that the completed move used. */
+  async deliverWatchResult(moveId: string, result: MovedWatchResult) {
+    const move = this.jobs.get(moveId)
+    if (move?.job.state !== 'completed')
+      throw new HttpError(409, 'The move to the other computer is not confirmed yet.')
+    const authorize = () => this.services().devices.requirePaired(move.device)
+    await this.withDestination(move.input, authorize, move.device, async (request) => {
+      const status = await request('status', { id: randomUUID() }, statusSchema)
+      if (!status.movedWatchResultsSupported)
+        throw new HttpError(409, `Update ${move.job.targetName} to receive this result there.`)
+      await request('watch-result', result, Schema.Struct({ ok: Schema.Literal(true) }))
+    })
+  }
   async plan(
     input: typeof projectTransferPlanInputSchema.Type,
     authorize: () => void,
     device?: string,
+  ) {
+    const project = await transferProject(this.services(), input.repositoryId)
+    return this.withDestination(input, authorize, device, async (request) => {
+      const status = await request('status', { id: randomUUID() }, statusSchema)
+      if (!status.linkedWorktreesSupported)
+        throw new HttpError(409, 'Update the destination computer to copy linked worktrees')
+      return request('destination', project, projectTransferPlanSchema)
+    })
+  }
+  private async withDestination<T>(
+    input: Pick<ProjectTransferStart, 'targetId' | 'ssh'>,
+    authorize: () => void,
+    device: string | undefined,
+    use: (
+      request: <S extends Schema.Codec<unknown, unknown>>(
+        action: string,
+        value: unknown,
+        schema: S,
+      ) => Promise<S['Type']>,
+    ) => Promise<T>,
   ) {
     await this.ready
     const s = this.services()
@@ -262,7 +310,6 @@ export class ProjectTransfers {
         409,
         'This destination requires an SSH tunnel or a LAN/VPN pairing for project copies.',
       )
-    const project = await transferProject(s, input.repositoryId)
     let tunnel: Awaited<ReturnType<typeof openTunnel>> | undefined
     try {
       authorize()
@@ -284,22 +331,13 @@ export class ProjectTransfers {
             }
           : { ...peer.connection, internet: undefined },
       )
-      const options = { method: 'POST' as const, ...(input.ssh ? { route: 'http' as const } : {}) }
-      const status = await client.request(
-        '/api/scm/project-transfer/status',
-        { id: randomUUID() },
-        statusSchema,
-        options,
-      )
-      if (!status.linkedWorktreesSupported)
-        throw new HttpError(409, 'Update the destination computer to copy linked worktrees')
-      authorize()
-      return await client.request(
-        '/api/scm/project-transfer/destination',
-        project,
-        projectTransferPlanSchema,
-        options,
-      )
+      return await use((action, value, schema) => {
+        authorize()
+        return client.request(`/api/scm/project-transfer/${action}`, value, schema, {
+          method: 'POST',
+          ...(input.ssh ? { route: 'http' } : {}),
+        })
+      })
     } finally {
       if (tunnel) await stopSsh(tunnel.child)
     }
@@ -390,18 +428,8 @@ export class ProjectTransfers {
       const task = s.store.taskSummary(input.handoff.taskId)
       if (task.repositoryId !== input.repositoryId)
         throw new HttpError(409, 'This thread belongs to another project')
-      // Bot identity, private memory and routines belong to this computer.
-      if (task.bot) throw new HttpError(409, 'Bots stay on the computer that runs them.')
-      if (
-        task.pullRequest ||
-        task.workItem ||
-        task.linkedCheckouts?.length ||
-        task.pendingLinkedCheckouts?.length
-      )
-        throw new HttpError(
-          409,
-          'Threads with linked checkouts, pull requests or work items must keep their computer. Unlink them before moving.',
-        )
+      const issue = threadMoveIssue(task)
+      if (issue) throw new HttpError(409, issue)
       if (!task.machineHandoff || task.machineHandoff.state === 'preparing') {
         await withThreadCheckpoint(
           s,
@@ -898,6 +926,7 @@ export class ProjectTransfers {
       batchesSupported: true,
       linkedWorktreesSupported: true,
       threadHandoffsSupported: true,
+      movedWatchResultsSupported: true as const,
     }
   }
   async begin(manifest: ProjectTransferManifest, device: string) {

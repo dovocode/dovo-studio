@@ -1,3 +1,4 @@
+import { Terminal as Xterm } from '@xterm/xterm'
 import { stripTypeScriptTypes } from 'node:module'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
@@ -7,7 +8,7 @@ import { terminalInputFrames, startSocketHeartbeat } from '@dovo/client-runtime'
 beforeEach(() => vi.useFakeTimers())
 afterEach(() => vi.useRealTimers())
 
-function fixture() {
+function fixture(parser?: Xterm) {
   const messages: Array<{ type?: string; error?: string; attempt?: number }> = []
   const sockets: Socket[] = []
   let input: (text: string) => void = () => {}
@@ -95,12 +96,15 @@ function fixture() {
       open() {}
       onData(listener: typeof input) {
         input = listener
+        parser?.onData(listener)
       }
       reset() {
         resets++
+        parser?.reset()
       }
-      write(_data: string, callback: () => void) {
-        writes.push(callback)
+      write(data: string, callback?: () => void) {
+        if (parser) parser.write(data, callback)
+        else if (callback) writes.push(callback)
       }
       scrollToLine(line: number) {
         buffer.active.viewportY = line
@@ -368,4 +372,32 @@ it('ignores invalid font settings and obsolete font loads', async () => {
   await Promise.resolve()
   expect(f.options).toEqual({ fontFamily: systemMonoFont, fontSize: 14 })
   expect(f.fits()).toBe(1)
+})
+
+it('lets xterm answer one split live query after each reconnect without answering history or interpreting printed JSON', async () => {
+  vi.useRealTimers()
+  const parser = new Xterm()
+  const f = fixture(parser)
+  const json = JSON.stringify({ type: 'replay', data: 'this is printed text' })
+  try {
+    for (const attempt of [1, 2, 3]) {
+      f.window.connectTerminal('ws://fixture/terminal', attempt)
+      const socket = f.sockets.at(-1)!
+      f.opened(socket)
+      const inputs = () =>
+        socket.sent.map((line) => JSON.parse(line)).filter((frame) => frame.type === 'input')
+      socket.onmessage?.({ data: 'saved\x1b[6n\r\n' })
+      await vi.waitFor(() => expect(f.messages).toContainEqual({ type: 'connected', attempt }))
+      expect(inputs()).toEqual([])
+      socket.onmessage?.({ data: json })
+      socket.onmessage?.({ data: '\r\nlive\x1b[' })
+      socket.onmessage?.({ data: '6n' })
+      await new Promise<void>((resolve) => parser.write('', resolve))
+      expect.soft(parser.buffer.active.getLine(1)?.translateToString(true)).toBe(json)
+      expect(inputs()).toEqual([{ type: 'input', data: '\x1b[3;5R' }])
+    }
+  } finally {
+    f.window.disconnectTerminal(f.sockets.length)
+    parser.dispose()
+  }
 })

@@ -6,7 +6,8 @@ import { randomUUID } from 'node:crypto'
 /** SQLite holds an OS-backed lock until close or process death; its file must never be unlinked. */
 export function acquireProcessLock(path: string) {
   const lock = new Database(path + '.sqlite', { timeout: 0 })
-  const content = JSON.stringify({ pid: process.pid, nonce: randomUUID() })
+  const instanceId = randomUUID()
+  const content = JSON.stringify({ pid: process.pid, instanceId, nonce: instanceId })
   try {
     chmodSync(path + '.sqlite', 0o600)
     try {

@@ -934,3 +934,34 @@ it('streams compressed Codex histories, caches unchanged archives and fully repa
     await rm(directory, { recursive: true, force: true })
   }
 })
+
+it('counts two Copilot turns once including cache reads, and sums local Wrapped costs', async () => {
+  const { usageWrapped } = await import('./usage-wrapped')
+  const usage = { inputTokens: 40, outputTokens: 20, cacheReadTokens: 10, costUsd: 0.25 }
+  const timestamp = '2026-12-01T10:00:00Z'
+  const records = transcriptUsage(
+    'copilot',
+    [
+      { type: 'session.start', data: { sessionId: 's' } },
+      { type: 'user.message', data: { content: '/src/test.ts Please review' } },
+      { type: 'assistant.message', timestamp, data: { model: 'gpt', messageId: 'a', usage } },
+      { type: 'assistant.usage', timestamp, data: { model: 'gpt', messageId: 'a', ...usage } },
+      {
+        type: 'assistant.usage',
+        timestamp: '2026-12-02T10:00:00Z',
+        data: { model: 'gpt', messageId: 'b', ...usage },
+      },
+    ],
+    'unknown',
+  )
+  expect(records).toHaveLength(2)
+  expect(records[0].turn.tokenUsage).toMatchObject({ input: 40, output: 20, cacheRead: 10 })
+  expect(usageWrapped(records, [], [], 30)).toMatchObject({
+    totalTokens: 140,
+    totalCostUsd: 0.5,
+    totalTurns: 2,
+    longestStreakDays: 2,
+    topModels: [{ id: 'gpt', turns: 2 }],
+    topProjects: [{ tokens: 140 }],
+  })
+})

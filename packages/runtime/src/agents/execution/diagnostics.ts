@@ -1,12 +1,13 @@
 import { opencodeHeaders } from '../providers/opencode/opencode-server.js'
 import { mutableStruct } from '@dovo/protocol'
 import { decodeResult, decode, isAntigravityHarness } from '@dovo/protocol'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
-import { dirname, join, resolve } from 'node:path'
+import { constants } from 'node:fs'
+import { access, stat, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { delimiter, dirname, join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
-import { stripVTControlCharacters } from 'node:util'
 import { compare, valid } from 'semver'
+import { reportedVersion } from '../configuration/provider-launch.js'
 import { Schema } from 'effect'
 import type { AgentDiscovery, CommandSettings } from '@dovo/protocol'
 import { exec, processEnvironment } from '../../process.js'
@@ -15,6 +16,7 @@ import { vibeVersion } from '../catalogs/vibe.js'
 import { hermesExecutable } from '../providers/hermes/hermes-launch.js'
 export type { AdapterDiagnostic } from '@dovo/protocol'
 interface Check {
+  command?: string
   id: string
   name: string
   provider: AdapterDiagnostic['provider']
@@ -50,13 +52,6 @@ async function installedPackageVersion(name: string) {
     directory = parent
   }
   throw new Error('Installed package manifest could not be located.')
-}
-function reportedVersion(output: string) {
-  const clean = stripVTControlCharacters(output)
-  const candidate = clean.match(
-    /(?:^|\s|\()v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)(?=$|\s|\))/,
-  )?.[1]
-  return candidate ? valid(candidate) : null
 }
 function executable(command: string, env = processEnvironment(), isolated = false) {
   return async () => {
@@ -98,6 +93,7 @@ function checks(settings: CommandSettings, agents: AgentDiscovery[]): Check[] {
       provider: 'codex',
       kind: 'executable',
       packageName: '@openai/codex',
+      command: settings.codex,
       inspect: executable(settings.codex),
       guidance:
         'Update with the installer that owns this executable (npm: npm install -g @openai/codex@latest; Homebrew: brew upgrade codex).',
@@ -163,6 +159,7 @@ function checks(settings: CommandSettings, agents: AgentDiscovery[]): Check[] {
     name: 'Hermes CLI',
     provider: 'hermes',
     kind: 'executable',
+    command: settings.hermes || 'hermes',
     inspect: () => executable(hermesExecutable(settings.hermes))(),
     guidance:
       'Update Hermes using its original installer (hermes update). Configure providers with hermes model. Select the hermes executable; Dovo uses its native gateway. Explicit Python interpreter overrides remain supported.',
@@ -174,6 +171,7 @@ function checks(settings: CommandSettings, agents: AgentDiscovery[]): Check[] {
     name: 'Mistral Vibe app server',
     provider: 'vibe',
     kind: 'executable',
+    command: settings.vibe || 'vibe',
     inspect: () => vibeExecutable({ provider: 'vibe', endpoint: settings.vibe, model: '' }),
     guidance:
       'Install Mistral Vibe 2.26.1 or newer (uv tool install mistral-vibe). Update it with its original installer and configure credentials with vibe --setup.',
@@ -189,6 +187,7 @@ function checks(settings: CommandSettings, agents: AgentDiscovery[]): Check[] {
       provider,
       name,
       kind: 'executable',
+      command,
       inspect: executable(
         command,
         processEnvironment(provider === 'copilot' ? { COPILOT_AUTO_UPDATE: 'false' } : undefined),
@@ -259,6 +258,7 @@ function checks(settings: CommandSettings, agents: AgentDiscovery[]): Check[] {
               packageName: '@openai/codex',
             }
           : {}),
+      command,
       inspect:
         agent.provider === 'vibe'
           ? () => vibeExecutable(agent)
@@ -313,6 +313,7 @@ function checks(settings: CommandSettings, agents: AgentDiscovery[]): Check[] {
       provider: 'opencode',
       kind: 'executable',
       packageName: 'opencode-ai',
+      command,
       inspect: executable(command),
       guidance:
         'Update OpenCode using its original installer. Dovo starts a local server automatically when no server URL is set; restart the Dovo runtime after upgrading the executable.',
@@ -375,9 +376,31 @@ function checks(settings: CommandSettings, agents: AgentDiscovery[]): Check[] {
 }
 
 /** Read-only checks: no model turns, logins, updates, or install commands are executed. */
+async function locateExecutable(command?: string) {
+  if (command) {
+    const paths = /[\\/]/.test(command)
+      ? [command]
+      : (processEnvironment().PATH ?? '')
+          .split(delimiter)
+          .filter(Boolean)
+          .map((dir) => join(dir, command))
+    const extensions = process.platform === 'win32' ? ['', '.exe', '.cmd', '.bat'] : ['']
+    for (const path of paths)
+      for (const extension of extensions)
+        try {
+          await access(path + extension, constants.X_OK)
+          if ((await stat(path + extension)).isFile())
+            return { version: null, detail: 'Executable found.' }
+        } catch {
+          continue
+        }
+  }
+  throw new Error('Missing executable')
+}
 export async function checkAdapterUpdates(
   settings: CommandSettings,
   options: {
+    readOnly?: boolean
     checkUpdates?: boolean
     agents?: AgentDiscovery[]
   } = {},
@@ -404,60 +427,65 @@ export async function checkAdapterUpdates(
     return pending
   }
   return Promise.all(
-    checks(settings, options.agents ?? []).map(async (check) => {
-      const base: AdapterDiagnostic = {
-        id: check.id,
-        name: check.name,
-        provider: check.provider,
-        kind: check.kind,
-        available: false,
-        installedVersion: null,
-        latestVersion: null,
-        updateStatus: options.checkUpdates ? 'unknown' : 'not-checked',
-        detail: '',
-        guidance: check.guidance,
-        documentationUrl: check.documentationUrl,
-      }
-      try {
-        const installed = await check.inspect()
-        base.available = true
-        base.installedVersion = installed.version
-        base.detail = installed.detail
-        if (!installed.version) base.detail += ' A comparable version was not reported.'
-      } catch (error) {
-        // Child stderr may contain environment or authentication data; never include it in diagnostics.
-        base.detail =
-          check.kind === 'executable'
-            ? check.provider === 'vibe'
-              ? 'Vibe app server could not be started or did not complete its handshake.'
-              : 'Executable could not be started or did not respond to --version within 5 seconds.'
-            : check.kind === 'sdk'
-              ? 'Installed adapter dependency could not be read. Reinstall Dovo dependencies with its lockfile.'
-              : error instanceof Error &&
-                  error.message.startsWith('OpenCode health check returned HTTP ')
-                ? error.message
-                : 'OpenCode server is unreachable or returned an incompatible health response.'
-      }
-      if (options.checkUpdates && check.packageName) {
-        try {
-          base.latestVersion = await latest(
-            check.provider === 'opencode' &&
-              check.kind !== 'sdk' &&
-              base.installedVersion?.startsWith('2.')
-              ? '@opencode/cli'
-              : check.packageName,
-          )
-          if (base.installedVersion && valid(base.installedVersion)) {
-            const comparison = compare(base.latestVersion, base.installedVersion)
-            base.updateStatus =
-              comparison > 0 ? 'update-available' : comparison < 0 ? 'ahead' : 'current'
-          }
-        } catch {
-          base.detail +=
-            ' Latest release could not be checked; try again when registry.npmjs.org is reachable.'
+    checks(settings, options.agents ?? [])
+      .filter((check) => !options.readOnly || check.kind !== 'server')
+      .map(async (check) => {
+        const base: AdapterDiagnostic = {
+          id: check.id,
+          name: check.name,
+          provider: check.provider,
+          kind: check.kind,
+          available: false,
+          installedVersion: null,
+          latestVersion: null,
+          updateStatus: options.checkUpdates ? 'unknown' : 'not-checked',
+          detail: '',
+          guidance: check.guidance,
+          documentationUrl: check.documentationUrl,
         }
-      }
-      return base
-    }),
+        try {
+          const installed =
+            options.readOnly && check.kind === 'executable'
+              ? await locateExecutable(check.command)
+              : await check.inspect()
+          base.available = true
+          base.installedVersion = installed.version
+          base.detail = installed.detail
+          if (!installed.version) base.detail += ' A comparable version was not reported.'
+        } catch (error) {
+          // Child stderr may contain environment or authentication data; never include it in diagnostics.
+          base.detail =
+            check.kind === 'executable'
+              ? check.provider === 'vibe'
+                ? 'Vibe app server could not be started or did not complete its handshake.'
+                : 'Executable could not be started or did not respond to --version within 5 seconds.'
+              : check.kind === 'sdk'
+                ? 'Installed adapter dependency could not be read. Reinstall Dovo dependencies with its lockfile.'
+                : error instanceof Error &&
+                    error.message.startsWith('OpenCode health check returned HTTP ')
+                  ? error.message
+                  : 'OpenCode server is unreachable or returned an incompatible health response.'
+        }
+        if (options.checkUpdates && check.packageName) {
+          try {
+            base.latestVersion = await latest(
+              check.provider === 'opencode' &&
+                check.kind !== 'sdk' &&
+                base.installedVersion?.startsWith('2.')
+                ? '@opencode/cli'
+                : check.packageName,
+            )
+            if (base.installedVersion && valid(base.installedVersion)) {
+              const comparison = compare(base.latestVersion, base.installedVersion)
+              base.updateStatus =
+                comparison > 0 ? 'update-available' : comparison < 0 ? 'ahead' : 'current'
+            }
+          } catch {
+            base.detail +=
+              ' Latest release could not be checked; try again when registry.npmjs.org is reachable.'
+          }
+        }
+        return base
+      }),
   )
 }

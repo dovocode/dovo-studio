@@ -43,6 +43,7 @@ export function groupThreads<T extends { key: string }>(
           key,
           name: group.name,
           count: tasks.length,
+          members: tasks,
           tasks: collapsed.has(key) ? [] : tasks,
         },
       ]

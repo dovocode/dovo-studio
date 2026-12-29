@@ -240,7 +240,7 @@ export async function deviceHostRoute(
     // Only local discovery; never recursively traverse this runtime's own device hosts.
     return iosDeployDevices(await previewDevices(input.id))
   }
-  if (path === '/api/device-host/deploy') {
+  if (path === '/api/device-host/deploy' || path === '/api/device-host/launch-installed') {
     const input = decode(
       mutableStruct({ ...scopeSchema.fields, ...deviceDeployTargetSchema.fields }),
       await body(request, 8192),
@@ -249,7 +249,13 @@ export async function deviceHostRoute(
       request,
       s,
       token,
-      (signal, authorize) => s.deviceHosts.iosDeploy.run(input, signal, authorize),
+      (signal, authorize) =>
+        s.deviceHosts.iosDeploy.run(
+          input,
+          signal,
+          authorize,
+          path === '/api/device-host/launch-installed',
+        ),
       true,
     )
   }

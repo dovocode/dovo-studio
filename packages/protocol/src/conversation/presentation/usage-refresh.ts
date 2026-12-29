@@ -2,6 +2,7 @@ import type { Schema } from 'effect'
 import type { RuntimeProfile } from '../../runtime/connection/runtime-fleet.js'
 import type { RuntimeReadCache } from '../../runtime/cache/read-cache.js'
 import { usageHistorySchema, type UsageHistoryResult } from './usage-history.js'
+import { explainProvisionalUsage } from './provisional-usage.js'
 import { usageLimitsReadSchema, usageHubsSchema, type UsageHub } from '../workflow/plan-limits.js'
 export type UsageRead = <S extends Schema.Codec<unknown, unknown>>(
   profile: RuntimeProfile,
@@ -56,8 +57,9 @@ export async function refreshUsageEntry(input: {
           usageHistorySchema,
           'POST',
         ).then(async (history) => {
-          publish(history)
-          notices.push(...history.notices)
+          const explained = explainProvisionalUsage(history)
+          publish(explained)
+          notices.push(...explained.notices)
           await cache
             .write('usage-history', history)
             .catch((cause) => notices.push(`Usage cache: ${error(cause)}`))

@@ -67,7 +67,7 @@ fi
 rm -rf "${XDG_RUNTIME_DIR:?}"/* "/tmp/.X11-unix/X${DISPLAY#:}" "/tmp/.X${DISPLAY#:}-lock"
 rm -f "$profile"/Singleton{Lock,Cookie,Socket}
 
-Xvfb "$DISPLAY" -screen 0 1920x1080x24 -nolisten tcp -nolisten local -noreset -s 0 &
+Xvfb "$DISPLAY" -screen 0 "${DOVO_RESOLUTION:-1920x1080}x24" -nolisten tcp -nolisten local -noreset -s 0 &
 dbus-daemon --session --address="$DBUS_SESSION_BUS_ADDRESS" --nofork --nopidfile &
 wait_for xdpyinfo
 wait_for test -S "$XDG_RUNTIME_DIR/bus"

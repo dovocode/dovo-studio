@@ -11,11 +11,14 @@ type Name = 'AGENTS.md' | 'CLAUDE.md'
 const digest = (text: string) => createHash('sha256').update(text).digest('hex')
 
 export class ProjectInstructions {
-  constructor(private store: WorkspaceStore) {}
+  constructor(
+    private store: WorkspaceStore,
+    private dataDir?: string,
+  ) {}
   private async file(repositoryId: string, name: Name) {
     const repository = this.store.get().repositories.find((item) => item.id === repositoryId)
     if (!repository) throw new HttpError(404, 'Project not found')
-    const path = await safeFile(repository.path, name)
+    const path = await safeFile(repository.path, name, { dataDir: this.dataDir })
     try {
       if ((await lstat(path)).isSymbolicLink())
         throw new HttpError(400, 'Instruction file is a symlink')

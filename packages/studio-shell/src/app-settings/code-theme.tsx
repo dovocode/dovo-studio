@@ -4,21 +4,40 @@ import {
   importCodeTheme,
   readAppPreferences,
   maxCodeThemeBytes,
+  resolveStudioSkin,
   studioThemeIds,
   studioThemes,
   updateAppPreferences,
   useAppPreferences,
 } from '@dovo/studio-core'
 import { addImportedCodeTheme, type ImportedCodeTheme } from '@dovo/studio-core/code-themes'
+import { appThemeState, type AppThemeState } from '../code-theme-report'
 import { CodeThemeBrowser } from './code-theme-browser'
+import { CodeThemeContrast } from './code-theme-contrast'
 import { Button } from '@dovo/studio-ui'
-import { SettingRow, SettingsGroup } from './layout'
+import { SettingRow, SettingsGroup, Toggle } from './layout'
 import { SettingsSelect } from './settings-select'
+
+const appThemeNotes = {
+  off: 'Uses the colors of an imported VS Code theme for the sidebar, panels and terminals too.',
+  applied: 'The app uses the colors of the selected VS Code theme.',
+  'needs-import': 'Select an imported VS Code theme to change the app colors.',
+  'high-contrast': 'Higher contrast is on, so the app keeps its own colors.',
+  'custom-skin': 'Your custom skin sets the app colors. Select another skin to use this theme.',
+} satisfies Record<AppThemeState, string>
 
 export function CodeThemeSettings() {
   const uiText = useInterfaceText()
 
-  const { codeTheme, importedCodeThemes } = useAppPreferences()
+  const { codeTheme, importedCodeThemes, applyCodeThemeToApp, highContrast, skin, customSkins } =
+    useAppPreferences()
+  const imported = importedCodeThemes.find((theme) => theme.name === codeTheme)
+  const appTheme = appThemeState({
+    applyCodeThemeToApp,
+    imported: !!imported,
+    highContrast,
+    customSkin: resolveStudioSkin(skin, customSkins).kind === 'custom',
+  })
   const picker = useRef<HTMLInputElement>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -64,6 +83,17 @@ export function CodeThemeSettings() {
           onChange={(codeTheme) => updateAppPreferences({ codeTheme })}
         />
       </SettingRow>
+      {imported && <CodeThemeContrast theme={imported} />}
+      <SettingRow
+        label={uiText('Apply code theme to the app')}
+        description={uiText(appThemeNotes[appTheme])}
+      >
+        <Toggle
+          label={uiText('Apply code theme to the app')}
+          checked={applyCodeThemeToApp}
+          onChange={(applyCodeThemeToApp) => updateAppPreferences({ applyCodeThemeToApp })}
+        />
+      </SettingRow>
       <SettingRow
         label={uiText('VS Code themes')}
         description="Browse Open VSX or import a standalone JSON/JSONC file. Colors and bold/italic styles are mapped to Pierre highlighting. Detailed TextMate scopes and semantic-only rules may differ."
@@ -80,7 +110,18 @@ export function CodeThemeSettings() {
           >
             {uiText('Import VS Code theme')}
           </Button>
-          {importedCodeThemes.some((theme) => theme.name === codeTheme) && (
+          {(codeTheme !== 'app' || applyCodeThemeToApp) && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              title={uiText('Imported themes stay in the list.')}
+              onClick={() => updateAppPreferences({ codeTheme: 'app', applyCodeThemeToApp: false })}
+            >
+              {uiText('Revert to default')}
+            </Button>
+          )}
+          {imported && (
             <Button
               variant="ghost"
               disabled={busy}
@@ -112,7 +153,7 @@ export function CodeThemeSettings() {
         />
       </SettingRow>
       {browse && <CodeThemeBrowser onClose={() => setBrowse(false)} onImport={saveTheme} />}
-      {importedCodeThemes.find((theme) => theme.name === codeTheme)?.source && (
+      {imported?.source && (
         <p className="px-4 pb-3 text-xs text-muted-foreground">
           Imported from Open VSX. Theme colors apply to this device.
         </p>

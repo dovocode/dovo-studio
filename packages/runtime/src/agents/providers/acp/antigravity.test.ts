@@ -961,7 +961,7 @@ it('watchAntigravityTurn does not report completion while tool calls, unread inb
     const launch = { command: 'agy', args: ['acp'], env: { HOME: home, GEMINI_HOME: '' } }
     const watcher = watchAntigravityTurn(launch, sessionId)
     expect(watcher).toBeDefined()
-    expect(watcher!.inspect()).toEqual({ kind: 'pending' })
+    expect(await watcher!.inspect()).toEqual({ kind: 'pending' })
 
     // 1. Protobuf PLANNER_RESPONSE with field 20 (planner_response) -> field 7 (tool_calls) must stay pending.
     // Field 7 wire 2 len 2 ('{}') => [0x3a, 0x02, 0x7b, 0x7d]; Field 20 wire 2 len 4 => [0xa2, 0x01, 0x04, ...]
@@ -969,7 +969,7 @@ it('watchAntigravityTurn does not report completion while tool calls, unread inb
     const db1 = new Database(dbPath)
     db1.prepare('INSERT INTO steps VALUES (1, 15, 3, ?)').run(plannerWithTools)
     db1.close()
-    expect(watcher!.inspect()).toEqual({ kind: 'pending' })
+    expect(await watcher!.inspect()).toEqual({ kind: 'pending' })
 
     // 2. Final tool-free PLANNER_RESPONSE (field 20 -> field 1 text) with trailing USER_INPUT in transcript stays pending.
     const plannerNoTools = Buffer.from([0xa2, 0x01, 0x04, 0x0a, 0x02, 0x6f, 0x6b])
@@ -980,7 +980,7 @@ it('watchAntigravityTurn does not report completion while tool calls, unread inb
       join(logsDir, 'transcript.jsonl'),
       `${JSON.stringify({ step_index: 2, type: 'PLANNER_RESPONSE', status: 'DONE', content: 'ok' })}\n${JSON.stringify({ step_index: 3, type: 'USER_INPUT', status: 'DONE', content: 'steer' })}\n`,
     )
-    expect(watcher!.inspect()).toEqual({ kind: 'pending' })
+    expect(await watcher!.inspect()).toEqual({ kind: 'pending' })
 
     // 3. Transcript ends on DONE tool-free PLANNER_RESPONSE, but unread normal-priority inbox message blocks completion.
     await writeFile(
@@ -991,12 +991,12 @@ it('watchAntigravityTurn does not report completion while tool calls, unread inb
       join(messagesDir, 'msg-1.json'),
       JSON.stringify({ id: 'msg-1', priority: 'MESSAGE_PRIORITY_NORMAL', content: 'Wake up' }),
     )
-    expect(watcher!.inspect()).toEqual({ kind: 'pending' })
+    expect(await watcher!.inspect()).toEqual({ kind: 'pending' })
 
     // 4. Once msg-1 is marked read, an unresolved background task ID still blocks completion.
     await writeFile(join(messagesDir, 'read.json'), JSON.stringify({ 'msg-1': true }))
     const bg = new Set(['sess-guard/task-99'])
-    expect(watcher!.inspect({ backgroundTaskIds: bg })).toEqual({ kind: 'pending' })
+    expect(await watcher!.inspect({ backgroundTaskIds: bg })).toEqual({ kind: 'pending' })
 
     // 5. Once the background task completion message is delivered and read, inspect confirms completion.
     await writeFile(
@@ -1011,11 +1011,11 @@ it('watchAntigravityTurn does not report completion while tool calls, unread inb
       join(messagesDir, 'read.json'),
       JSON.stringify({ 'msg-1': true, 'msg-2': true }),
     )
-    expect(watcher!.inspect({ backgroundTaskIds: bg })).toEqual({ kind: 'completed' })
+    expect(await watcher!.inspect({ backgroundTaskIds: bg })).toEqual({ kind: 'completed' })
 
     // 6. Advancing the baseline on steer resets completion until a newer step arrives.
     watcher!.advanceBaseline()
-    expect(watcher!.inspect({ backgroundTaskIds: bg })).toEqual({ kind: 'pending' })
+    expect(await watcher!.inspect({ backgroundTaskIds: bg })).toEqual({ kind: 'pending' })
   } finally {
     await rm(directory, { recursive: true, force: true })
   }

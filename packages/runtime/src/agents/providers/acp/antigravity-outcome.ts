@@ -1,14 +1,5 @@
 import Database from 'better-sqlite3'
-import {
-  closeSync,
-  lstatSync,
-  openSync,
-  readdirSync,
-  readFileSync,
-  readSync,
-  realpathSync,
-  type Stats,
-} from 'node:fs'
+import { lstatSync, realpathSync, type Stats } from 'node:fs'
 import { join } from 'node:path'
 import { Schema } from 'effect'
 import { decode, mutableStruct } from '@dovo/protocol'
@@ -20,16 +11,18 @@ import {
   providerQuotaResetAt,
 } from '../../execution/provider-failure.js'
 import { isCorruptedProviderHistory } from '../../execution/handover.js'
+import {
+  createAntigravityBrainScanner,
+  readAntigravityTranscriptStatus,
+} from './antigravity-brain-scan.js'
 
 const PLANNER_RESPONSE_STEP_TYPE = 15
 const ERROR_STEP_TYPE = 17
 const DONE_STEP_STATUS = 3
 const STEP_PLANNER_RESPONSE_FIELD = 20
 const PLANNER_TOOL_CALLS_FIELD = 7
-const MAX_STEP_PAYLOAD_BYTES = 262_144
+const MAX_STEP_PAYLOAD_BYTES = 16_777_216
 const MAX_ERROR_PAYLOAD_BYTES = 16_384
-const TRANSCRIPT_TAIL_BYTES = 65_536
-const MAX_INBOX_FILES = 512
 
 const sameFile = (a: Stats, b: Stats) => a.dev === b.dev && a.ino === b.ino
 const owned = (file: Stats) => !process.getuid || process.getuid() === file.uid
@@ -43,12 +36,8 @@ function optionalStat(path: string) {
 }
 const privateFile = (file: Stats | undefined) =>
   !file || (file.isFile() && file.nlink === 1 && owned(file))
-const ownedDirectory = (path: string) => {
-  const info = optionalStat(path)
-  if (!info || !info.isDirectory() || !owned(info)) return undefined
-  return realpathSync(path) === path ? info : undefined
-}
 const lastStep = mutableStruct({
+  idx: Schema.Number,
   step_type: Schema.Number,
   status: Schema.NullOr(Schema.Number),
   payload: Schema.Unknown,
@@ -112,169 +101,6 @@ function plannerResponseHasToolCalls(payload: Buffer): boolean | undefined {
   return inner.some(([field, wire]) => field === PLANNER_TOOL_CALLS_FIELD && wire === 2)
 }
 
-function readPrivateTextTail(path: string, limit: number): string | undefined {
-  const info = optionalStat(path)
-  if (!info || !privateFile(info) || realpathSync(path) !== path) return undefined
-  const fd = openSync(path, 'r')
-  try {
-    const start = Math.max(0, info.size - limit)
-    const length = info.size - start
-    const buffer = Buffer.alloc(length)
-    let read = 0
-    while (read < length) {
-      const chunk = readSync(fd, buffer, read, length - read, start + read)
-      if (chunk <= 0) break
-      read += chunk
-    }
-    const text = buffer.toString('utf8', 0, read)
-    if (start > 0) {
-      const newline = text.indexOf('\n')
-      return newline < 0 ? '' : text.slice(newline + 1)
-    }
-    return text
-  } finally {
-    closeSync(fd)
-  }
-}
-
-function readLastTranscriptStatus(
-  appRoot: string,
-  sessionId: string,
-): 'missing' | 'completed' | 'pending' {
-  const path = join(appRoot, 'brain', sessionId, '.system_generated', 'logs', 'transcript.jsonl')
-  const info = optionalStat(path)
-  if (!info) return 'missing'
-  try {
-    const tail = readPrivateTextTail(path, TRANSCRIPT_TAIL_BYTES)
-    if (tail === undefined) return 'pending'
-    const lines = tail.split('\n')
-    for (let index = lines.length - 1; index >= 0; index--) {
-      const line = lines[index]?.trim()
-      if (!line) continue
-      const parsed = JSON.parse(line) as {
-        type?: unknown
-        status?: unknown
-        tool_calls?: unknown
-      }
-      if (parsed.type !== 'PLANNER_RESPONSE' || parsed.status !== 'DONE') return 'pending'
-      if (Array.isArray(parsed.tool_calls) && parsed.tool_calls.length > 0) return 'pending'
-      return 'completed'
-    }
-    return 'pending'
-  } catch {
-    return 'pending'
-  }
-}
-
-const FINISHED_TASK_ID = /Task id "([^"]+)" (?:finished|exited|killed|failed|completed|stopped)/i
-
-function hasPendingBrainWork(
-  appRoot: string,
-  sessionId: string,
-  backgroundTaskIds: ReadonlySet<string> | undefined,
-  processStartedAtMs: number,
-): boolean {
-  const systemDir = join(appRoot, 'brain', sessionId, '.system_generated')
-  const messagesDir = join(systemDir, 'messages')
-  const finishedTaskIds = new Set<string>()
-  const senderLatestMessageMs = new Map<string, number>()
-
-  if (ownedDirectory(messagesDir)) {
-    const undeliveredDir = join(messagesDir, 'undelivered')
-    if (ownedDirectory(undeliveredDir)) {
-      if (readdirSync(undeliveredDir).some((entry) => entry.endsWith('.json'))) return true
-    }
-    const readMapPath = join(messagesDir, 'read.json')
-    let readMap: Record<string, unknown> = {}
-    const readMapInfo = optionalStat(readMapPath)
-    if (readMapInfo) {
-      if (!privateFile(readMapInfo) || realpathSync(readMapPath) !== readMapPath) return true
-      try {
-        const parsed = JSON.parse(readFileSync(readMapPath, 'utf8')) as unknown
-        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed))
-          readMap = parsed as Record<string, unknown>
-      } catch {
-        return true
-      }
-    }
-    const entries = readdirSync(messagesDir)
-      .filter((entry) => entry.endsWith('.json') && entry !== 'read.json')
-      .slice(0, MAX_INBOX_FILES)
-    for (const entry of entries) {
-      const fullPath = join(messagesDir, entry)
-      const info = optionalStat(fullPath)
-      if (!info || !privateFile(info) || realpathSync(fullPath) !== fullPath) continue
-      const messageId = entry.slice(0, -'.json'.length)
-      const isRead = readMap[messageId] === true
-      const needInspect =
-        !isRead ||
-        (backgroundTaskIds && backgroundTaskIds.size > 0) ||
-        info.mtimeMs >= processStartedAtMs
-      if (!needInspect) continue
-      try {
-        const parsed = JSON.parse(readFileSync(fullPath, 'utf8')) as {
-          id?: unknown
-          priority?: unknown
-          sender?: unknown
-          content?: unknown
-        }
-        const id = typeof parsed.id === 'string' ? parsed.id : messageId
-        if (readMap[id] !== true && readMap[messageId] !== true) {
-          if (parsed.priority !== 'MESSAGE_PRIORITY_LOW') return true
-        }
-        if (typeof parsed.sender === 'string' && parsed.sender) {
-          const prev = senderLatestMessageMs.get(parsed.sender) ?? 0
-          if (info.mtimeMs > prev) senderLatestMessageMs.set(parsed.sender, info.mtimeMs)
-        }
-        if (typeof parsed.content === 'string') {
-          const match = FINISHED_TASK_ID.exec(parsed.content)
-          if (match?.[1]) finishedTaskIds.add(match[1])
-        }
-      } catch {
-        if (!isRead) return true
-      }
-    }
-  }
-
-  if (backgroundTaskIds && backgroundTaskIds.size > 0) {
-    for (const taskId of backgroundTaskIds) {
-      if (!finishedTaskIds.has(taskId)) return true
-    }
-  }
-
-  const subagentsDir = join(systemDir, 'subagents')
-  if (ownedDirectory(subagentsDir)) {
-    const entries = readdirSync(subagentsDir)
-      .filter((entry) => entry.endsWith('.json'))
-      .slice(0, 64)
-    for (const entry of entries) {
-      const fullPath = join(subagentsDir, entry)
-      const info = optionalStat(fullPath)
-      if (!info || !privateFile(info) || realpathSync(fullPath) !== fullPath) continue
-      if (info.mtimeMs < processStartedAtMs) continue
-      try {
-        const parsed = JSON.parse(readFileSync(fullPath, 'utf8')) as {
-          conversationId?: unknown
-          state?: unknown
-          status?: unknown
-        }
-        const alive = parsed.state === 'SUBAGENT_STATE_ALIVE' || parsed.status === 'running'
-        if (!alive) continue
-        const childId =
-          typeof parsed.conversationId === 'string'
-            ? parsed.conversationId
-            : entry.slice(0, -'.json'.length)
-        const reportedAt = senderLatestMessageMs.get(childId) ?? 0
-        if (reportedAt < info.mtimeMs) return true
-      } catch {
-        // Ignore unparseable subagent descriptors.
-      }
-    }
-  }
-
-  return false
-}
-
 function extractCorruptedHistoryDetail(message: string): string {
   const match =
     /(?:antigravity executor:\s*)?(?:invalid\s+gemini\s+function\s+call\s+history|functionCall\s+appears\s+before\s+\d+\s+pending\s+functionResponse|expected\s+pending\s+tool\s+step\s+at\s+index\s+\d+,\s*got\s+status\s+CORTEX_STEP_STATUS_[A-Z0-9_]+|serializer\s+encountered\s+non-tool\s+step\s+\d+\s+of\s+type\s+CORTEX_STEP_TYPE_[A-Z0-9_]+\s+with\s+unexpected\s+status\s+CORTEX_STEP_STATUS_[A-Z0-9_]+)[^\p{Cc}]{0,300}/iu.exec(
@@ -325,6 +151,8 @@ function classifyStepError(payload: Buffer): Error {
 
 export type AntigravityTurnState =
   | { readonly kind: 'pending' }
+  /** The records changed or could not be read in full. Inspect again before deciding. */
+  | { readonly kind: 'incomplete' }
   | { readonly kind: 'completed' }
   | { readonly kind: 'error'; readonly error: Error }
 
@@ -332,7 +160,8 @@ export interface AntigravityTurnWatcher {
   readonly error: () => Error | undefined
   readonly inspect: (context?: {
     readonly backgroundTaskIds?: ReadonlySet<string>
-  }) => AntigravityTurnState
+    readonly signal?: AbortSignal
+  }) => Promise<AntigravityTurnState>
   readonly advanceBaseline: () => void
 }
 
@@ -347,6 +176,8 @@ function watchConversationsDirectory(
     const directory = lstatSync(parent)
     if (!directory.isDirectory() || !owned(directory) || realpathSync(parent) !== parent) return
     const path = join(parent, `${sessionId}.db`)
+    const sessionDirectory = join(root, 'brain', sessionId)
+    const scanBrain = createAntigravityBrainScanner(sessionDirectory, processStartedAtMs)
     let before = optionalStat(path)
     if (!privateFile(before)) return
     const read = <T>(inspect: (db: Database.Database) => T) => {
@@ -395,7 +226,7 @@ function watchConversationsDirectory(
           undefined
         const row = db
           .prepare(
-            `SELECT step_type, ${hasStatus ? 'status' : 'NULL'} AS status,
+            `SELECT idx, step_type, ${hasStatus ? 'status' : 'NULL'} AS status,
                     CASE WHEN step_type IN (15, 17) THEN substr(CAST(step_payload AS BLOB), 1, ?) END AS payload
              FROM steps WHERE idx > ? ORDER BY idx DESC LIMIT 1`,
           )
@@ -423,7 +254,7 @@ function watchConversationsDirectory(
           return undefined
         }
       },
-      inspect: (context) => {
+      inspect: async (context) => {
         try {
           const latest = readLatest()
           if (!latest) return { kind: 'pending' }
@@ -432,19 +263,23 @@ function watchConversationsDirectory(
             return { kind: 'error', error: classifyStepError(step.payload) }
           if (step.step_type !== PLANNER_RESPONSE_STEP_TYPE) return { kind: 'pending' }
           if (latest.hasStatus && step.status !== DONE_STEP_STATUS) return { kind: 'pending' }
-          const transcriptStatus = readLastTranscriptStatus(root, sessionId)
-          if (!latest.hasStatus && transcriptStatus !== 'completed') return { kind: 'pending' }
-          if (transcriptStatus === 'pending') return { kind: 'pending' }
+          const transcript = await readAntigravityTranscriptStatus(
+            sessionDirectory,
+            context?.signal,
+          )
+          if (transcript === 'incomplete' || transcript === 'pending') return { kind: transcript }
+          if (!latest.hasStatus && transcript !== 'completed') return { kind: 'pending' }
           if (Buffer.isBuffer(step.payload)) {
             const hasTools = plannerResponseHasToolCalls(step.payload)
-            if (hasTools !== false && transcriptStatus !== 'completed') return { kind: 'pending' }
             if (hasTools === true) return { kind: 'pending' }
+            if (hasTools === undefined && transcript !== 'completed') return { kind: 'pending' }
           }
-          if (hasPendingBrainWork(root, sessionId, context?.backgroundTaskIds, processStartedAtMs))
-            return { kind: 'pending' }
-          return { kind: 'completed' }
+          const brain = await scanBrain(context ?? {})
+          if (brain !== 'clear') return { kind: brain }
+          // The turn can advance while the scan yields.
+          return { kind: readMaxIndex() === step.idx ? 'completed' : 'incomplete' }
         } catch {
-          return { kind: 'pending' }
+          return { kind: 'incomplete' }
         }
       },
     }
@@ -476,14 +311,17 @@ export function watchAntigravityTurn(
       }
       return undefined
     },
-    inspect: (context) => {
-      let completed = false
+    inspect: async (context) => {
+      const states: AntigravityTurnState[] = []
       for (const watcher of watchers) {
-        const state = watcher.inspect(context)
+        const state = await watcher.inspect(context)
         if (state.kind === 'error') return state
-        if (state.kind === 'completed') completed = true
+        states.push(state)
       }
-      return completed ? { kind: 'completed' } : { kind: 'pending' }
+      return (
+        states.find((state) => state.kind === 'completed') ??
+        states.find((state) => state.kind === 'incomplete') ?? { kind: 'pending' }
+      )
     },
   }
 }

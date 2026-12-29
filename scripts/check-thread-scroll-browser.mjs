@@ -664,6 +664,7 @@ async function checkSteerScroll(browser, css) {
     '@dovo/studio-core': `
       export * from '@dovo/protocol';
       export const matchesApplicationShortcut = () => false;
+      export const useConfirmation = () => async () => true;
       export const useStudioHost = () => ({ navigate: () => {}, openLink: () => {} });
       export const reducedMotion = () => false;
       export const useAppPreferences = () => ({ minimalComposer: false, collapseComposerOnScroll: false });
@@ -948,6 +949,7 @@ async function checkSendFollowAndHistoryRetention(browser, css) {
     '@dovo/studio-core': `
       export * from '@dovo/protocol';
       export const matchesApplicationShortcut = () => false;
+      export const useConfirmation = () => async () => true;
       export const useStudioHost = () => ({ navigate: () => {}, openLink: () => {} });
       export const reducedMotion = () => false;
       export const useAppPreferences = () => ({ minimalComposer: false, collapseComposerOnScroll: false });

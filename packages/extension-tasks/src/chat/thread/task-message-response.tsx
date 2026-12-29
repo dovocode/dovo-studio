@@ -1,4 +1,5 @@
-import { Check, Copy, Download, ExternalLink, Loader2, RotateCw } from 'lucide-react'
+import { Check, Copy, Download, ExternalLink, Loader2, PanelRight, RotateCw } from 'lucide-react'
+import { useImageRead } from '../use-image-read'
 import { TaskIssueLinkPreview } from './task-issue-link-preview'
 import { NativeFileDrag } from './native-file-drag'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
@@ -37,6 +38,8 @@ import {
 import { readSharedBrowserTabs } from '../../browser/shared-browser-tabs'
 import { TaskVisualization } from './task-visualization'
 import { ConversationVisibilityContext } from '../conversation-visibility'
+import { useDownloadNotice } from '../use-download-notice'
+import { checkoutFilesSchema, findCheckoutFile, revealThreadFile } from './checkout-file'
 import { ChatImageFrame, EditChatImage } from '../composer/chat-image-edit-context'
 import {
   memo,
@@ -103,36 +106,30 @@ function TaskImage({
     selectConversationConnection,
     sameWorkspaceFields,
   )
-  const [result, setResult] = useState<{ key: string; uri?: string; error?: string }>()
-  const [revision, setRevision] = useState(0)
-  const key = JSON.stringify([taskId, path, connection?.address, connection?.token])
-  useEffect(() => {
-    let active = true
-    if (!connected) return
-    void request(
-      '/api/tasks/images/read',
-      { taskId, path, maxSize: 1024 },
-      taskImageReadSchema,
-    ).then(
-      ({ uri }) => {
-        if (active) setResult({ key, uri })
-      },
-      (error: unknown) => {
-        if (active)
-          setResult({ key, error: error instanceof Error ? error.message : String(error) })
-      },
-    )
-    return () => {
-      active = false
-    }
-  }, [request, connected, taskId, path, key, revision])
-  const current = result?.key === key ? result : undefined
+  const current = useImageRead({
+    connected,
+    identity: JSON.stringify([
+      taskId,
+      path,
+      connection?.runtimeId,
+      connection?.address,
+      connection?.token,
+    ]),
+    load: async () =>
+      (
+        await request(
+          '/api/tasks/images/read',
+          { taskId, path, maxSize: 1024 },
+          taskImageReadSchema,
+        )
+      ).uri,
+  })
   if (!connected) return <span>Reconnect to load {alt}.</span>
   if (current?.error)
     return (
       <span role="alert">
         {current.error}{' '}
-        <button type="button" onClick={() => setRevision((value) => value + 1)}>
+        <button type="button" onClick={current.retry}>
           {uiText('Retry')}
         </button>{' '}
         <button type="button" onClick={() => onPreview(path)}>
@@ -327,6 +324,7 @@ export const TaskMessageResponse = memo(function TaskMessageResponse({
   }, [referenceState, taskId, hasReferenceToken, botAvatarSig, studioItemsSig])
   const [error, setError] = useState('')
   const [previewPath, setPreviewPath] = useState<string>()
+  const announceDownload = useDownloadNotice()
   const openFile = useCallback(
     (path: string, download = false) => {
       setError('')
@@ -338,6 +336,7 @@ export const TaskMessageResponse = memo(function TaskMessageResponse({
         setPreviewPath(path)
         return
       }
+      announceDownload(markdownFileName(path))
       // Open synchronously so web browsers do not reject an async popup.
       const preview = openExternalLink ? null : window.open('about:blank', '_blank')
       if (preview) preview.opener = null
@@ -356,7 +355,7 @@ export const TaskMessageResponse = memo(function TaskMessageResponse({
           setError(cause instanceof Error ? cause.message : String(cause))
         })
     },
-    [request, connection, connected, taskId, openExternalLink],
+    [request, connection, connected, taskId, openExternalLink, announceDownload],
   )
   const localFiles = useMemo(
     () => ({
@@ -679,6 +678,7 @@ function TaskFileDialog({
     selectConversationConnection,
     sameWorkspaceFields,
   )
+  const announceDownload = useDownloadNotice()
   const visible = useContext(ConversationVisibilityContext)
   useLayoutEffect(() => {
     if (!visible && markdownMediaKind(path) === 'video') onClose()
@@ -694,6 +694,7 @@ function TaskFileDialog({
   }, [isMarkdown, line, path])
   const [revision, setRevision] = useState(0)
   const [copied, setCopied] = useState(false)
+  const [sidebarError, setSidebarError] = useState('')
   const [result, setResult] = useState<{
     key: string
     url?: string
@@ -790,6 +791,21 @@ function TaskFileDialog({
     return () => window.removeEventListener('message', receive)
   }, [current, key, sendRestore])
   const error = !connected ? 'Reconnect to the file’s computer to preview it.' : current?.error
+  const openInSidebar = async () => {
+    setSidebarError('')
+    try {
+      const file = await findCheckoutFile(
+        displayDialogFilePath(path),
+        async (query) =>
+          (await request('/api/tasks/files', { id: taskId, query }, checkoutFilesSchema)).files,
+      )
+      if (!file) throw new Error(uiText('This file is outside this thread’s checkout.'))
+      onClose()
+      revealThreadFile({ taskId, path: file, line: line ?? 1 })
+    } catch (cause) {
+      setSidebarError(cause instanceof Error ? cause.message : String(cause))
+    }
+  }
   const hasRenderedMarkdown = isMarkdown && current?.markdown !== undefined
   const hasNativeText = current?.text !== undefined
   const hasNativeImage = isRasterImage && !imageFailed && !!current?.url
@@ -877,6 +893,18 @@ function TaskFileDialog({
                 {showSource ? 'Rendered' : 'Source'}
               </Button>
             )}
+            {hasNativeText && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-7 gap-1.5 px-2.5 text-xs"
+                disabled={!connected}
+                onClick={() => void openInSidebar()}
+              >
+                <PanelRight className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                {uiText('Open in sidebar')}
+              </Button>
+            )}
             <Button
               variant="outline"
               size="sm"
@@ -914,6 +942,7 @@ function TaskFileDialog({
                   href={`${current.url}?download=1`}
                   download={fileName}
                   aria-label="Download original"
+                  onClick={() => announceDownload(fileName)}
                 >
                   <Download className="size-3.5" aria-hidden="true" />
                   Download
@@ -922,6 +951,11 @@ function TaskFileDialog({
             )}
           </div>
         </div>
+        {sidebarError && (
+          <p role="alert" className="shrink-0 border-b px-5 py-2 text-xs text-destructive">
+            {sidebarError}
+          </p>
+        )}
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background/60 p-3">
           {error ? (
             <div

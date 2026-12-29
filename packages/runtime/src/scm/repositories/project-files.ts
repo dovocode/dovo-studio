@@ -1,8 +1,23 @@
-import { readdir } from 'node:fs/promises'
+import { readdir, stat } from 'node:fs/promises'
+import { HttpError } from '../../errors.js'
 import { join } from 'node:path'
 import { rankPaths } from '@dovo/protocol'
 import type { GitService } from '../git/git.js'
 import { ProjectBrowser } from './project-browser.js'
+
+async function rootIdentity(cwd: string) {
+  const root = await stat(cwd, { bigint: true })
+  return [root.dev, root.ino, root.birthtimeNs].join(':')
+}
+
+async function currentRootRead<T>(cwd: string, read: (identity: string) => Promise<T>) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const identity = await rootIdentity(cwd)
+    const result = await read(identity)
+    if (identity === (await rootIdentity(cwd))) return result
+  }
+  throw new HttpError(409, 'This checkout changed during search. Try again.')
+}
 
 const TTL = 30_000
 const MAX_FILES = 200_000
@@ -62,12 +77,15 @@ export class ProjectFiles {
     }
   }
   private list(cwd: string, plain = false, fresh = false) {
+    return currentRootRead(cwd, (identity) => this.listRoot(cwd, identity, plain, fresh))
+  }
+  private listRoot(cwd: string, identity: string, plain: boolean, fresh: boolean) {
     const now = Date.now()
     for (const [key, entry] of this.cache) {
       if (entry.expires > now) break
       this.cache.delete(key)
     }
-    const key = `${plain ? 'folder' : 'git'}:${cwd}`
+    const key = `${plain ? 'folder' : 'git'}:${identity}:${cwd}`
     const cached = this.cache.get(key)
     if (cached && !fresh) return cached.files
     const files = plain
@@ -114,7 +132,9 @@ export class ProjectFiles {
     return new ProjectBrowser(this.git).directory(cwd, directory, cursor, plain, signal, pageSize)
   }
   contentSearch(cwd: string, query: string, plain = false, signal?: AbortSignal) {
-    return new ProjectBrowser(this.git).search(cwd, query, plain, signal)
+    return currentRootRead(cwd, () =>
+      new ProjectBrowser(this.git).search(cwd, query, plain, signal),
+    )
   }
   async pathSearch(cwd: string, query: string, plain = false) {
     const listing = await this.list(cwd, plain)

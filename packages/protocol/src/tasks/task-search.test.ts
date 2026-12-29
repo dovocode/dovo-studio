@@ -108,3 +108,23 @@ it('keeps snippet context at Unicode character boundaries after folding', () => 
   expect(snippet).not.toContain('\ufffd')
   expect(/[\ud800-\udfff]/u.test(snippet)).toBe(false)
 })
+
+it.each(['failed', '**failed**', '`failed`', '[failed](https://example.com/hidden)', '  failed  '])(
+  'finds visible phrases through %s and maps the original range',
+  (word) => {
+    const phrase = 'retry ' + word + ' jobs'
+    const text = '📱 Café ' + phrase + ' today'
+    const query = '"retry failed jobs"'
+    const match = taskSearchMatch(text, query)
+    expect(text.slice(match?.start, match?.end)).toBe(phrase)
+    expect(taskSearchHit('t', { id: 'm', role: 'assistant', text }, query)?.snippet).toContain(
+      'retry failed jobs',
+    )
+  },
+)
+it('excludes link destinations and keeps code blocks literal', () => {
+  expect(taskSearchMatch('retry [failed](https://hidden.com) jobs', '"hidden"')).toBeUndefined()
+  const code = '```ts\nretry **failed** jobs\n```'
+  expect(taskSearchMatch(code, '"retry failed jobs"')).toBeUndefined()
+  expect(taskSearchMatch(code, '"retry **failed** jobs"')).toBeDefined()
+})

@@ -92,6 +92,30 @@ async function setup(
     raw('/api/studio/tools', { taskId: parent.id, parentRunId: runId, part, command, runtimeId })
   return { s, runtime, origin, parent, runId, token, post, raw, flags }
 }
+function startSendingTurn(s: Awaited<ReturnType<typeof setup>>['s'], id: string) {
+  s.store.updateTaskHistory(id, (task) => ({
+    ...task,
+    messages: [
+      {
+        role: 'assistant',
+        id: 'sending-reply',
+        turnId: 'running-turn',
+        text: 'Checking the build.',
+      },
+    ],
+    turns: [
+      {
+        id: 'running-turn',
+        assistantId: 'sending-reply',
+        status: 'running',
+        agentId: 'agent',
+        provider: 'codex',
+        model: '',
+        startedAt: new Date().toISOString(),
+      },
+    ],
+  }))
+}
 function flow(): Automation {
   const data = {
     kind: 'task' as const,
@@ -513,6 +537,7 @@ it('validates and manages automations and runs without admitting approval bypass
 }, 30000)
 it('marks a prompt that an agent writes into a new thread as the agent’s, never the person’s', async () => {
   const { s, post, parent } = await setup()
+  startSendingTurn(s, parent.id)
   const created = await post('threads', {
     action: 'create',
     title: 'Agent draft',
@@ -531,6 +556,7 @@ it('marks a prompt that an agent writes into a new thread as the agent’s, neve
       runtimeId: 'local',
       runtimeIdentity: s.runtimeId,
       threadId: parent.id,
+      messageId: 'sending-reply',
       title: 'Parent',
     },
   })
@@ -966,6 +992,7 @@ it('records forwarded routine changes and prompts as agent work and ignores a cl
   expect(
     routineChanges(target.s.db, target.s.store, 'test-flow').map((change) => change.source),
   ).toEqual([{ kind: 'agent' }])
+  startSendingTurn(source.s, source.parent.id)
   const thread = await source.post(
     'threads',
     {
@@ -985,6 +1012,7 @@ it('records forwarded routine changes and prompts as agent work and ignores a cl
     runtimeIdentity: source.s.runtimeId,
     threadId: source.parent.id,
     title: source.parent.title,
+    messageId: 'sending-reply',
   })
 })
 it('rejects older paired runtimes before attempting an unscoped tool action', async () => {

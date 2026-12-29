@@ -28,7 +28,9 @@ export type UsageRow = {
   estimatedCostUsd: number
   pricedTurns: number
 }
+type AccountGrouping = 'computer' | 'shared'
 export type UsageSummary = {
+  hasSharedAccount: boolean
   total: UsageRow
   models: UsageRow[]
   accounts: UsageRow[]
@@ -60,10 +62,13 @@ export function usageSummary(
   sources: readonly UsageSource[],
   since: number,
   now = Date.now(),
+  grouping?: AccountGrouping,
 ): UsageSummary {
   const total = empty('total', 'All agents')
   const models = new Map<string, UsageRow>()
   const accounts = new Map<string, UsageRow>()
+  const accountComputers = new Map<string, Map<string, string>>()
+  let hasSharedAccount = false
   const tasks = new Map<string, UsageRow>()
   const days = new Map<string, UsageRow>()
   const hours = new Map<string, UsageRow>()
@@ -78,6 +83,12 @@ export function usageSummary(
     ),
   )
   for (const source of sources) {
+    // A provider endpoint such as localhost identifies a service only within its computer.
+    const computerId = source.id ?? source.computer
+    const sourceIdentity =
+      source.sourceId && /^https?:\/\//i.test(source.sourceId)
+        ? JSON.stringify([computerId, source.sourceId])
+        : (source.sourceId ?? computerId)
     const saved = new Map<string, UsageTask>()
     const externalIds = new Set<string>()
     for (const record of source.records ?? []) {
@@ -120,7 +131,7 @@ export function usageSummary(
         const identity = externalIds.has(JSON.stringify([task.id, turn.id]))
           ? JSON.stringify(['cli', turn.provider, turn.id])
           : JSON.stringify([
-              turn.runtimeHost ?? source.sourceId ?? source.id ?? source.computer,
+              grouping ? sourceIdentity : (turn.runtimeHost ?? sourceIdentity),
               task.id,
               turn.id,
             ])
@@ -130,10 +141,30 @@ export function usageSummary(
         const duration = Number.isFinite(finished) ? Math.max(0, finished - started) : 0
         const modelKey = `${turn.provider}\u0000${turn.model}`
         const taskKey = `${source.id ?? source.computer}\u0000${task.id}`
-        const accountKey = JSON.stringify([
-          turn.provider,
-          turn.usageAccount?.id ?? `unknown:${source.id ?? source.computer}:${turn.agentId}`,
-        ])
+        const accountId = turn.usageAccount?.id?.trim()
+        const sharedKey = JSON.stringify([turn.provider, accountId])
+        const accountKey = accountId
+          ? grouping === 'computer'
+            ? JSON.stringify([sharedKey, sourceIdentity])
+            : sharedKey
+          : JSON.stringify([turn.provider, null, sourceIdentity, turn.agentId])
+        const machines = accountComputers.get(sharedKey) ?? new Map<string, string>()
+        if (accountId) {
+          machines.set(sourceIdentity, source.computer)
+          accountComputers.set(sharedKey, machines)
+          if (machines.size > 1) hasSharedAccount = true
+        }
+        let account = accounts.get(accountKey)
+        if (!account) {
+          account = empty(accountKey, turn.usageAccount?.label ?? 'Unidentified account')
+          accounts.set(accountKey, account)
+        }
+        const subscription = turn.usageAccount?.subscription
+        const names =
+          grouping === 'shared' && accountId ? [...machines.values()].join(', ') : source.computer
+        account.detail = [turn.provider, subscription, grouping || !accountId ? names : undefined]
+          .filter(Boolean)
+          .join(' · ')
         const date = new Date(started)
         const day = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
         const dayRow = days.get(day) ?? empty(day, day)
@@ -155,17 +186,7 @@ export function usageSummary(
         const rows = [
           hourRow,
           dayRow,
-          accounts.get(accountKey) ??
-            accounts
-              .set(
-                accountKey,
-                empty(
-                  accountKey,
-                  turn.usageAccount?.label ?? 'Unidentified account',
-                  `${turn.provider}${turn.usageAccount?.subscription ? ` · ${turn.usageAccount.subscription}` : ''}${turn.usageAccount ? '' : ` · ${source.computer}`}`,
-                ),
-              )
-              .get(accountKey)!,
+          account,
           total,
           models.get(modelKey) ??
             models
@@ -204,6 +225,7 @@ export function usageSummary(
   const busiest = (a: UsageRow, b: UsageRow) => b.durationMs - a.durationMs || b.turns - a.turns
   return {
     total,
+    hasSharedAccount,
     hours: [...hours.values()].sort((a, b) => a.key.localeCompare(b.key)),
     days: [...days.values()].sort((a, b) => a.key.localeCompare(b.key)),
     accounts: [...accounts.values()].sort(busiest),
@@ -215,7 +237,13 @@ export function usageSummary(
 /** Reuse totals when streaming changes messages or tools, but not usage inputs. */
 export function createUsageSummary() {
   let previous:
-    | { sources: UsageSource[]; since: number; now: number; summary: UsageSummary }
+    | {
+        sources: UsageSource[]
+        since: number
+        now: number
+        grouping?: AccountGrouping
+        summary: UsageSummary
+      }
     | undefined
   const sameTurns = (a: UsageTask['turns'], b: UsageTask['turns']) =>
     a === b ||
@@ -238,9 +266,15 @@ export function createUsageSummary() {
           turn.usageAccount?.subscription === other.usageAccount?.subscription
         )
       }))
-  return (sources: readonly UsageSource[], since: number, now = Date.now()) => {
+  return (
+    sources: readonly UsageSource[],
+    since: number,
+    now = Date.now(),
+    grouping?: AccountGrouping,
+  ) => {
     if (
       previous &&
+      previous.grouping === grouping &&
       previous.since === since &&
       previous.now === now &&
       sources.length === previous.sources.length &&
@@ -264,8 +298,9 @@ export function createUsageSummary() {
       })
     )
       return previous.summary
-    const summary = usageSummary(sources, since, now)
+    const summary = usageSummary(sources, since, now, grouping)
     previous = {
+      grouping,
       since,
       now,
       summary,

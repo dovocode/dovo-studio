@@ -1,6 +1,7 @@
 import { Schema } from 'effect'
 import { mutableStruct, mutableArray } from '../../shared/schema.js'
 import { turnSchema } from '../../workspace.js'
+import { provisionalUsageSchema } from './provisional-usage.js'
 export const usageRecordSchema = mutableStruct({
   taskId: Schema.String,
   title: Schema.String,
@@ -27,6 +28,8 @@ export const usageHistorySchema = mutableStruct({
   transcriptNoticeSources: Schema.optional(
     Schema.Record(Schema.String, mutableArray(Schema.String)),
   ),
+  /** Reported usage that is not in `records`, because no running total confirms it. */
+  provisional: Schema.optional(mutableArray(provisionalUsageSchema)),
   pricingUpdatedAt: Schema.optional(Schema.String),
   overrides: Schema.optional(Schema.Record(Schema.String, usagePriceSchema)),
 })

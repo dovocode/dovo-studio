@@ -1,4 +1,5 @@
 import { SettingsGroup, SettingsRow } from '../../screens/settings-group'
+import { runtimeIconName } from '../connection/runtime-icon-name'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Icon } from '../../ui/controls/icon'
 import { SettingsScrollView } from '../../screens/settings-search'
@@ -215,6 +216,7 @@ export function ScopedSettings({
               ...overviews.map((entry) => ({
                 id: entry.profile.id,
                 name: `${runtimeComputerName(entry)}${entry.connected ? '' : ' · Offline'}`,
+                icon: runtimeIconName(entry.snapshot?.runtimeIcon),
               })),
             ]}
             onChange={(environmentId) => setTarget({ ...target, environmentId })}
@@ -222,7 +224,7 @@ export function ScopedSettings({
         )}
         {overviews.length === 1 && (
           <SettingsRow
-            icon="device"
+            icon={runtimeIconName(overviews[0].snapshot?.runtimeIcon)}
             title={
               target.environmentId
                 ? uiText('Edit shared defaults')

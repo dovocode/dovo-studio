@@ -1,4 +1,5 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
+import { RuntimeIcon } from '../../ui/content/runtime-icon'
 import { useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Pressable, ScrollView, View } from 'react-native'
 import { Effect, Schema } from 'effect'
@@ -275,7 +276,7 @@ export function TaskProjectSheet({
                   backgroundColor: colors.elevated,
                 }}
               >
-                <Icon name="device" size={17} color={colors.muted} />
+                <RuntimeIcon icon={snapshot?.runtimeIcon} size={17} color={colors.muted} />
               </View>
               <Text style={{ color: colors.text, fontSize: 14, flex: 1 }}>
                 {runtimeComputerName({ profile, snapshot })}

@@ -115,12 +115,12 @@ const sql = [
   ['steps', 'metadata', true],
 ] as const
 const storageInfo = (path: string) => {
-  const info = lstatSync(path, { throwIfNoEntry: false })
+  const info = lstatSync(path, { throwIfNoEntry: false, bigint: true })
   if (
     info &&
     (!info.isFile() ||
-      info.nlink !== 1 ||
-      (process.getuid && info.uid !== process.getuid()) ||
+      info.nlink !== 1n ||
+      (process.getuid && info.uid !== BigInt(process.getuid())) ||
       realpathSync(path) !== path)
   )
     throw new Error('Unowned Antigravity conversation database')
@@ -166,7 +166,7 @@ async function databaseUsage(path: string) {
                 : row.payload
             if (!Buffer.isBuffer(payload) || !Number.isSafeInteger(row.idx))
               throw new Error('Invalid metadata row')
-            const reported = usageCandidates(payload, step, row.idx, info.mtimeMs)
+            const reported = usageCandidates(payload, step, row.idx, Number(info.mtimeNs) / 1e6)
             const available = conversationRows - entries.length
             entries.push(...reported.slice(0, available))
             if (entries.length >= conversationRows) {
@@ -191,7 +191,9 @@ async function databaseUsage(path: string) {
   }
 }
 
-function threadRecords(session: string, candidates: Candidate[], since: number) {
+type Summary = Pick<Candidate, 'at' | 'model' | 'usage'> & { id: string }
+
+function threadSummary(session: string, candidates: Candidate[]): Summary[] {
   const chosen = new Map<string, Candidate>()
   const aliases = new Map<string, string>()
   for (const candidate of candidates) {
@@ -225,11 +227,18 @@ function threadRecords(session: string, candidates: Candidate[], since: number) 
     )
     for (const alias of candidate.aliases) aliases.set(alias, key)
   }
-  return [...chosen].flatMap(([slot, entry]): UsageRecord[] => {
-    if (entry.at < since) return []
+  return [...chosen].map(([slot, { at, model, usage }]) => {
     const id = createHash('sha256')
       .update(JSON.stringify(['antigravity', session, slot]))
       .digest('hex')
+    return { id, at, model, usage }
+  })
+}
+
+function threadRecords(session: string, summary: readonly Summary[], since: number) {
+  return summary.flatMap((entry): UsageRecord[] => {
+    if (entry.at < since) return []
+    const { id } = entry
     const at = new Date(entry.at).toISOString()
     return [
       {
@@ -246,7 +255,7 @@ function threadRecords(session: string, candidates: Candidate[], since: number) 
           startedAt: at,
           finishedAt: at,
           status: 'completed',
-          tokenUsage: entry.usage,
+          tokenUsage: { ...entry.usage },
           tokens:
             entry.usage.input + entry.usage.output + entry.usage.cacheRead + entry.usage.cacheWrite,
         },
@@ -255,10 +264,67 @@ function threadRecords(session: string, candidates: Candidate[], since: number) 
   })
 }
 
+// A WAL can change without touching the main database. Validate ownership on every hit.
+function version(path: string) {
+  return ['', '-wal', '-journal', '-shm']
+    .map((suffix) => {
+      const info = storageInfo(path + suffix)
+      return (
+        info &&
+        [info.dev, info.ino, info.birthtimeNs, info.ctimeNs, info.mtimeNs, info.size].join(':')
+      )
+    })
+    .join('|')
+}
+
+export class AntigravityUsageCache {
+  private readonly entries = new Map<string, { version: string; rows: Summary[]; bytes: number }>()
+  private bytes = 0
+
+  constructor(
+    private readonly maxBytes = 8 * 1024 * 1024,
+    private readonly maxFiles = 512,
+  ) {}
+
+  get size() {
+    return this.entries.size
+  }
+
+  private remove(path: string) {
+    this.bytes -= this.entries.get(path)?.bytes ?? 0
+    this.entries.delete(path)
+  }
+
+  prune(paths: ReadonlySet<string>) {
+    for (const path of this.entries.keys()) if (!paths.has(path)) this.remove(path)
+  }
+
+  async scan(path: string, session: string) {
+    const before = version(path)
+    const previous = this.entries.get(path)
+    if (previous?.version === before) return { rows: previous.rows, partial: false }
+    this.remove(path)
+    const { entries, partial } = await databaseUsage(path)
+    const rows = threadSummary(session, entries)
+    if (!partial && this.entries.size < this.maxFiles && before === version(path)) {
+      // Retain merged counters only. No raw protobuf payloads, candidates or alias indexes.
+      const bytes =
+        1024 + path.length * 2 + rows.reduce((total, row) => total + 384 + row.model.length * 2, 0)
+      if (this.bytes + bytes <= this.maxBytes) {
+        this.entries.set(path, { version: before, rows, bytes })
+        this.bytes += bytes
+      }
+    }
+    return { rows, partial }
+  }
+}
+
 export async function readAntigravityUsage(
   root: string,
   since: number,
   owned: ReadonlySet<string>,
+  cache = new AntigravityUsageCache(0, 0),
+  scannedFiles?: Set<string>,
 ) {
   const records: UsageRecord[] = []
   let partial = false
@@ -273,9 +339,11 @@ export async function readAntigravityUsage(
       break
     }
     try {
-      const result = await databaseUsage(join(root, entry.name))
+      const path = join(root, entry.name)
+      const result = await cache.scan(path, session)
+      scannedFiles?.add(path)
       partial ||= result.partial
-      const imported = threadRecords(session, result.entries, since)
+      const imported = threadRecords(session, result.rows, since)
       const available = profileRecords - records.length
       partial ||= imported.length > available
       records.push(...imported.slice(0, available))

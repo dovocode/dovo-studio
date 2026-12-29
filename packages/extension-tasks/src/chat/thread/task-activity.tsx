@@ -1,5 +1,8 @@
 import { mcpAppReferences, artifactReferences, hasToolImages } from '@dovo/protocol'
 import { ToolResultImages } from './tool-result-images'
+import { ToolSoundClips } from './sound-clip-players'
+import { soundClips, withSoundClips } from './sound-clips'
+import { useSoundClips } from './use-sound-clips'
 import { lazy, Suspense } from 'react'
 const McpAppView = lazy(() =>
   import('../mcp-app').then((module) => ({ default: module.McpAppView })),
@@ -45,6 +48,7 @@ import {
   Wrench,
 } from 'lucide-react'
 import { TurnLabel } from './turn-label'
+import { questionSummary } from './question-summary'
 import {
   activityCommandLabel,
   taskActivityState,
@@ -52,7 +56,12 @@ import {
   type ActivityState,
 } from './task-activity-state'
 import { selectActivityConnection } from './workspace-selection'
-export function useTaskActivity(taskId: string, running: boolean, archivedAt?: string) {
+export function useTaskActivity(
+  taskId: string,
+  running: boolean,
+  archivedAt?: string,
+  mayHaveSound = false,
+) {
   const {
     requestEffect: request,
     connected,
@@ -139,11 +148,14 @@ export function useTaskActivity(taskId: string, running: boolean, archivedAt?: s
     }
   }, [request, connected, taskId, identity, running, showToolDetails, archivedAt])
 
+  // Full records already hold the clips.
+  const clips = useSoundClips(taskId, running, mayHaveSound && !showToolDetails)
+  const tools = useMemo(
+    () => projectTools(snapshot.identity === identity ? snapshot.events : []),
+    [snapshot.identity, snapshot.events, identity, projectTools],
+  )
   return {
-    tools: useMemo(
-      () => projectTools(snapshot.identity === identity ? snapshot.events : []),
-      [snapshot.identity, snapshot.events, identity, projectTools],
-    ),
+    tools: useMemo(() => withSoundClips(tools, clips), [tools, clips]),
     error: snapshot.identity === identity ? snapshot.error : '',
   }
 }
@@ -166,6 +178,27 @@ function activeTitle(presentation: Presentation) {
   if (presentation.kind === 'computer')
     return presentation.title === 'Computer Use' ? 'Using Computer Use' : presentation.title
   return presentation.title
+}
+/** Focusable, so Space and Shift+Space page through a long output. */
+function ScrollText({
+  label,
+  className,
+  children,
+}: {
+  label: string
+  className: string
+  children: string
+}) {
+  return (
+    <pre
+      role="region"
+      aria-label={label}
+      tabIndex={0}
+      className={`overflow-auto whitespace-pre-wrap break-words rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset/75 px-3 py-2 font-mono text-micro leading-relaxed focus-visible:outline-2 focus-visible:outline-primary ${className}`}
+    >
+      {children}
+    </pre>
+  )
 }
 function DiffText({ text }: { text: string }) {
   return (
@@ -255,6 +288,7 @@ export function TaskActivity({
     [tools],
   )
   const images = useMemo(() => tools.filter((tool) => hasToolImages(tool.payload)), [tools])
+  const sounds = useMemo(() => tools.filter((tool) => soundClips(tool.payload).length > 0), [tools])
   const cards = artifacts.map((reference) => (
     <Suspense key={`${reference.id}:${reference.revision}`} fallback={<p>Loading artifact…</p>}>
       <ArtifactCard reference={reference} />
@@ -300,6 +334,7 @@ export function TaskActivity({
       <>
         {cards}
         <ToolResultImages tools={images} />
+        <ToolSoundClips tools={sounds} />
       </>
     )
   // Replies only: keep failures, stops and unresolved work visible.
@@ -309,6 +344,7 @@ export function TaskActivity({
     !apps.length &&
     !artifacts.length &&
     !images.length &&
+    !sounds.length &&
     !entries.some((entry) => ['failed', 'stopped', 'interrupted'].includes(entry.state))
   const workingIndicator =
     working && !reasoning.length && (hidden || !current) ? (
@@ -460,6 +496,7 @@ export function TaskActivity({
       ))}
       {cards}
       <ToolResultImages tools={images} />
+      <ToolSoundClips tools={sounds} />
       {error && (
         <p role="alert" className="py-2 text-destructive">
           Activity could not be loaded. {error}
@@ -506,7 +543,12 @@ const ActivityEntry = memo(function ActivityEntry({
   const isFailure = state === 'failed' || state === 'stopped' || state === 'interrupted'
   const showFailureDetails = showDetails || isFailure
   const Icon = icons[resolvedPresentation.kind]
-  const title = state === 'running' ? activeTitle(resolvedPresentation) : resolvedPresentation.title
+  const question = useMemo(() => questionSummary(resolvedTool), [resolvedTool])
+  const title = question
+    ? question.questions.join(' · ')
+    : state === 'running'
+      ? activeTitle(resolvedPresentation)
+      : resolvedPresentation.title
   const status =
     state === 'failed'
       ? 'Failed'
@@ -567,7 +609,7 @@ const ActivityEntry = memo(function ActivityEntry({
       }
     >
       <Header
-        className={`flex min-w-0 list-none items-center gap-2 rounded-[var(--radius-sm)] px-1.5 py-1.5 text-muted-foreground ${expandable ? 'cursor-pointer transition-colors hover:bg-control-hover/70 hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary' : ''}`}
+        className={`flex min-w-0 list-none items-center gap-2 rounded-[var(--radius-sm)] px-1.5 py-1.5 text-muted-foreground ${question?.answer ? 'flex-wrap gap-y-0.5' : ''} ${expandable ? 'cursor-pointer transition-colors hover:bg-control-hover/70 hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary' : ''}`}
       >
         <Icon
           aria-hidden
@@ -584,6 +626,15 @@ const ActivityEntry = memo(function ActivityEntry({
             </span>
           )}
         </span>
+        {question?.answer && (
+          <span
+            data-question-answer
+            title={question.answer}
+            className="order-last basis-full truncate pl-5.5 text-foreground/90"
+          >
+            {question.answer}
+          </span>
+        )}
         {status && (
           <span className={`shrink-0 text-micro ${state === 'failed' ? 'text-destructive' : ''}`}>
             {status}
@@ -612,9 +663,12 @@ const ActivityEntry = memo(function ActivityEntry({
                 <p className="text-micro font-medium text-muted-foreground">
                   {resolvedPresentation.kind === 'command' ? 'Command' : 'Input'}
                 </p>
-                <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset/75 px-3 py-2 font-mono text-micro leading-relaxed text-foreground/90">
+                <ScrollText
+                  label={resolvedPresentation.kind === 'command' ? 'Command' : 'Input'}
+                  className="max-h-64 text-foreground/90"
+                >
                   {resolvedPresentation.input}
-                </pre>
+                </ScrollText>
               </div>
             )}
           {!!resolvedPresentation.diff && (
@@ -626,9 +680,9 @@ const ActivityEntry = memo(function ActivityEntry({
           {showFailureDetails && !!resolvedPresentation.output && (
             <div className="space-y-1">
               <p className="text-micro font-medium text-muted-foreground">Output</p>
-              <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset/75 px-3 py-2 font-mono text-micro leading-relaxed text-foreground/90">
+              <ScrollText label="Output" className="max-h-72 text-foreground/90">
                 {resolvedPresentation.output}
-              </pre>
+              </ScrollText>
             </div>
           )}
           {showFailureDetails &&
@@ -647,9 +701,9 @@ const ActivityEntry = memo(function ActivityEntry({
                   {formatDateTime(resolvedTool.time, { timeStyle: 'medium' })}
                 </time>
               </summary>
-              <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset/75 px-3 py-2 font-mono text-micro leading-relaxed">
+              <ScrollText label="Raw event" className="mt-1 max-h-48">
                 {resolvedTool.payload.slice(0, 24000)}
-              </pre>
+              </ScrollText>
               {resolvedTool.payload.length > 24000 && (
                 <p>Raw preview limited to 24,000 characters.</p>
               )}

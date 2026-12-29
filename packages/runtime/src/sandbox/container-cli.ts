@@ -79,7 +79,10 @@ export const runCli: CliRunner = (command, args, options = {}) =>
       if (pending.trim()) options.onLine?.(pending)
       resolve({ stdout, stderr, code: code ?? 1 })
     })
-    if (options.input !== undefined) child.stdin?.end(options.input)
+    if (options.input !== undefined) {
+      child.stdin?.on('error', () => {}) // The exit code reports an early container exit.
+      child.stdin?.end(options.input)
+    }
   })
 
 /** Run and fail with the command's own error output. */

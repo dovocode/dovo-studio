@@ -120,7 +120,8 @@ export function resolveThreadComposerActions(input: ThreadActionInput): ThreadAc
     const defaultAction: ThreadComposerAction =
       input.retryPreserveQueuePause || !canSteer
         ? 'queue'
-        : input.preferredRunningAction === 'steer'
+        : // An ordinary send keeps the order of messages that already wait.
+          input.preferredRunningAction === 'steer' && input.queueCount === 0
           ? 'steer'
           : 'queue'
     return {
@@ -215,6 +216,24 @@ export function resolveThreadComposerActions(input: ThreadActionInput): ThreadAc
     hasPausedQueue: false,
     canSteer: false,
   }
+}
+
+/** Says where the message goes, so that a jump past waiting messages is never a surprise. */
+export function deliveryOrderLabel(
+  action: ThreadComposerAction,
+  input: Pick<ThreadActionInput, 'running' | 'queueCount' | 'planMode' | 'hasTurnSettings'>,
+) {
+  const queued = `${input.queueCount} queued ${input.queueCount === 1 ? 'message' : 'messages'}`
+  if (action === 'steer' || action === 'sendNow') {
+    const verb = action === 'steer' ? 'Steer now' : 'Send now'
+    return input.queueCount ? `${verb}, ahead of ${queued}` : verb
+  }
+  if (input.queueCount === 0 && !input.running) return 'Runs now'
+  const order = input.queueCount ? `Runs after ${queued}` : 'Runs after this turn'
+  if (!input.running) return order
+  if (input.planMode) return `${order}. A plan needs its own read-only turn.`
+  if (input.hasTurnSettings) return `${order}. Its settings need their own turn.`
+  return order
 }
 
 export function encodeThreadActionRequest(

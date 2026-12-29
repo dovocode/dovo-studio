@@ -2,6 +2,7 @@ import {
   useConfirmSettingsNavigation,
   useSettingsDraft,
 } from '../runtime/preferences/settings-target'
+import { runtimeIconName } from '../runtime/connection/runtime-icon-name'
 import { MobileDataSource } from './studio-data-source'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { MobileExtensionTile } from './studio-extensions'
@@ -106,6 +107,7 @@ export default function DashboardsScreen() {
             computers={computers.map((entry) => ({
               id: entry.profile.id,
               name: runtimeComputerName(entry),
+              icon: runtimeIconName(entry.snapshot?.runtimeIcon),
             }))}
             setOwner={setOwner}
           />
@@ -129,7 +131,7 @@ function Board({
   setOwner,
 }: {
   owner: string
-  computers: { id: string; name: string }[]
+  computers: { id: string; name: string; icon: IconName }[]
   setOwner: (id: string) => void
 }) {
   const uiText = useInterfaceText()

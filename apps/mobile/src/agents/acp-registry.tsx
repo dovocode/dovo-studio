@@ -2,13 +2,12 @@ import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Effect, Result, Schema } from 'effect'
 import { useEffect, useState } from 'react'
-import { Alert, Linking, View } from 'react-native'
+import { AccessibilityInfo, Alert, Linking, View } from 'react-native'
 import {
   acpAuthenticationSchema,
   acpInspectionSchema,
   acpInstallationSchema,
   acpRegistryResponseSchema,
-  acpSessionsSchema,
   modelCatalogSchema,
   modelDiscoveryInput,
   mutableArray,
@@ -32,6 +31,10 @@ import { Text } from '../ui/content/text'
 import { useTheme } from '../ui/theme'
 import { useAction } from '../ui/controls/use-action'
 import { TerminalSession } from '../terminal/terminal-session'
+import { copyText } from '../ui/content/clipboard'
+import { resolveActiveSignInLinks } from './sign-in-link'
+import { AcpSessionsSheet } from './acp-sessions-sheet'
+import { UpdateAllProviders } from './update-all-providers'
 
 const installationsResponseSchema = mutableStruct({
   installations: mutableArray(acpInstallationSchema),
@@ -162,6 +165,14 @@ export function AcpRegistry({
         disabled={!connected || busy || loading}
         onPress={() => setRefresh((value) => value + 1)}
       />
+      {management && (
+        <UpdateAllProviders
+          registry={catalog}
+          installations={installations}
+          disabled={busy || loading}
+          onFinished={() => setRefresh((value) => value + 1)}
+        />
+      )}
       {!management && (
         <Choice
           label={uiText('ACP agent installation')}
@@ -397,12 +408,10 @@ function AcpAuthentication({
   > | null>(null)
   const [terminal, setTerminal] = useApplicationState('')
   const [callbackUrl, setCallbackUrl] = useState('')
+  const [authAttemptId, setAuthAttemptId] = useState(1)
   const [notice, setNotice] = useApplicationState('')
   const [inspectError, setInspectError] = useApplicationState('')
   const [sessionsOpen, setSessionsOpen] = useApplicationState(false)
-  const [sessions, setSessions] = useApplicationState<Schema.Schema.Type<
-    typeof acpSessionsSchema
-  > | null>(null)
   const { busy, error, act } = useAction()
   useEffect(() => {
     if (!connected) return
@@ -471,6 +480,10 @@ function AcpAuthentication({
   const run = (methodId: string) =>
     act(() =>
       mobileWorkflow(function* () {
+        yield* nativeEffect(() => {
+          setAuthAttemptId((value) => value + 1)
+          setCallbackUrl('')
+        })
         if (methodId === 'logout')
           yield* callEffect('/api/agents/acp/logout', { id: installation.id }, responses.ok, 'POST')
         else {
@@ -544,15 +557,49 @@ function AcpAuthentication({
                 ? uiText('Sign-in completed. Check the connection to verify access.')
                 : methods.authentication.error}
           </Text>
-          {methods.authentication.urls.map((url) => (
-            <Action
-              key={url}
-              secondary
-              label={uiText('Open sign-in in browser · {value0}', {
-                value0: new URL(url).hostname,
-              })}
-              onPress={() => act(() => nativeEffect(() => Linking.openURL(url)))}
-            />
+          {resolveActiveSignInLinks(
+            methods.authentication
+              ? {
+                  attemptId: authAttemptId,
+                  status:
+                    methods.authentication.status === 'waiting'
+                      ? 'waiting'
+                      : methods.authentication.status === 'completed'
+                        ? 'completed'
+                        : 'failed',
+                  urls: methods.authentication.urls,
+                }
+              : null,
+            authAttemptId,
+          ).map((link) => (
+            <View key={`${authAttemptId}:${link.url}`} style={{ gap: 6 }}>
+              {link.canOpenInBrowser && (
+                <Action
+                  secondary
+                  label={uiText('Open sign-in in browser · {value0}', {
+                    value0: link.hostname,
+                  })}
+                  onPress={() => act(() => nativeEffect(() => Linking.openURL(link.url)))}
+                />
+              )}
+              {link.copyable && (
+                <Action
+                  secondary
+                  label={uiText('Copy sign-in link')}
+                  onPress={() =>
+                    act(() =>
+                      nativeEffect(async () => {
+                        const result = await copyText(link.url)
+                        if (result === 'copied') {
+                          AccessibilityInfo.announceForAccessibility(uiText('Copied'))
+                          setNotice(uiText('Sign-in link copied.'))
+                        }
+                      }),
+                    )
+                  }
+                />
+              )}
+            </View>
           ))}
           {!!methods.authentication.output && (
             <Text selectable style={styles.muted}>
@@ -572,6 +619,13 @@ function AcpAuthentication({
                       responses.ok,
                       'POST',
                     )
+                    yield* nativeEffect(() => {
+                      setAuthAttemptId((value) => value + 1)
+                      setCallbackUrl('')
+                      setMethods((previous) =>
+                        previous ? { ...previous, authentication: undefined } : previous,
+                      )
+                    })
                   }),
                 )
               }
@@ -649,102 +703,12 @@ function AcpAuthentication({
       {!!inspectError && <Text style={styles.error}>{inspectError}</Text>}
       <Action
         secondary
-        label={sessionsOpen ? uiText('Refresh agent sessions') : uiText('Load agent sessions')}
-        disabled={!connected || busy}
-        onPress={() => {
-          setSessionsOpen(true)
-          act(() =>
-            mobileWorkflow(function* () {
-              const value = yield* callEffect(
-                '/api/agents/acp/sessions',
-                { id: installation.id },
-                acpSessionsSchema,
-                'POST',
-              )
-              yield* nativeEffect(() => setSessions(value))
-            }),
-          )
-        }}
+        label={uiText('Agent sessions on this runtime')}
+        disabled={!connected}
+        onPress={() => setSessionsOpen(true)}
       />
-      {sessionsOpen && sessions && (
-        <View style={{ gap: 8 }}>
-          <Text style={styles.muted}>
-            <InterfaceText>{'Agent sessions on this runtime'}</InterfaceText>
-          </Text>
-          {sessions.sessions.map((session) => (
-            <View key={session.sessionId} style={[styles.card, { gap: 4 }]}>
-              <Text style={styles.text}>{session.title || session.sessionId}</Text>
-              <Text numberOfLines={2} style={styles.muted}>
-                {session.cwd}
-              </Text>
-              {sessions.canDelete && (
-                <Action
-                  destructive
-                  secondary
-                  label={uiText('Delete session')}
-                  disabled={!connected || busy}
-                  onPress={() =>
-                    Alert.alert(
-                      uiText('Delete agent session?'),
-                      uiText('This permanently removes the agent’s saved session context.'),
-                      [
-                        { text: uiText('Cancel'), style: 'cancel' },
-                        {
-                          text: uiText('Delete'),
-                          style: 'destructive',
-                          onPress: () =>
-                            act(() =>
-                              mobileWorkflow(function* () {
-                                yield* callEffect(
-                                  '/api/agents/acp/sessions/delete',
-                                  { id: installation.id, sessionId: session.sessionId },
-                                  responses.ok,
-                                  'POST',
-                                )
-                                const value = yield* callEffect(
-                                  '/api/agents/acp/sessions',
-                                  { id: installation.id },
-                                  acpSessionsSchema,
-                                  'POST',
-                                )
-                                yield* nativeEffect(() => setSessions(value))
-                              }),
-                            ),
-                        },
-                      ],
-                    )
-                  }
-                />
-              )}
-            </View>
-          ))}
-          {!!sessions.nextCursor && (
-            <Action
-              secondary
-              label={uiText('Load more sessions')}
-              disabled={!connected || busy}
-              onPress={() =>
-                act(() =>
-                  mobileWorkflow(function* () {
-                    const value = yield* callEffect(
-                      '/api/agents/acp/sessions',
-                      { id: installation.id, cursor: sessions.nextCursor },
-                      acpSessionsSchema,
-                      'POST',
-                    )
-                    yield* nativeEffect(() =>
-                      setSessions((current) =>
-                        current
-                          ? { ...value, sessions: [...current.sessions, ...value.sessions] }
-                          : value,
-                      ),
-                    )
-                  }),
-                )
-              }
-            />
-          )}
-        </View>
+      {sessionsOpen && (
+        <AcpSessionsSheet installation={installation} onClose={() => setSessionsOpen(false)} />
       )}
       {!!terminal && (
         <View style={{ gap: 6 }}>

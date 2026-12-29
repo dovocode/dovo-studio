@@ -445,7 +445,10 @@ export function registerTaskLauncher(
   ipcMain.handle('task-launcher:file', async (event, raw: unknown) => {
     const tools = await nativeTools(event)
     const { id, action } = decode(
-      strictStruct({ id: Schema.String, action: Schema.Literals(['preview', 'open', 'reveal']) }),
+      strictStruct({
+        id: Schema.String,
+        action: Schema.Literals(['preview', 'open', 'reveal', 'copy']),
+      }),
       raw,
     )
     return tools.fileAction(id, action)

@@ -5,6 +5,9 @@ import {
   resolveThreadRuntime,
   approvalActions,
   approvalRemainingMs,
+  approvalSummary,
+  approvalVisibleText,
+  turnEndLabel,
   classifyApprovalFromDetail,
   formatApprovalCountdown,
   taskInputVisible,
@@ -284,6 +287,8 @@ export function RunControls({
   })
   const showApprovals = mode !== 'non-approvals'
   const showNonApprovals = mode !== 'approvals-only'
+  const latestTurn = task.turns?.at(-1)
+  const stoppedLabel = latestTurn && turnEndLabel(latestTurn)
   const failed = showNonApprovals && showFailure && task.status === 'failed'
   const alert = showNonApprovals
     ? error ||
@@ -337,7 +342,7 @@ export function RunControls({
         !task.restartRecovery && (
           <div className="mx-auto flex max-w-[var(--chat-max)] items-center justify-between gap-3 rounded-[var(--radius-card)] border border-border-hairline bg-card/70 px-3 py-2">
             <p className="text-xs text-muted-foreground">
-              Stopped ·{' '}
+              {uiText(stoppedLabel ?? 'Stopped')} ·{' '}
               {task.queue?.length
                 ? `${task.queue.length} queued ${task.queue.length === 1 ? 'message' : 'messages'} ready`
                 : 'continue with a follow-up'}
@@ -420,6 +425,8 @@ export function RunControls({
             ))}
             {approvals.map((approval) => {
               const actions = approvalActions(approval)
+              const summary = approvalSummary(approval)
+              const heading = uiText(summary.heading)
               const response = approvalResponse?.id === approval.id ? approvalResponse : null
               const approvalBusy = busyApprovalIds.includes(approval.id)
               const riskClass = actionApprovalsSupported
@@ -441,7 +448,7 @@ export function RunControls({
                   data-studio-human-only
                   data-approval-id={approval.id}
                   tabIndex={0}
-                  aria-label={approval.title}
+                  aria-label={'host' in summary ? `${heading}: ${summary.host}` : heading}
                   aria-keyshortcuts={approvalShortcutKeys(actions)}
                   aria-busy={approvalBusy}
                   className="group/approval mx-auto max-w-[var(--chat-max)] min-w-0 rounded-[var(--radius-card)] border border-border-hairline bg-card shadow-elevation-1 focus-visible:outline-2 focus-visible:outline-ring"
@@ -460,13 +467,18 @@ export function RunControls({
                           tabIndex={-1}
                           className="break-words text-sm font-semibold"
                         >
-                          {approval.title}
+                          {approvalVisibleText(heading)}
                           {riskClass && riskClass !== 'ordinary' && (
                             <span className="ml-2 inline-flex rounded-full bg-status-warning/12 px-2 py-0.5 text-micro font-medium capitalize text-status-warning">
                               {riskClass}
                             </span>
                           )}
                         </p>
+                        {'host' in summary && (
+                          <p className="break-words font-mono text-xs [overflow-wrap:anywhere]">
+                            {approvalVisibleText(summary.host)}
+                          </p>
+                        )}
                         <p className="break-words text-xs text-muted-foreground">
                           {uiText('Permission request')} · {executionHost}
                           {countdown && (

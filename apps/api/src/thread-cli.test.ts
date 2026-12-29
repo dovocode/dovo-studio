@@ -350,3 +350,77 @@ describe('thread-cli', () => {
     ).rejects.toThrow(/Could not read runtime connection file/)
   })
 })
+
+it('starts on the local checkout with --local', async () => {
+  const snapshot = makeSnapshot()
+  const requests: unknown[] = []
+  await runThreadCommand(makeDataDir(), 'start', ['test'], { local: true, json: true }, 'dovo', {
+    cwd: '/work/web-app',
+    stdout: { write: () => true },
+    fetch: async (_, init) => {
+      if (!init?.body) return Response.json(snapshot)
+      requests.push(JSON.parse(String(init.body)))
+      return Response.json({ ok: true, revision: 6 })
+    },
+  })
+  expect(requests).toMatchObject([{ createTask: { execution: 'main' } }])
+})
+it('shows attributed messages, settles and reopens against the runtime over HTTP', async () => {
+  const { startRuntime } = await import('@dovo/runtime')
+  const dir = makeDataDir()
+  const token = 'test-owner-token-at-least-thirty-two-characters'
+  const runtime = await startRuntime({ databasePath: ':memory:', ownerToken: token, port: 0 })
+  try {
+    writeFileSync(
+      join(dir, 'runtime-connection.json'),
+      JSON.stringify({ address: 'http://127.0.0.1:' + runtime.port, token, pid: process.pid }),
+    )
+    const { workspace } = makeSnapshot()
+    const task = workspace.tasks[1]
+    runtime.services.store.update(() => ({
+      ...workspace,
+      tasks: [
+        {
+          ...task,
+          messages: [
+            {
+              id: 'm',
+              role: 'user',
+              text: 'Hi',
+              createdAt: task.createdAt,
+              source: {
+                kind: 'thread',
+                runtimeId: 'computer',
+                threadId: 'source',
+                title: 'Sender',
+                computerName: 'Laptop',
+              },
+            },
+          ],
+        },
+      ],
+    }))
+    const run = async (command: 'show' | 'settle' | 'unsettle') => {
+      let output = ''
+      await runThreadCommand(dir, command, [task.id], { json: true }, 'dovo', {
+        stdout: {
+          write: (chunk: string) => {
+            output += chunk
+            return true
+          },
+        },
+      })
+      return JSON.parse(output)
+    }
+    expect((await run('show')).messages[0].sender).toMatchObject({
+      role: 'user',
+      device: { runtimeId: 'computer', name: 'Laptop' },
+    })
+    for (const command of ['settle', 'settle', 'unsettle', 'unsettle'] as const) {
+      expect((await run(command)).archived).toBe(command === 'settle')
+      expect(runtime.services.store.taskSummary(task.id).archived).toBe(command === 'settle')
+    }
+  } finally {
+    await runtime.close()
+  }
+}, 30000)

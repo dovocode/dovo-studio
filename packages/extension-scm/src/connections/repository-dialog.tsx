@@ -76,7 +76,7 @@ function RepositoryDialogContent({
 }: {
   onClose: () => void
   projectLabels?: boolean
-  initialSource?: 'new' | 'dovo' | 'local' | 'github' | 'forge'
+  initialSource?: 'new' | 'dovo' | 'local' | 'github' | 'forge' | 'migrate'
   onAdded?: (repository: import('@dovo/protocol').Repository) => void
 }) {
   const uiText = useInterfaceText()
@@ -86,7 +86,7 @@ function RepositoryDialogContent({
   const { addProjectStartsIn } = useAppPreferences()
   const projectCreationSupported = snapshot?.projectCreationSupported === true
   const resolvedInitialSource = (() => {
-    if (initialSource) {
+    if (initialSource && initialSource !== 'migrate') {
       if (initialSource === 'new' && !projectCreationSupported) return 'dovo'
       return initialSource
     }
@@ -96,7 +96,7 @@ function RepositoryDialogContent({
   const suggestedParent = defaultParentDirectory(addProjectStartsIn, workspace?.repositories)
   const [source, setSource] = useApplicationState<
     'new' | 'dovo' | 'local' | 'github' | 'forge' | 'migrate'
-  >(resolvedInitialSource)
+  >(initialSource === 'migrate' ? 'migrate' : resolvedInitialSource)
   const [name, setName] = useApplicationState('')
   const [path, setPath] = useApplicationState('')
   const [repository, setRepository] = useApplicationState('')
@@ -840,7 +840,7 @@ function RepositoryDialogContent({
 export function RepositoryDialog(props: {
   onClose: () => void
   projectLabels?: boolean
-  initialSource?: 'new' | 'dovo' | 'local' | 'github' | 'forge'
+  initialSource?: 'new' | 'dovo' | 'local' | 'github' | 'forge' | 'migrate'
   onAdded?: (repository: import('@dovo/protocol').Repository) => void
 }) {
   const { connection } = useWorkspace()

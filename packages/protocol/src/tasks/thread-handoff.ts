@@ -8,6 +8,8 @@ export const continueHarnessSchema = mutableStruct({
   requestId: Schema.String.check(Schema.isPattern(/^[a-f0-9-]{36}$/)),
   harness: taskHarnessSchema,
   stop: Schema.Boolean,
+  /** The owner reviewed the queue. Hold every message as a paused draft instead of refusing. */
+  keepQueue: Schema.optional(Schema.Literal(true)),
 })
 export type ContinueHarnessInput = typeof continueHarnessSchema.Type
 
@@ -32,6 +34,7 @@ export const portableThreadSchema = mutableStruct({
   draft: withDefault(taskSchema.fields.draft, () => ''),
   draftPlan: taskSchema.fields.draftPlan,
   draftAttachments: taskSchema.fields.draftAttachments,
+  sideConversationsElsewhere: taskSchema.fields.sideConversationsElsewhere,
   permission: taskHarnessSchema.fields.permission,
   provider: taskHarnessSchema.fields.provider,
   approvalPolicy: taskHarnessSchema.fields.approvalPolicy,
@@ -64,7 +67,7 @@ export function canonicalHandoffJson(value: unknown): string {
  */
 export function harnessHandoffRetryPayload(
   previous: ContinueHarnessInput | null,
-  next: { id: string; harness: typeof taskHarnessSchema.Type; stop: boolean },
+  next: Omit<ContinueHarnessInput, 'requestId'>,
   newRequestId: () => string,
 ): ContinueHarnessInput {
   if (
@@ -72,9 +75,13 @@ export function harnessHandoffRetryPayload(
     previous.id === next.id &&
     canonicalHandoffJson(previous.harness) === canonicalHandoffJson(next.harness)
   ) {
-    return previous.stop === next.stop || previous.stop ? previous : { ...previous, stop: true }
+    const stop = previous.stop || next.stop
+    const keepQueue = previous.keepQueue || next.keepQueue
+    return stop === previous.stop && keepQueue === previous.keepQueue
+      ? previous
+      : { ...previous, stop, ...(keepQueue ? { keepQueue } : {}) }
   }
-  return { id: next.id, requestId: newRequestId(), harness: next.harness, stop: next.stop }
+  return { ...next, requestId: newRequestId() }
 }
 
 /**

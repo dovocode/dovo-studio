@@ -1,20 +1,29 @@
-import { useState } from 'react'
-import { Archive, CalendarClock, Inbox, Users } from 'lucide-react'
+import { lazy, Suspense, useState } from 'react'
+import { Archive, CalendarClock, Inbox, PictureInPicture2, Users } from 'lucide-react'
 import { botResultSchema, botWorkSummary, taskIsWorking, type Task } from '@dovo/protocol'
 import { useStudioHost, type WorkspaceContextValue } from '@dovo/studio-core'
 import { useSelectedWorkspace } from '../workspace-selector'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Button, Dialog, DialogContent, DialogTitle, DialogDescription } from '@dovo/studio-ui'
 import { BotHomePanel } from './bot-home'
+import { BotComputerMenu } from './bot-computer-menu'
+import { useBotComputerRequest } from './computer-request'
+import { openMiniPlayer } from '../detail/mini-player-state'
+import { LiveViewsDialog } from './live-views-dialog'
 
+const BotViewer = lazy(async () => ({
+  default: (await import('@dovo/extension-runtime/remote-desktop-viewer')).RemoteDesktopViewer,
+}))
 const selectBotWorkScope = (store: WorkspaceContextValue) => ({
   activeRuntimeId: store.activeRuntimeId,
   connection: store.connection,
 })
 export function BotWorkSummary(props: {
+  onLiveView?: (kind: 'browser' | 'devices') => void
   task: Task
   onRoutines: () => void
   onWorkers: () => void
+  onSettings?: () => void
 }) {
   const { activeRuntimeId, connection } = useSelectedWorkspace(selectBotWorkScope)
   return (
@@ -25,20 +34,28 @@ export function BotWorkSummary(props: {
   )
 }
 function BotWorkControls({
+  onLiveView,
   task,
   onRoutines,
   onWorkers,
+  onSettings,
 }: {
+  onLiveView?: (kind: 'browser' | 'devices') => void
   task: Task
   onRoutines: () => void
   onWorkers: () => void
+  onSettings?: () => void
 }) {
   const uiText = useInterfaceText()
   const host = useStudioHost()
   const {
     connected,
     request,
+    runtimeId,
+    activeRuntimeId,
     botItemsSupported,
+    desktop,
+    liveSupported,
     botConversationArchiveSupported,
     openItemsCount,
     needsYouCount,
@@ -66,6 +83,10 @@ function BotWorkControls({
     )
     return {
       connected: store.connected,
+      runtimeId: snap?.runtimeId ?? store.activeRuntimeId,
+      activeRuntimeId: store.activeRuntimeId,
+      desktop: !!(task.bot?.desktop && snap?.botDesktopSupported),
+      liveSupported: !!onLiveView && snap?.browserViewerControlSupported === true,
       request: store.request,
       botItemsSupported: Boolean(snap?.botItemsSupported),
       botConversationArchiveSupported: Boolean(snap?.botConversationArchiveSupported),
@@ -79,6 +100,18 @@ function BotWorkControls({
       failed: work.failed,
     }
   })
+  const [showDesktop, setShowDesktop] = useState<'view' | 'takeover'>()
+  const [showViews, setShowViews] = useState(false)
+  const [computerRequest, clearComputerRequest] = useBotComputerRequest(
+    task.id,
+    desktop && connected,
+  )
+  const desktopMode =
+    showDesktop ?? (computerRequest && (computerRequest.takeover ? 'takeover' : 'view'))
+  const closeDesktop = () => {
+    setShowDesktop(undefined)
+    clearComputerRequest()
+  }
   const [homeOpen, setHomeOpen] = useState(false)
   const lastMessageId = task.messages.at(-1)?.id
   const [revision, setRevision] = useState<{ revision: string; lastMessageId: string }>()
@@ -100,6 +133,73 @@ function BotWorkControls({
       aria-label={uiText('Bot work overview')}
       className="studio-bot-work-summary flex min-w-0 items-center justify-end gap-1 text-xs"
     >
+      {liveSupported && (
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={!connected}
+          onClick={() => setShowViews(true)}
+        >
+          {uiText('Live views')}
+        </Button>
+      )}
+      {showViews && (
+        <LiveViewsDialog
+          task={task}
+          runtimeId={runtimeId}
+          request={request}
+          onClose={() => setShowViews(false)}
+          onOpen={(kind, takeover) => {
+            setShowViews(false)
+            if (kind === 'desktop') setShowDesktop(takeover ? 'takeover' : 'view')
+            else onLiveView?.(kind)
+          }}
+        />
+      )}
+      {desktop && (
+        <span className="inline-flex items-center">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={!connected}
+            onClick={() => setShowDesktop('view')}
+          >
+            {uiText('Open Bot computer')}
+          </Button>
+          <BotComputerMenu botId={task.id} />
+        </span>
+      )}
+      {desktop && desktopMode && (
+        <Dialog open onOpenChange={(open) => !open && closeDesktop()}>
+          <DialogContent className="flex max-h-[92dvh] max-w-6xl flex-col overflow-y-auto">
+            <DialogTitle>{task.title} · Bot computer</DialogTitle>
+            <DialogDescription>
+              Only you should complete verification. Switch to view only before closing to return
+              control.
+            </DialogDescription>
+            <Button
+              variant="outline"
+              size="sm"
+              className="w-fit"
+              onClick={() => {
+                openMiniPlayer({
+                  kind: 'desktop',
+                  runtimeId: activeRuntimeId,
+                  taskId: task.id,
+                  title: task.title,
+                })
+                closeDesktop()
+              }}
+            >
+              <PictureInPicture2 aria-hidden="true" className="size-3.5" />
+              {uiText('Keep visible in mini-player')}
+            </Button>
+            <Suspense fallback={<p role="status">Connecting…</p>}>
+              <BotViewer key={desktopMode} botId={task.id} takeover={desktopMode === 'takeover'} />
+            </Suspense>
+          </DialogContent>
+        </Dialog>
+      )}
       {!connected && (
         <span className="shrink-0 text-muted-foreground">{uiText('Last saved state')}</span>
       )}
@@ -199,6 +299,17 @@ function BotWorkControls({
           <DialogDescription>{task.title}</DialogDescription>
           <BotHomePanel
             task={task}
+            onOpenSettings={
+              onSettings &&
+              (() => {
+                setHomeOpen(false)
+                onSettings()
+              })
+            }
+            onOpenRoutines={() => {
+              setHomeOpen(false)
+              onRoutines()
+            }}
             onOpenTask={(targetId) => {
               setHomeOpen(false)
               host.navigate({ viewId: 'tasks', entityId: targetId })

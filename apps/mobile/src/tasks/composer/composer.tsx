@@ -141,7 +141,11 @@ import {
   taskHarnessSelection,
 } from '../creation/harness-choices'
 import { CarComposer } from './car-composer'
-import { FileMentions, type ComposerCommandId } from '../conversation/components/file-mentions'
+import {
+  FileMentions,
+  type ComposerCommandId,
+  type EffortMenu,
+} from '../conversation/components/file-mentions'
 import {
   sameRuntimeFields,
   useRuntimeSelector,
@@ -315,6 +319,7 @@ export function Composer({
     defaultDictationRuntimeId,
     runtimeDictationIds,
     dictationModelId,
+    modelMentionStickyReasoning,
   } = useMobilePreferences()
   const motion = reduceMotion ? ReduceMotion.Always : ReduceMotion.System
   const transition = LinearTransition.duration(280)
@@ -666,6 +671,7 @@ export function Composer({
   const toolsTrigger = useRef<ComponentRef<typeof View>>(null)
   const messageTrigger = useRef<ComponentRef<typeof View>>(null)
   const [toolsAnchor, setToolsAnchor] = useState<MenuAnchor | null>(null)
+  const [effortMenu, setEffortMenu] = useState<EffortMenu | null>(null)
   const [messageActions, setMessageActions] = useState<MenuAnchor | null>(null)
   useEffect(
     () => setMessageActions(null),
@@ -1995,6 +2001,11 @@ export function Composer({
                 resources={composerResources}
                 agents={chipResources.agents}
                 onChange={draft.update}
+                stickyReasoning={modelMentionStickyReasoning}
+                onStickyReasoning={(sticky) =>
+                  updateMobilePreferences({ modelMentionStickyReasoning: sticky })
+                }
+                onEffortMenu={setEffortMenu}
                 onSideChat={canAskAside ? (text) => void askAside(text) : undefined}
                 onCommand={
                   !editing && (task.messages.length || task.queue?.length || task.turns?.length)
@@ -2121,6 +2132,7 @@ export function Composer({
                     value={draft.text}
                     revision={draft.revision}
                     onChangeText={type}
+                    onSubmitMessage={canSend && !fork.busy ? () => send() : undefined}
                     editable={fieldEditable}
                     showOptions={showOptions}
                     trailingControlCount={2}
@@ -2471,6 +2483,13 @@ export function Composer({
             align="start"
             actions={menuActions}
           />
+          <ActionMenu
+            label={effortMenu?.label ?? ''}
+            anchor={effortMenu?.anchor ?? null}
+            onClose={() => setEffortMenu(null)}
+            align="start"
+            actions={effortMenu?.actions ?? []}
+          />
           <DraftStash
             open={draftTools === 'stash'}
             onOpenChange={(open) => setDraftTools(open ? 'stash' : undefined)}
@@ -2815,6 +2834,55 @@ export function Composer({
           </View>
         </View>
       )}
+      {attachmentPicker.attachmentSlots
+        .filter((slot) => slot.status === 'preparing' || slot.status === 'unavailable')
+        .map((slot) => (
+          <View key={`slot-${slot.id}`} style={{ gap: 6 }}>
+            <Text accessibilityRole={slot.status === 'unavailable' ? 'alert' : 'text'}>
+              {slot.status === 'preparing'
+                ? uiText('Preparing {value0}…', { value0: slot.name })
+                : uiText('{value0} is unavailable.', { value0: slot.name })}
+            </Text>
+            {slot.status === 'unavailable' && (
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <Action
+                  label={uiText('Retry {value0}', { value0: slot.name })}
+                  disabled={busy || attaching}
+                  onPress={() => attachmentPicker.retryUpload(slot.id)}
+                />
+                <Action
+                  destructive
+                  secondary
+                  label={uiText('Remove {value0}', { value0: slot.name })}
+                  disabled={busy || attaching}
+                  onPress={() => attachmentPicker.discardFailedUpload(slot.id)}
+                />
+              </View>
+            )}
+          </View>
+        ))}
+      {editing &&
+        attachmentPicker.lateEditAttachments.map((file) => (
+          <View key={`late-${file.id}`} style={{ gap: 6 }}>
+            <Text style={styles.muted}>
+              {uiText('{value0} finished uploading for this queued edit.', { value0: file.name })}
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <Action
+                label={uiText('Attach {value0}', { value0: file.name })}
+                disabled={busy || attaching}
+                onPress={() => attachmentPicker.recoverLateEditAttachment(file.id)}
+              />
+              <Action
+                secondary
+                destructive
+                label={uiText('Discard')}
+                disabled={busy || attaching}
+                onPress={() => attachmentPicker.discardLateEditAttachment(file.id)}
+              />
+            </View>
+          </View>
+        ))}
       {attachmentPicker.failedUploads.map((file) => (
         <View key={file.id} style={{ gap: 8 }}>
           <Text accessibilityRole="alert">

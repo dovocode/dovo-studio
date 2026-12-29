@@ -5,8 +5,10 @@ import type {
   SessionNotification,
 } from '@agentclientprotocol/sdk/unstable'
 
+/** `signal` aborts when the agent withdraws this exact request, or the connection closes. */
 type Request<Method extends ClientRequestMethod> = (
   params: ClientRequestParamsByMethod[Method],
+  signal?: AbortSignal,
 ) => ReturnType<ClientRequestHandlersByMethod[Method]>
 
 /** Mutable callbacks let warm ACP sessions hand interactions to the current turn. */

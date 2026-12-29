@@ -97,7 +97,7 @@ createRoot(document.getElementById('app')).render(<App/>);`,
       path: '../../composer/attachment-picker',
       importer: actions,
       contents:
-        'export const useAttachmentPicker=(_id,editing)=>{window.uploadEdit=file=>editing?.uploaded(file);return {submissionFiles:[],failedUploads:[],canSubmitWhileUploading:false,waitForUploads:async()=>{if(window.holdPreparation)await new Promise(resolve=>window.releasePreparation=resolve)},busy:false,pick(){},upload(){}}};',
+        'export const useAttachmentPicker=(_id,editing)=>{window.uploadEdit=file=>editing?.uploaded(file);return {submissionFiles:[],orderedAttachments:files=>files,failedUploads:[],canSubmitWhileUploading:false,waitForUploads:async()=>{if(window.holdPreparation)await new Promise(resolve=>window.releasePreparation=resolve)},busy:false,pick(){},upload(){}}};',
     },
     {
       path: '../../composer/use-server-file-uploads',

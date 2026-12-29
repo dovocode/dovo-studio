@@ -66,7 +66,7 @@ const browserDiagnosticsSchema = mutableStruct({
 const localPreviewTicket = mutableStruct({ ticket: Schema.String })
 const bridgeSchema = mutableStruct({
   channel: Schema.Literal('dovo-browser'),
-  type: Schema.Literals(['ready', 'reconnect', 'close', 'screenshot']),
+  type: Schema.Literals(['ready', 'reconnect', 'cancelOpening', 'close', 'screenshot']),
   image: Schema.optional(Schema.String),
 })
 export type RemoteBrowserControls = { input: (input: RemoteBrowserInput) => void }
@@ -304,6 +304,7 @@ function RemoteBrowserContent({
         waitingForRuntime.current = false
         const version = current.current
         pending.current = true
+        post({ type: 'opening' })
         post({ type: 'appearance', theme: appearance.current })
         if (deviceId)
           post({
@@ -348,6 +349,7 @@ function RemoteBrowserContent({
             type: 'connect',
             url: target,
             device: result.device,
+            viewerControl: result.viewerControl,
             previousSessionId: previousBrowserSession(sessionKey),
             previousEndReason: result.previousEndReason,
           })
@@ -664,6 +666,13 @@ function RemoteBrowserContent({
                 !screenshots.busy
               )
                 void screenshots.attach(parsed.data.image)
+              return
+            }
+            if (parsed.data.type === 'cancelOpening') {
+              current.current++
+              pending.current = false
+              waitingForRuntime.current = false
+              manualReconnect.current = true
               return
             }
             if (parsed.data.type === 'close') {

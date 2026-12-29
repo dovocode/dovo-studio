@@ -1,4 +1,5 @@
 import { InterfaceText } from '@dovo/studio-core/interface-language'
+import { runtimeIconName } from './runtime-icon-name'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { runtimeComputerName } from '@dovo/protocol'
 import { useApplicationState } from '../state/application-state'
@@ -59,6 +60,7 @@ export function CreationTarget({
       {overviews.map((entry) => (
         <View key={entry.profile.id}>
           <Action
+            icon={runtimeIconName(entry.snapshot?.runtimeIcon)}
             label={runtimeComputerName(entry)}
             secondary
             disabled={!entry.connected || !entry.snapshot}

@@ -1,3 +1,4 @@
+import { ProviderConnectionLost } from '../../execution/turn-end.js'
 import { effectivePermissionPolicy, filterUiResourcesForModel } from '@dovo/protocol'
 import { checkedPolicyRun } from '../shared/permission-policy.js'
 
@@ -93,6 +94,7 @@ type CodexConnection = {
   rateLimitUpdates: ReturnType<typeof codexRateLimitUpdates>
   stderr: string
   onSubagentEvent?: AgentRun['onSubagentEvent']
+  childInputs: Map<string, AbortController>
   nativeAgents: Subagent[]
   lifetime: AbortController
   requests?: { dispose: () => void }
@@ -307,6 +309,7 @@ export function createCodexAdapter(
         initialized: prewarmed?.initialized,
         rateLimitUpdates: codexRateLimitUpdates(),
         stderr: '',
+        childInputs: new Map(),
         nativeAgents: [],
         lifetime: new AbortController(),
       }
@@ -442,7 +445,9 @@ export function createCodexAdapter(
       transport.rejectTransport = rejectTurn
       const onExit = (code: number | null) => {
         // Report why Codex stopped before disposal rejects its pending requests generically.
-        rejectTurn(new Error(`Codex exited (${code}). ${transport.stderr.trim()}`.trim()))
+        rejectTurn(
+          new ProviderConnectionLost(`Codex exited (${code}). ${transport.stderr.trim()}`.trim()),
+        )
         rpc.dispose()
       }
       child.on('error', rejectTurn)
@@ -489,6 +494,13 @@ export function createCodexAdapter(
         if (typeof scope?.threadId === 'string' && scope.threadId !== threadId && !native)
           throw new Error('Unknown Codex child request')
         const interactions = run.nativeAgentInteractions
+        let lifetime = transport.lifetime.signal
+        if (native && typeof scope?.threadId === 'string') {
+          const child = transport.childInputs.get(scope.threadId) ?? new AbortController()
+          transport.childInputs.set(scope.threadId, child)
+          lifetime = AbortSignal.any([lifetime, child.signal])
+          if (lifetime.aborted) throw new Error('Codex child has stopped')
+        }
         const requestRun: AgentRun =
           native && interactions
             ? {
@@ -497,18 +509,14 @@ export function createCodexAdapter(
                   interactions.approve(
                     title,
                     detail,
-                    signal
-                      ? AbortSignal.any([signal, transport.lifetime.signal])
-                      : transport.lifetime.signal,
+                    signal ? AbortSignal.any([signal, lifetime]) : lifetime,
                     kind,
                     options,
                   ),
                 ask: (prompt, signal, validate) =>
                   interactions.ask(
                     prompt,
-                    signal
-                      ? AbortSignal.any([signal, transport.lifetime.signal])
-                      : transport.lifetime.signal,
+                    signal ? AbortSignal.any([signal, lifetime]) : lifetime,
                     validate,
                   ),
               }
@@ -1034,6 +1042,8 @@ export function createCodexAdapter(
                     ),
                   ),
             stop: async (id) => {
+              for (const [child, controller] of transport.childInputs)
+                if (!id || id === child) controller.abort()
               if (!id && turnFinished) {
                 if (run.taskId) idle.delete(run.taskId)
                 await close(transport)

@@ -1,4 +1,5 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
+import { runtimeIconName } from '../runtime/connection/runtime-icon-name'
 import {
   useConfirmSettingsNavigation,
   useOptionalSettingsTarget,
@@ -56,6 +57,7 @@ function ComputerSettingsPage({
               items={overviews.map((item) => ({
                 id: item.profile.id,
                 name: `${runtimeComputerName(item)}${item.connected ? '' : ' · Offline'}`,
+                icon: runtimeIconName(item.snapshot?.runtimeIcon),
               }))}
               onChange={(value) => {
                 confirmNavigation(() => {

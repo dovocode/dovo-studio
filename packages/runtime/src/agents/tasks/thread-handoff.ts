@@ -14,6 +14,7 @@ import {
 import type { Services } from '../../services.js'
 import { liveShellTitles } from '../../terminal/checkout-terminals.js'
 import { HttpError } from '../../errors.js'
+import { sideConversations } from './thread-move-review.js'
 import { validateDefaultHarness } from '../../storage/runtime-defaults.js'
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex')
@@ -32,9 +33,19 @@ function inFlightHarnessHandoffs(db: Services['db']) {
   return map
 }
 
-export function requireHandoffInputIdle(s: Services, id: string, queuedInput = false) {
+/** `run` lets a pending Bot change deliver its queue. `hold` keeps it as paused drafts. */
+type QueuedInput = 'refuse' | 'run' | 'hold'
+
+export function requireHandoffInputIdle(
+  s: Services,
+  id: string,
+  queuedInput: QueuedInput = 'refuse',
+) {
   const task = s.store.taskSummary(id)
-  if (!queuedInput && (task.queue?.length || task.subagentInbox?.length))
+  if (
+    (queuedInput === 'refuse' && task.queue?.length) ||
+    (queuedInput !== 'run' && task.subagentInbox?.length)
+  )
     throw new HttpError(409, 'Finish or remove queued input before continuing elsewhere.')
   if (task.draftTurnSettings)
     throw new HttpError(
@@ -51,12 +62,12 @@ export async function withThreadCheckpoint<T>(
   requestId: string,
   stop: boolean,
   action: (checkpoint: string | undefined, cwd: string) => Promise<T>,
-  queuedInput = false,
+  queuedInput: QueuedInput = 'refuse',
 ) {
   const reservation = s.tasks.reserveDeletion([id])
   try {
     const task = s.store.taskSummary(id)
-    if (queuedInput && !task.bot)
+    if (queuedInput === 'run' && !task.bot)
       throw new HttpError(409, 'Only a pending Bot change can keep queued input.')
     if (task.machineHandoff && task.machineHandoff.id !== requestId)
       throw new HttpError(409, 'Finish or cancel this thread’s existing transfer first.')
@@ -105,9 +116,10 @@ export async function continueHarness(
   s: Services,
   input: typeof continueHarnessSchema.Type,
   guard?: () => void,
-  queuedInput = false,
+  runQueuedInput = false,
 ) {
   const normalized = decode(continueHarnessSchema, input)
+  const queuedInput = runQueuedInput ? 'run' : normalized.keepQueue ? 'hold' : 'refuse'
   validateDefaultHarness(normalized.harness)
   // Keep the stored receipt hash identical to older runtimes for rollback compatibility,
   // while matching retries whose key order or stop flag changed after a lost reply.
@@ -120,13 +132,15 @@ export async function continueHarness(
     }),
   )
   const acceptedFingerprints = new Set([
-    storedFingerprint,
-    sha256(JSON.stringify({ ...normalized, stop: !normalized.stop })),
-    sha256(JSON.stringify(input)),
-    sha256(JSON.stringify({ ...input, stop: !input.stop })),
-    sha256(canonicalHandoffJson(normalized)),
-    sha256(canonicalHandoffJson({ ...normalized, stop: !normalized.stop })),
     identity,
+    ...[normalized, input].flatMap((payload) =>
+      [true, false].flatMap((stop) =>
+        [payload.keepQueue, undefined].flatMap((keepQueue) => {
+          const retried = { ...payload, stop, keepQueue }
+          return [sha256(JSON.stringify(retried)), sha256(canonicalHandoffJson(retried))]
+        }),
+      ),
+    ),
   ])
   const key = `harness-handoff:${normalized.requestId}`
   const receipt = () => {
@@ -204,6 +218,15 @@ export async function continueHarness(
             quotaContinuation: undefined,
             error: undefined,
             status: 'review',
+            ...(queuedInput === 'hold'
+              ? {
+                  queue: task.queue?.map((message) => ({
+                    ...message,
+                    paused: true,
+                    steering: undefined,
+                  })),
+                }
+              : {}),
           }))
           s.db.prepare('INSERT INTO documents (id,value) VALUES (?,?)').run(key, storedFingerprint)
         })
@@ -297,6 +320,7 @@ export function portableThread(s: Services, id: string): PortableThread {
     draft: task.draft,
     draftAttachments: resolveAttachmentList(task.draftAttachments, true),
     draftPlan: task.draftPlan,
+    sideConversationsElsewhere: sideConversations(s, s.store.taskSummary(id)),
     provider: agent.provider,
     permission: agent.permission,
     approvalPolicy: agent.approvalPolicy,

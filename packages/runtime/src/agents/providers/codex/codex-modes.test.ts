@@ -776,3 +776,38 @@ it('reuses a warm initialized utility process across back-to-back ephemeral runs
     await rm(secondDir, { recursive: true, force: true }).catch(() => {})
   }
 })
+
+it('withdraws a stopped child approval synchronously while the parent stays connected', async () => {
+  const f = await fixture('0.155.1', false, false, false, false, true)
+  const adapter = createCodexAdapter()
+  let native!: import('../../execution/types.js').NativeAgentSession
+  let opened!: (signal: AbortSignal) => void
+  const ready = new Promise<AbortSignal>((resolve) => {
+    opened = resolve
+  })
+  try {
+    await adapter.run({
+      ...f.run,
+      taskId: 'pending-approval',
+      onSubagentEvent: () => {},
+      onNativeSession: (session) => {
+        native = session
+      },
+      nativeAgentInteractions: {
+        approve: (_title, _detail, signal) =>
+          new Promise((resolve) => {
+            signal.addEventListener('abort', () => resolve('deny'), { once: true })
+            opened(signal)
+          }),
+        ask: f.run.ask,
+      },
+    })
+    const signal = await ready
+    expect(signal.aborted).toBe(false)
+    const stopped = native.stop('native-child')
+    expect(signal.aborted).toBe(true)
+    await stopped.catch((error) => expect(error.message).toContain('cancellable child turn'))
+  } finally {
+    await adapter.dispose?.()
+  }
+})

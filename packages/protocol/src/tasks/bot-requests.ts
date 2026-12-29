@@ -53,6 +53,7 @@ export const botUpdateSchema = strictStruct({
   autoRunOnMention: Schema.optional(Schema.Boolean),
   desktop: Schema.optional(Schema.Boolean),
   desktopApps: Schema.optional(strictStruct(botDesktopAppsSchema.fields)),
+  followedThreadIds: Schema.optional(Schema.NullOr(maxValue(mutableArray(id), 32))),
   /** Configure proactive read-only Look Around mode (null clears override). */
   lookAround: Schema.optional(Schema.NullOr(botLookAroundConfigSchema)),
 })

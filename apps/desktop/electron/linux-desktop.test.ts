@@ -56,6 +56,8 @@ it('installs a persistent icon and correctly escaped launcher that can follow Ap
   const icon = join(input.dataDirectory, 'dovo-studio', 'icons', `${input.id}.png`)
   const entry = readFileSync(desktop, 'utf8')
   expect(entry).toContain('StartupWMClass=com.dovo.studio\n')
+  expect(entry).toContain('StartupNotify=true\n')
+  expect(entry).toContain('x-scheme-handler/dovo;')
   expect(entry).toContain(`Icon=${icon}\n`)
   expect(entry).toContain('Dovo \\\\$\\\\`%% preview.AppImage" %U\n')
   expect(readFileSync(icon, 'utf8')).toBe('Dovo icon')

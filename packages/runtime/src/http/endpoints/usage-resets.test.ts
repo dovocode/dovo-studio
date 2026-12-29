@@ -196,3 +196,58 @@ it('resolves reset credentials before recording an attempt and preserves referen
     await f.cleanup()
   }
 })
+
+it('confirms only the selected account limits and shares one redemption across two confirmations', async () => {
+  const account = { id: 'verified', label: 'Account' }
+  const token = randomBytes(32).toString('base64url')
+  const f = await fixture()
+  const runtime = await startRuntime({ databasePath: ':memory:', ownerToken: token, port: 0 })
+  try {
+    const limit = {
+      provider: 'codex' as const,
+      window: 'Session',
+      bucketId: 'codex',
+      windowId: 'primary',
+      agentId: 'agent',
+      account,
+      usedPercent: 100,
+      updatedAt: new Date().toISOString(),
+    }
+    const limits = [limit, { ...limit, window: 'Reviews', bucketId: 'reviews' }]
+    runtime.services.store.update(() => ({
+      ...f.workspace,
+      agents: f.workspace.agents.map((agent) => ({ ...agent, provider: 'codex' as const })),
+      planLimits: limits,
+    }))
+    const post = async (action: string, extra: object = {}) =>
+      fetch(`http://127.0.0.1:${runtime.port}/api/usage/resets/${action}`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ agentId: 'agent', accountId: account.id, ...extra }),
+      })
+    const credits = {
+      supported: true,
+      availableCount: 2,
+      credits: [{ id: 'one', title: 'Full reset' }],
+    }
+    vi.mocked(readResetCredits)
+      .mockResolvedValueOnce({ credits, limits: [] })
+      .mockResolvedValueOnce({ credits, limits })
+    expect(await (await post('read')).json()).not.toHaveProperty('preview')
+    const report = await (await post('read')).json()
+    expect(report).toMatchObject({ preview: { eligible: ['Session'], unaffected: ['Reviews'] } })
+    const before = vi.mocked(consumeResetCredit).mock.calls.length
+    vi.mocked(consumeResetCredit).mockResolvedValue('reset')
+    const claim = {
+      creditId: 'one',
+      idempotencyKey: 'same-confirmation',
+      confirmation: report.preview.confirmation,
+    }
+    const results = await Promise.all([post('consume', claim), post('consume', claim)])
+    expect(results.map((response) => response.status)).toEqual([200, 200])
+    expect(consumeResetCredit).toHaveBeenCalledTimes(before + 1)
+  } finally {
+    await runtime.close()
+    await f.cleanup()
+  }
+})

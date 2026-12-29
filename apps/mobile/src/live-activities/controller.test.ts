@@ -605,3 +605,29 @@ it('refreshes registration when the account changes without recreating the activ
     await controller.dispose()
   }
 })
+
+it('keeps a quiet 15-minute turn fresh on the Lock Screen', async () => {
+  const start = 1_000_000
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(start)
+  const controller = await runClientEffect(createActivityController(vi.fn()))
+  try {
+    const overview = source()
+    let staleAt = 0
+    native.instance.update.mockImplementation(async (...args: unknown[]) => {
+      staleAt = (args[1] as Date).getTime()
+    })
+    const freshFor: number[] = []
+    // The provider syncs every 30 seconds while the app is open.
+    for (let elapsed = 0; elapsed <= 15 * 60_000; elapsed += 30_000) {
+      clock.mockReturnValue(start + elapsed)
+      await runClientEffect(controller.sync([overview], read, true))
+      freshFor.push(staleAt - Date.now())
+    }
+    expect(Math.min(...freshFor)).toBeGreaterThanOrEqual(2 * 60_000)
+    expect(native.instance.update).toHaveBeenCalledTimes(6)
+  } finally {
+    native.instance.update.mockReset()
+    await controller.dispose()
+    clock.mockRestore()
+  }
+})

@@ -198,7 +198,15 @@ function splitRichPart(
               ? { kind: 'mdx-ui', block: mdxUiBlock, text: fence.text, offset: position }
               : flowDiagram
                 ? { kind: 'flow', diagram: flowDiagram, text: fence.text, offset: position }
-                : { kind: 'code', text: fence.text, language: fence.language, offset: position },
+                : {
+                    kind: 'code',
+                    text: fence.text,
+                    language: fence.language,
+                    ...(fence.filename ? { filename: fence.filename } : {}),
+                    ...(fence.line !== undefined ? { line: fence.line } : {}),
+                    ...(fence.endLine !== undefined ? { endLine: fence.endLine } : {}),
+                    offset: position,
+                  },
     )
     const hasUnclosedMdxLead = /(?:^|\n) {0,3}(?:`{1,2}[ \t]*)?<[A-Z][A-Za-z0-9]*(?=[\s/>]|$)/.test(
       source.slice(0, fence.start),

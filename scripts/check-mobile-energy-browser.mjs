@@ -17,6 +17,7 @@ export const Animated={Value,View,timing(value,options){let running=false;return
   '../runtime/connection/account-provider': `export const useMobileAccount=()=>({directory:null,client:{}});`,
   'expo-constants': `export default {expoConfig:{extra:{pushEnvironment:'sandbox'}}};`,
   expo: `export const requireOptionalNativeModule=()=>({});`,
+  '../shell/launch-url': 'export const followLaunchUrl=()=>()=>{};',
   '../runtime/connection/provider': `import {useRef} from 'react';export const useRuntime=()=>window.runtime;export const useRuntimeSelector=(select,equals)=>{const current=select(window.runtime);const last=useRef(current);if(!equals(last.current,current))last.current=current;return last.current};`,
   '../runtime/state/application-state': `import {useState,useRef} from 'react';export const useApplicationState=initial=>{const [value,setValue]=useState(initial);const ref=useRef(value);ref.current=value;return [value,setValue,ref]};`,
   '../ui/content/text': `export const Text=({children})=><span>{children}</span>;`,

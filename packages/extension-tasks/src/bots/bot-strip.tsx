@@ -1,11 +1,18 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { useAppPreferences } from '@dovo/studio-core'
+import { useAppPreferences, useStudioHost } from '@dovo/studio-core'
 import { useState } from 'react'
-import { CircleAlert, Pin, Plus } from 'lucide-react'
+import { CircleAlert, CirclePause, Moon, Pin, Plus } from 'lucide-react'
 import { compareBotActivity, hasUnreadTaskActivity } from '@dovo/protocol'
 import { BotAvatar, ContextMenu } from '@dovo/studio-ui'
 import type { TaskEntry } from '../list/task-collection'
 import { BotCreateDialog } from './bot-create-dialog'
+import { requestBotComputer } from './computer-request'
+import { useBotActions } from './use-bot-actions'
+import { useNow } from './use-now'
+import { botWakeupState } from './wakeup-state'
+
+const menuItemClass =
+  'cursor-default rounded px-3 py-2 text-xs outline-none data-[highlighted]:bg-accent data-[disabled]:opacity-50'
 
 export function BotStrip({
   entries,
@@ -29,6 +36,9 @@ export function BotStrip({
       ? 'group flex w-[54px] shrink-0 flex-col items-center gap-1.5 rounded-lg px-0.5 py-1.5 text-xs transition-colors hover:bg-accent/50 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring'
       : 'group flex w-full min-w-0 flex-col items-center gap-1.5 rounded-lg px-1 py-1.5 text-xs transition-colors hover:bg-accent/60 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring'
   const [creating, setCreating] = useState(false)
+  const host = useStudioHost()
+  const actions = useBotActions()
+  const now = useNow(60_000)
   if (botsInThreads === false) return null
   return (
     <section aria-label={uiText('Bots')} className={'mb-2 shrink-0 pt-1 pb-2.5'}>
@@ -40,6 +50,16 @@ export function BotStrip({
           .sort((a, b) => compareBotActivity(a.task, b.task) || a.key.localeCompare(b.key))
           .map((entry) => {
             const unread = hasUnreadTaskActivity(entry.task)
+            const { snapshot } = entry.source
+            const wakeups = botWakeupState(entry.task.bot, now)
+            const wakeupNote =
+              wakeups.state === 'paused'
+                ? 'Wakeups paused'
+                : wakeups.state === 'quiet'
+                  ? 'Quiet hours'
+                  : undefined
+            const WakeupIcon = wakeups.state === 'paused' ? CirclePause : Moon
+            const disabled = busy || !!actions.busyKey || !entry.source.online
             const attention = entry.needsInput
               ? 'Needs input'
               : entry.task.status === 'failed'
@@ -57,8 +77,8 @@ export function BotStrip({
                       value2: unread ? ', new messages' : '',
                       value3: '',
                       value4: entry.source.online ? '' : ', offline',
-                    })}${attention ? ` · ${uiText(attention)}` : ''}`}
-                    title={`${entry.task.title} · ${entry.source.name}${attention ? ` · ${uiText(attention)}` : ''}`}
+                    })}${attention ? ` · ${uiText(attention)}` : ''}${wakeupNote ? ` · ${uiText(wakeupNote)}` : ''}`}
+                    title={`${entry.task.title} · ${entry.source.name}${attention ? ` · ${uiText(attention)}` : ''}${wakeupNote ? ` · ${uiText(wakeupNote)}` : ''}`}
                     onClick={() => onOpen(entry)}
                     data-bot-attention={attention}
                     className={`${tileClass} ${attention ? (entry.needsInput ? 'bg-status-warning/10 hover:bg-status-warning/15' : 'bg-status-error/10 hover:bg-status-error/15') : ''} ${horizontal && attention ? 'w-[70px]' : ''}`}
@@ -83,6 +103,15 @@ export function BotStrip({
                         name={entry.task.title}
                         className={`rounded-full border-0 transition-opacity ${attention || unread ? '' : 'dark:opacity-85 dark:group-hover:opacity-100'} ${horizontal ? 'size-full [&>svg]:size-3.5' : rows ? 'size-9 [&>svg]:size-4' : ''}`}
                       />
+                      {wakeupNote && (
+                        <span
+                          aria-hidden="true"
+                          data-bot-wakeups={wakeups.state}
+                          className={`absolute z-10 rounded-full bg-background p-px text-muted-foreground ${horizontal ? '-bottom-0.5 -right-0.5' : '-bottom-1 -right-1'}`}
+                        >
+                          <WakeupIcon size={horizontal ? 10 : 12} />
+                        </span>
+                      )}
                       {horizontal && !entry.source.online && (
                         <span
                           aria-hidden="true"
@@ -135,11 +164,41 @@ export function BotStrip({
                 </ContextMenu.Trigger>
                 <ContextMenu.Content className="studio-menu-surface z-50 min-w-40 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1">
                   <ContextMenu.Item
-                    disabled={busy || !entry.source.online}
+                    disabled={disabled}
                     onSelect={() => onPin(entry)}
-                    className="cursor-default rounded px-3 py-2 text-xs outline-none data-[highlighted]:bg-accent data-[disabled]:opacity-50"
+                    className={menuItemClass}
                   >
-                    {entry.task.pinned ? 'Unpin Bot' : 'Pin Bot'}
+                    {uiText(entry.task.pinned ? 'Unpin Bot' : 'Pin Bot')}
+                  </ContextMenu.Item>
+                  {snapshot?.botWakeupControlsSupported &&
+                    (wakeups.pausable.length > 0 || wakeups.resumable.length > 0) && (
+                      <ContextMenu.Item
+                        disabled={disabled}
+                        onSelect={() =>
+                          void actions.setWakeupsPaused(entry, wakeups.pausable.length > 0)
+                        }
+                        className={menuItemClass}
+                      >
+                        {uiText(wakeups.pausable.length > 0 ? 'Pause wakeups' : 'Resume wakeups')}
+                      </ContextMenu.Item>
+                    )}
+                  {snapshot?.botDesktopSupported && entry.task.bot?.desktop && (
+                    <ContextMenu.Item
+                      disabled={disabled}
+                      onSelect={() => {
+                        requestBotComputer(entry.task.id)
+                        onOpen(entry)
+                      }}
+                      className={menuItemClass}
+                    >
+                      {uiText('Open Bot computer')}
+                    </ContextMenu.Item>
+                  )}
+                  <ContextMenu.Item
+                    onSelect={() => host.navigate({ viewId: 'bots' })}
+                    className={menuItemClass}
+                  >
+                    {uiText('Open Bot Fleet')}
                   </ContextMenu.Item>
                 </ContextMenu.Content>
               </ContextMenu.Root>
@@ -166,6 +225,11 @@ export function BotStrip({
           )}
         </button>
       </div>
+      {actions.error && (
+        <p role="alert" className="px-3 text-micro text-destructive">
+          {actions.error}
+        </p>
+      )}
       {creating && <BotCreateDialog onClose={() => setCreating(false)} />}
     </section>
   )

@@ -11,7 +11,7 @@ const mocks = {
   // Snapshot previews have their own browser suite; this fixture exercises thread navigation.
   '../../detail/side-thread-changes': 'export const ReviewSideThreadChangesButton=()=>null;',
   '@dovo/studio-core/state': `import {useState,useRef} from 'react';export const useApplicationState=useState;`,
-  '@dovo/studio-core': `export * from '../studio-core/src/skins';export * from '../studio-core/src/shortcuts';export {clientScopeKey} from '../client-runtime/src/effects/request-scope';export const useConfirmation=()=>async options=>window.confirmationResponse?.(options)??true;
+  '@dovo/studio-core': `const quietToast={notify:()=>'',dismiss:()=>{}};export const useToast=()=>quietToast;export * from '../studio-core/src/skins';export * from '../studio-core/src/shortcuts';export {clientScopeKey} from '../client-runtime/src/effects/request-scope';export const useConfirmation=()=>async options=>window.confirmationResponse?.(options)??true;
     export * from '@dovo/protocol';
     export {useTaskWaiting} from '../studio-core/src/use-task-waiting';
     export const updateTask=async()=>{};
@@ -36,6 +36,7 @@ const mocks = {
     export {Tooltip,TooltipTrigger,TooltipContent} from './src/components/ui/tooltip';
     export {IconButton} from './src/components/icon-button';
     export * from './src/components/ui/dialog';
+    export const HarnessFields = () => null;
     export {Input} from './src/components/ui/input';
     export {Checkbox} from './src/components/ui/checkbox';
     export {permissionPolicyUIIssue} from './src/permission-policy-fields';

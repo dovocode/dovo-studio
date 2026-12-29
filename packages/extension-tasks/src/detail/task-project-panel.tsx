@@ -4,6 +4,7 @@ import { ThreadInfoUsage } from './thread-info-usage'
 import { ChatTerminalHandoffBanner } from '../bots/usage-roster-and-handoff'
 import { ThreadSharing } from '../chat/thread-sharing'
 import { useRepositoryOpen } from '@dovo/studio-core/repository-open'
+import { ExecutionGraphPanel } from './execution-graph-panel'
 import { TaskAgentLineage } from './task-agent-lineage'
 import { taskPullStatusFor } from '@dovo/protocol'
 import {
@@ -394,7 +395,7 @@ export function TaskProjectPanel({
         ? 'Checkout starts with the first message'
         : !gitState
           ? 'Checking Git status…'
-          : `${gitState.dirty ? 'Uncommitted changes' : 'Clean'} · ${!gitState.tracking ? 'No upstream' : gitState.ahead || gitState.behind ? `${gitState.ahead} ahead · ${gitState.behind} behind` : 'Synced'}`
+          : `${gitState.dirty ? 'Uncommitted changes' : 'Clean'} · ${gitState.upstreamStatus === 'gone' ? 'Missing upstream · ' + gitState.upstream : gitState.upstreamStatus === 'unknown' ? 'Upstream counts unavailable' : !gitState.tracking ? 'No upstream' : gitState.ahead || gitState.behind ? `${gitState.ahead} ahead · ${gitState.behind} behind` : 'Synced'}`
   const linkedProjects = task.pendingLinkedCheckouts ?? task.linkedCheckouts ?? []
   const openPull = (url: string) => {
     if (!onPullLink?.(url) && !host.openPullLink?.(url)) {
@@ -974,7 +975,10 @@ export function TaskProjectPanel({
       </>
     ),
     lineage: show('lineage') && (
-      <TaskAgentLineage task={task} onManageAgents={() => onSurface('agents')} />
+      <>
+        <TaskAgentLineage task={task} onManageAgents={() => onSurface('agents')} />
+        <ExecutionGraphPanel task={task} />
+      </>
     ),
   } satisfies Record<ThreadInfoSectionId, ReactNode>
   const compactSections = new Set<ThreadInfoSectionId>([

@@ -1,4 +1,11 @@
-import { useId, useLayoutEffect, useRef, useState, type ComponentPropsWithoutRef } from 'react'
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ComponentPropsWithoutRef,
+} from 'react'
 import { defaultAppPreferences, readAppPreferences, updateAppPreferences } from '@dovo/studio-core'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { cn } from '@dovo/studio-ui'
@@ -9,6 +16,83 @@ type WidthPreference =
   | 'viewerSidebarWidth'
   | 'diffFilesSidebarWidth'
   | 'projectFilesSidebarWidth'
+
+export const DEFAULT_MIN_PANE_WIDTH = 180
+export const DEFAULT_MIN_CHAT_WIDTH = 640
+
+export interface SidebarLayoutInput {
+  preferredWidth: number
+  rememberedNarrowWidth: number | null
+  containerWidth: number | null
+  maxFraction: number
+  maxWidth: number
+  reservedWidth?: number
+  minPrimaryWidth?: number
+  minPaneWidth?: number
+}
+
+export interface SidebarLayoutResult {
+  minimum: number
+  maximum: number
+  visibleWidth: number
+  rememberedNarrowWidth: number | null
+  shouldCollapse: boolean
+}
+
+/**
+ * Compute sidebar bounds while protecting the primary chat pane when space allows.
+ * Once a narrower window constrains the pane, retain that narrower width for this window
+ * until the user explicitly resizes or restores it.
+ */
+export function computeSidebarLayout({
+  preferredWidth,
+  rememberedNarrowWidth,
+  containerWidth,
+  maxFraction,
+  maxWidth,
+  reservedWidth = 0,
+  minPrimaryWidth,
+  minPaneWidth = DEFAULT_MIN_PANE_WIDTH,
+}: SidebarLayoutInput): SidebarLayoutResult {
+  if (containerWidth === null) {
+    const maximum = Math.max(0, maxWidth)
+    const minimum = Math.min(minPaneWidth, maximum)
+    const target = rememberedNarrowWidth ?? preferredWidth
+    const visibleWidth = Math.max(minimum, Math.min(maximum, target))
+    return {
+      minimum,
+      maximum,
+      visibleWidth,
+      rememberedNarrowWidth,
+      shouldCollapse: false,
+    }
+  }
+  const available = Math.max(0, containerWidth - reservedWidth)
+  const fractionMaximum = Math.max(0, containerWidth * maxFraction - reservedWidth)
+  const primaryCap =
+    minPrimaryWidth !== undefined ? Math.max(0, available - minPrimaryWidth) : Infinity
+  const bothFit = minPrimaryWidth === undefined || available >= minPrimaryWidth + minPaneWidth
+  const effectiveCap =
+    minPrimaryWidth !== undefined && bothFit
+      ? Math.min(maxWidth, fractionMaximum, primaryCap)
+      : Math.min(maxWidth, fractionMaximum)
+  const maximum = Math.max(0, effectiveCap)
+  const minimum = Math.min(minPaneWidth, maximum)
+  const target = rememberedNarrowWidth ?? preferredWidth
+  const visibleWidth = Math.max(minimum, Math.min(maximum, target))
+  const nextRememberedNarrowWidth =
+    minPrimaryWidth !== undefined && bothFit && visibleWidth < target
+      ? visibleWidth
+      : rememberedNarrowWidth
+  return {
+    minimum,
+    maximum,
+    visibleWidth,
+    rememberedNarrowWidth: nextRememberedNarrowWidth,
+    shouldCollapse: minPrimaryWidth !== undefined && containerWidth > 0 && !bothFit,
+  }
+}
+
 export function ResizableSidebar({
   preference,
   side,
@@ -18,6 +102,8 @@ export function ResizableSidebar({
   savedWidth,
   onWidthCommit,
   reservedWidth = 0,
+  minPrimaryWidth,
+  onAutoCollapse,
   resizable = true,
   as: Element = 'aside',
   className,
@@ -32,6 +118,10 @@ export function ResizableSidebar({
   savedWidth?: number
   onWidthCommit?: (width: number) => void
   reservedWidth?: number
+  /** Minimum width reserved for the adjacent primary pane (e.g. 640 px chat) when space allows. */
+  minPrimaryWidth?: number
+  /** Called when container space cannot fit both the primary pane and this sidebar. */
+  onAutoCollapse?: () => void
   resizable?: boolean
   as?: 'aside' | 'div'
 }) {
@@ -41,8 +131,12 @@ export function ResizableSidebar({
   const [width, setWidth, currentWidth] = useApplicationState(
     () => savedWidth ?? readAppPreferences()[preference],
   )
+  const [rememberedNarrowWidth, setRememberedNarrowWidth] = useState<number | null>(null)
   const [containerWidth, setContainerWidth] = useState<number | null>(null)
   const [dragging, setDragging] = useState(false)
+  const collapsedForNarrowRef = useRef(false)
+  const onAutoCollapseRef = useRef(onAutoCollapse)
+  onAutoCollapseRef.current = onAutoCollapse
   useLayoutEffect(() => {
     const parent = element.current?.parentElement
     if (!parent) return
@@ -52,19 +146,45 @@ export function ResizableSidebar({
     observer.observe(parent)
     return () => observer.disconnect()
   }, [])
-  const maximum = Math.max(
-    0,
-    Math.min(
-      maxWidth,
-      containerWidth === null ? maxWidth : containerWidth * maxFraction - reservedWidth,
-    ),
-  )
-  const minimum = Math.min(180, maximum)
+  const layout = computeSidebarLayout({
+    preferredWidth: width,
+    rememberedNarrowWidth,
+    containerWidth,
+    maxFraction,
+    maxWidth,
+    reservedWidth,
+    minPrimaryWidth,
+  })
+  const { minimum, maximum, visibleWidth } = layout
+  useEffect(() => {
+    if (layout.rememberedNarrowWidth !== rememberedNarrowWidth) {
+      setRememberedNarrowWidth(layout.rememberedNarrowWidth)
+    }
+  }, [layout.rememberedNarrowWidth, rememberedNarrowWidth])
+  useEffect(() => {
+    if (!resizable) {
+      collapsedForNarrowRef.current = false
+      return
+    }
+    if (layout.shouldCollapse) {
+      if (!collapsedForNarrowRef.current) {
+        collapsedForNarrowRef.current = true
+        onAutoCollapseRef.current?.()
+      }
+    } else {
+      collapsedForNarrowRef.current = false
+    }
+  }, [layout.shouldCollapse, resizable])
   const clamp = (value: number) => Math.max(minimum, Math.min(maximum, value))
-  const visibleWidth = clamp(width)
-  const save = () => {
-    updateAppPreferences({ [preference]: currentWidth.current })
-    onWidthCommit?.(currentWidth.current)
+  const save = (committed = currentWidth.current) => {
+    updateAppPreferences({ [preference]: committed })
+    onWidthCommit?.(committed)
+  }
+  const applyExplicitWidth = (nextWidth: number, commit = false) => {
+    const clamped = Math.max(DEFAULT_MIN_PANE_WIDTH, clamp(nextWidth))
+    setRememberedNarrowWidth(null)
+    setWidth(clamped)
+    if (commit) save(clamped)
   }
   return (
     <Element
@@ -83,7 +203,10 @@ export function ResizableSidebar({
         ...(resizable
           ? {
               width: visibleWidth,
-              maxWidth: `min(${maxWidth}px, calc(${maxFraction * 100}% - ${reservedWidth}px))`,
+              maxWidth:
+                minPrimaryWidth !== undefined
+                  ? `min(${maxWidth}px, calc(${maxFraction * 100}% - ${reservedWidth}px), max(${minimum}px, calc(100% - ${minPrimaryWidth + reservedWidth}px)))`
+                  : `min(${maxWidth}px, calc(${maxFraction * 100}% - ${reservedWidth}px))`,
             }
           : {}),
       }}
@@ -101,7 +224,7 @@ export function ResizableSidebar({
           aria-valuenow={visibleWidth}
           tabIndex={0}
           title="Drag or use arrow keys to resize; double-click to reset"
-          className="absolute inset-y-0 z-40 w-2 cursor-col-resize touch-none select-none outline-none [-webkit-app-region:no-drag] before:absolute before:left-1/2 before:top-1/2 before:h-6 before:w-0.5 before:-translate-x-1/2 before:rounded-full before:bg-border after:absolute after:inset-y-0 after:left-1/2 after:w-px hover:after:bg-primary/60 focus-visible:after:bg-primary"
+          className="absolute inset-y-0 z-40 mx-[-3px] w-3.5 cursor-col-resize touch-none select-none outline-none [-webkit-app-region:no-drag] before:absolute before:left-1/2 before:top-1/2 before:h-6 before:w-0.5 before:-translate-x-1/2 before:rounded-full before:bg-border after:absolute after:inset-y-0 after:left-1/2 after:w-px hover:after:bg-primary/60 focus-visible:after:bg-primary"
           onPointerDown={(event) => {
             if (event.button !== 0) return
             event.preventDefault()
@@ -117,7 +240,7 @@ export function ResizableSidebar({
           onPointerMove={(event) => {
             if (drag.current?.pointer !== event.pointerId) return
             const delta = (event.clientX - drag.current.x) * (side === 'left' ? 1 : -1)
-            setWidth(Math.max(180, clamp(drag.current.width + delta)))
+            applyExplicitWidth(drag.current.width + delta)
           }}
           onLostPointerCapture={() => {
             if (!drag.current) return
@@ -134,8 +257,14 @@ export function ResizableSidebar({
               event.currentTarget.releasePointerCapture(event.pointerId)
           }}
           onDoubleClick={() => {
-            setWidth(defaultAppPreferences[preference])
-            save()
+            if (rememberedNarrowWidth !== null) {
+              setRememberedNarrowWidth(null)
+              return
+            }
+            const reset = defaultAppPreferences[preference]
+            setRememberedNarrowWidth(null)
+            setWidth(reset)
+            save(reset)
           }}
           onKeyDown={(event) => {
             const step = event.shiftKey ? 50 : 10
@@ -151,8 +280,7 @@ export function ResizableSidebar({
                       : null
             if (next === null) return
             event.preventDefault()
-            setWidth(Math.max(180, clamp(next)))
-            save()
+            applyExplicitWidth(next, true)
           }}
         />
       )}

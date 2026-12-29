@@ -10,6 +10,7 @@ import {
   type RefObject,
 } from 'react'
 import { composerCaretRecoveryKey, useAppPreferences } from '@dovo/studio-core'
+import { rememberModelMentionReasoning } from '@dovo/studio-core/model-mentions'
 import { ComposerTextarea } from '@dovo/studio-ui'
 import type {
   ComposerReferenceResources,
@@ -28,13 +29,15 @@ import {
   toggleComposerMode,
 } from './composer-mode'
 import { parseRichMarkdown } from './rich-markdown'
-import type { RichComposerHandle, RichKeyContext } from './rich-composer-editor'
+import { ModelChipEffort } from './model-chip-effort'
+import type { ActiveModelChip, RichComposerHandle, RichKeyContext } from './rich-composer-editor'
 
 type RichEditor = (typeof import('./rich-composer-editor'))['default']
 type HistoryMessage = { role: string; text: string }
 /** The key fields shared by textarea and rich-editor keyboard events. */
 type ComposerKey = {
   key: string
+  code: string
   keyCode: number
   altKey: boolean
   ctrlKey: boolean
@@ -209,6 +212,11 @@ export const ComposerEditor = memo(function ComposerEditor({
     }
   }, [historyScope, taskId, input])
   const richHandle = useRef<RichComposerHandle | null>(null)
+  const [chip, setChip] = useState<ActiveModelChip>()
+  const closeChip = useCallback((restoreFocus: boolean) => {
+    setChip(undefined)
+    if (restoreFocus) richHandle.current?.focus()
+  }, [])
   const attachSource = useCallback(
     (element: HTMLTextAreaElement | null) => {
       input.current = element
@@ -430,7 +438,7 @@ export const ComposerEditor = memo(function ComposerEditor({
     'aria-label': 'Message thread',
     'data-task-id': taskId,
     'aria-autocomplete': 'list' as const,
-    'aria-controls': mentions.open ? mentions.menuId : undefined,
+    'aria-controls': mentions.open ? mentions.controls : undefined,
     'aria-activedescendant': mentions.open ? mentions.activeId : undefined,
   }
   const source = (
@@ -447,6 +455,7 @@ export const ComposerEditor = memo(function ComposerEditor({
         onKey(
           {
             key: event.key,
+            code: event.code,
             keyCode: event.keyCode,
             altKey: event.altKey,
             ctrlKey: event.ctrlKey,
@@ -469,6 +478,19 @@ export const ComposerEditor = memo(function ComposerEditor({
   return (
     <>
       {!submitBusy && mentions.menu}
+      {chip && rich && !submitBusy && !hidden && (
+        <ModelChipEffort
+          key={`${chip.position}:${chip.reference}`}
+          taskId={taskId}
+          chip={chip}
+          onClose={closeChip}
+          onChoose={(reasoning) => {
+            if (reasoning) rememberModelMentionReasoning(chip.reference, reasoning)
+            richHandle.current?.setChipReasoning(chip.position, reasoning)
+            setChip(undefined)
+          }}
+        />
+      )}
       {rich && RichComposerEditor ? (
         <RichComposerEditor
           value={shown}
@@ -478,6 +500,7 @@ export const ComposerEditor = memo(function ComposerEditor({
           handle={richHandle}
           onKeyDown={onKey}
           onSelectionChange={mentions.track}
+          onModelChip={setChip}
           onMount={onInputElement}
           sendWith={sendWith}
           readOnly={submitBusy}

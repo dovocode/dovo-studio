@@ -1,3 +1,4 @@
+import { magicDns } from '@dovo/runtime/pairing-addresses'
 import { execFile } from 'node:child_process'
 import { networkInterfaces } from 'node:os'
 import { isIP } from 'node:net'
@@ -6,6 +7,7 @@ const execute = promisify(execFile)
 export type NetworkAddress = {
   network: 'local' | 'tailscale' | 'netbird'
   host: string
+  dnsName?: string
   name: string
 }
 export async function discoverNetworks(): Promise<NetworkAddress[]> {
@@ -30,7 +32,13 @@ export async function discoverNetworks(): Promise<NetworkAddress[]> {
       encoding: 'utf8',
       timeout: 3000,
     }),
+    execute('tailscale', ['status', '--json'], {
+      windowsHide: true,
+      encoding: 'utf8',
+      timeout: 3000,
+    }),
   ])
+  const dns = results[2].status === 'fulfilled' ? magicDns(results[2].value.stdout) : undefined
   const networks: NetworkAddress[] = []
   const tailscale = results[0]
   if (tailscale.status === 'fulfilled') {
@@ -40,6 +48,7 @@ export async function discoverNetworks(): Promise<NetworkAddress[]> {
         network: 'tailscale',
         host,
         name: 'Tailscale',
+        ...(dns?.host === host ? { dnsName: dns.name } : {}),
       })
   }
   const netbird = results[1]
@@ -90,6 +99,7 @@ export function resolveBindHost(host: string, networks: NetworkAddress[]) {
 export function networkUrls(bindHost: string, port: string, networks: NetworkAddress[]) {
   return networks
     .filter((entry) => ['0.0.0.0', '::'].includes(bindHost) || entry.host === bindHost)
+    .flatMap((entry) => (entry.dnsName ? [{ ...entry, host: entry.dnsName }, entry] : [entry]))
     .map((entry) => ({
       ...entry,
       address: `http://${entry.host}:${port}`,

@@ -39,6 +39,12 @@ export type DraftStorageStatus =
   | 'credential'
   | 'unreadable'
 export type DraftPersistence = { status: DraftStorageStatus | undefined; retry: () => void }
+/** Saved copy that finished loading after typing already started, scoped to this draft key (#14). */
+export type SavedDraftOffer<A> = {
+  readonly key: string
+  readonly saved: A
+  readonly fields: readonly (keyof A)[]
+}
 export type DetailDrafts<A, K extends string = string> = {
   subscribe(key: K, listener: () => void): () => void
   read(key: K): A | undefined
@@ -56,6 +62,12 @@ export type DetailDrafts<A, K extends string = string> = {
   /** Resolves when the device holds this key's latest change, or cannot. Present only for saved
    * drafts. The result is the key's storage status, so `undefined` means the write succeeded. */
   settled?(key: K): Promise<DraftStorageStatus | undefined>
+  /** Returns a saved draft offer when typing started before storage finished loading (#14). */
+  savedOffer?(key: K): SavedDraftOffer<A> | undefined
+  /** Replaces the current draft with the saved version offered after delayed loading (#14). */
+  restoreSavedOffer?(key: K): void
+  /** Dismisses the saved draft preview while keeping the newly typed text (#14). */
+  dismissSavedOffer?(key: K): void
 }
 const storagePrefix = 'dovo.detail-drafts.v1.'
 /** Android AsyncStorage cannot read a row larger than about 2 MB. */
@@ -149,13 +161,16 @@ export function createDetailDrafts<A>({
     },
     remove(key: string) {
       entries.delete(key)
-      durable?.changed(key)
+      durable?.removed(key)
       notify(key)
     },
     ...(durable && {
       storageStatus: (key: string) => durable.status(key),
       retryStorage: () => durable.retry(),
       settled: (key: string) => durable.settled(key),
+      savedOffer: (key: string) => durable.savedOffer(key),
+      restoreSavedOffer: (key: string) => durable.restoreSavedOffer(key),
+      dismissSavedOffer: (key: string) => durable.dismissSavedOffer(key),
     }),
   }
 }
@@ -176,6 +191,8 @@ function createDurableEntries<A>(
   const issues = new Map<string, Exclude<DraftStorageStatus, 'read-failed'>>()
   /** Fields edited before the saved record loads. `all` means the edit replaced the whole draft. */
   const editedBeforeLoad = new Map<string, ReadonlySet<keyof A> | 'all'>()
+  const removedBeforeLoad = new Set<string>()
+  const savedOffers = new Map<string, SavedDraftOffer<A>>()
   const dirty = new Set<string>()
   const knownKeys = new Set<string>()
   const hydratedKeys = new Set<string>()
@@ -206,8 +223,10 @@ function createDurableEntries<A>(
   }
   const applyRawRecord = (key: string, raw: string | null) => {
     const edited = editedBeforeLoad.get(key)
+    const wasRemoved = removedBeforeLoad.has(key)
     editedBeforeLoad.delete(key)
-    if (raw === null || edited === 'all') return
+    removedBeforeLoad.delete(key)
+    if (raw === null || wasRemoved) return
     let parsed: unknown
     try {
       parsed = JSON.parse(raw)
@@ -215,17 +234,35 @@ function createDurableEntries<A>(
       parsed = undefined
     }
     const result = decodeEntry(parsed)
-    if (Result.isFailure(result)) setIssue(key, 'unreadable')
-    else {
-      const current = entries.get(key)
-      entries.set(
-        key,
-        edited && current !== undefined
-          ? withEdits(current, result.success, edited)
-          : result.success,
-      )
-      notify(key)
+    if (Result.isFailure(result)) {
+      if (edited !== 'all') setIssue(key, 'unreadable')
+      return
     }
+    const saved = result.success
+    const current = entries.get(key)
+    if (edited && current !== undefined && current !== null) {
+      const checkedFields: (keyof A)[] =
+        edited === 'all'
+          ? (Object.keys(saved as Record<string, unknown>) as (keyof A)[])
+          : [...edited]
+      const differingFields = checkedFields.filter(
+        (field) =>
+          !Object.is(current[field], saved[field]) &&
+          saved[field] !== undefined &&
+          saved[field] !== '',
+      )
+      if (edited !== 'all') {
+        entries.set(key, withEdits(current, saved, edited))
+      }
+      if (differingFields.length > 0 && !isClean(saved)) {
+        savedOffers.set(key, { key, saved, fields: differingFields })
+      }
+      notify(key)
+      return
+    }
+    if (edited === 'all') return
+    entries.set(key, saved)
+    notify(key)
   }
   const readRecord = async (key: string): Promise<string | null> => {
     const raw = await storage.getItem(prefix + key)
@@ -396,6 +433,36 @@ function createDurableEntries<A>(
       if (state === 'idle') void load()
       else void flush()
     },
+    removed(key: string) {
+      requestedKeys.add(key)
+      savedOffers.delete(key)
+      if (!hydratedKeys.has(key)) {
+        removedBeforeLoad.add(key)
+        editedBeforeLoad.set(key, 'all')
+      }
+      dirty.add(key)
+      if (state === 'idle') void load()
+      else void flush()
+    },
+    savedOffer(key: string) {
+      return savedOffers.get(key)
+    },
+    restoreSavedOffer(key: string) {
+      const offer = savedOffers.get(key)
+      if (!offer) return
+      savedOffers.delete(key)
+      const current = entries.get(key)
+      const restored = current !== undefined ? { ...current, ...offer.saved } : offer.saved
+      entries.set(key, restored)
+      dirty.add(key)
+      notify(key)
+      if (state === 'idle') void load()
+      else void flush()
+    },
+    dismissSavedOffer(key: string) {
+      if (!savedOffers.delete(key)) return
+      notify(key)
+    },
     initialized(key: string) {
       requestedKeys.add(key)
       if (state === 'idle') void load()
@@ -524,6 +591,7 @@ export function useDetailDraft<A, Key extends string>(
   }
   /** Waits until the device holds the latest change to this draft, including a removal. */
   const settle = () => cache.settled?.(key) ?? Promise.resolve(undefined)
+  const savedOffer = cache.savedOffer?.(key)
   return {
     draft: value,
     read: latest,
@@ -532,6 +600,9 @@ export function useDetailDraft<A, Key extends string>(
     clear: () => cache.remove(key),
     persistence,
     settle,
+    savedOffer,
+    restoreSavedOffer: () => cache.restoreSavedOffer?.(key),
+    dismissSavedOffer: () => cache.dismissSavedOffer?.(key),
   }
 }
 

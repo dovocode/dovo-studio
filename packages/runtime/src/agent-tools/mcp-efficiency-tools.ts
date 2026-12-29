@@ -344,8 +344,8 @@ export async function runGitContextTool(
         await runGitCmd(cwd, ['rm', '--cached', '--quiet', '--ignore-unmatch', '--', ...targets])
       }
     }
-    const staged = (await runGitCmd(cwd, ['diff', '--cached', '--name-only']).catch(() => ''))
-      .split('\n')
+    const staged = (await runGitCmd(cwd, ['diff', '--cached', '--name-only', '-z']).catch(() => ''))
+      .split('\0')
       .filter(Boolean)
     return { ok: true as const, action: command.action, paths: targets, stagedFiles: staged }
   }
@@ -355,8 +355,8 @@ export async function runGitContextTool(
     const branch = (
       await runGitCmd(cwd, ['rev-parse', '--abbrev-ref', 'HEAD']).catch(() => '')
     ).trim()
-    const staged = (await runGitCmd(cwd, ['diff', '--cached', '--name-only']).catch(() => ''))
-      .split('\n')
+    const staged = (await runGitCmd(cwd, ['diff', '--cached', '--name-only', '-z']).catch(() => ''))
+      .split('\0')
       .filter(Boolean)
     const store = agentPrimitiveStore(s)
     if (command.action === 'prepare_commit') {
@@ -411,8 +411,10 @@ export async function runGitContextTool(
       }
       await runGitCmd(cwd, ['add', '--', ...command.paths])
     }
-    const stagedNow = (await runGitCmd(cwd, ['diff', '--cached', '--name-only']).catch(() => ''))
-      .split('\n')
+    const stagedNow = (
+      await runGitCmd(cwd, ['diff', '--cached', '--name-only', '-z']).catch(() => '')
+    )
+      .split('\0')
       .filter(Boolean)
     if (!stagedNow.length) throw new HttpError(400, 'Nothing staged to commit.')
     await runGitCmd(cwd, ['commit', '-m', command.message.trim()])

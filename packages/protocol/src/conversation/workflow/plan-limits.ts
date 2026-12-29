@@ -399,7 +399,14 @@ export function accountLimitGroups(windows: ReturnType<typeof accountPlanLimits>
   return [...groups.values()]
 }
 
+export const resetCreditPreviewSchema = mutableStruct({
+  eligible: mutableArray(Schema.String),
+  unaffected: mutableArray(Schema.String),
+  confirmation: Schema.String,
+})
+
 export const resetCreditsSchema = mutableStruct({
+  preview: Schema.optional(resetCreditPreviewSchema),
   supported: Schema.Boolean,
   pendingAttemptId: Schema.optional(Schema.String),
   availableCount: Schema.Number.pipe(
@@ -416,6 +423,40 @@ export const resetCreditsSchema = mutableStruct({
   ),
 })
 export const resetCreditResultSchema = mutableStruct({ outcome: Schema.String })
+
+/** Only codexRateLimits credits with a named Codex bucket have a verifiable window scope.
+ * Grant availability alone, including a Claude account grant, does not identify affected windows. */
+export function resetCreditPreview(
+  provider: string,
+  accountId: string,
+  credits: typeof resetCreditsSchema.Type,
+  limits: readonly PlanLimit[],
+) {
+  const credit = credits.credits[0]
+  if (provider !== 'codex' || !credit?.id || !credits.supported || credits.availableCount < 1)
+    return
+  const windows = limits.filter(
+    (l) => l.provider === provider && (!l.account || l.account.id === accountId),
+  )
+  if (windows.some((l) => !l.bucketId || !l.windowId)) return
+  const eligible = windows.filter(
+    (l) => l.bucketId === 'codex' && (l.windowId === 'primary' || l.windowId === 'secondary'),
+  )
+  if (!eligible.length || windows.some((l) => l.bucketId === 'codex' && !eligible.includes(l)))
+    return
+  const unaffected = windows.filter((l) => l.bucketId !== 'codex')
+  return {
+    eligible: eligible.map((l) => l.window),
+    unaffected: unaffected.map((l) => l.window),
+    confirmation: JSON.stringify([
+      provider,
+      accountId,
+      credit.id,
+      credits.availableCount,
+      windows.map((l) => JSON.stringify([l.bucketId, l.windowId, l.window])).sort(),
+    ]),
+  }
+}
 
 export const usageHubAccountSchema = mutableStruct({
   id: Schema.String,

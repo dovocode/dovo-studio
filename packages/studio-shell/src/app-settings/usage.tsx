@@ -7,7 +7,10 @@ import { UsagePool } from './usage-pool'
 import { runtimeComputerName } from '@dovo/protocol'
 import { UsagePrices } from './usage-prices'
 import { UsageSpendLimit } from './usage-spend-limit'
+import { UsageWrapped } from './usage-wrapped'
+import { useStartableProviders } from './use-startable-providers'
 import { useUsageData } from './use-usage-data'
+import { providerDisabled, usageRowProvider } from '../usage-providers'
 import { ResetCredits } from './reset-credits'
 import { useMemo, useState, useEffect, memo } from 'react'
 import {
@@ -24,7 +27,7 @@ import {
   type UsageRow,
 } from '@dovo/studio-core'
 import { useSelectedWorkspace } from '../workspace-selector'
-import { Button, ChoicePicker } from '@dovo/studio-ui'
+import { Badge, Button, ChoicePicker } from '@dovo/studio-ui'
 import { SettingsSelect } from './settings-select'
 import { SettingsGroup, SettingsPage, Segmented } from './layout'
 
@@ -125,7 +128,14 @@ function LocalModelScorecard() {
 
 const periods = { day: 1, week: 7, month: 30, quarter: 90 } as const
 
-const Rows = memo(function Rows({ rows }: { rows: UsageRow[] }) {
+const Rows = memo(function Rows({
+  rows,
+  disabled,
+}: {
+  rows: UsageRow[]
+  /** The keys of rows from providers that cannot start now. */
+  disabled: ReadonlySet<string>
+}) {
   const uiText = useInterfaceText()
 
   if (!rows.length)
@@ -163,9 +173,16 @@ const Rows = memo(function Rows({ rows }: { rows: UsageRow[] }) {
           {rows.map((row) => (
             <tr key={row.key} className="border-t border-border/60">
               <td className="max-w-64 py-1.5 pr-2">
-                <span className="block truncate" title={row.label}>
-                  {row.label}
-                </span>
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <span className="truncate" title={row.label}>
+                    {row.label}
+                  </span>
+                  {disabled.has(row.key) && (
+                    <Badge variant="secondary" className="shrink-0">
+                      {uiText('Disabled')}
+                    </Badge>
+                  )}
+                </div>
                 {row.detail && (
                   <span title={row.detail} className="block truncate text-xs text-muted-foreground">
                     {row.detail}
@@ -239,13 +256,13 @@ export default function UsageSettings() {
       ),
   )
   const [computer, setComputer] = useState('all')
-  const [view, setView] = useState<'costs' | 'tokens' | 'limits'>('costs')
+  const [view, setView] = useState<'costs' | 'tokens' | 'limits' | 'wrapped'>('costs')
   const selectedComputer = runtimeOptions.length === 1 ? 'all' : computer
   const { hosts, histories, hubs, notices, busy, refresh } = useUsageData(
     selectedComputer,
     view === 'limits' ? 'limits' : 'history',
   )
-  const showTotals = view !== 'limits' && hosts.length > 0
+  const showTotals = (view === 'costs' || view === 'tokens') && hosts.length > 0
   const [period, setPeriod] = useState<keyof typeof periods>('week')
   const [now, setNow] = useState(Date.now())
   useEffect(() => {
@@ -277,6 +294,19 @@ export default function UsageSettings() {
     [hosts, histories, period, now, projectUsage, view],
   )
   const [breakdown, setBreakdown] = useState<'accounts' | 'models' | 'tasks'>('accounts')
+  const startable = useStartableProviders(hosts, showTotals)
+  const disabledRows = useMemo(
+    () =>
+      new Set(
+        breakdown === 'tasks'
+          ? []
+          : summary[breakdown].flatMap(({ key }) => {
+              const provider = usageRowProvider(breakdown, key)
+              return provider && providerDisabled(provider, startable) ? [key] : []
+            }),
+      ),
+    [breakdown, summary, startable],
+  )
   const total = summary.total
   const chartDays =
     period === 'day'
@@ -331,6 +361,7 @@ export default function UsageSettings() {
             ['costs', 'Costs'],
             ['tokens', 'Tokens'],
             ['limits', 'Limits'],
+            ['wrapped', uiText('Wrapped')],
           ]}
           onChange={setView}
         />
@@ -494,6 +525,7 @@ export default function UsageSettings() {
           </section>
         </>
       )}
+      {view === 'wrapped' && hosts.length > 0 && <UsageWrapped computer={selectedComputer} />}
       {view === 'limits' && (
         <section className="space-y-4">
           <UsageHubs computer={selectedComputer} onSaved={refresh} />
@@ -666,8 +698,15 @@ export default function UsageSettings() {
                   : uiText('Accounts and subscriptions')
             }
           >
-            <Rows rows={summary[breakdown]} />
+            <Rows rows={summary[breakdown]} disabled={disabledRows} />
           </SettingsGroup>
+          {disabledRows.size > 0 && (
+            <p className="text-xs text-muted-foreground">
+              {uiText(
+                'Disabled means that no computer shown here can start this agent now. Its recorded usage stays in every total.',
+              )}
+            </p>
+          )}
           <p className="text-xs text-muted-foreground">
             Cost uses reported tokens and cached API rates. Unreported usage is excluded, so actual
             usage may be higher.

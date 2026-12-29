@@ -1846,8 +1846,20 @@ it('follows up in the same child conversation without duplicate work or stale co
           .messages.filter((message) => message.role === 'user')
           .map((message) => message.source),
       ).toEqual([
-        { kind: 'thread', runtimeId: 'local', threadId: parentId, title: 'Parent' },
-        { kind: 'thread', runtimeId: 'local', threadId: parentId, title: 'Parent' },
+        {
+          kind: 'thread',
+          runtimeId: 'local',
+          threadId: parentId,
+          messageId: expect.any(String),
+          title: 'Parent',
+        },
+        {
+          kind: 'thread',
+          runtimeId: 'local',
+          threadId: parentId,
+          messageId: expect.any(String),
+          title: 'Parent',
+        },
       ])
       expect(s.store.task(parentId).queue ?? []).toEqual([])
       expect(s.store.task(parentId).subagentInbox ?? []).toEqual([])

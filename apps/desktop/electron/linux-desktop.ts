@@ -57,8 +57,9 @@ Comment=Personal agent workspace
 Exec=/usr/bin/env ${executableArgument(executable)} %U
 Icon=${desktopString(installedIcon)}
 Terminal=false
+StartupNotify=true
 Categories=Development;WebBrowser;
-MimeType=x-scheme-handler/http;x-scheme-handler/https;x-scheme-handler/dovo-studio;
+MimeType=x-scheme-handler/http;x-scheme-handler/https;x-scheme-handler/dovo-studio;x-scheme-handler/dovo;
 StartupWMClass=${id}
 ${owner}
 `

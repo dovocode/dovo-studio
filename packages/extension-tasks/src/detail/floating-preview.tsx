@@ -13,10 +13,9 @@ import {
   notifyNativeBrowserLayout,
   updateNativeBrowserPreviewElement,
 } from '../browser/native-browser-layout'
+import { boundFrame, snapFrame, type Frame, type Viewport } from './preview-frame'
 
 export type PreviewPlacement = 'inline' | 'floating' | 'expanded'
-type Frame = { x: number; y: number; width: number; height: number }
-type Viewport = { width: number; height: number; top: number }
 const windowViewport = (): Viewport => ({
   width: window.innerWidth,
   height: window.innerHeight,
@@ -26,23 +25,12 @@ const windowViewport = (): Viewport => ({
       getComputedStyle(document.documentElement).getPropertyValue('--studio-window-top-inset'),
     ) || 0),
 })
-const bounds = (frame: Frame, viewport: Viewport): Frame => {
-  const { width: availableWidth, height: availableHeight, top } = viewport
-  const width = Math.min(Math.max(280, frame.width), Math.max(0, availableWidth - 16))
-  const height = Math.min(Math.max(220, frame.height), Math.max(0, availableHeight - top - 8))
-  return {
-    width,
-    height,
-    x: Math.max(8, Math.min(availableWidth - width - 8, frame.x)),
-    y: Math.max(top, Math.min(availableHeight - height - 8, frame.y)),
-  }
-}
 const initialFrame = (centered: boolean, viewport?: Viewport): Frame => {
   if (typeof window === 'undefined') return { x: 8, y: 8, width: 460, height: 380 }
   viewport ??= windowViewport()
   const width = Math.min(1120, viewport.width * 0.85)
   const height = Math.min(800, (viewport.height - viewport.top + 8) * 0.85)
-  return bounds(
+  return boundFrame(
     centered
       ? {
           x: (viewport.width - width) / 2,
@@ -72,6 +60,8 @@ export function FloatingPreview({
   startCentered = false,
   contained = false,
   topLayer = false,
+  dockOnEscape = true,
+  savedFrame,
 }: {
   title: string
   displayTitle?: string
@@ -88,6 +78,10 @@ export function FloatingPreview({
   startCentered?: boolean
   contained?: boolean
   topLayer?: boolean
+  /** Escape returns a floating preview to its thread. An expanded one always contracts. */
+  dockOnEscape?: boolean
+  /** Position shared with the preview that replaces this one. */
+  savedFrame?: { current?: Frame }
 }) {
   const section = useRef<HTMLElement>(null)
   const detachedLayer = topLayer && !contained && placement !== 'inline'
@@ -107,12 +101,16 @@ export function FloatingPreview({
       ? { width: parent.clientWidth, height: parent.clientHeight, top: 8 }
       : windowViewport()
   }, [contained])
-  const constrain = (value: Frame) => bounds(value, viewport())
-  const [frame, setFrame] = useState<Frame>(() => initialFrame(startCentered))
+  const constrain = (value: Frame) => boundFrame(value, viewport())
+  const [frame, setFrame] = useState<Frame>(
+    () => savedFrame?.current ?? initialFrame(startCentered),
+  )
   const liveFrame = useRef(frame)
   useLayoutEffect(() => {
     customized.current = false
-    const next = initialFrame(startCentered, viewport())
+    const next = savedFrame?.current
+      ? boundFrame(savedFrame.current, viewport())
+      : initialFrame(startCentered, viewport())
     liveFrame.current = next
     setFrame(next)
     const resized = () =>
@@ -120,7 +118,7 @@ export function FloatingPreview({
         const updated =
           startCentered && !customized.current
             ? initialFrame(true, viewport())
-            : bounds(value, viewport())
+            : boundFrame(value, viewport())
         if (!gesture.current) liveFrame.current = updated
         return updated
       })
@@ -132,7 +130,10 @@ export function FloatingPreview({
       observer?.disconnect()
       window.removeEventListener('resize', resized)
     }
-  }, [startCentered, contained, viewport])
+  }, [startCentered, contained, viewport, savedFrame])
+  useEffect(() => {
+    if (savedFrame && customized.current) savedFrame.current = frame
+  }, [savedFrame, frame])
   const [dragging, setDragging] = useState(false)
   const gesture = useRef<{
     mode: 'move' | 'resize'
@@ -170,7 +171,7 @@ export function FloatingPreview({
     event.currentTarget.setPointerCapture(event.pointerId)
     customized.current = true
     const startViewport = viewport()
-    const startFrame = bounds(liveFrame.current, startViewport)
+    const startFrame = boundFrame(liveFrame.current, startViewport)
     liveFrame.current = startFrame
     gesture.current = {
       mode,
@@ -194,8 +195,11 @@ export function FloatingPreview({
     const dy = event.clientY - start.y
     pendingFrame.current =
       start.mode === 'move'
-        ? bounds({ ...start.frame, x: start.frame.x + dx, y: start.frame.y + dy }, start.viewport)
-        : bounds(
+        ? boundFrame(
+            { ...start.frame, x: start.frame.x + dx, y: start.frame.y + dy },
+            start.viewport,
+          )
+        : boundFrame(
             {
               ...start.frame,
               width: Math.min(start.viewport.width - start.frame.x - 8, start.frame.width + dx),
@@ -223,7 +227,11 @@ export function FloatingPreview({
     }
     const latest = pendingFrame.current
     pendingFrame.current = null
-    if (latest) applyFrameToElement(latest, active.mode === 'resize')
+    if (latest)
+      applyFrameToElement(
+        active.mode === 'move' ? snapFrame(latest, active.viewport) : latest,
+        active.mode === 'resize',
+      )
     gesture.current = null
     const element = section.current
     if (element) delete element.dataset.previewDragging
@@ -275,10 +283,10 @@ export function FloatingPreview({
         }),
       }}
       onKeyDown={(event) => {
-        if (event.key === 'Escape' && placement !== 'inline') {
-          event.stopPropagation()
-          onPlacementChange('inline')
-        }
+        if (event.key !== 'Escape' || placement === 'inline') return
+        event.stopPropagation()
+        if (dockOnEscape) onPlacementChange('inline')
+        else if (placement === 'expanded') onPlacementChange(expandedReturnPlacement)
       }}
     >
       <header

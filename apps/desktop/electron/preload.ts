@@ -1,3 +1,4 @@
+import { shouldNotify } from './desktop-notifications.js'
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 
 contextBridge.exposeInMainWorld('dovoTerminalFilePath', (file: File) =>
@@ -29,7 +30,15 @@ const runtimeSyncError = (id: string, error: unknown) =>
     message:
       error instanceof Error ? error.message : 'Could not reach the runtime connection manager.',
   })
+let paused = false
+ipcRenderer.on('os:notifications-paused', (_event, value: unknown) => {
+  paused = value === true
+})
 contextBridge.exposeInMainWorld('dovo', {
+  shouldNotify: (kind: string, skipFinished: boolean) => shouldNotify(kind, skipFinished, paused),
+  updateTray: (enabled: boolean, running: number, waiting: number) =>
+    ipcRenderer.invoke('os:update-tray', enabled, running, waiting),
+  fileMenu: (address: string, path: string) => ipcRenderer.invoke('files:menu', address, path),
   terminalPorts: true,
   onNativeTooltipDismiss: (listener: () => void) => {
     const handler = () => listener()
@@ -184,7 +193,8 @@ contextBridge.exposeInMainWorld('dovo', {
   taskLauncher: {
     studio: {
       files: (query) => ipcRenderer.invoke('task-launcher:files', query),
-      file: (id, action) => ipcRenderer.invoke('task-launcher:file', { id, action }),
+      file: (id, action: import('./launcher-files').FileAction) =>
+        ipcRenderer.invoke('task-launcher:file', { id, action }),
       system: (action) => ipcRenderer.invoke('task-launcher:system', action),
       layouts: (request) => ipcRenderer.invoke('task-launcher:layouts', request),
       clips: (request) => ipcRenderer.invoke('task-launcher:clips', request),
@@ -356,6 +366,8 @@ contextBridge.exposeInMainWorld('dovo', {
     setChannel: (channel: import('@dovo/protocol').DesktopUpdateChannel): Promise<void> =>
       ipcRenderer.invoke('updates:channel', channel),
     install: (): Promise<void> => ipcRenderer.invoke('updates:install'),
+    cancelIdle: (): Promise<void> => ipcRenderer.invoke('updates:cancelIdle'),
+    dismissNotes: (): Promise<void> => ipcRenderer.invoke('updates:dismissNotes'),
     subscribe: (listener: (state: import('@dovo/protocol').DesktopUpdateState) => void) => {
       const onState = (
         _event: Electron.IpcRendererEvent,

@@ -104,9 +104,12 @@ export async function taskWaiting(
           label: `PR #${watch.number}`,
           project: watch.source?.repository ?? project(watch.repositoryId),
           url: watch.url,
-          status: settings.enablePullRequestBabysitting
-            ? (watch.careStatus ?? 'Waiting for PR feedback')
-            : 'Waiting for PR feedback',
+          status: watch.heldUntil
+            ? 'Follow-ups held until the provider usage limit resets'
+            : settings.enablePullRequestBabysitting
+              ? (watch.careStatus ?? 'Waiting for PR feedback')
+              : 'Waiting for PR feedback',
+          heldUntil: watch.heldUntil,
           pausedReason:
             watch.carePaused && settings.enablePullRequestBabysitting
               ? 'PR babysitting paused after repeated feedback. To continue, ask the agent in this thread to watch the PR again.'

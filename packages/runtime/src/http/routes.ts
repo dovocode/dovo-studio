@@ -31,6 +31,7 @@ import { agentToolsRoute, isAgentToolsRoute } from './endpoints/agent-tools-rout
 import { receiveWorkspaceBundle } from '../agent-tools/agent-primitives.js'
 import { isLabsRoute, labsRoute } from './endpoints/labs-routes.js'
 import { workflowTool } from '../agent-tools/workflows.js'
+import { computerSettings, computerPaths } from './endpoints/computer-settings.js'
 import { dictationRoute } from './endpoints/dictation-routes.js'
 import { searchRuntimeHistory } from './support/history-search.js'
 import { attachmentArchiveRequestSchema, attachmentArchiveReadRequestSchema } from '@dovo/protocol'
@@ -112,6 +113,7 @@ import {
   linearIssueActionsQuerySchema,
   linearIssueActionSchema,
 } from '@dovo/protocol'
+import { viewerControl } from '../previews/viewer-control.js'
 import { agentBrowserRequestSchema } from '../previews/agent-browser.js'
 import { runBrowserBatch } from '../previews/agent-browser-batch.js'
 import {
@@ -515,13 +517,15 @@ export function route(
         if (
           !flow?.enabled ||
           !flow.nodes.some((n) => n.data.kind === 'trigger' && n.data.trigger === 'webhook')
-        )
+        ) {
+          if (flow) s.jobs.recordDelivery(id, 'paused')
           throw new HttpError(409, 'Webhook automation is disabled')
+        }
         trackRequest(request, s.activity, id, 'Webhook received')
         const payload = yield* serviceResult(body(request, WEBHOOK_BODY_LIMIT))
         const key = decode(idSchema, request.headers['x-idempotency-key'])
         return yield* serviceResult({
-          id: s.jobs.start(id, `webhook:${key}`, payload),
+          id: s.jobs.startWebhook(id, key, payload),
         })
       }
       if (
@@ -639,6 +643,18 @@ export function route(
         )
       }
       const agentDeviceAccess = !!run || request.headers['x-dovo-agent-access'] === '1'
+      if (method === 'POST' && computerPaths.has(path)) {
+        if (agentDeviceAccess)
+          throw new HttpError(403, 'Computer settings require a paired human client.')
+        const limit = path.endsWith('/archive-inspect')
+          ? 45 * 1024 * 1024
+          : path.endsWith('/desktop/files')
+            ? 23 * 1024 * 1024
+            : 512 * 1024
+        const value = yield* serviceResult(body(request, limit))
+        s.devices.authenticate(token)
+        return yield* serviceResult(computerSettings(s, path, value, device.id))
+      }
       const requirePreviewTask = (taskId: string) => {
         if (taskId !== STUDIO_TERMINAL_SCOPE) s.store.taskSummary(taskId)
         else if (agentDeviceAccess)
@@ -1165,7 +1181,12 @@ export function route(
         return yield* serviceResult({ app: s.mcpApps.read(taskId, id) })
       }
       if (method === 'POST' && path === '/api/retrieval/peers') {
-        return s.retrievalPeers.register(device.id, yield* serviceResult(body(request, 256 * 1024)))
+        const input = yield* serviceResult(body(request, 256 * 1024))
+        const registration = yield* serviceResult(
+          s.retrievalPeers.verifyPortChanges(device.id, input),
+        )
+        s.devices.authenticate(token)
+        return s.retrievalPeers.register(device.id, registration)
       }
       if (path.startsWith('/api/threads/state/') || path === '/api/threads/replica/read') {
         if (agentDeviceAccess)
@@ -1273,7 +1294,13 @@ export function route(
           remoteAddress,
           s.preferences.get().enableStudioPeerRegistration,
         )
-        const registration = yield* serviceResult(body(request, 256 * 1024))
+        const registration = yield* serviceResult(
+          s.retrievalPeers.verifyPortChanges(
+            device.id,
+            yield* serviceResult(body(request, 256 * 1024)),
+          ),
+        )
+        s.devices.authenticate(token)
         if (scope === 'local')
           studioPeers(s).register(device.id, registration, () => {
             s.devices.authenticate(token)
@@ -2582,6 +2609,37 @@ export function route(
         requirePreviewTask(taskId)
         return yield* serviceResult(s.deviceHosts.list(taskId, hostId, agentDeviceAccess))
       }
+      if (method === 'POST' && path === '/api/previews/live-views') {
+        if (agentDeviceAccess)
+          throw new HttpError(403, 'Open live views from a paired human client.')
+        const { taskId } = decode(
+          mutableStruct({ taskId: idSchema }),
+          yield* serviceResult(body(request)),
+        )
+        const task = s.store.taskSummary(taskId)
+        const views = [
+          { kind: 'browser', ...viewerControl(s.browsers).status(taskId) },
+          {
+            kind: 'devices',
+            ...viewerControl(s.simulators).status(taskId),
+            unavailable: s.deviceHosts.settings.get().enabled
+              ? undefined
+              : 'Device Hub is disabled.',
+          },
+          ...(task.bot?.desktop
+            ? [
+                {
+                  kind: 'desktop',
+                  ...s.computerUseBroker.botDesktops.status({
+                    botId: taskId,
+                    runtimeId: s.runtimeId,
+                  }),
+                },
+              ]
+            : []),
+        ]
+        return yield* serviceResult({ computer: hostname(), views })
+      }
       if (method === 'POST' && path === '/api/previews/simulator/open') {
         const { taskId, id, hostId } = decode(
           mutableStruct({
@@ -2608,6 +2666,7 @@ export function route(
         return yield* serviceResult({
           id: result.id,
           ticket: s.simulatorTickets.issue(token, result.id),
+          viewerControl: true,
           host: hostname(),
           device: result.device,
           screenPoints: yield* serviceResult(s.simulators.screenPoints(result.id)),
@@ -2778,6 +2837,7 @@ export function route(
             const info = yield* serviceResult(s.desktopBrowsers.open(targetId))
             return yield* serviceResult({
               ticket: s.browserTickets.issue(token, targetId, taskId),
+              viewerControl: true,
               tabId,
               profileId,
               host: hostname(),
@@ -2788,6 +2848,7 @@ export function route(
           const opened = yield* serviceResult(s.browsers.openStudioTarget(targetId, profileId, url))
           return yield* serviceResult({
             ticket: s.browserTickets.issue(token, opened.resourceId, taskId),
+            viewerControl: true,
             tabId,
             profileId,
             host: hostname(),
@@ -2806,6 +2867,7 @@ export function route(
         const opened = yield* serviceResult(s.browsers.open(resourceId, taskId, profileId, url))
         return yield* serviceResult({
           ticket: s.browserTickets.issue(token, resourceId, taskId),
+          viewerControl: true,
           tabId,
           profileId,
           host: hostname(),
@@ -3944,6 +4006,7 @@ export function route(
         method === 'POST' &&
         [
           '/api/usage/history/read',
+          '/api/usage/wrapped',
           '/api/usage/prices/write',
           '/api/usage/storage/read',
           '/api/usage/storage/write',
@@ -4105,6 +4168,8 @@ export function route(
             ),
           )
       }
+      if (path === '/api/scm/set-upstream' && agentDeviceAccess)
+        throw new HttpError(403, 'Choose an upstream from a paired human client.')
       if (path.startsWith('/api/scm/')) return yield* scmRoute(request, path)
       throw new HttpError(404, 'Endpoint not found')
     }),

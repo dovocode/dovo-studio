@@ -5,12 +5,18 @@ import { runClientEffect } from '@dovo/client-runtime'
 import {
   RuntimeRequestError,
   canChangeTaskCheckout,
+  resolveTaskAgent,
   taskMachineDraft,
   taskMachineDraftState,
   taskSchema,
   type Task,
   type Repository,
 } from '@dovo/protocol'
+import {
+  computerCandidate,
+  recheckSelectedComputerBeforeSend,
+  suggestedBuildTools,
+} from './computer-eligibility'
 import * as runtimeProvider from '../../runtime/connection/provider'
 import { useRuntime } from '../../runtime/connection/provider'
 import { useRuntimeLiveRef } from '../../runtime/connection/selector'
@@ -53,12 +59,19 @@ export function TaskMachineSelector({
   const runtime = useRuntime()
   const runtimeRef = useRuntimeLiveRef(runtimeProvider)
   const { navigate } = useNavigation()
+  const agent = resolveTaskAgent(task, runtime.snapshot?.workspace.agents ?? [])
+  const requirements = {
+    requiredProvider: agent?.provider,
+    requireWriteAccess: !!agent && agent.permission !== 'read-only',
+    requiredTools: suggestedBuildTools(text),
+  }
   const repository = runtime.snapshot?.workspace.repositories.find(
     (repo) => repo.id === task.repositoryId,
   )
   return (
     <View style={{ gap: 4, width: '100%' }}>
       <FolderPicker
+        requirements={requirements}
         allowOffline={!!onSelectRemote}
         stacked
         renderControls={renderControls}
@@ -96,8 +109,28 @@ export function TaskMachineSelector({
           const live = runtimeRef.current
           const destination = live.overviews.find((entry) => entry.profile.id === runtimeId)
           const origin = live.profile
-          if (!destination?.connected || !origin || !repository)
-            throw new Error('This machine or project is unavailable.')
+          if (!origin || !repository)
+            throw new Error('This computer or project is unavailable. Your draft stays here.')
+          const destinationRepos = destination?.snapshot?.workspace.repositories ?? []
+          const matchingProject = destinationRepos.find(
+            (item) =>
+              item.id === target.id ||
+              (!!target.gitIdentity && item.gitIdentity === target.gitIdentity),
+          )
+          const check = recheckSelectedComputerBeforeSend(
+            runtimeId,
+            destination ? [computerCandidate(destination, matchingProject)] : [],
+            {
+              projectName: target.name,
+              requireProject: target.kind !== 'scratch',
+              requiredProvider: requirements.requiredProvider,
+              requireWriteAccess: requirements.requireWriteAccess,
+            },
+          )
+          if (!check.ok) throw new Error(check.diagnosis.message)
+          if (!destination) {
+            throw new Error('Selected computer is no longer available. Your draft stays here.')
+          }
           if (
             live.snapshot?.checkedDraftMoveSupported !== true ||
             destination.snapshot?.checkedDraftMoveSupported !== true

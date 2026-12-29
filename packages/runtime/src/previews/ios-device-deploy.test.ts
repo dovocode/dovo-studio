@@ -250,3 +250,25 @@ it('surfaces build.log failure lines and specific diagnosis before removing the 
     await rm(repository, { recursive: true, force: true })
   }
 })
+
+it('checks the installed bundle before a launch-only request and never installs a replacement', async () => {
+  await setupBuildMocks('/unused', { passcodeRequired: false, unlockedSinceBoot: true })
+  const deploy = new IosDeviceDeploy()
+  const run = (buildNumber: number) =>
+    deploy.run(
+      { taskId: 'thread', id: device.id, revision, buildNumber },
+      new AbortController().signal,
+      () => {},
+      true,
+    )
+  await expect(run(101)).resolves.toMatchObject({
+    verification: 'replaced',
+    installedBuild: '100',
+    launched: false,
+  })
+  expect(mocks.previewDeviceAction).not.toHaveBeenCalled()
+  await expect(run(100)).resolves.toMatchObject({ verification: 'matched', launched: true })
+  expect(mocks.previewDeviceAction).toHaveBeenCalledOnce()
+  expect(mocks.installNative).not.toHaveBeenCalled()
+  expect(mocks.appleGuiBuild).not.toHaveBeenCalled()
+})

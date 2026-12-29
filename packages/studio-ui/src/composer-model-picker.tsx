@@ -91,6 +91,47 @@ function harnessNoteLabel(id: string, agents: readonly Agent[] = []) {
   return value
 }
 
+/** Detect when visible model labels share a long prefix whose distinguishing suffix could clip. */
+export function hasCollidingModelNames(names: readonly string[], threshold = 18): boolean {
+  const normalized = names.map((name) => name.trim()).filter((name) => name.length > threshold)
+  for (let i = 0; i < normalized.length; i++) {
+    for (let j = i + 1; j < normalized.length; j++) {
+      const a = normalized[i]
+      const b = normalized[j]
+      if (a === b) continue
+      let shared = 0
+      const limit = Math.min(a.length, b.length)
+      while (shared < limit && a[shared].toLowerCase() === b[shared].toLowerCase()) shared++
+      if (shared >= threshold) return true
+    }
+  }
+  return false
+}
+
+/** Combine model, provider, default marker, and selected effort into one accessible description. */
+export function formatModelOptionDetails({
+  provider,
+  isDefault,
+  selected,
+  effort,
+  fast,
+}: {
+  provider?: string
+  isDefault?: boolean
+  selected?: boolean
+  effort?: string
+  fast?: boolean
+}): string {
+  return [
+    provider,
+    isDefault ? 'Default' : '',
+    selected && effort ? `Effort: ${effort}` : '',
+    selected && fast ? 'Fast' : '',
+  ]
+    .filter(Boolean)
+    .join(', ')
+}
+
 const selectModelPickerWorkspace = (store: WorkspaceContextValue) => ({
   installations: store.snapshot?.acpInstallations,
   modelPreferences: store.snapshot?.defaults?.modelPreferences,
@@ -361,6 +402,7 @@ export function ComposerModelPicker({
     setBrowsedAgentId(selectedAgent?.provider === 'acp' ? selectedAgent.id : undefined)
   }, [value.provider, value.acpInstallationId, selectedAgent?.id, selectedAgent?.provider])
   const listId = useId()
+  const triggerSummaryId = useId()
   const viewingSelectedHarness =
     activeProvider === value.provider &&
     (activeProvider !== 'acp' ||
@@ -733,6 +775,15 @@ export function ComposerModelPicker({
   const triggerTitle = modelSelection
     ? [modelModeNames[modelSelection], settings ? effortText : ''].filter(Boolean).join(' · ')
     : [titlePrefix, resolvedModelName, settings ? effortText : ''].filter(Boolean).join(' · ')
+  const triggerSummary = [
+    modelSelection ? modelModeNames[modelSelection] : triggerPrimary,
+    modelSelection ? '' : titlePrefix,
+    settings && effortText ? `Effort: ${effortText}` : '',
+    settings && fast ? 'Fast' : '',
+  ]
+    .filter(Boolean)
+    .join(', ')
+  const stackOptionMetadata = hasCollidingModelNames(filtered.map((item) => item.name))
   return (
     <Popover.Root
       open={open}
@@ -778,6 +829,7 @@ export function ComposerModelPicker({
           variant="ghost"
           disabled={disabled}
           aria-label={uiText('Choose agent and model')}
+          aria-describedby={triggerSummary ? triggerSummaryId : undefined}
           data-model-picker-trigger=""
           ref={triggerRef}
           onPointerEnter={() => {
@@ -822,6 +874,11 @@ export function ComposerModelPicker({
             </span>
           )}
           <ChevronDown className="size-3 shrink-0 text-muted-foreground" />
+          {triggerSummary && (
+            <span id={triggerSummaryId} className="sr-only">
+              {triggerSummary}
+            </span>
+          )}
         </Button>
       </Popover.Trigger>
       <Popover.Content
@@ -1037,6 +1094,18 @@ export function ComposerModelPicker({
                   const favorite = favorites.includes(key)
                   const selected = isItemSelected(item)
                   const note = itemNote(item)
+                  const providerLabel = item.agent ? note : note || itemHarnessName(item)
+                  const detailId = `${listId}-${index}-detail`
+                  const accessibleDetails = formatModelOptionDetails({
+                    provider: providerLabel,
+                    isDefault: item.isDefault,
+                    selected,
+                    effort: settings ? effortText : '',
+                    fast: settings ? fast : false,
+                  })
+                  const showStackedMeta = stackOptionMetadata || item.name.length > 26
+                  const showSecondLine =
+                    !!note || item.isDefault || (selected && !!settings && !!(effortText || fast))
                   return (
                     <div
                       key={`${item.sourceAgentId ?? ''}:${key}`}
@@ -1056,10 +1125,11 @@ export function ComposerModelPicker({
                         id={`${listId}-${index}`}
                         data-value={item.id}
                         aria-label={item.agent ? undefined : item.name}
-                        title={(!item.agent && item.description) || undefined}
+                        aria-describedby={accessibleDetails ? detailId : undefined}
+                        title={(!item.agent && item.description) || item.name}
                         disabled={disabled || choosing || !!preferences[key]?.disabled}
                         className={cn(
-                          'flex h-8 min-w-0 flex-1 items-center gap-2 rounded-[var(--radius-inner)] px-2.5 text-left text-[length:var(--type-label-control-size)] outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-45',
+                          'flex min-h-8 min-w-0 flex-1 items-center gap-2 rounded-[var(--radius-inner)] px-2.5 py-1.5 text-left text-[length:var(--type-label-control-size)] outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-45',
                           selected ? 'font-medium text-ink-primary' : 'text-ink-primary/90',
                         )}
                         onMouseEnter={() => {
@@ -1086,21 +1156,53 @@ export function ComposerModelPicker({
                             className="size-3.5 shrink-0"
                           />
                         )}
-                        <span className="min-w-0 truncate">{item.name}</span>
-                        {item.isDefault && (
-                          <span className="shrink-0 text-xs font-normal text-ink-tertiary">
-                            {uiText('Default')}
+                        <span
+                          className={cn(
+                            'flex min-w-0 flex-1 flex-col gap-0.5',
+                            !showStackedMeta && '@md:flex-row @md:items-center @md:gap-2',
+                          )}
+                        >
+                          <span
+                            data-model-option-name=""
+                            className={cn(
+                              'min-w-0 leading-snug',
+                              showStackedMeta
+                                ? 'whitespace-normal break-words'
+                                : 'whitespace-normal break-words @md:truncate',
+                            )}
+                          >
+                            {item.name}
                           </span>
-                        )}
-                        {note && (
-                          <span className="ml-auto min-w-0 max-w-[55%] shrink-0 truncate pl-2 text-xs font-normal text-ink-secondary">
-                            {note}
+                          {showSecondLine && (
+                            <span
+                              data-model-option-meta=""
+                              className={cn(
+                                'flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs font-normal text-ink-secondary',
+                                !showStackedMeta &&
+                                  '@md:ml-auto @md:max-w-[55%] @md:shrink-0 @md:flex-nowrap @md:pl-2',
+                              )}
+                            >
+                              {item.isDefault && (
+                                <span className="shrink-0 text-ink-tertiary">
+                                  {uiText('Default')}
+                                </span>
+                              )}
+                              {note && <span className="min-w-0 truncate">{note}</span>}
+                              {selected && settings && (fast || effortText) && (
+                                <span className="shrink-0 text-ink-tertiary">
+                                  {[effortText, fast ? 'Fast' : ''].filter(Boolean).join(' · ')}
+                                </span>
+                              )}
+                            </span>
+                          )}
+                        </span>
+                        {accessibleDetails && (
+                          <span id={detailId} className="sr-only">
+                            {accessibleDetails}
                           </span>
                         )}
                         {selected && (
-                          <Check
-                            className={cn('size-3.5 shrink-0 text-ink-accent', !note && 'ml-auto')}
-                          />
+                          <Check className="ml-auto size-3.5 shrink-0 text-ink-accent" />
                         )}
                       </button>
                       {!item.agent && !item.providerDefault && manageModels && (

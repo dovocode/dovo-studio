@@ -20,6 +20,7 @@ const mocks = {
     'export const ThreadSharing=()=>null;export const InlineThreadSuggestions=()=>null;',
   '@dovo/protocol': `export * from '../protocol/src/index';export const watchRuntimeTask=()=>()=>{};`,
   '@dovo/studio-core/state': `import {useState,useRef} from 'react';export function useApplicationState(initial){const [value,setValue]=useState(initial);const ref=useRef(value);ref.current=value;return [value,setValue,ref]}`,
+  '../resources/mcp-editor': 'export const McpEditor=()=>null;',
   '@dovo/studio-core': `export * from '../studio-core/src/skins';export * from '../studio-core/src/shortcuts';export {clientScopeKey} from '../client-runtime/src/effects/request-scope';export const useConfirmation=()=>async options=>window.confirmationResponse?.(options)??true;export const reducedMotion=()=>window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     export * from '@dovo/protocol';
     export {composerRecoveryKey,createComposerRecovery,composerCaretRecoveryKey,recoverStartupComposer} from '../studio-core/src/workspace/composer-recovery';
@@ -99,10 +100,12 @@ for (const [path, names] of [
   ['./detail/linked-projects', ['LinkedProjects']],
   ['./chat/artifacts', ['ThreadArtifacts']],
   ['./browser/browser-pane', ['BrowserPane', 'DevicesPane']],
+  ['./detail/mini-player', ['MiniPlayerHost']],
+  ['../detail/mini-player', ['MiniPlayerHost']],
   ['./review/review-pane', ['ReviewPane']],
   ['./detail/task-files', ['TaskFiles']],
   ['./terminal/terminal-dock', ['TerminalDock']],
-  ['./dialogs/task-search-dialog', ['TaskSearchDialog']],
+  ['./dialogs/task-search-dialog', ['TaskSearchDialog', 'collectLocalStartupDraftEntries']],
   ['./task-creation/project-selection-dialog', ['ProjectSelectionDialog']],
   ['../chat/composer/composer-activity', ['ComposerActivity']],
   ['../chat/thread/preparation-progress', ['PreparationProgress']],
@@ -348,7 +351,7 @@ try {
       content: 'html,body,#app{height:100%;margin:0;overflow:hidden}#app{display:flex;width:100%}',
     })
   }
-  await page.getByRole('heading', { name: 'Select a Bot', exact: true }).waitFor()
+  await page.getByRole('heading', { name: 'Bot Fleet', exact: true }).waitFor()
   assert.equal(
     await page.getByRole('button', { name: 'Create your first Bot', exact: true }).count(),
     0,
@@ -463,7 +466,7 @@ try {
     await page.evaluate(() => window.all.two.tasks.find((t) => t.id === 'bot').bot.desktop),
     undefined,
   )
-  const openComputer = page.getByRole('button', { name: 'Open Bot computer', exact: true })
+  const openComputer = page.getByRole('button', { name: 'Open Bot computer', exact: true }).last()
   await page.getByText('App presets', { exact: true }).click()
   const chooseApp = async (name, mode) => {
     const picker = page.getByRole('combobox', { name, exact: true })

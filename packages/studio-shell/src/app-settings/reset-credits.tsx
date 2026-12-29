@@ -24,12 +24,15 @@ export function ResetCredits({ window }: { window: PlanLimit & { sourceId?: stri
   const sources = runtimes.flatMap((entry) => {
     const limit = entry.snapshot?.workspace.planLimits?.find(
       (limit) =>
-        limit.account?.id === window.account?.id && (!!limit.sourceTaskId || !!limit.agentId),
+        limit.provider === window.provider &&
+        limit.account?.id === window.account?.id &&
+        (!!limit.sourceTaskId || !!limit.agentId),
     )
     return limit && entry.connected
       ? [
           {
             profile: entry.profile,
+            previewSupported: entry.snapshot?.resetCreditPreviewSupported === true,
             taskId:
               limit.sourceTaskId &&
               entry.snapshot?.workspace.tasks.some((task) => task.id === limit.sourceTaskId)
@@ -50,6 +53,18 @@ export function ResetCredits({ window }: { window: PlanLimit & { sourceId?: stri
   const [outcome, setOutcome] = useState('')
   const [confirming, setConfirming] = useState(false)
   const attempt = useRef<string | undefined>(undefined)
+  const spending = useRef(false)
+  const selection = JSON.stringify([
+    profile?.id,
+    window.provider,
+    window.account?.id,
+    source?.agentId,
+    source?.taskId,
+  ])
+  const latest = useRef(selection)
+  latest.current = selection
+  const [checked, setChecked] = useState('')
+  const preview = source?.previewSupported && checked === selection ? credits?.preview : undefined
   const input = { taskId: source?.taskId, agentId: source?.agentId, accountId: window.account?.id }
   const load = async () => {
     if (!profile) return
@@ -60,7 +75,9 @@ export function ResetCredits({ window }: { window: PlanLimit & { sourceId?: stri
       resetCreditsSchema,
       'POST',
     )
-    if (data.pendingAttemptId) attempt.current = data.pendingAttemptId
+    if (latest.current !== selection) return
+    attempt.current = data.pendingAttemptId
+    setChecked(selection)
     setCredits(data)
     await refreshRuntime(profile)
   }
@@ -78,7 +95,8 @@ export function ResetCredits({ window }: { window: PlanLimit & { sourceId?: stri
     }
   }
   const consume = async () => {
-    if (!profile || busy) return
+    if (!profile || busy || spending.current || !preview || latest.current !== selection) return
+    spending.current = true
     setBusy(true)
     setError('')
     attempt.current ??= randomUUID()
@@ -86,17 +104,24 @@ export function ResetCredits({ window }: { window: PlanLimit & { sourceId?: stri
       const result = await readRuntime(
         profile,
         '/api/usage/resets/consume',
-        { ...input, creditId: credits?.credits[0]?.id, idempotencyKey: attempt.current },
+        {
+          ...input,
+          creditId: credits?.credits[0]?.id,
+          confirmation: preview.confirmation,
+          idempotencyKey: attempt.current,
+        },
         resetCreditResultSchema,
         'POST',
       )
       setOutcome(`Provider result: ${result.outcome}`)
       attempt.current = undefined
+      setCredits(null)
       setConfirming(false)
       await load()
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
     } finally {
+      spending.current = false
       setBusy(false)
     }
   }
@@ -142,7 +167,7 @@ export function ResetCredits({ window }: { window: PlanLimit & { sourceId?: stri
               {uiText('Contacting provider…')}
             </p>
           )}
-          {credits && (
+          {credits && checked === selection && (
             <div className="space-y-2 text-xs">
               <p>
                 {credits.supported ? `${credits.availableCount} resets available` : credits.reason}
@@ -160,7 +185,17 @@ export function ResetCredits({ window }: { window: PlanLimit & { sourceId?: stri
                     : uiText('Expiry not reported')}
                 </p>
               ))}
-              {credits.supported && credits.availableCount > 0 && (
+              {credits.availableCount > 0 && (
+                <p>
+                  {preview
+                    ? 'Reset ' +
+                      preview.eligible.join(', ') +
+                      ' · Unaffected ' +
+                      (preview.unaffected.join(', ') || 'None')
+                    : 'The affected limits could not be verified. Reset is unavailable.'}
+                </p>
+              )}
+              {preview && (
                 <Button
                   disabled={busy}
                   onClick={() => (confirming ? void consume() : setConfirming(true))}

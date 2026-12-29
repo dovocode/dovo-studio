@@ -1,11 +1,14 @@
 import { computerUseBroker } from '../computer-use/computer-use-broker.js'
 import { isDeepStrictEqual } from 'node:util'
+import { sendingReply } from '../agents/tasks/message-source.js'
 import { forkFromMessage } from '../agents/tasks/message-fork.js'
 import { promoteSubthreadsToNormal } from '../agents/tasks/thread-grouping.js'
 import { runtimeAutomationIssues } from '../jobs/validation.js'
 import { restorableAutomation } from '@dovo/protocol'
 import { nextQueuedMessage } from '@dovo/protocol'
-import { threadSnapshot } from './thread-snapshot.js'
+import { workerResultPage } from '../agents/tasks/worker-result-page.js'
+import { finishedAnswer, threadSnapshot } from './thread-snapshot.js'
+import { threadProgress } from './worker-progress.js'
 import { randomUUID, createHash } from 'node:crypto'
 import { hostname } from 'node:os'
 import { Effect, Schema } from 'effect'
@@ -104,6 +107,7 @@ export function studioThreadCaller(s: Services, taskId: string): StudioThreadCal
       threadId: task.id,
       title: task.title.slice(0, 1000),
       bot: !!task.bot,
+      ...sendingReply(task),
       coordinationDepth: task.coordinationDepth,
     }
 }
@@ -122,6 +126,8 @@ function agentMessageSource(s: Services, caller?: StudioThreadCaller): MessageSo
       runtimeId: caller.runtimeId === s.runtimeId ? 'local' : caller.runtimeId,
       runtimeIdentity: caller.runtimeId,
       threadId: caller.threadId,
+      ...(caller.messageId ? { messageId: caller.messageId } : {}),
+      ...(caller.bot ? { senderKind: 'bot' as const } : {}),
       title: (caller.title ?? 'Parent thread').slice(0, 400),
     }
   return { kind: 'system', label: 'Agent on paired computer' }
@@ -762,7 +768,18 @@ export async function studioTool(
       s.questions.answerByParent(child.id, command.questionId, command.answers)
       return { ok: true }
     }
-    if (command.action === 'snapshot') return threadSnapshot(s, command.id)
+    if (command.action === 'snapshot') {
+      const snapshot = threadSnapshot(s, command.id)
+      const reply =
+        command.resultPage && snapshot.phase === 'completed'
+          ? finishedAnswer(s, s.store.taskSummary(command.id))
+          : undefined
+      return {
+        ...snapshot,
+        ...(command.resultPage ? { resultPage: workerResultPage(reply, command.resultPage) } : {}),
+        ...(command.progress ? { progress: threadProgress(s, command.id) } : {}),
+      }
+    }
     if (command.action === 'snapshots') {
       return {
         snapshots: command.ids.map((rawId) => {

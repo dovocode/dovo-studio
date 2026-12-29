@@ -6,6 +6,7 @@ export type ThermalState = 'nominal' | 'fair' | 'serious' | 'critical'
 type PowerModule = {
   isLowPowerMode(): boolean
   getThermalState?(): ThermalState
+  getBattery?(): Promise<{ level: number; charging: boolean }>
   addListener(
     event: 'onLowPowerModeChange',
     listener: (event: { enabled: boolean }) => void,
@@ -66,6 +67,13 @@ function subscribe(listener: () => void) {
 }
 
 export const isLowPowerMode = () => lowPower
+/** Null in an app build that predates the reading. A simulator has a battery without a level. */
+export async function readBattery() {
+  const battery = await power?.getBattery?.().catch(() => undefined)
+  if (!battery) return null
+  const known = battery.level >= 0 && battery.level <= 1
+  return { percent: known ? Math.round(battery.level * 100) : null, charging: battery.charging }
+}
 export const getThermalState = () => thermalState
 export const isThermalThrottled = () => thermalState === 'serious' || thermalState === 'critical'
 export const isPowerConstrained = () => lowPower || isThermalThrottled()

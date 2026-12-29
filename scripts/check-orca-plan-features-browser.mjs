@@ -276,6 +276,9 @@ const mockRequest = async (path, input) => {
   }
   return { ok: true };
 };
+export {hasUnviewedTaskCompletion} from '@dovo/protocol';
+export const useStudioHost = () => ({});
+export const useConfirmation = () => async () => true;
 export const useWorkspace = () => ({
   workspace: emptyWorkspace,
   snapshot: window.__mode === 'legacy' ? legacySnapshot : modernSnapshot,
@@ -288,6 +291,9 @@ export const useWorkspace = () => ({
     {
       path: '@dovo/studio-ui',
       contents: `
+export {cn} from './src/lib/utils';
+export * from './src/components/ui/dialog';
+export {Badge} from './src/components/ui/badge';
 export const Button = ({ children, ...props }) => <button {...props}>{children}</button>;
 export const Input = (props) => <input {...props} />;
 export const Textarea = (props) => <textarea {...props} />;

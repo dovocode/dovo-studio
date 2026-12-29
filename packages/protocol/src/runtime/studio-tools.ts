@@ -138,15 +138,23 @@ export const studioThreadsCommandSchema = Schema.Union([
     offset: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
   }),
   mutableStruct({
-    action: Schema.Literals([
-      'snapshot',
-      'watch',
-      'unwatch',
-      'stop',
-      'archive',
-      'unarchive',
-      'detach',
-    ]),
+    action: Schema.Literal('snapshot'),
+    id,
+    /** Older computers ignore this and return only the first 20,000 characters. */
+    resultPage: Schema.optional(
+      mutableStruct({
+        offset: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+        maxChars: Schema.optional(
+          Schema.Int.check(Schema.isBetween({ minimum: 256, maximum: 200000 })),
+        ),
+        resultRevision: Schema.optional(maxValue(Schema.String, 64)),
+      }),
+    ),
+    /** Adds the last activity and its time. Older computers ignore this. */
+    progress: Schema.optional(Schema.Literal(true)),
+  }),
+  mutableStruct({
+    action: Schema.Literals(['watch', 'unwatch', 'stop', 'archive', 'unarchive', 'detach']),
     id,
   }),
   mutableStruct({

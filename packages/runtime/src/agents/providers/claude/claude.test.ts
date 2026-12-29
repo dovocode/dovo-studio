@@ -1774,3 +1774,68 @@ it('allows Claude workflow member tools after the parent turn ends and denies af
     mocks.query.mockReset()
   }
 })
+
+it('replays only new Claude compactions, escapes quoted commands, and deduplicates synced skills', async () => {
+  const { mkdir, mkdtemp, writeFile, rm } = await import('node:fs/promises')
+  const { join } = await import('node:path')
+  const { tmpdir } = await import('node:os')
+  const { claudeReply, claudeSkills, resumeClaudeCompactions } = await import('./claude-resume.js')
+  const root = await mkdtemp(join(tmpdir(), 'dovo-claude-resume-'))
+  try {
+    const config = join(root, '.claude')
+    const agent: AgentRun['agent'] = {
+      id: 'a',
+      name: 'Claude',
+      model: '',
+      endpoint: '',
+      env: { HOME: root },
+      permission: 'ask',
+      instructions: '',
+      provider: 'claude',
+    }
+    for (const name of ['review', 'claude.ai/review']) {
+      const dir = join(config, 'skills', name)
+      await mkdir(dir, { recursive: true })
+      await writeFile(join(dir, 'SKILL.md'), '---\nname: review\n---\nDo review.')
+    }
+    const signal = new AbortController().signal
+    expect(await claudeSkills(agent, root, signal)).toMatchObject([{ name: 'review' }])
+    expect(claudeReply('> /review\n/actual')).toBe('> \\/review\n/actual')
+    const dir = join(config, 'projects', '-repo')
+    await mkdir(dir, { recursive: true })
+    const lines = [0, 2000].map((at) =>
+      JSON.stringify({
+        type: 'system',
+        subtype: 'compact_boundary',
+        timestamp: new Date(at).toISOString(),
+        sessionId: 'session',
+        compactMetadata: { trigger: 'auto' },
+      }),
+    )
+    await writeFile(join(dir, 'session.jsonl'), lines.join('\n') + '\n')
+    const onEvent = vi.fn()
+    await resumeClaudeCompactions({
+      agent,
+      cwd: '/repo',
+      sessionId: 'session',
+      resumeAfter: new Date(1000).toISOString(),
+      prompt: 'continue',
+      signal,
+      onEvent,
+      onText: () => {},
+      onSession: () => {},
+      onActivity: () => {},
+      approve: async () => 'deny',
+      ask: async () => null,
+    })
+    expect(onEvent).toHaveBeenCalledExactlyOnceWith(
+      'system',
+      expect.objectContaining({
+        subtype: 'compact_boundary',
+        compact_metadata: { trigger: 'auto' },
+      }),
+    )
+  } finally {
+    await rm(root, { force: true, recursive: true })
+  }
+})

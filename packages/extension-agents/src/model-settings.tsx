@@ -1,6 +1,7 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useAppPreferences, updateAppPreferences } from '@dovo/studio-core'
 import {
+  Badge,
   Button,
   Select,
   SelectContent,
@@ -10,9 +11,16 @@ import {
 } from '@dovo/studio-ui'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { responses, runtimeDefaultsSchema } from '@dovo/protocol'
-import { useCallback, useEffect } from 'react'
-import { modelCatalogSchema, type Agent, type AgentDiscovery } from '@dovo/studio-core'
+import { useCallback, useEffect, useState } from 'react'
+import {
+  modelCatalogSchema,
+  type Agent,
+  type AgentDiscovery,
+  type ModelCatalog,
+} from '@dovo/studio-core'
 import { ModelSettings as Fields } from '@dovo/studio-ui'
+import { Zap } from 'lucide-react'
+import { fastModels } from './fast-models'
 import { useSelectedWorkspace } from './workspace-selector'
 
 type PreferenceScope = 'server' | 'global'
@@ -38,10 +46,19 @@ export function ModelSettings({
     defaults: store.snapshot?.defaults,
     refreshRuntimes: store.refreshRuntimes,
   }))
+  const [discovered, setDiscovered] = useState<{
+    provider: Agent['provider']
+    catalog: ModelCatalog
+  }>()
   const load = useCallback(
-    (input: AgentDiscovery) => request('/api/agents/models', input, modelCatalogSchema),
+    async (input: AgentDiscovery) => {
+      const catalog = await request('/api/agents/models', input, modelCatalogSchema)
+      setDiscovered({ provider: input.provider, catalog })
+      return catalog
+    },
     [request],
   )
+  const fast = discovered?.provider === agent.provider ? fastModels(discovered.catalog) : []
   const [scope, setScope] = useApplicationState<PreferenceScope>(defaultScope)
   useEffect(() => {
     setScope(defaultScope)
@@ -157,6 +174,25 @@ export function ModelSettings({
           </div>
         }
       />
+      {!!fast.length && (
+        <div className="grid gap-2 border-t border-border/50 px-5 py-3">
+          <p className="text-xs text-muted-foreground">
+            {fast.some(({ id }) => id === agent.model)
+              ? uiText('The selected model supports Fast mode.')
+              : uiText('These models support Fast mode.')}
+          </p>
+          <ul className="flex flex-wrap gap-1.5" aria-label={uiText('Models with Fast mode')}>
+            {fast.map((model) => (
+              <li key={model.id}>
+                <Badge variant={model.id === agent.model ? 'default' : 'secondary'}>
+                  <Zap aria-hidden className="size-3" />
+                  {model.name}
+                </Badge>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {!!error && (
         <p role="alert" className="px-5 py-2 text-xs text-destructive">
           {error}

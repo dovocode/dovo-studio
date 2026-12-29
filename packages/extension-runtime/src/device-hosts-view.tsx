@@ -44,6 +44,7 @@ function selectDeviceHostWorkspace(store: WorkspaceContextValue) {
     connection: store.connection,
     runtimes: store.runtimes,
     iosDeployConfigSupported: store.snapshot?.iosDeployConfigSupported === true,
+    launchInstalledSupported: store.snapshot?.launchInstalledSupported === true,
   }
 }
 
@@ -55,7 +56,8 @@ function sameDeviceHostWorkspace(
     left.request !== right.request ||
     left.connected !== right.connected ||
     left.connection !== right.connection ||
-    left.iosDeployConfigSupported !== right.iosDeployConfigSupported
+    left.iosDeployConfigSupported !== right.iosDeployConfigSupported ||
+    left.launchInstalledSupported !== right.launchInstalledSupported
   )
     return false
   if (left.runtimes === right.runtimes) return true
@@ -69,8 +71,14 @@ function sameDeviceHostWorkspace(
 function DeviceHostSettings() {
   const uiText = useInterfaceText()
 
-  const { request, connected, runtimes, connection, iosDeployConfigSupported } =
-    useSelectedWorkspace(selectDeviceHostWorkspace, sameDeviceHostWorkspace)
+  const {
+    request,
+    connected,
+    runtimes,
+    connection,
+    iosDeployConfigSupported,
+    launchInstalledSupported,
+  } = useSelectedWorkspace(selectDeviceHostWorkspace, sameDeviceHostWorkspace)
   const [settings, setSettings] = useApplicationState<
     typeof deviceHostSettingsResultSchema.Type | null
   >(null)
@@ -238,7 +246,11 @@ function DeviceHostSettings() {
       {iosDeployConfigSupported && iosDeploy?.supported && (
         <SettingsGroup
           title={uiText('Signed iPhone deployment')}
-          description="Configure this Mac to build and install Dovo Studio on paired iPhones through device_deploy. Changes apply immediately without restarting the runtime."
+          description={
+            launchInstalledSupported
+              ? 'Configure this Mac to build, install, and relaunch verified Dovo Studio builds on paired iPhones through device_deploy. Changes apply immediately without restarting the runtime.'
+              : 'Configure this Mac to build and install Dovo Studio on paired iPhones through device_deploy. Update this Mac to verify and relaunch already-installed builds without rebuilding.'
+          }
         >
           <SettingRow
             label={uiText('Status')}

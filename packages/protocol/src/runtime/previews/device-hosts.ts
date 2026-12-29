@@ -114,8 +114,16 @@ export const deviceDeployCommandSchema = Schema.Union([
   }),
   mutableStruct({ ...deviceDeployScope, action: Schema.Literal('cancel') }),
   mutableStruct({ ...deviceDeployScope, action: Schema.Literal('resume') }),
+  mutableStruct({
+    ...deviceDeployScope,
+    action: Schema.Literal('launch-installed'),
+    ...deviceDeployTargetSchema.fields,
+  }),
 ])
 export const deviceDeployResultSchema = mutableStruct({
+  built: Schema.optional(Schema.Boolean),
+  installedBuild: Schema.optional(Schema.String),
+  verification: Schema.optional(Schema.Literals(['matched', 'replaced', 'unknown'])),
   installed: Schema.Boolean,
   launched: Schema.Boolean,
   message: Schema.String,

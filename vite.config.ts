@@ -93,6 +93,7 @@ export default defineConfig({
   },
   lint: {
     plugins: ['typescript'],
+    jsPlugins: ['./tools/oxlint-plugin-dovo/index.mjs'],
     ignorePatterns: [
       '**/dist/**',
       '**/.next/**',
@@ -111,8 +112,26 @@ export default defineConfig({
     rules: {
       'no-console': ['warn', { allow: ['log', 'warn', 'error'] }],
       'typescript/no-explicit-any': 'error',
+      'dovo/no-em-dash-copy': 'warn',
+      'dovo/no-hermes-unsupported-apis': 'warn',
+      'dovo/no-real-time-wait-in-tests': 'warn',
+      'dovo/no-wall-clock-in-tests': 'warn',
+      'dovo/no-unbounded-retry': 'warn',
+      'dovo/no-raw-mcp-registration': 'warn',
+      'dovo/require-error-cause': 'warn',
+      'dovo/no-native-title-tooltip': 'warn',
     },
     overrides: [
+      {
+        files: ['apps/desktop/**'],
+        rules: {
+          'typescript/no-floating-promises': 'error',
+          'typescript/no-base-to-string': 'error',
+          'typescript/unbound-method': 'error',
+          'typescript/require-array-sort-compare': 'error',
+          'no-unsafe-finally': 'error',
+        },
+      },
       {
         files: [
           'apps/api/**',

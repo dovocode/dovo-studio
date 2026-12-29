@@ -8,6 +8,7 @@ import {
   type MarkdownSerializerState,
 } from 'prosemirror-markdown'
 import { Schema, type Node } from 'prosemirror-model'
+import { inlineMathAt } from './inline-math'
 
 /**
  * Rich composer documents: CommonMark plus GFM strikethrough, without images.
@@ -68,6 +69,14 @@ tokenizer.inline.ruler.before('text', 'composer_file_reference', (state, silent)
   if (!match[1] && state.pos > 0 && !/\s/.test(state.src[state.pos - 1])) return false
   if (!silent) state.pending += match[0]
   state.pos += match[0].length
+  return true
+})
+// TeX uses backslashes, underscores and asterisks that Markdown would otherwise consume.
+tokenizer.inline.ruler.before('text', 'composer_inline_math', (state, silent) => {
+  const span = inlineMathAt(state.src, state.pos)
+  if (!span || span.end > state.posMax) return false
+  if (!silent) state.pending += state.src.slice(span.start, span.end)
+  state.pos = span.end
   return true
 })
 const { image: _image, ...tokens } = defaultMarkdownParser.tokens

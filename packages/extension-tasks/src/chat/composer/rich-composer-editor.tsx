@@ -3,7 +3,6 @@ import {
   baseKeymap,
   chainCommands,
   lift,
-  liftEmptyBlock,
   newlineInCode,
   setBlockType,
   toggleMark,
@@ -11,9 +10,16 @@ import {
 } from 'prosemirror-commands'
 import { closeHistory, history, redo, undo } from 'prosemirror-history'
 import { keymap } from 'prosemirror-keymap'
-import { Fragment, Slice, type MarkType, type Node } from 'prosemirror-model'
+import type { MarkType, Node, Slice } from 'prosemirror-model'
 import { liftListItem, sinkListItem } from 'prosemirror-schema-list'
-import { EditorState, Plugin, Selection, TextSelection, type Command } from 'prosemirror-state'
+import {
+  EditorState,
+  NodeSelection,
+  Plugin,
+  Selection,
+  TextSelection,
+  type Command,
+} from 'prosemirror-state'
 import { EditorView } from 'prosemirror-view'
 import { cn } from '@dovo/studio-ui'
 import type { ComposerReferenceResources } from '@dovo/protocol'
@@ -25,6 +31,18 @@ import {
 } from './composer-references'
 import { registerComposerInput } from './composer-input'
 import { pasteAttachmentFiles } from './attachment-paste'
+import { mathDecorations } from './inline-math-preview'
+import {
+  changeChipReasoning,
+  chipModelReference,
+  editBelow,
+  leaveCodeBlock,
+  leaveTrailingCodeBlock,
+  plainTextSlice,
+  replaceBeforeCaret,
+  splitListItem,
+  unifiedDiffSlice,
+} from './rich-composer-commands'
 import {
   parseRichMarkdown,
   positionAtSourceOffset,
@@ -40,7 +58,13 @@ export type RichComposerHandle = {
   mentionContext(): { text: string; caret: number } | null
   /** Replace `start..caret` of the mention context. Markdown text keeps its formatting. */
   replaceBeforeCaret(start: number, caret: number, text: string, markdown?: boolean): void
+  /** Change the effort of the model chip at a document position. */
+  setChipReasoning(position: number, reasoning: string | undefined): void
+  focus(): void
 }
+
+/** A model chip that was clicked, or opened with Alt+ArrowDown while selected. */
+export type ActiveModelChip = { position: number; reference: string; bounds: DOMRect }
 
 export type RichKeyContext = { atStart: boolean; collapsed: boolean }
 
@@ -53,6 +77,7 @@ export type RichComposerEditorProps = {
   /** Runs before the editor's own keys, including mode switching; prevent default to claim. */
   onKeyDown: (event: KeyboardEvent, context: RichKeyContext) => void
   onSelectionChange: () => void
+  onModelChip?: (chip: ActiveModelChip) => void
   /** The editor element is now the composer input. */
   onMount?: () => void
   sendWith: 'enter' | 'mod-enter'
@@ -79,14 +104,6 @@ const breakOrParagraph: Command = (state, dispatch) => {
     return true
   }
   dispatch?.(state.tr.replaceSelectionWith(nodes.hard_break.create()).scrollIntoView())
-  return true
-}
-const splitListItem: Command = (state, dispatch) => {
-  const { $from, $to } = state.selection
-  if ($from.depth < 2 || $from.node(-1).type !== nodes.list_item || !$from.sameParent($to))
-    return false
-  if (!$from.parent.content.size) return liftEmptyBlock(state, dispatch)
-  if (dispatch) dispatch(state.tr.delete($from.pos, $to.pos).split($from.pos, 2).scrollIntoView())
   return true
 }
 const exitTrailingCodeBlock: Command = (state, dispatch) => {
@@ -219,25 +236,6 @@ function markdownShortcut(view: EditorView, from: number, to: number, text: stri
   return false
 }
 
-/** Plain text pastes literally: single newlines are line breaks, blank lines split paragraphs. */
-function plainTextSlice(text: string) {
-  const paragraphs = text
-    .replace(/\r\n?/g, '\n')
-    .split(/\n{2,}/)
-    .map((chunk) =>
-      nodes.paragraph.create(
-        null,
-        chunk
-          .split('\n')
-          .flatMap((line, index) => [
-            ...(index ? [nodes.hard_break.create()] : []),
-            ...(line ? [richSchema.text(line)] : []),
-          ]),
-      ),
-    )
-  return new Slice(Fragment.from(paragraphs), 1, 1)
-}
-
 const isEmpty = (doc: Node) =>
   doc.childCount === 1 && doc.firstChild!.isTextblock && !doc.firstChild!.content.size
 
@@ -260,6 +258,15 @@ export default function RichComposerEditor(props: RichComposerEditorProps) {
       filterTransaction: (tr) =>
         !tr.docChanged || !!tr.getMeta(external) || !latest.current.readOnly,
     })
+    const openChip = (position: number) => {
+      const reference = chipModelReference(editor.state.doc.nodeAt(position))
+      const element = editor.nodeDOM(position)
+      const open = latest.current.onModelChip
+      if (!reference || !(element instanceof HTMLElement) || !open) return false
+      if (latest.current.readOnly || latest.current.disabled) return false
+      open({ position, reference, bounds: element.getBoundingClientRect() })
+      return true
+    }
     const editor: EditorView = new EditorView(mount.current, {
       state: EditorState.create({
         doc: initial.doc,
@@ -272,6 +279,7 @@ export default function RichComposerEditor(props: RichComposerEditorProps) {
         ],
       }),
       nodeViews: { context_reference: referenceNodeView },
+      decorations: mathDecorations,
       editable: () => !latest.current.disabled,
       attributes: () => {
         const { attributes, placeholder, disabled, readOnly } = latest.current
@@ -291,6 +299,7 @@ export default function RichComposerEditor(props: RichComposerEditorProps) {
         return values
       },
       dispatchTransaction(tr) {
+        if (tr.getMeta('uiEvent') === 'paste') closeHistory(tr)
         const next = editor.state.applyTransaction(tr).state
         editor.updateState(next)
         if (tr.docChanged && !tr.getMeta(external) && current.current) {
@@ -313,10 +322,20 @@ export default function RichComposerEditor(props: RichComposerEditorProps) {
           collapsed: selection.empty,
         })
         if (event.defaultPrevented) return true
+        if (event.key === 'ArrowDown' && event.altKey && !mod && selection instanceof NodeSelection)
+          return openChip(selection.from)
+        if (event.key === 'ArrowDown' && !event.altKey && !event.shiftKey && !mod)
+          return leaveTrailingCodeBlock(editorView.state, editorView.dispatch)
         if (event.key === 'Tab' && !mod && !event.altKey && !latest.current.readOnly)
           return (event.shiftKey ? outdent : indent)(editorView.state, editorView.dispatch)
         if (event.key !== 'Enter' || event.altKey) return false
-        const send = latest.current.sendWith === 'enter' ? !event.shiftKey && !mod : mod
+        const sendsWithEnter = latest.current.sendWith === 'enter'
+        const inCode = selection.$from.parent.type.spec.code
+        if (inCode && mod && sendsWithEnter)
+          return leaveCodeBlock(editorView.state, editorView.dispatch)
+        // Enter continues a list, so Cmd or Ctrl+Enter sends from inside one.
+        const inList = splitListItem(editorView.state)
+        const send = sendsWithEnter && !inList ? !event.shiftKey && !mod : mod
         if (!send) return newline(editorView.state, editorView.dispatch)
         event.preventDefault()
         if (latest.current.readOnly) return true
@@ -327,9 +346,22 @@ export default function RichComposerEditor(props: RichComposerEditorProps) {
       },
       handleTextInput: markdownShortcut,
       // Files are attachments: the composer form uploads them instead of pasting text.
-      handlePaste(_, event) {
+      handlePaste(editorView, event) {
         const data = event.clipboardData
-        return !!data && pasteAttachmentFiles(data, Array.from(data.files))
+        if (!data) return false
+        if (pasteAttachmentFiles(data, Array.from(data.files))) return true
+        const { selection, tr } = editorView.state
+        if (selection.$from.parent.type.spec.code) return false
+        // Editors also copy HTML, which would collapse the spaces a patch depends on.
+        const diff = unifiedDiffSlice(data.getData('text/plain'))
+        if (!diff) return false
+        editorView.dispatch(tr.replaceSelection(diff).scrollIntoView().setMeta('uiEvent', 'paste'))
+        return true
+      },
+      handleClickOn(_, _position, node, nodePosition, event) {
+        if (event.button === 0 && !event.metaKey && !event.ctrlKey && chipModelReference(node))
+          openChip(nodePosition)
+        return false
       },
       handleDrop: (_, event) => !!(event as DragEvent).dataTransfer?.files.length,
       clipboardTextParser: (text, $context) =>
@@ -381,18 +413,18 @@ export default function RichComposerEditor(props: RichComposerEditorProps) {
         return { text, caret: text.length }
       },
       replaceBeforeCaret(start, caret, text, markdown) {
-        const { from } = editor.state.selection
-        const begin = from - (caret - start)
-        const parsed = markdown && text.trim() ? parseRichMarkdown(text) : null
-        const tr = parsed?.supported
-          ? editor.state.tr.replaceRange(begin, from, new Slice(parsed.value.doc.content, 1, 1))
-          : editor.state.tr.replaceRange(begin, from, plainTextSlice(text))
-        // Markdown parsing trims the separator after an inserted reference.
-        if (parsed?.supported && text.endsWith(' ') && !parsed.value.doc.textContent.endsWith(' '))
-          tr.replaceSelectionWith(richSchema.text(' '), false)
-        editor.dispatch(tr.scrollIntoView())
+        editor.dispatch(replaceBeforeCaret(editor.state, caret - start, text, markdown))
+        // Text typed after the insertion undoes separately.
+        editor.dispatch(closeHistory(editor.state.tr))
         editor.focus()
       },
+      setChipReasoning(position, reasoning) {
+        const tr = changeChipReasoning(editor.state, position, reasoning)
+        if (tr) editor.dispatch(tr)
+        editor.dispatch(closeHistory(editor.state.tr))
+        editor.focus()
+      },
+      focus: () => editor.focus(),
     }
     if (latest.current.autoFocus) editor.focus()
     latest.current.onMount?.()
@@ -449,7 +481,10 @@ export default function RichComposerEditor(props: RichComposerEditorProps) {
         if (event.target !== event.currentTarget || !editor || props.disabled) return
         event.preventDefault()
         editor.focus()
-        editor.dispatch(editor.state.tr.setSelection(Selection.atEnd(editor.state.doc)))
+        editor.dispatch(
+          (!props.readOnly && editBelow(editor.state)) ||
+            editor.state.tr.setSelection(Selection.atEnd(editor.state.doc)),
+        )
       }}
       className={cn(
         'dovo-rich-composer-host overflow-y-auto text-control',

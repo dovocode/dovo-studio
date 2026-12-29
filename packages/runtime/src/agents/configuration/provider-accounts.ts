@@ -93,14 +93,19 @@ export class ProviderAccountStore {
     const all = this.list()
     const target = all.find((a) => a.id === accountId)
     if (!target) throw new HttpError(404, 'Provider account not found.')
+    const activatedAt = target.active ? target.activatedAt : new Date().toISOString()
     for (const acc of all.filter((a) => a.provider === target.provider)) {
-      const next: ProviderAccountProfile = { ...acc, active: acc.id === accountId }
+      const next: ProviderAccountProfile = {
+        ...acc,
+        active: acc.id === accountId,
+        ...(acc.id === accountId ? { activatedAt } : {}),
+      }
       this.db
         .prepare('UPDATE provider_accounts SET active = ?, payload = ? WHERE id = ?')
         .run(next.active ? 1 : 0, JSON.stringify(next), acc.id)
     }
     this.invalidate()
-    return { ...target, active: true }
+    return { ...target, active: true, activatedAt }
   }
 
   launchEnvForAccount(accountId: string): Record<string, string> {

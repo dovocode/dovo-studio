@@ -6,6 +6,7 @@ import {
   parsePipelineJobHighlight,
   threadWatchSignal,
   watchMessage,
+  pipelineCards,
   watchMessagePreview,
 } from './watch-message.js'
 import { messageSourceFor } from './message-source.js'
@@ -279,4 +280,27 @@ Signed build succeeded on mac-studio.`,
   })
   expect(watchMessage({ ...completed, id: 'user-message' })).toBeNull()
   expect(watchMessage({ ...completed, source: { kind: 'user' } })).toBeNull()
+})
+
+it('keeps the newest attempt visible even when the previous report arrives last', () => {
+  const old = {
+    ...pipeline,
+    id: 'pipeline-watch:old',
+    text: pipeline.text
+      .replace('Attempt: 2', 'Attempt: 1')
+      .replace('Status: in_progress', 'Status: failure'),
+  }
+  const other = {
+    ...pipeline,
+    id: 'pipeline-watch:other',
+    text: pipeline.text.replace('abcdef12345678', '11111111'),
+  }
+  const cards = pipelineCards([pipeline, other, old])
+  expect(cards.get(old.id)).toMatchObject({
+    attempt: 2,
+    status: 'in_progress',
+    attempts: '#1 failure → #2 in_progress',
+  })
+  expect(cards.get(pipeline.id)).toBeNull()
+  expect(cards.has(other.id)).toBe(false)
 })

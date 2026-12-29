@@ -12,12 +12,18 @@ const inputSchema = strictStruct({
   repositoryId: Schema.optional(identifier),
   runId: githubId,
   jobId: Schema.optional(githubId),
+  retryLimit: Schema.optional(Schema.Literals([1, 2, 3])),
   action: Schema.Literals(['failed-logs', 'retry-failed']),
 })
 
 export function agentPipeline(s: Services, raw: unknown, readOnly: boolean) {
-  const { taskId, parentRunId, repositoryId, runId, jobId, action } = decode(inputSchema, raw)
-  if (action === 'retry-failed' && (readOnly || jobId))
+  const { taskId, parentRunId, repositoryId, runId, jobId, action, retryLimit } = decode(
+    inputSchema,
+    raw,
+  )
+  if (retryLimit !== undefined && (!jobId || action !== 'retry-failed'))
+    throw new HttpError(400, 'A retry limit requires a job ID.')
+  if (action === 'retry-failed' && readOnly)
     throw new HttpError(403, 'Retry requires a writable thread and a run ID.')
   const task = s.store.taskSummary(taskId)
   const gitProjects = new Set(
@@ -37,5 +43,15 @@ export function agentPipeline(s: Services, raw: unknown, readOnly: boolean) {
     if (accessError) throw new HttpError(403, accessError)
   }
   authorize()
-  return s.forgeWork.agentPipeline(project, runId, action, jobId, authorize)
+  return s.forgeWork.agentPipeline(project, runId, action, jobId, authorize, {
+    taskId,
+    limit: retryLimit ?? 1,
+    approve: async (detail) =>
+      (await s.approvals.request(
+        taskId,
+        'Retry this job and its dependents?',
+        detail,
+        AbortSignal.timeout(300000),
+      )) === 'approve',
+  })
 }

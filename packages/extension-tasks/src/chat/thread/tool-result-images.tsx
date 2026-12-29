@@ -1,6 +1,7 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { ImageViewer } from '@dovo/studio-ui/image-viewer'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
+import { useImageRead } from '../use-image-read'
 import { ChatImageFrame, EditChatImage } from '../composer/chat-image-edit-context'
 import { useWorkspaceSelector, sameWorkspaceFields } from '@dovo/studio-core'
 import { selectConversationConnection } from './workspace-selection'
@@ -31,47 +32,39 @@ function ResultImage({
     sameWorkspaceFields,
   )
   const [open, setOpen] = useState(false)
-  const [revision, setRevision] = useState(0)
-  const [result, setResult] = useState<{ identity: string; uri?: string; error?: string }>()
   const identity = JSON.stringify([
     taskId,
     reference?.eventId,
     reference?.index,
-    uri,
+    connection?.runtimeId,
     connection?.address,
     connection?.token,
   ])
-  const eventId = reference?.eventId,
-    index = reference?.index
-  useEffect(() => {
-    let active = true
-    if (uri || !connected || !eventId) return
-    void request(
-      '/api/tasks/images/read',
-      { taskId, eventId, index, maxSize: open ? 2048 : 1024 },
-      taskImageReadSchema,
-    ).then(
-      (value) => {
-        if (active) setResult({ identity, uri: value.uri })
-      },
-      (error: unknown) => {
-        if (active)
-          setResult({ identity, error: error instanceof Error ? error.message : String(error) })
-      },
-    )
-    return () => {
-      active = false
-    }
-  }, [request, connected, taskId, eventId, index, uri, identity, revision, open])
-  const current = result?.identity === identity ? result : undefined
-  const image = uri || current?.uri
+  const load = async (maxSize: number) =>
+    (
+      await request(
+        '/api/tasks/images/read',
+        { taskId, eventId: reference?.eventId, index: reference?.index, maxSize },
+        taskImageReadSchema,
+      )
+    ).uri
+  const enabled = !uri && !!reference?.eventId
+  const preview = useImageRead({ identity, connected, enabled, load: () => load(1024) })
+  const expanded = useImageRead({
+    identity,
+    connected,
+    enabled: enabled && open,
+    load: () => load(2048),
+  })
+  const current = preview
+  const image = uri || expanded.uri || preview.uri
   const content =
     !uri && !connected ? (
       <p>Reconnect to load {label}.</p>
     ) : current?.error ? (
       <div role="alert">
         {current.error}{' '}
-        <Button size="sm" onClick={() => setRevision((value) => value + 1)}>
+        <Button size="sm" onClick={current.retry}>
           {uiText('Retry')} {label}
         </Button>
       </div>
@@ -108,6 +101,14 @@ function ResultImage({
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-w-5xl">
           <DialogTitle>{label}</DialogTitle>
+          {expanded.error && (
+            <div role="alert">
+              {expanded.error}{' '}
+              <Button size="sm" onClick={expanded.retry}>
+                {uiText('Retry')} {label}
+              </Button>
+            </div>
+          )}
           {image ? <ImageViewer src={image} alt={label} className="h-[55dvh] min-h-48" /> : content}
           {image && (
             <EditChatImage

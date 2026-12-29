@@ -121,14 +121,28 @@ export function removeThreadSandboxes(
 
 /** Removes the threads and their durable records. Call inside the store transaction that also
  * commits any related metadata, so a failure keeps every record. */
-export function deleteThreadRecords(s: Services, ids: ReadonlySet<string>) {
+export function deleteThreadRecords(
+  s: Services,
+  ids: ReadonlySet<string>,
+  keepDesktopData = false,
+) {
   for (const task of s.store.get().tasks) {
+    if (ids.has(task.id) && task.bot && !task.replica) {
+      const key = 'bot-image:' + task.id
+      if (task.bot.desktop || s.db.prepare('SELECT 1 FROM documents WHERE id=?').get(key)) {
+        s.computerUseBroker.botDesktops.requireIdle({ runtimeId: s.runtimeId, botId: task.id })
+        s.db
+          .prepare('INSERT OR REPLACE INTO documents(id,value) VALUES(?,?)')
+          .run('delete-desktop:' + task.id, JSON.stringify(keepDesktopData))
+      }
+    }
     if (task.raceId && ids.has(task.id))
       s.db
         .prepare('DELETE FROM documents WHERE id IN (?,?)')
         .run('race-comparison:' + task.raceId, 'race-pending:' + task.raceId)
   }
   for (const taskId of ids) {
+    s.store.forgetWorktreeHead(taskId)
     s.projectTransfers.discardStagedThread(taskId)
     s.db.prepare('DELETE FROM activity WHERE scope = ?').run(taskId)
     s.agentThread.deleteTask(taskId)
@@ -160,9 +174,21 @@ export function retireDeletedThreadInputs(s: Services, ids: ReadonlySet<string>)
   for (const taskId of ids) s.db.prepare('DELETE FROM activity WHERE scope = ?').run(taskId)
 }
 
-/** File cleanup after the deletion commits. Startup recovery removes Pi copies left by a crash. */
+async function finishDesktopRemoval(s: Services, id: string) {
+  const key = 'delete-desktop:' + id
+  const pending = s.db.prepare('SELECT value FROM documents WHERE id=?').pluck().get(key)
+  if (pending !== 'true' && pending !== 'false') return
+  if (s.remoteDesktop.status()?.botId === id) await s.remoteDesktop.stop()
+  await s.computerUseBroker.botDesktops.remove(
+    { runtimeId: s.runtimeId, botId: id },
+    pending === 'true',
+  )
+  s.db.prepare('DELETE FROM documents WHERE id IN (?,?)').run(key, 'bot-image:' + id)
+}
+
 export function removeDeletedThreadFiles(s: Services, deleted: readonly TaskSummary[]) {
   return Effect.gen(function* () {
+    for (const task of deleted) if (task.bot) yield* serviceResult(finishDesktopRemoval(s, task.id))
     yield* serviceResult(removePiSessionCopies(piSessionStorage(s.db), deleted))
     yield* serviceResult(s.attachments.prune())
     yield* serviceResult(s.serverUploads.prune())
@@ -174,6 +200,7 @@ export function retryDeletedThreadFiles(s: Services, id: string) {
   return Effect.gen(function* () {
     yield* serviceResult(removeDeletedPiCopy(piSessionStorage(s.db), s.store, id))
     if (s.store.wasTaskDeleted(id) && !s.store.get().tasks.some((task) => task.id === id)) {
+      yield* serviceResult(finishDesktopRemoval(s, id))
       yield* removeThreadSandboxes(s, [id])
       yield* serviceResult(s.attachments.prune())
       yield* serviceResult(s.serverUploads.prune())

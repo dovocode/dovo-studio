@@ -1,11 +1,12 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Effect } from 'effect'
 import { Pressable, ScrollView, View } from 'react-native'
 import { responses, type ProjectContentSearch } from '@dovo/protocol'
 import * as runtimeProvider from '../../runtime/connection/provider'
 import type { Runtime } from '../../runtime/connection/context'
 import { useSelectedRuntime } from '../../runtime/connection/selector'
+import { ProjectSearchCoordinator, type ProjectSearchMode } from './project-search-index'
 
 function selectFileBrowserRuntime(runtime: Runtime) {
   return {
@@ -26,6 +27,7 @@ export function ProjectFileBrowser({
   taskId,
   checkoutId,
   revision,
+  rootFingerprint = '',
   selected,
   active = true,
   onSelect,
@@ -35,6 +37,7 @@ export function ProjectFileBrowser({
   taskId: string
   checkoutId: string
   revision: number
+  rootFingerprint?: string
   selected?: string
   active?: boolean
   onSelect: (path: string, line?: number) => void
@@ -48,7 +51,7 @@ export function ProjectFileBrowser({
     selectFileBrowserRuntime,
   )
   const { styles, colors, typography } = useTheme()
-  const [mode, setMode] = useState('files')
+  const [mode, setMode] = useState<ProjectSearchMode>('files')
   const [query, setQuery] = useState('')
   const [retry, setRetry] = useState(0)
   const [result, setResult] = useState<{
@@ -58,19 +61,37 @@ export function ProjectFileBrowser({
     truncated?: boolean
     error?: string
   }>()
-  const identity = JSON.stringify([
-    connection?.address,
-    connection?.token,
+  const connectionKey = JSON.stringify([connection?.address, connection?.token])
+  const effectiveFingerprint = `${rootFingerprint}:${revision}`
+  const coordinatorRef = useRef<ProjectSearchCoordinator<{
+    paths?: string[]
+    content?: ProjectContentSearch
+    truncated?: boolean
+  }> | null>(null)
+  if (!coordinatorRef.current) {
+    coordinatorRef.current = new ProjectSearchCoordinator({
+      connectionKey,
+      taskId,
+      checkoutId,
+      rootFingerprint: effectiveFingerprint,
+    })
+  }
+  const coordinator = coordinatorRef.current
+  const rootTransition = coordinator.updateRoot({
+    connectionKey,
     taskId,
     checkoutId,
-    mode,
-    query,
-  ])
-  const current = result?.identity === identity ? result : undefined
+    rootFingerprint: effectiveFingerprint,
+  })
+  coordinator.setMode(mode)
+  coordinator.setQuery(query)
+  const identity = JSON.stringify([coordinator.getRootKey(), mode, query])
+  const current = !rootTransition.invalidated && result?.identity === identity ? result : undefined
   useEffect(() => {
     if (!active || !connected || !query) return
     let currentRequest = true
     const controller = new AbortController()
+    const ticket = coordinator.beginSearch()
     const timeout = setTimeout(
       () => {
         const run = (): Effect.Effect<
@@ -82,20 +103,20 @@ export function ProjectFileBrowser({
           Error
         > => {
           const input = { id: taskId, checkoutId: checkoutId || undefined }
-          if (mode === 'content')
+          if (ticket.mode === 'content')
             return readEffect(
               '/api/tasks/files/search-content',
-              { ...input, query },
+              { ...input, query: ticket.query },
               responses.projectContentSearch,
             ).pipe(Effect.map((content) => ({ content })))
           return readEffect(
             '/api/tasks/files/search-paths',
-            { ...input, query },
+            { ...input, query: ticket.query },
             responses.projectFileList,
           ).pipe(Effect.map((paths) => ({ paths: paths.files, truncated: paths.truncated })))
         }
         const failed = (error: unknown) => {
-          if (currentRequest)
+          if (currentRequest && coordinator.getRootKey() === ticket.rootKey)
             setResult((previous) => ({
               ...(previous?.identity === identity ? previous : {}),
               identity,
@@ -106,7 +127,9 @@ export function ProjectFileBrowser({
           run().pipe(
             Effect.match({
               onSuccess: (value) => {
-                if (currentRequest) setResult({ identity, ...value })
+                if (currentRequest && coordinator.acceptReply(ticket, value)) {
+                  setResult({ identity, ...value })
+                }
               },
               onFailure: failed,
             }),
@@ -121,7 +144,20 @@ export function ProjectFileBrowser({
       clearTimeout(timeout)
       controller.abort()
     }
-  }, [active, readEffect, connected, taskId, checkoutId, mode, query, revision, retry, identity])
+  }, [
+    active,
+    readEffect,
+    connected,
+    taskId,
+    checkoutId,
+    mode,
+    query,
+    revision,
+    rootFingerprint,
+    retry,
+    identity,
+    coordinator,
+  ])
   return (
     <View style={{ flex: 1, minHeight: 0 }}>
       {folder ? (
@@ -145,7 +181,9 @@ export function ProjectFileBrowser({
               { id: 'files', name: uiText('File names') },
               { id: 'content', name: uiText('Code contents') },
             ]}
-            onChange={setMode}
+            onChange={(value) => {
+              if (value === 'files' || value === 'content') setMode(value)
+            }}
           />
           <SearchField
             label={mode === 'content' ? uiText('Search project code') : uiText('Search files')}
@@ -169,7 +207,13 @@ export function ProjectFileBrowser({
       >
         <View style={!query && mode === 'files' ? undefined : { display: 'none' }}>
           <ProjectDirectoryTree
-            key={JSON.stringify([connection?.address, connection?.token, taskId, checkoutId])}
+            key={JSON.stringify([
+              connection?.address,
+              connection?.token,
+              taskId,
+              checkoutId,
+              effectiveFingerprint,
+            ])}
             taskId={taskId}
             checkoutId={checkoutId}
             directory={folder}

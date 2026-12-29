@@ -2,6 +2,9 @@
 
 interface Window {
   dovo: {
+    updateTray: (enabled: boolean, running: number, waiting: number) => Promise<void>
+    fileMenu: (address: string, path: string) => Promise<void>
+    shouldNotify: (kind: string, skipFinished: boolean) => boolean
     onNativeTooltipDismiss: (listener: () => void) => () => void
     nativeTooltip?: (
       visible: boolean,

@@ -1,5 +1,6 @@
 import {
   agentHookDryTestRequestSchema,
+  normalizeSearchText,
   harnessPluginCommandSchema,
   managedSkillSchema,
   mcpOAuthCommandSchema,
@@ -41,6 +42,8 @@ import {
   queueTemplateListRequestSchema,
   queueTemplateSource,
 } from '@dovo/protocol'
+import { workerProgressRequestSchema } from '@dovo/protocol'
+import { workerProgress } from '../../studio/worker-progress.js'
 import { localCommitRoute } from './local-commit-routes.js'
 import { codexSessionRoute } from './codex-session-routes.js'
 import { acknowledgeSubagentFailure } from '../../studio/subagent-failures.js'
@@ -515,7 +518,7 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
         )
         const repo = s.store.get().repositories.find((item) => item.id === input.repositoryId)
         if (!repo) throw new HttpError(404, 'Repository not found.')
-        const query = (input.query ?? '').trim().toLowerCase()
+        const query = normalizeSearchText((input.query ?? '').trim())
         const targetPaths = input.paths?.length ? input.paths : []
         const symbols: Array<{ name: string; kind: string; path: string; line: number }> = []
         const symbolPattern =
@@ -532,8 +535,8 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
               const name = match[2]!
               if (
                 query &&
-                !name.toLowerCase().includes(query) &&
-                !relPath.toLowerCase().includes(query)
+                !normalizeSearchText(name).includes(query) &&
+                !normalizeSearchText(relPath).includes(query)
               )
                 continue
               symbols.push({ name, kind, path: relPath, line: i + 1 })
@@ -853,15 +856,24 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
         return { ok: true }
       }
       if (method === 'POST' && path === '/api/tasks/lifecycle') {
-        const { id, action, removeWorktrees } = decode(
+        const { id, action, removeWorktrees, keepDesktopData } = decode(
           strictStruct({
             id: idSchema,
             action: Schema.Literals(['archive', 'restore', 'delete']),
             removeWorktrees: Schema.optional(Schema.Boolean),
+            keepDesktopData: Schema.optional(Schema.Boolean),
           }),
           yield* serviceResult(body(request)),
         )
-        return yield* taskLifecycle(s, id, action, removeWorktrees)
+        return yield* taskLifecycle(
+          s,
+          id,
+          action,
+          removeWorktrees,
+          undefined,
+          undefined,
+          keepDesktopData,
+        )
       }
       if (method === 'POST' && path === '/api/tasks/viewed') {
         const { id, turnId, viewed, expectedRevision } = decode(
@@ -1028,9 +1040,7 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
         const agent = candidates.find((a) => a.id === id)
         if (!agent) throw new HttpError(404, 'Agent not found')
         if (s.agents.refreshPath) yield* serviceResult(s.agents.refreshPath())
-        return yield* serviceResult(
-          (yield* serviceResult(s.agents.get(agent.provider))).probe(agent),
-        )
+        return yield* serviceResult(s.agents.check(agent))
       }
       if (method === 'POST' && (path === '/api/tasks/message' || path === '/api/tasks/steer')) {
         const input = decode(taskMessageSchema, yield* serviceResult(body(request)))
@@ -1692,6 +1702,13 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
         )
         return s.tasks.spawnManualSubagent(input)
       }
+      if (method === 'POST' && path === '/api/tasks/worker-progress')
+        return yield* serviceResult(
+          workerProgress(
+            s,
+            decode(workerProgressRequestSchema, yield* serviceResult(body(request, 4096))),
+          ),
+        )
       if (method === 'POST' && path === '/api/tasks/side-thread/create') {
         const input = decode(createSideThreadSchema, yield* serviceResult(body(request)))
         return yield* serviceResult(
@@ -1978,7 +1995,11 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
         }
         if (!input.path) throw new HttpError(400, 'File path is required')
         const root = yield* serviceResult(repositoryPath(cwd))
-        const filename = yield* serviceResult(safeFile(root, input.path))
+        const filename = yield* serviceResult(
+          safeFile(root, input.path, {
+            dataDir: path.endsWith('/write') && !s.db.memory ? dirname(s.db.name) : undefined,
+          }),
+        )
         const details = yield* serviceResult(stat(filename))
         if (!details.isFile()) throw new HttpError(400, 'Choose a regular file')
         if (path === '/api/tasks/files/spreadsheet') {
@@ -2072,7 +2093,9 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
             root,
             runtimeOperation(() =>
               withFileWrite(filename, async () => {
-                const target = await safeFile(root, name)
+                const target = await safeFile(root, name, {
+                  dataDir: s.db.memory ? undefined : dirname(s.db.name),
+                })
                 if ((await stat(target)).size > maxBytes)
                   throw new HttpError(413, 'Only text files up to 1 MB can be edited')
                 const bytes = await readFile(target)
@@ -2180,7 +2203,12 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
         if (containerSandboxEnabled(taskContainerSandbox(task, s.defaults.get(), repository)))
           return []
         const agent = resolveTaskAgent(task, s.store.agentsFor(task.repositoryId))
-        if (agent?.provider !== 'opencode' && agent?.provider !== 'acp') return []
+        if (
+          agent?.provider !== 'claude' &&
+          agent?.provider !== 'opencode' &&
+          agent?.provider !== 'acp'
+        )
+          return []
         const cwd = yield* serviceResult(s.checkouts.fileDirectory(id).catch(() => undefined))
         if (!cwd) return []
         const adapter = yield* serviceResult(s.agents.get(agent.provider))
@@ -2244,6 +2272,7 @@ export function taskLifecycle(
   removeWorktrees?: boolean,
   deletionReservation?: symbol,
   beforeDelete?: () => void,
+  keepDesktopData = false,
 ) {
   // A reservation this call takes for itself. Released when the call ends.
   let owned: { ids: string[]; reservation: symbol } | undefined
@@ -2299,7 +2328,7 @@ export function taskLifecycle(
         requireUnchanged()
         requireIdle()
         const deleted = s.store.get().tasks.filter((task) => ids.has(task.id))
-        s.store.transaction(() => deleteThreadRecords(s, ids))
+        s.store.transaction(() => deleteThreadRecords(s, ids, keepDesktopData))
         retireDeletedThreadInputs(s, ids)
         yield* removeThreadSandboxes(s, ids)
         yield* removeDeletedThreadFiles(s, deleted)

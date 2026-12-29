@@ -5,6 +5,32 @@ import type { Agent } from '@dovo/protocol'
 const record = Schema.Record(Schema.String, Schema.mutableKey(Schema.Unknown))
 const object = (value: unknown) => decodeResult(record, value).data ?? {}
 const string = (value: unknown) => (typeof value === 'string' ? value : '')
+function codexSoundClips(item: Record<string, unknown>) {
+  const result = object(item.result)
+  const entries = Array.isArray(result.content) ? result.content.slice(0, 20) : [item]
+  const soundClips = entries.flatMap((raw) => {
+    const block = object(raw)
+    if (!['audio', 'audioGeneration', 'soundGeneration'].includes(string(block.type))) return []
+    const path = string(block.path || block.filePath || block.savedPath)
+    if (
+      !path ||
+      path.length > 500 ||
+      /^(?:\/|[a-z]:)|[\\\p{Cc}?#%:]|(?:^|\/)\.{1,2}(?:\/|$)/iu.test(path)
+    )
+      return []
+    const mimeType = new Map(
+      Object.entries({
+        mp3: 'audio/mpeg',
+        wav: 'audio/wav',
+        m4a: 'audio/mp4',
+        ogg: 'audio/ogg',
+        flac: 'audio/flac',
+      }),
+    ).get(path.split('.').pop()!.toLowerCase())
+    return mimeType?.startsWith('audio/') ? [{ path, mimeType, autoplay: false }] : []
+  })
+  return soundClips.length ? { soundClips } : {}
+}
 function parseArgs(value: unknown): Record<string, unknown> {
   if (typeof value !== 'string') return object(value)
   try {
@@ -34,12 +60,15 @@ export function toolEvent(provider: Agent['provider'], name: string, payload: un
         'webSearch',
         'dynamicToolCall',
         'imageGeneration',
+        'audioGeneration',
+        'soundGeneration',
         'imageView',
       ].includes(type)
     )
       return
     return {
       toolId: string(item.id),
+      ...(name === 'item/completed' ? codexSoundClips(item) : {}),
       title:
         type === 'imageGeneration'
           ? 'Generate image'

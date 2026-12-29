@@ -1,4 +1,4 @@
-import { decode } from '@dovo/protocol'
+import { decode, normalizeSearchText } from '@dovo/protocol'
 import { mkdir, readdir, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
@@ -12,7 +12,7 @@ import { repositoryPath } from './paths.js'
 import { HttpError, errorMessage } from '../../errors.js'
 // Match folder names before pagination so both clients see the same order.
 function folderRank(name: string, query: string): number[] | undefined {
-  const value = name.normalize('NFC').toLowerCase()
+  const value = normalizeSearchText(name)
   if (!query) return [0]
   if (value === query) return [0]
   if (value.startsWith(query)) return [1]
@@ -49,7 +49,7 @@ export async function listDirectories(value: unknown): Promise<DirectoryPage> {
     const entries = await readdir(path, {
       withFileTypes: true,
     })
-    const query = input.query.normalize('NFC').toLowerCase()
+    const query = normalizeSearchText(input.query)
     const candidates = entries.flatMap((entry) => {
       if (entry.name === '.git' || (!input.hidden && entry.name.startsWith('.'))) return []
       const rank = folderRank(entry.name, query)

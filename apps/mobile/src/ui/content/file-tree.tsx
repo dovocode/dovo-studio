@@ -16,6 +16,7 @@ import { useTheme } from '../theme'
 const fileIcons: Record<ReturnType<typeof fileIconKind>, IconName> = {
   code: 'code',
   image: 'fileImage',
+  audio: 'waveform',
   data: 'fileJson',
   config: 'settings',
   terminal: 'terminal',
@@ -28,7 +29,7 @@ export function MobileFileTypeIcon({ path }: { path: string }) {
   const color =
     kind === 'code'
       ? colors.syntaxKeyword
-      : kind === 'image'
+      : kind === 'image' || kind === 'audio'
         ? colors.accent
         : kind === 'data'
           ? colors.warning

@@ -13,12 +13,8 @@ import {
   type ResourceSettings,
 } from '@dovo/protocol'
 import { Button, Switch } from '@dovo/studio-ui'
-import {
-  CatalogPicker,
-  McpEditor,
-  McpPresetPicker,
-  SkillEditor,
-} from '@dovo/studio-ui/resource-editors'
+import { CatalogPicker, McpPresetPicker, SkillEditor } from '@dovo/studio-ui/resource-editors'
+import { McpEditor } from '../resources/mcp-editor'
 
 type Editing =
   | { kind: 'mcp'; value?: McpServer; notes?: string[] }

@@ -11,6 +11,10 @@ export function automationRuns(automationId: string, runs: readonly JobRun[]) {
     history,
     active,
     latest: active ?? history[0],
+    latestAttempt: [...history].sort(
+      (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt),
+    )[0],
+    lastSuccess: history.find((run) => run.status === 'completed'),
   }
 }
 const stepCount = (count: number) => `${count} ${count === 1 ? 'step' : 'steps'}`
@@ -61,7 +65,7 @@ export function automationRunSummary(run: JobRun, inputTasks: ReadonlySet<string
 }
 
 export function automationRowState(automationId: string, snapshot: RuntimeSnapshot) {
-  const { latest } = automationRuns(automationId, snapshot.runs)
+  const { latest, latestAttempt, lastSuccess } = automationRuns(automationId, snapshot.runs)
   const summary = latest
     ? automationRunSummary(
         latest,
@@ -70,6 +74,8 @@ export function automationRowState(automationId: string, snapshot: RuntimeSnapsh
     : null
   return {
     latest,
+    latestAttempt,
+    lastSuccess,
     summary,
     needsAttention:
       !!summary?.needsInput || automationRunNeedsReview(latest) || latest?.status === 'failed',

@@ -6,6 +6,11 @@ import type { Devices } from '../auth/devices.js'
 import { HttpError } from '../errors.js'
 
 const rows = mutableArray(mutableStruct({ device: Schema.String, value: Schema.String }))
+type Registration = typeof studioPeerRegistrationSchema.Type
+const pairingKey = (peer: Registration['peers'][number]) =>
+  createHash('sha256')
+    .update(JSON.stringify([peer.id, peer.connection.token]))
+    .digest('hex')
 const peerKey = (peer: (typeof studioPeerRegistrationSchema.Type.peers)[number]) =>
   createHash('sha256')
     .update(JSON.stringify([peer.id, peer.connection]))
@@ -22,6 +27,9 @@ export class RetrievalPeers {
     db.exec(
       'CREATE TABLE IF NOT EXISTS retrieval_peers (device TEXT PRIMARY KEY, value TEXT NOT NULL)',
     )
+    db.exec(
+      'CREATE TABLE IF NOT EXISTS removed_peers(device TEXT, fingerprint TEXT, PRIMARY KEY(device,fingerprint))',
+    )
     // Grants contain fingerprints only; credentials stay in the existing pairing registry.
     db.exec(
       'CREATE TABLE IF NOT EXISTS studio_peer_grants (device TEXT PRIMARY KEY, value TEXT NOT NULL)',
@@ -34,10 +42,61 @@ export class RetrievalPeers {
     if (this.db.prepare('SELECT 1 FROM studio_remote_peer_grants LIMIT 1').get())
       this.db.prepare('DELETE FROM studio_remote_peer_grants').run()
   }
+  private previous(device: string) {
+    const row = this.db
+      .prepare('SELECT value FROM retrieval_peers WHERE device=?')
+      .pluck()
+      .get(device)
+    return typeof row === 'string'
+      ? decode(studioPeerRegistrationSchema, JSON.parse(row)).peers
+      : []
+  }
+  accepted(device: string, value: unknown) {
+    const input = decode(studioPeerRegistrationSchema, value)
+    const removed = this.db.prepare('SELECT 1 FROM removed_peers WHERE device=? AND fingerprint=?')
+    return { ...input, peers: input.peers.filter((peer) => !removed.get(device, pairingKey(peer))) }
+  }
+  async verifyPortChanges(device: string, value: unknown) {
+    const input = this.accepted(device, value)
+    const existing = new Map(this.previous(device).map((p) => [pairingKey(p), p.connection]))
+    await Promise.all(
+      input.peers.map(async (peer) => {
+        const prior = existing.get(pairingKey(peer))
+        const next = peer.connection
+        if (!prior || prior.address === next.address) return
+        const old = new URL(prior.address),
+          address = new URL(next.address)
+        if (address.port === old.port) return
+        if (
+          address.hostname !== old.hostname ||
+          address.protocol !== old.protocol ||
+          !prior.runtimeId ||
+          (next.runtimeId && next.runtimeId !== prior.runtimeId)
+        )
+          throw new HttpError(409, 'Pair this computer again to confirm its new address.')
+        const request = async (path: string, headers?: Record<string, string>) => {
+          const response = await fetch(new URL(path, address), {
+            signal: AbortSignal.timeout(3000),
+            redirect: 'error',
+            headers,
+          })
+          if (!response.ok || (await response.json()).runtimeId !== prior.runtimeId)
+            throw new Error('Unrecognized peer')
+        }
+        try {
+          await request('/health')
+          await request('/api/runtime/identity', { Authorization: 'Bearer ' + next.token })
+        } catch {
+          throw new HttpError(409, 'Could not verify the paired runtime on its new port.')
+        }
+      }),
+    )
+    return this.accepted(device, input)
+  }
   registerStudio(device: string, value: unknown, scope: 'local' | 'remote' = 'local') {
     if (scope === 'remote' && !this.remoteStudioAllowed())
       throw new HttpError(403, 'Remote Studio peer registration is disabled')
-    const input = decode(studioPeerRegistrationSchema, value)
+    const input = this.accepted(device, value)
     return this.db.transaction(() => {
       this.register(device, input)
       this.db
@@ -49,7 +108,7 @@ export class RetrievalPeers {
     })()
   }
   register(device: string, value: unknown) {
-    const input = decode(studioPeerRegistrationSchema, value)
+    const input = this.accepted(device, value)
     if (
       new Set(input.peers.map((peer) => peer.id)).size !== input.peers.length ||
       input.peers.some((peer) => peer.id === 'local')
@@ -63,13 +122,30 @@ export class RetrievalPeers {
       !this.db.prepare('SELECT device FROM retrieval_peers WHERE device=?').get(device)
     )
       throw new HttpError(429, 'Too many retrieval pairing registrations')
-    const serialized = JSON.stringify(input)
+    const explicitRemoved = new Set(input.removed ?? [])
+    const persistedInput = { sessionId: input.sessionId, peers: input.peers }
+    const serialized = JSON.stringify(persistedInput)
     const previous = this.db
       .prepare('SELECT value FROM retrieval_peers WHERE device=?')
       .pluck()
       .get(device)
-    if (previous !== serialized)
-      this.db.prepare('INSERT OR REPLACE INTO retrieval_peers VALUES (?,?)').run(device, serialized)
+    if (previous !== serialized || explicitRemoved.size > 0)
+      this.db.transaction(() => {
+        if (explicitRemoved.size > 0) {
+          for (const old of this.previous(device))
+            if (
+              explicitRemoved.has(old.id) ||
+              (old.connection.runtimeId && explicitRemoved.has(old.connection.runtimeId))
+            )
+              this.db
+                .prepare('INSERT OR IGNORE INTO removed_peers VALUES (?,?)')
+                .run(device, pairingKey(old))
+        }
+        if (previous !== serialized)
+          this.db
+            .prepare('INSERT OR REPLACE INTO retrieval_peers VALUES (?,?)')
+            .run(device, serialized)
+      })()
     for (const table of ['studio_peer_grants', 'studio_remote_peer_grants'] as const) {
       const grant = this.studioGrant(device, table)
       if (grant) {

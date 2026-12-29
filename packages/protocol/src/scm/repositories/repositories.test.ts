@@ -14,6 +14,12 @@ it.each([
   'https://github.com/owner/repo/pull/123/files#diff-1',
   'https://github.com/owner/repo/issues/45',
   'https://github.com/owner/repo/commit/0123456789abcdef',
+  'https://github.com/owner/repo/tree/main/packages/core',
+  'https://github.com/owner/repo/blob/main/README.md',
+  'https://github.com/owner/repo/actions',
+  'https://github.com/owner/repo/releases',
+  'gh repo clone owner/repo',
+  'git clone https://github.com/owner/repo.git',
 ])('normalizes a GitHub repository: %s', (value) => {
   expect(decode(githubRepositorySchema, value)).toEqual({
     name: 'repo',
@@ -35,6 +41,8 @@ it.each([
   'owner/repo#main',
   '--help',
   'owner/repo\\escape',
+  'git clone --depth=1 https://github.com/owner/repo.git',
+  'gh repo clone owner/repo -- --depth=1',
 ])('rejects unsafe or unsupported clone input: %s', (value) => {
   expect(decodeResult(githubRepositorySchema, value).success).toBe(false)
 })
@@ -81,6 +89,8 @@ it('validates the selected source, trims names and preserves exact folder paths'
 
 it('validates unified new project creation, safe folder names, and GitHub creation options', () => {
   expect(projectFolderSlug(' My Cool App!! ')).toBe('my-cool-app')
+  expect(projectFolderSlug("Dominic's App")).toBe('dominics-app')
+  expect(projectFolderSlug('Dominic\u2019s Studio')).toBe('dominics-studio')
   expect(projectFolderSlug('Café API')).toBe('cafe-api')
   expect(projectFolderSlug('   ')).toBe('project')
 

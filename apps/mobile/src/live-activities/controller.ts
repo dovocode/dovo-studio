@@ -18,6 +18,7 @@ import {
   type RuntimeOverview,
 } from '@dovo/protocol'
 import type { useRuntime } from '../runtime/connection/provider'
+import { recordSync } from '../runtime/diagnostics/sync-health'
 import TaskActivity from './task-activity'
 const storageKey = 'dovo.live-activities.v1'
 const recordSchema = mutableStruct({
@@ -271,6 +272,7 @@ export function createActivityController(onError: (message: string) => void) {
                   instance.update(props, new Date(Date.now() + liveActivityStaleMs)),
                 )
                 fingerprints.set(record.id, { value: fingerprint, at: now, status: props.status })
+                recordSync('liveActivityUpdate', now)
               }
               const id = record.id
               let lock = registrationLocks.get(id)
@@ -357,8 +359,10 @@ export function createActivityController(onError: (message: string) => void) {
                   )
                   if (disposed || !records.has(key) || registering.get(id) !== registrationKey)
                     return
-                  if (status.configured && !status.error)
+                  if (status.configured && !status.error) {
                     registered.set(id, { key: registrationKey, at: Date.now() })
+                    recordSync('liveActivityToken')
+                  }
                   if (!status.configured)
                     onError(
                       'For background Live Activity updates, sign in to Connect or configure the notification relay on this computer.',

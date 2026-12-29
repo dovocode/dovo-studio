@@ -63,6 +63,10 @@ it('classifies filenames consistently across desktop and native file trees', () 
     [
       'src/view.tsx',
       'image.avif',
+      'scan.tiff',
+      'photo.heif',
+      'voice.m4a',
+      'memo.opus',
       'package.json',
       'pnpm-lock.yaml',
       '.env.local',
@@ -71,5 +75,19 @@ it('classifies filenames consistently across desktop and native file trees', () 
       'README.md',
       'archive.zip',
     ].map(fileIconKind),
-  ).toEqual(['code', 'image', 'data', 'config', 'config', 'config', 'terminal', 'text', 'file'])
+  ).toEqual([
+    'code',
+    'image',
+    'image',
+    'image',
+    'audio',
+    'audio',
+    'data',
+    'config',
+    'config',
+    'config',
+    'terminal',
+    'text',
+    'file',
+  ])
 })

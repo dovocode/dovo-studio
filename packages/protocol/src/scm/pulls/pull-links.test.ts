@@ -226,3 +226,16 @@ it('routes configured Gitea and Azure DevOps PRs and retains explicit providers'
     url: 'https://gitlab.com/group/project/-/merge_requests/7',
   })
 })
+
+it('links supported PR tabs once and preserves the clicked tab for navigation', () => {
+  const url = 'https://github.com/pingdotgg/t3code/pull/67294'
+  for (const tab of ['files', 'checks', 'commits']) {
+    const link = url + '/' + tab
+    expect(pullReferencesInText(link)).toEqual([{ number: 67294, url }])
+    expect(githubPullTarget(link)?.navigationUrl).toBe(link)
+  }
+  expect(pullReferencesInText(url + '/files ' + url + '/checks ' + url)).toEqual([
+    { number: 67294, url },
+  ])
+  expect(pullReferencesInText('https://unrelated.example/o/r/pull/3/files')).toEqual([])
+})

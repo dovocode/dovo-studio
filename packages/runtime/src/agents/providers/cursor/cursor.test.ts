@@ -621,3 +621,31 @@ it('requires successful summary and run acknowledgements before recording compac
   expect(f.cancel).toHaveBeenCalledOnce()
   expect(f.dispose).toHaveBeenCalledOnce()
 })
+
+it('treats bare 429 as transient and only structured quota errors as usage limits', async () => {
+  const { cursorFailure } = await import('./cursor-runtime')
+  expect(cursorFailure({ status: 429 })).toEqual(
+    new Error('Cursor is temporarily busy. Retry shortly.'),
+  )
+  expect(String(cursorFailure({ status: 429, error: { code: 'insufficient_quota' } }))).toContain(
+    'usage limit',
+  )
+})
+it('cancels before Cursor startup resolves and disposes the late agent', async () => {
+  const f = sdkFixture()
+  const original = f.factory.create.getMockImplementation()!
+  let release!: () => void
+  const block = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  f.factory.create.mockImplementation(async (options) => {
+    await block
+    return original(options)
+  })
+  const started = f.session.run(input)
+  await f.session.cancel()
+  await expect(started).rejects.toThrow('cancelled')
+  release()
+  await vi.waitFor(() => expect(f.dispose).toHaveBeenCalledOnce())
+  expect(f.send).not.toHaveBeenCalled()
+})

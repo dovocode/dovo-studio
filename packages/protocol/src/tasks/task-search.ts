@@ -1,3 +1,5 @@
+import { fromMarkdown } from 'mdast-util-from-markdown'
+import type { Nodes } from 'mdast'
 import { Schema } from 'effect'
 import { maxValue, mutableArray, mutableStruct } from '../shared/schema.js'
 import type { Task } from '../workspace.js'
@@ -108,8 +110,48 @@ export function taskSearchPhrasePattern(phrase: string) {
   phrasePatternCache.set(phrase, pattern)
   return pattern
 }
+/** Keep source offsets for highlights, including when a link hides a long URL. */
+function visibleMessage(source: string) {
+  if (!/[*_`[<]/.test(source)) return { text: source, offset: (index: number) => index }
+  const spans: { start: number; end: number; source: number }[] = []
+  let text = ''
+  function append(value: string, start: number) {
+    if (!value) return
+    spans.push({ start: text.length, end: text.length + value.length, source: start })
+    text += value
+  }
+  function visit(node: Nodes) {
+    const start = node.position?.start.offset ?? 0
+    const end = node.position?.end.offset ?? start
+    if ('children' in node) {
+      if (
+        ['paragraph', 'heading', 'listItem', 'blockquote'].includes(node.type) &&
+        text &&
+        !text.endsWith('\n')
+      )
+        append('\n', Math.max(0, start - 1))
+      node.children.forEach(visit)
+    } else if (node.type === 'text' || node.type === 'html') append(source.slice(start, end), start)
+    else if (node.type === 'inlineCode') {
+      const raw = source.slice(start, end)
+      const ticks = raw.match(/^`+/)?.[0].length ?? 0
+      append(node.value, start + Math.max(ticks, raw.indexOf(node.value, ticks)))
+    } else if (node.type === 'code') {
+      if (text) append('\n', Math.max(0, start - 1))
+      append(source.slice(start, end), start)
+    } else if (node.type === 'break') append('\n', start)
+  }
+  visit(fromMarkdown(source))
+  return {
+    text,
+    offset(index: number) {
+      const span = spans.find((s) => s.start <= index && index < s.end)
+      return span ? span.source + index - span.start : index
+    },
+  }
+}
 export function taskSearchPhraseMatches(text: string, phrase: string) {
-  return taskSearchPhrasePattern(phrase).test(taskSearchPhraseText(text))
+  return taskSearchPhrasePattern(phrase).test(taskSearchPhraseText(visibleMessage(text).text))
 }
 
 function sourceRange(text: string, first: number, last: number, fold: (text: string) => string) {
@@ -128,8 +170,13 @@ function sourceRange(text: string, first: number, last: number, fold: (text: str
 }
 /** Source UTF-16 offsets for the first matching term, even when folding expands a character
  * or removes combining marks. Consumers must never slice source text at folded offsets. */
-export function taskSearchMatch(text: string, needle: string) {
+export function taskSearchMatch(source: string, needle: string) {
+  return messageMatch(source, needle)?.range
+}
+export function messageMatch(source: string, needle: string) {
   const { words, phrases } = taskSearchQuery(needle)
+  const projection = phrases.length ? visibleMessage(source) : undefined
+  const text = projection?.text ?? source
   if (!words.length && !phrases.length) return undefined
   let earliest: { start: number; end: number } | undefined
   for (const [terms, fold, matchTerm] of [
@@ -164,7 +211,14 @@ export function taskSearchMatch(text: string, needle: string) {
     else if (range.start === earliest.start)
       earliest = { start: range.start, end: Math.max(earliest.end, range.end) }
   }
-  return earliest
+  if (!earliest) return undefined
+  return {
+    text,
+    visible: earliest,
+    range: projection
+      ? { start: projection.offset(earliest.start), end: projection.offset(earliest.end - 1) + 1 }
+      : earliest,
+  }
 }
 /** Most recently active threads first; equal timestamps keep workspace order. */
 export function taskSearchOrder<T extends Pick<Task, 'createdAt' | 'updatedAt'>>(
@@ -180,18 +234,19 @@ export function taskSearchHit(
   message: Pick<Task['messages'][number], 'id' | 'role' | 'text'>,
   needle: string,
 ): TaskSearchHit | undefined {
-  const match = taskSearchMatch(message.text, needle)
-  if (!match) return undefined
+  const result = messageMatch(message.text, needle)
+  if (!result) return undefined
+  const { text, visible: match } = result
   let start = Math.max(0, match.start - 60),
-    end = Math.min(message.text.length, match.end + 100)
+    end = Math.min(text.length, match.end + 100)
   // Context boundaries must not split an astral character either.
-  if (start > 0 && /[\udc00-\udfff]/.test(message.text[start]!)) start--
-  if (end < message.text.length && /[\udc00-\udfff]/.test(message.text[end]!)) end++
+  if (start > 0 && /[\udc00-\udfff]/.test(text[start]!)) start--
+  if (end < text.length && /[\udc00-\udfff]/.test(text[end]!)) end++
   return {
     taskId,
     messageId: message.id,
     role: message.role,
-    snippet: `${start ? '…' : ''}${message.text.slice(start, end).replace(/\s+/g, ' ').trim()}${end < message.text.length ? '…' : ''}`,
+    snippet: `${start ? '…' : ''}${text.slice(start, end).replace(/\s+/g, ' ').trim()}${end < text.length ? '…' : ''}`,
   }
 }
 /** Message hits in one global search. A full page can omit older matches. */
@@ -217,4 +272,13 @@ export function searchTaskMessages(
     if (matched) taskIds.push(task.id)
   }
   return { taskIds, hits }
+}
+
+export function messageResultRank(query: string, title: string, snippet: string) {
+  const phrase = taskSearchText(query.replaceAll('"', '')).trim().replace(/\s+/g, ' ')
+  if (!phrase) return 0
+  const folded = taskSearchText(title).trim()
+  if (folded === phrase) return 0
+  if (folded.includes(phrase)) return 1
+  return taskSearchText(snippet).includes(phrase) ? 2 : 3
 }

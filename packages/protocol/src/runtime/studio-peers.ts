@@ -18,6 +18,7 @@ export const studioPeerRegistrationSchema = mutableStruct({
     ),
     100,
   ),
+  removed: Schema.optional(maxValue(mutableArray(minValue(Schema.String, 1)), 200)),
 })
 /** A paired credential grants runtime access; this envelope can only narrow it. */
 export const studioForwardPolicySchema = mutableStruct({
@@ -33,6 +34,7 @@ export const studioForwardPolicySchema = mutableStruct({
 export type StudioForwardPolicy = typeof studioForwardPolicySchema.Type
 export const studioThreadCallerSchema = mutableStruct({
   ...threadParentSchema.fields,
+  messageId: Schema.optional(maxValue(minValue(Schema.String, 1), 200)),
   bot: Schema.optional(Schema.Boolean),
   coordinationDepth: Schema.optional(
     Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 3 })),

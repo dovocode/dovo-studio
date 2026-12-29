@@ -33,7 +33,10 @@ const defaultRunner: SecretCommandRunner = async (file, args, timeoutMs) => {
 export class ExternalSecretResolver {
   private readonly cache = new Map<string, { value: string; expiresAt: number }>()
 
-  constructor(private readonly runner: SecretCommandRunner = defaultRunner) {}
+  constructor(
+    private readonly runner: SecretCommandRunner = defaultRunner,
+    private readonly platform: NodeJS.Platform = process.platform,
+  ) {}
 
   clearCache(): void {
     this.cache.clear()
@@ -49,11 +52,30 @@ export class ExternalSecretResolver {
 
     let secret = ''
     if (ref.provider === 'keychain') {
-      if (process.platform === 'darwin') {
+      if (this.platform === 'win32') {
+        const target = Buffer.from(ref.service + '/' + ref.account, 'utf8').toString('base64')
+        const script = windowsCredential.replace('TARGET_BASE64', target)
+        try {
+          secret = await this.runner(
+            'powershell.exe',
+            [
+              '-NoProfile',
+              '-NonInteractive',
+              '-EncodedCommand',
+              Buffer.from(script, 'utf16le').toString('base64'),
+            ],
+            5000,
+          )
+        } catch {
+          throw new Error(
+            'Windows Credential Manager could not find or read the requested generic credential.',
+          )
+        }
+      } else if (this.platform === 'darwin') {
         secret = (
           await this.runner(
             'security',
-            ['find-generic-password', '-s', ref.service, '-a', ref.account, '-w'],
+            ['find-generic-password', '-s', ref.service, '-a', ref.account, '-w', '--'],
             5000,
           )
         ).replace(/\r?\n$/, '')
@@ -61,16 +83,15 @@ export class ExternalSecretResolver {
         secret = (
           await this.runner(
             'secret-tool',
-            ['lookup', 'service', ref.service, 'account', ref.account],
+            ['lookup', '--', 'service', ref.service, 'account', ref.account],
             5000,
           )
         ).replace(/\r?\n$/, '')
       }
     } else if (ref.provider === '1password') {
-      secret = (await this.runner('op', ['read', ref.reference, '--no-newline'], 5000)).replace(
-        /\r?\n$/,
-        '',
-      )
+      secret = (
+        await this.runner('op', ['read', '--no-newline', '--', ref.reference], 5000)
+      ).replace(/\r?\n$/, '')
     } else {
       const args = [
         'secretsmanager',
@@ -147,3 +168,35 @@ export class ExternalSecretResolver {
     }
   }
 }
+
+// Credential Manager generic target names use service/account. Only the lookup key enters argv.
+const windowsCredential = `
+$ErrorActionPreference = 'Stop'
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class DovoCredential {
+ [StructLayout(LayoutKind.Sequential)]
+ struct Credential {
+ public uint flags, type;
+ public IntPtr target, comment;
+ public System.Runtime.InteropServices.ComTypes.FILETIME modified;
+ public uint size;
+ public IntPtr blob;
+ }
+ [DllImport("advapi32.dll", CharSet=CharSet.Unicode,SetLastError=true)]
+ static extern bool CredRead(string target, uint type, uint flags, out IntPtr result);
+ [DllImport("advapi32.dll")] static extern void CredFree(IntPtr result);
+ public static string Read(string target) {
+ IntPtr ptr;
+ if(!CredRead(target,1,0,out ptr)) throw new InvalidOperationException();
+ try {
+ Credential value=(Credential)Marshal.PtrToStructure(ptr,typeof(Credential));
+ return Marshal.PtrToStringUni(value.blob,(int)value.size/2);
+ } finally { CredFree(ptr); }
+ }
+}
+'@
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+[Console]::Write([DovoCredential]::Read([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('TARGET_BASE64'))))
+`

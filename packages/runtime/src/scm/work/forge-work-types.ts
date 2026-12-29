@@ -40,6 +40,7 @@ export interface ForgeWorkProvider {
     id: string,
     cursor?: string,
     section?: ForgePipelineSection,
+    attemptJobs?: boolean,
   ): Promise<Schema.Schema.Type<typeof forgePipelineDetailSchema>>
   actOnPipeline(input: ForgePipelineAction): Promise<ForgeWorkResult>
 }

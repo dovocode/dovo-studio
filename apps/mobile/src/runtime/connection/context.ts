@@ -77,6 +77,7 @@ export type Runtime = {
   profile: RuntimeProfile | null
   profiles: RuntimeProfile[]
   overviews: RuntimeOverview[]
+  forgottenComputers?: readonly import('./forgotten-computers').ForgottenComputerRecord[]
   activeId: string | null
   legacyDraftRuntimeId: string | null
   connected: boolean

@@ -103,7 +103,7 @@ it('reads context usage from each provider and ignores unrelated events', () => 
         main: { inputTokens: 9_000, contextWindow: 200_000 },
       },
     }),
-  ).toEqual({ limit: 200_000 })
+  ).toEqual({ limit: 200_000, autoCompactLimit: 167000 })
   // A warm main turn reads almost everything from cache, so its uncached input is small.
   expect(
     contextUsage('claude', 'result', {
@@ -118,7 +118,7 @@ it('reads context usage from each provider and ignores unrelated events', () => 
         },
       },
     }),
-  ).toEqual({ limit: 1_000_000 })
+  ).toEqual({ limit: 1_000_000, autoCompactLimit: 967000 })
   expect(
     contextUsage('acp', 'usage_update', {
       update: { sessionUpdate: 'usage_update', used: 7, size: 64 },

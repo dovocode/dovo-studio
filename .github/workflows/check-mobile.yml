@@ -85,8 +85,39 @@ jobs:
           path: ~/Library/Caches/CocoaPods
           key: ios-cocoapods-v1-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'apps/mobile/app.config.*', 'apps/mobile/package.json') }}
           restore-keys: ios-cocoapods-v1-${{ runner.arch }}-
+      - name: Generate iOS project and resolve native dependencies
+        run: node scripts/ci/mobile-native-smoke.mjs --prepare-only
+      - name: Identify simulator toolchain and native sources
+        id: native
+        run: |
+          set -euo pipefail
+          test -s apps/mobile/ios/Podfile.lock
+          toolchain="$( (xcodebuild -version && xcrun --sdk iphonesimulator --show-sdk-build-version) | shasum -a 256 | cut -d' ' -f1)"
+          echo "prefix=ios-release-v1-${{ runner.arch }}-$toolchain-${{ hashFiles('apps/mobile/ios/Podfile.lock', 'apps/mobile/ios/Podfile*', 'apps/mobile/app.config.*', 'apps/mobile/app.json', 'apps/mobile/package.json', 'apps/mobile/modules/**', 'apps/mobile/plugins/**', 'pnpm-lock.yaml', 'patches/**') }}" >> "$GITHUB_OUTPUT"
+      - name: Cache built CocoaPods targets
+        uses: actions/cache@v6
+        with:
+          path: |
+            work/mobile-smoke-build/Build/Intermediates.noindex/Pods.build
+            work/mobile-smoke-build/Build/Products/Release-iphonesimulator
+            !work/mobile-smoke-build/Build/Products/Release-iphonesimulator/DovoStudio*
+            !work/mobile-smoke-build/Build/Products/Release-iphonesimulator/*.appex
+          key: ${{ steps.native.outputs.prefix }}-pods-${{ hashFiles('apps/mobile/ios/Pods/Pods.xcodeproj/project.pbxproj') }}
+          restore-keys: |
+            ${{ steps.native.outputs.prefix }}-pods-
+      - name: Cache Xcode DerivedData
+        uses: actions/cache@v6
+        with:
+          path: |
+            work/mobile-smoke-build/ModuleCache.noindex
+            work/mobile-smoke-build/SDKStatCaches.noindex
+            work/mobile-smoke-build/Build/Intermediates.noindex
+            !work/mobile-smoke-build/Build/Intermediates.noindex/Pods.build
+          key: ${{ steps.native.outputs.prefix }}-derived-${{ hashFiles('apps/mobile/ios/DovoStudio*/**', 'apps/mobile/ios/*.xcodeproj/project.pbxproj') }}
+          restore-keys: |
+            ${{ steps.native.outputs.prefix }}-derived-
       - name: Build and verify installed native app on disposable iPhone simulator
-        run: node scripts/ci/mobile-native-smoke.mjs
+        run: node scripts/ci/mobile-native-smoke.mjs --prepared
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

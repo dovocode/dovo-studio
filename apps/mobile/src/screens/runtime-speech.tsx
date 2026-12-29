@@ -1,4 +1,5 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
+import { runtimeIconName } from '../runtime/connection/runtime-icon-name'
 import { useMemo, useState } from 'react'
 import { View } from 'react-native'
 import {
@@ -22,6 +23,7 @@ import {
 } from '../runtime/preferences/app-preferences'
 import { Text } from '../ui/content/text'
 import { useDictationStatus } from './use-dictation-status'
+import { ResidentSpeechModel } from './resident-speech-model'
 import { useSettingsTheme } from './settings-theme'
 import { SettingsGroup, settingsInset } from './settings-group'
 import { SettingsAction, SettingsChoice as Choice } from './settings-controls'
@@ -67,6 +69,7 @@ export function RuntimeSpeechSettings() {
       { id: DEVICE_TARGET, name: uiText('This phone (On-device speech)') },
       ...computers.map((entry) => ({
         id: entry.runtimeId,
+        icon: runtimeIconName(entry.overview.snapshot?.runtimeIcon),
         name: !entry.connected
           ? uiText('{value0} · Offline', { value0: entry.name })
           : !entry.supported
@@ -291,6 +294,9 @@ function ComputerSpeech({
               ).catch((cause: unknown) => setError(String(cause)))
             }}
           />
+        )}
+        {overview.snapshot?.dictationUnloadSupported && (
+          <ResidentSpeechModel profile={overview.profile} readRuntime={readRuntime} />
         )}
         {!!(error || statusError) && (
           <Text accessibilityRole="alert" style={styles.error}>

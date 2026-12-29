@@ -129,3 +129,17 @@ it('resolves remote descendants without grouping a same-ID thread on another com
   expect(group.entry.key).toBe(JSON.stringify(['mac', 'parent']))
   expect(group.matches.map((match) => match.task.id).sort()).toEqual(['child', 'nested'])
 })
+
+it('ranks an older exact title across computers before capping only for Best match', () => {
+  const hits = messageResults(
+    [
+      entry('mac:a', 'Fix login', 'fix login'),
+      entry('linux:b', 'Investigate', 'fix the login', { updatedAt: '2026-10-27T00:00:00Z' }),
+    ],
+    'fix login',
+  )
+  for (const order of [hits, [...hits].reverse()]) {
+    expect(mergeMessageResults(order, 1, 'fix login')[0]?.entry.key).toBe('mac:a')
+    expect(mergeMessageResults(order, 1)[0]?.entry.key).toBe('linux:b')
+  }
+})

@@ -1,12 +1,12 @@
 import { withdrawWorkflowQuestion, moveAutomationTarget } from './workflow-question-ops.js'
-import { storedRunSchema } from './run-state.js'
+import { canResumeSetup, storedRunSchema } from './run-state.js'
 import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 import { GithubTriggers } from './github-triggers.js'
 import { GithubEvents } from './github-events.js'
 import type { GitService } from '../scm/git/git.js'
 import { TitleGeneration } from '../agents/tasks/title-generation'
-import { runtimeIntegration, waitForRuntime as waitForJob } from '../testing/integration'
+import { deferred, runtimeIntegration, waitForRuntime as waitForJob } from '../testing/integration'
 import { defaultGithubTrigger, defaultTaskHarness } from '@dovo/protocol'
 import { decode, questionPromptSchema, taskFamilyRunToken } from '@dovo/protocol'
 import { HttpError } from '../errors.js'
@@ -449,6 +449,22 @@ it('fires due schedules and authenticates webhook payload delivery', async () =>
       })
     ).status,
   ).toBe(409)
+  const runId = s.jobs.list()[0].id
+  s.store.update((w) => ({
+    ...w,
+    automations: w.automations.map((item) => ({ ...item, enabled: false })),
+  }))
+  expect((await post(hook.path, hook.secret, {})).status).toBe(409)
+  const history = decode(
+    responses.webhookHistory,
+    await (await post('/api/jobs/webhook-history', token, { id: flow.id })).json(),
+  )
+  expect(history.map(({ disposition, runId }) => [disposition, runId])).toEqual([
+    ['paused', null],
+    ['duplicate', runId],
+    ['accepted', runId],
+  ])
+  expect(JSON.stringify(history)).not.toMatch(/issue|delivery-test/)
 })
 it('isolates broken schedules and resets due times when trigger modes change', async () => {
   const f = await fixture()
@@ -2544,4 +2560,106 @@ it('removes Bot targeting when moving a routine to a repository', async () => {
   const target = s.store.get().automations[0].nodes[1].data
   expect(target.botId).toBeUndefined()
   expect(target.repositoryId).toBe('repo')
+})
+
+it('allows exactly one unsent setup recovery and excludes dispatched or acknowledged workers', async () => {
+  const { taskSchema } = await import('@dovo/protocol')
+  const task = decode(taskSchema, {
+    id: 'worker',
+    agentId: 'agent',
+    title: 'Worker',
+    repositoryId: 'repo',
+    status: 'failed',
+    createdAt: '',
+    messages: [
+      {
+        id: 'm',
+        role: 'user',
+        text: 'Run',
+        source: { kind: 'automation', automationId: 'flow', runId: 'r', title: 'Run' },
+      },
+    ],
+    files: [],
+    example: false,
+    draft: '',
+    restartRecovery: { kind: 'turn', automatic: true, pendingSetupId: 'start' },
+  })
+  const run = decode(storedRunSchema, {
+    id: 'r',
+    automationId: 'flow',
+    flow: createFlow(),
+    status: 'running',
+    createdAt: '',
+    taskIds: ['worker'],
+    currentNodeId: 'task',
+    completedNodes: ['trigger'],
+    steps: [
+      {
+        nodeId: 'task',
+        taskId: 'worker',
+        kind: 'task',
+        label: 'Task',
+        status: 'running',
+        attempt: 1,
+      },
+    ],
+  })
+  expect(canResumeSetup(run, task, true)).toBe(true)
+  expect(canResumeSetup(run, task, false)).toBe(false)
+  expect(canResumeSetup({ ...run, recoveredSetupNode: 'task' }, task, true)).toBe(false)
+  expect(
+    canResumeSetup(
+      run,
+      { ...task, runAttempt: { promptAccepted: true, inputMessageIds: ['m'] } },
+      true,
+    ),
+  ).toBe(false)
+})
+
+it('recovers a real pre-dispatch SQLite image once with the same worker', async () => {
+  const f = await fixture()
+  cleanups.push(f.cleanup)
+  const config = { port: 0, ownerToken: 'test-owner-token-with-at-least-32-characters' }
+  const first = await startRuntime({
+    ...config,
+    databasePath: await databaseFile('original.sqlite'),
+  })
+  const snapshot = await databaseFile('during-setup.sqlite')
+  const release = deferred<void>()
+  const preparing = deferred<void>()
+  const execute = vi.fn<AgentAdapter['run']>(async (run) => run.onText('Completed'))
+  const adapter = { probe: vi.fn<AgentAdapter['probe']>(), run: execute }
+  vi.spyOn(first.services.agents, 'get').mockResolvedValue(adapter)
+  first.services.store.update(() => ({ ...f.workspace, automations: [createFlow()] }))
+  vi.spyOn(first.services.checkouts, 'directory').mockImplementationOnce(async () => {
+    preparing.resolve()
+    await release.promise
+    throw new Error('Simulated checkout interruption')
+  })
+  const id = first.services.jobs.start('flow')
+  let worker: string
+  try {
+    await preparing.promise
+    worker = first.services.jobs.detail(id).taskIds[0]!
+    expect(first.services.store.task(worker).runPhase).toBe('preparing')
+    await first.services.db.backup(snapshot)
+  } finally {
+    release.resolve()
+    await first.close()
+  }
+  expect(execute).not.toHaveBeenCalled()
+  const next = await startRuntime({ ...config, databasePath: snapshot })
+  cleanups.push(() => next.close())
+  vi.spyOn(next.services.agents, 'get').mockResolvedValue(adapter)
+  next.services.jobs.tick()
+  next.services.jobs.tick()
+  await waitForJob(() => {
+    const job = next.services.jobs.detail(id)
+    expect({ status: job.status, error: job.error, worker: job.taskIds }).toEqual({
+      status: 'waiting',
+      error: undefined,
+      worker: [worker],
+    })
+  })
+  expect(execute).toHaveBeenCalledOnce()
 })

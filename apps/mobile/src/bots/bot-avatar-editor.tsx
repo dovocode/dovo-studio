@@ -16,8 +16,10 @@ import {
 } from '@dovo/protocol'
 import { useRuntime } from '../runtime/connection/provider'
 import { detailDraftKey } from '../runtime/state/detail-drafts'
+import { botAccentKey } from '../runtime/preferences/accent-color'
 import { Sheet } from '../ui/layout/sheet'
 import { Action } from '../ui/controls/action'
+import { AccentColorPicker } from '../ui/controls/accent-color-picker'
 import { Choice } from '../ui/controls/choice'
 import { Field } from '../ui/controls/field'
 import { Text } from '../ui/content/text'
@@ -94,7 +96,13 @@ export function BotAvatarEditor({
   return (
     <Sheet title={uiText('Avatar')} onClose={onClose}>
       <View style={{ gap: 12 }}>
-        <BotAvatar name={task.title} avatar={draft.preview ?? task.bot?.avatar} size={96} />
+        <BotAvatar
+          botId={task.id}
+          name={task.title}
+          avatar={draft.preview ?? task.bot?.avatar}
+          size={96}
+        />
+        <AccentColorPicker accentKey={botAccentKey(task.id)} />
         {!snapshot?.botAvatarsSupported && (
           <Text>
             <InterfaceText>{'Update this runtime to set a Bot avatar.'}</InterfaceText>

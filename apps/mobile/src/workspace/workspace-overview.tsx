@@ -1,4 +1,5 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
+import { runtimeIconName } from '../runtime/connection/runtime-icon-name'
 import { BotStrip } from '../bots/bot-strip'
 import { AgentWidgetsPanel } from '../widgets/agent-widgets-panel'
 import { Schema } from 'effect'
@@ -642,6 +643,7 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
               ...runtime.overviews.map((owner) => ({
                 id: owner.profile.id,
                 name: runtimeComputerName(owner),
+                icon: runtimeIconName(owner.snapshot?.runtimeIcon),
               })),
             ]}
             onChange={(computer) => {

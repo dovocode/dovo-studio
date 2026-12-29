@@ -9,6 +9,7 @@ import { nativeEffect } from '../runtime/state/native-effect'
 import { Effect } from 'effect'
 import { clientTaskScope, startPolling, runClientEffect } from '@dovo/client-runtime'
 import { useApplicationState } from '../runtime/state/application-state'
+import { followLaunchUrl } from '../shell/launch-url'
 import {
   createContext,
   useCallback,
@@ -173,12 +174,13 @@ export function LiveActivityProvider({ children }: { children: ReactNode }) {
       const action = parseLiveActionUrl(url, Date.now())
       if (action) void liveActions.add(action)
     }
-    void Linking.getInitialURL().then(handleUrl)
+    const stopLaunchUrl = followLaunchUrl('live actions', handleUrl)
     const urlSub = Linking.addEventListener('url', ({ url }) => handleUrl(url))
     const appSub = AppState.addEventListener('change', (state) => {
       if (state === 'active') void liveActions.drain()
     })
     return () => {
+      stopLaunchUrl()
       urlSub.remove()
       appSub.remove()
     }

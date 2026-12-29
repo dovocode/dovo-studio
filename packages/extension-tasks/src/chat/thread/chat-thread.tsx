@@ -33,6 +33,7 @@ import {
   useStudioHost,
 } from '@dovo/studio-core'
 import { useConversationHistory } from './use-conversation-history'
+import { pipelineCards } from '@dovo/protocol'
 import { ChatMessage } from './chat-message'
 import { TaskEmptyState } from '../../task-creation/task-empty-state'
 import type { LinkTarget } from '@dovo/studio-core/links'
@@ -43,6 +44,7 @@ import { PullLinkActions } from './pull-link-actions'
 import { ThreadLinkMenu } from './thread-link-menu'
 import { conversationTurnLabel, createConversationTurnKeys } from './conversation-turns'
 import { compactionsByMessage } from './compactions-by-message'
+import { foldSupersededUpdates } from './superseded-updates'
 import { useThreadSearch } from './use-thread-search'
 import {
   Fragment,
@@ -96,6 +98,36 @@ function HarnessHandoffDivider({ marker }: { marker?: HarnessHandoffMarker }) {
       </span>
       <span aria-hidden="true" className="h-px flex-1 bg-border" />
     </div>
+  )
+}
+
+function SupersededUpdatesPill({
+  count,
+  open,
+  onToggle,
+}: {
+  count: number
+  open: boolean
+  onToggle: () => void
+}) {
+  const uiText = useInterfaceText()
+  return (
+    <button
+      type="button"
+      data-superseded-updates={count}
+      aria-expanded={open}
+      className="inline-flex items-center gap-1.5 self-start rounded-full border px-2.5 py-1 text-xs text-muted-foreground hover:bg-accent/50 hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"
+      onClick={onToggle}
+    >
+      {open ? (
+        <ChevronUp aria-hidden="true" className="size-3" />
+      ) : (
+        <ChevronDown aria-hidden="true" className="size-3" />
+      )}
+      {open
+        ? uiText('Hide {value0} earlier worker updates', { value0: count })
+        : uiText('{value0} earlier worker updates', { value0: count })}
+    </button>
   )
 }
 
@@ -263,9 +295,17 @@ export function ChatThread({
   }
   const [bookmarkJump, setBookmarkJump] = useState('')
   const [restoreTurn, setRestoreTurn] = useState<string>()
+  const landedJump = useRef('')
   const jumpToMessage = useCallback(
     (messageId: string) => {
-      setBookmarkJump(`message-${task.id}-${messageId}`)
+      const id = `message-${task.id}-${messageId}`
+      const element = document.getElementById(id)
+      element?.scrollIntoView({
+        behavior: reducedMotion() ? 'instant' : 'smooth',
+        block: 'center',
+      })
+      landedJump.current = element ? id : ''
+      setBookmarkJump(id)
     },
     [task.id],
   )
@@ -316,18 +356,27 @@ export function ChatThread({
     if (revealId) setSearchOpen(false)
   }, [revealId])
   const target = revealId ?? selectedMatch?.id
-  const targetVisible = !!target && task.messages.some((message) => message.id === target)
+  const jumpTarget = bookmarkJump.startsWith(revealPrefix)
+    ? bookmarkJump.slice(revealPrefix.length)
+    : undefined
+  const loaded = (id: string | undefined) =>
+    !!id && task.messages.some((message) => message.id === id)
+  const targetVisible = loaded(target)
+  const jumpLoaded = loaded(jumpTarget)
+  // A search hit or a quoted message can be older than the pages on screen.
+  const missing = (!!target && !targetVisible) || (!!jumpTarget && !jumpLoaded)
   useEffect(() => {
-    if (
-      target &&
-      !task.messages.some((message) => message.id === target) &&
-      history.hasMore &&
-      !history.busy &&
-      !history.error &&
-      connected
-    )
+    if (missing && history.hasMore && !history.busy && !history.error && connected)
       void history.load()
-  }, [target, task.messages, history.hasMore, history.busy, history.error, history.load, connected])
+  }, [
+    missing,
+    task.messages,
+    history.hasMore,
+    history.busy,
+    history.error,
+    history.load,
+    connected,
+  ])
   useEffect(() => {
     if (!target || !targetVisible) return
     let highlight: ReturnType<typeof setTimeout> | undefined
@@ -350,7 +399,8 @@ export function ChatThread({
       highlighted?.classList.remove('studio-search-hit')
     }
   }, [target, targetVisible, task.id, filter, revealId, onRevealHandled])
-  const { openThreadsAtLastMessage, shortcutOverrides } = useAppPreferences()
+  const { openThreadsAtLastMessage, shortcutOverrides, foldSupersededBackgroundUpdates } =
+    useAppPreferences()
   const backgroundCompactionSupported = useWorkspaceSelector(
     (store) => store.snapshot?.backgroundCompactionSupported === true,
   )
@@ -378,7 +428,12 @@ export function ChatThread({
     () => task.messages.filter((message) => message.role === 'assistant' && message.bookmarked),
     [task.messages],
   )
-  const activity = useTaskActivity(task.id, task.status === 'running', conversationArchivedAt)
+  const activity = useTaskActivity(
+    task.id,
+    task.status === 'running',
+    conversationArchivedAt,
+    task.turns?.some((turn) => turn.provider === 'codex'),
+  )
   const projectTimeline = useMemo(createConversationTimeline, [linkScope])
   const timeline = projectTimeline(task)
   const turns = timeline.index.owners
@@ -420,43 +475,53 @@ export function ChatThread({
   )
   const groupsRef = useRef(groups)
   groupsRef.current = groups
+  const [openFolds, setOpenFolds] = useState<ReadonlySet<string>>(() => new Set())
+  const rows = useMemo(
+    () =>
+      foldSupersededBackgroundUpdates === false
+        ? groups.map((group) => ({ kind: 'turn' as const, group }))
+        : foldSupersededUpdates(
+            groups,
+            ({ key, messageIds }) =>
+              openFolds.has(key) ||
+              [target, jumpTarget].some((id) => id !== undefined && messageIds.includes(id)),
+          ),
+    [groups, openFolds, target, jumpTarget, foldSupersededBackgroundUpdates],
+  )
+  // A jump into a fold leaves it open, so the reader keeps their place when the jump ends.
   useEffect(() => {
-    if (!bookmarkJump) return
-    const prefix = `message-${task.id}-`
-    if (!bookmarkJump.startsWith(prefix)) return
-    const behavior = reducedMotion() ? 'instant' : 'smooth'
+    const opened = rows.find((row) => row.kind === 'fold' && row.open && !openFolds.has(row.key))
+    if (opened?.kind === 'fold') setOpenFolds((current) => new Set(current).add(opened.key))
+  }, [rows, openFolds])
+  const visibleGroups = useMemo(
+    () => rows.flatMap((row) => (row.kind === 'turn' ? [row.group] : [])),
+    [rows],
+  )
+  useEffect(() => {
+    if (!jumpTarget || !jumpLoaded || landedJump.current === bookmarkJump) return
+    // The turn mounts now and changes the height of the list, which pulls a smooth scroll back to
+    // the latest reply. Land on the turn at once and refine when its message is mounted.
+    const center = (id: string) =>
+      document.getElementById(id)?.scrollIntoView({ behavior: 'instant', block: 'center' })
+    const turn = groupsRef.current.find((group) =>
+      group.messages.some((message) => message.id === jumpTarget),
+    )
     let secondFrame: number | undefined
     const frame = requestAnimationFrame(() => {
-      const direct = document.getElementById(bookmarkJump)
-      if (direct) {
-        direct.scrollIntoView({ behavior, block: 'center' })
-        return
-      }
-      // If the quoted message lives inside a deferred turn that was just pinned,
-      // land on its turn wrapper immediately and refine on the next frame once mounted.
-      const messageId = bookmarkJump.slice(prefix.length)
-      const containingGroup = messageId
-        ? groupsRef.current.find((group) =>
-            group.messages.some((message) => message.id === messageId),
-          )
-        : undefined
-      if (containingGroup) {
-        document
-          .getElementById(`turn-${task.id}-${containingGroup.id}`)
-          ?.scrollIntoView({ behavior, block: 'center' })
-      }
+      if (turn) center(`turn-${task.id}-${turn.id}`)
       secondFrame = requestAnimationFrame(() => {
-        document.getElementById(bookmarkJump)?.scrollIntoView({ behavior, block: 'center' })
+        center(bookmarkJump)
+        landedJump.current = bookmarkJump
       })
     })
     return () => {
       cancelAnimationFrame(frame)
       if (secondFrame !== undefined) cancelAnimationFrame(secondFrame)
     }
-  }, [bookmarkJump, task.id])
+  }, [bookmarkJump, jumpTarget, jumpLoaded, task.id])
   const openTurnIds = useMemo(
-    () => groups.map((group) => `turn-${task.id}-${group.id}`),
-    [groups, task.id],
+    () => visibleGroups.map((group) => `turn-${task.id}-${group.id}`),
+    [visibleGroups, task.id],
   )
   const openTurnIdsRef = useRef(openTurnIds)
   openTurnIdsRef.current = openTurnIds
@@ -535,7 +600,7 @@ export function ChatThread({
   useEffect(() => {
     retention.current = {
       groups,
-      seeking: (!!target && !targetVisible) || !!restoreTurn,
+      seeking: missing || !!restoreTurn,
       trim: history.trim,
     }
   })
@@ -569,7 +634,7 @@ export function ChatThread({
     !search.error
   const markers = useMemo(
     () =>
-      groups.map((group) => {
+      visibleGroups.map((group) => {
         const prompt =
           group.messages.find((message) => message.role === 'user') ?? group.messages[0]
         const response = group.messages
@@ -586,7 +651,7 @@ export function ChatThread({
           status: group.status,
         }
       }),
-    [task.id, groups],
+    [task.id, visibleGroups],
   )
   const actionTask = fullTask?.threadActions?.length ? fullTask : undefined
   const actionsByMessage = useMemo<ReadonlyMap<string, readonly ThreadAction[]>>(() => {
@@ -615,9 +680,11 @@ export function ChatThread({
   const startup = providerStartupLabel(fullTask ?? liveTask)
   const latestTurnId = lastTurn?.id
   const taskTurns = timeline.index.orderedTurns
+  const cards = useMemo(() => pipelineCards(task.messages), [task.messages])
   const turnContent = useMemo<TurnContent>(
     () => ({
       taskId: task.id,
+      cards,
       taskRunning,
       startup,
       latestTurnId,
@@ -643,6 +710,7 @@ export function ChatThread({
     }),
     [
       task.id,
+      cards,
       taskRunning,
       startup,
       latestTurnId,
@@ -883,14 +951,7 @@ export function ChatThread({
                       size="sm"
                       variant="ghost"
                       className="h-7 max-w-52 truncate text-xs"
-                      onClick={() => {
-                        const id = `message-${task.id}-${message.id}`
-                        setBookmarkJump(id)
-                        document.getElementById(id)?.scrollIntoView({
-                          behavior: reducedMotion() ? 'instant' : 'smooth',
-                          block: 'center',
-                        })
-                      }}
+                      onClick={() => jumpToMessage(message.id)}
                       title={message.text.slice(0, 180)}
                     >
                       <Star className="size-3 fill-current" /> {index + 1}.{' '}
@@ -901,7 +962,24 @@ export function ChatThread({
               )}
               {emptyDraft && <TaskEmptyState task={fullTask} />}
               <div className="flex flex-col gap-5">
-                {groups.map((group, groupIndex) => {
+                {rows.map((row, rowIndex) => {
+                  if (row.kind === 'fold')
+                    return (
+                      <SupersededUpdatesPill
+                        key={row.key}
+                        count={row.count}
+                        open={row.open}
+                        onToggle={() =>
+                          setOpenFolds((current) => {
+                            const next = new Set(current)
+                            if (row.open) next.delete(row.key)
+                            else next.add(row.key)
+                            return next
+                          })
+                        }
+                      />
+                    )
+                  const { group } = row
                   const reveal = group.messages.some(
                     (message) =>
                       message.id === highlightedMessage ||
@@ -915,7 +993,7 @@ export function ChatThread({
                       pinned={
                         reveal ||
                         restoreTurn === `turn-${task.id}-${group.id}` ||
-                        groupIndex >= groups.length - 2 ||
+                        rowIndex >= rows.length - 2 ||
                         group.status === 'running'
                       }
                       reveal={reveal}
@@ -1021,6 +1099,7 @@ type TurnContent = Pick<
   | 'recordedChecks'
 > & {
   turns: ReadonlyMap<string, NonNullable<Task['turns']>[number]>
+  cards: ReturnType<typeof pipelineCards>
   taskTurns: Task['turns']
   startup?: string
   activity: {
@@ -1091,6 +1170,7 @@ function sameChatTurnSectionProps(prev: ChatTurnSectionProps, next: ChatTurnSect
   let turnHasActions = false
   for (const message of next.group.messages) {
     const id = message.id
+    if (a.cards?.get(id) !== b.cards?.get(id)) return false
     const prevTurn = a.turns.get(id)
     const nextTurn = b.turns.get(id)
     if (prevTurn !== nextTurn) return false
@@ -1146,6 +1226,7 @@ const ChatTurnSection = memo(function ChatTurnSection({
     actionTask,
     actionsByMessage,
     actionScope,
+    cards,
     ...messageProps
   } = content
   return (
@@ -1184,6 +1265,7 @@ const ChatTurnSection = memo(function ChatTurnSection({
                     {message.id === firstAssistant?.id && header}
                     <ChatMessage
                       {...messageProps}
+                      pipelineCard={cards?.get(message.id)}
                       workOpen={open}
                       footer={message.id === finalAssistant?.id}
                       final={group.status !== 'running' && message.id === finalAssistant?.id}

@@ -22,6 +22,7 @@ import type { OpenThreadInInspector } from '../../shell/task-route'
 import { Text } from '../../ui/content/text'
 import { Icon } from '../../ui/controls/icon'
 import { useTheme } from '../../ui/theme'
+import { compareChildModelMetadata } from './child-model-comparison'
 
 /** Reuse the saved relationship when navigating, including when the peer is offline. */
 export const NestedThreads = memo(function NestedThreads({
@@ -177,6 +178,37 @@ export const NestedThreads = memo(function NestedThreads({
               .filter(Boolean)
               .join(' · ')}
           </Text>
+          {(child.requestedModel ||
+            child.requestedEffort ||
+            child.executedModel ||
+            child.reportedEffort) &&
+            (() => {
+              const comparison = compareChildModelMetadata({
+                requestedProvider: child.requestedProvider,
+                requestedModel: child.requestedModel,
+                requestedEffort: child.requestedEffort,
+                reportedModel: child.executedModel,
+                reportedEffort: child.reportedEffort,
+                computerName: child.computerName,
+              })
+              return (
+                <Text
+                  numberOfLines={2}
+                  style={[
+                    styles.muted,
+                    {
+                      fontSize: 12,
+                      lineHeight: 16,
+                      paddingLeft: 13,
+                      color:
+                        comparison.relation === 'verified-fallback' ? colors.warning : colors.muted,
+                    },
+                  ]}
+                >
+                  {comparison.detailLine}
+                </Text>
+              )
+            })()}
           {threadNeedsInput(child) && child.phase !== 'needs-input' && (
             <Text style={[styles.muted, { fontSize: 13, lineHeight: 17 }]}>
               <InterfaceText>{'Needs input in child work'}</InterfaceText>

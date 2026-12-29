@@ -1,3 +1,4 @@
+import { canonicalAzureUrl } from '../forges/integration/forge-url.js'
 import { pullMatchesCheckoutBranch } from './task-pulls.js'
 import { watchSourceSchema, type WatchSource } from './watch-source.js'
 import { computeAdaptiveCiPollIntervalMs, permissionPolicyReadOnly } from '@dovo/protocol'
@@ -26,6 +27,7 @@ import {
 import { z } from 'zod'
 import type { Services } from '../../services.js'
 import { errorMessage, HttpError } from '../../errors.js'
+import { accountLimitedUntil, type AccountTurn } from '../../agents/tasks/account-limit.js'
 import { GithubEventStreams } from './github-event-streams.js'
 import { editedLinkedCheckouts } from './edited-linked-checkouts.js'
 import {
@@ -58,6 +60,8 @@ const stateSchema = z.object({
   checkedAt: z.string(),
   // Legacy ID-only cursors are consumed as fresh sections become available.
   seenComments: z.array(z.string()).default([]),
+  pendingChecks: z.array(z.string()).optional(),
+  conflictHead: z.string().optional(),
   commentVersions: z.record(z.string(), z.string()).default({}),
   failedChecks: z.array(z.string()),
   error: z.string().optional(),
@@ -76,6 +80,10 @@ const stateSchema = z.object({
   updateAccepted: z.object({ head: z.string(), at: z.iso.datetime() }).optional(),
   updateUnavailable: z.string().optional(),
   careMergeable: z.boolean().nullable().optional(),
+  // Agent work waits until the thread's account works again. The cursors stay where they are.
+  heldUntil: z.string().optional(),
+  // The refused follow-up turn that a later update already replaced.
+  replacedTurn: z.string().optional(),
   careCheckout: z
     .object({
       repository: z.string(),
@@ -91,10 +99,11 @@ const retryDelayMs = (failures: number) => Math.min(60_000 * 2 ** (failures - 1)
 const acceptedUpdateTimeoutMs = 10 * 60_000
 const acceptedUpdateStatus = 'Babysitting PR · waiting for the updated branch'
 const resourceKey = (state: State) => JSON.stringify([state.repositoryId, state.url, state.source])
+const watchRunId = (state: State) => `pr-watch:${state.id}`
 type CareCheckout = NonNullable<State['careCheckout']>
 type WatchServices = Pick<
   Services,
-  'pulls' | 'store' | 'preferences' | 'pullCache' | 'tasks' | 'activity'
+  'pulls' | 'store' | 'preferences' | 'pullCache' | 'tasks' | 'activity' | 'providerAccounts'
 >
 const failedChecks = (detail: PullDetail) =>
   detail.pull.state !== 'open' ||
@@ -112,7 +121,15 @@ const commentKey = (comment: PullDetail['comments'][number]) => `${comment.kind}
 const commentVersion = (comment: PullDetail['comments'][number]) =>
   createHash('sha256')
     .update(
-      JSON.stringify([comment.body, comment.state, comment.path, comment.line, comment.replyTo]),
+      JSON.stringify([
+        /(?:\[bot\]|[-_]bot|^bot)$/i.test(comment.author)
+          ? comment.body.replace(/\s+/g, ' ').trim()
+          : comment.body,
+        comment.state,
+        comment.path,
+        comment.line,
+        comment.replyTo,
+      ]),
     )
     .digest('hex')
 const submittedComment = (comment: PullDetail['comments'][number]) =>
@@ -131,6 +148,7 @@ const watchSummary = (state: State) => ({
   nextRetryAt: state.nextRetryAt,
   careStatus: state.careStatus,
   carePaused: state.carePaused,
+  heldUntil: state.heldUntil,
 })
 
 /** Opt-in feedback deliveries outlive agent turns; queue receipts and cursors commit together. */
@@ -153,7 +171,9 @@ export class PullRequestWatch {
       this.eventTimer.unref()
     }
   })
-  private busy = false
+  private polling = new Set<string>()
+  private background = new Set<Promise<void>>()
+  private discovering?: Promise<void>
   private stopped = false
   private retryRequested = false
   private failedStarts = new Map<string, { failures: number; due: number; message: string }>()
@@ -352,9 +372,16 @@ export class PullRequestWatch {
       manageExisting && input.action !== 'watch'
         ? this.s.store.taskSummary(input.taskId)
         : this.writable(input.taskId)
+    const watchUrl =
+      input.url && URL.canParse(input.url)
+        ? canonicalAzureUrl(new URL(input.url)).href.replace(
+            /(\/pull-requests\/\d+)\/overview\/?$/,
+            '$1',
+          )
+        : input.url
     const selected = (state: { repositoryId: string; url: string }) =>
       (!input.repositoryId || state.repositoryId === input.repositoryId) &&
-      (!input.url || state.url === input.url)
+      (!watchUrl || state.url === watchUrl)
     const currentWatches = this.readAll().filter((state) => state.taskId === task.id)
     const previous = [
       ...currentWatches,
@@ -403,10 +430,10 @@ export class PullRequestWatch {
     }
     if (task.example || task.archived || task.archivedAt)
       throw new HttpError(409, 'Register a PR watch in an active thread')
-    if (!input.url) throw new HttpError(400, 'A PR URL is required for action watch')
-    const references = pullReferencesInText(input.url)
+    if (!watchUrl) throw new HttpError(400, 'A PR URL is required for action watch')
+    const references = pullReferencesInText(watchUrl)
     const reference =
-      references.length === 1 && references[0]?.url === input.url ? references[0] : undefined
+      references.length === 1 && references[0]?.url === watchUrl ? references[0] : undefined
     if (!reference) throw new HttpError(400, 'Supply a full PR URL')
     const prior = previous.find((state) => state.url === reference.url)
     if (automatic && prior) return { watches: [], failedChecks: [] }
@@ -478,16 +505,16 @@ export class PullRequestWatch {
       accountRepositoryId,
       checkoutDirectory,
       connectionId,
-      url: input.url,
+      url: reference.url,
       number: reference.number,
       token: registration,
     })
     let detail: PullDetail
     try {
       const resolved = checkoutDirectory
-        ? await this.s.pulls.watchSource(input.url, undefined, undefined, checkoutDirectory)
+        ? await this.s.pulls.watchSource(reference.url, undefined, undefined, checkoutDirectory)
         : await this.s.pulls.watchSource(
-            input.url,
+            reference.url,
             account && !account.kind ? account.id : undefined,
             connectionId,
           )
@@ -504,7 +531,7 @@ export class PullRequestWatch {
         accountRepositoryId,
         checkoutDirectory,
         connectionId,
-        url: input.url,
+        url: reference.url,
         number: reference.number,
         token: registration,
         source,
@@ -592,6 +619,9 @@ export class PullRequestWatch {
           .filter(submittedComment)
           .map((comment) => [commentKey(comment), commentVersion(comment)]),
       ),
+      pendingChecks: detail.checks
+        .filter((c) => checkOutcome(c.status) === 'pending')
+        .map((c) => c.name),
       failedChecks: failedChecks(detail).map((check) => checkKey(detail, check)),
       careCheckout: care === 'primary' ? undefined : care,
     }
@@ -722,6 +752,46 @@ export class PullRequestWatch {
       return undefined
     return this.careCheckout(task, detail, state.careCheckout)
   }
+  private accountTurns() {
+    const { tasks, agents } = this.s.store.get()
+    return tasks.flatMap((task): AccountTurn[] => {
+      const turn = task.history.latestTurn
+      if (!turn) return []
+      // A thread can change its agent after the turn.
+      const agent = [resolveTaskAgent(task, agents), ...agents].find(
+        (agent) => agent?.id === turn.agentId && agent.provider === turn.provider,
+      )
+      return agent ? [{ agent, turn }] : []
+    })
+  }
+  private accountLimitedUntil(taskId: string) {
+    const { agents, planLimits } = this.s.store.get()
+    const agent = resolveTaskAgent(this.s.store.taskSummary(taskId), agents)
+    if (!agent) return undefined
+    return accountLimitedUntil({
+      agent,
+      turns: this.accountTurns(),
+      limits: planLimits ?? [],
+      switchedAt: this.s.providerAccounts.list(agent.provider).find((account) => account.active)
+        ?.activatedAt,
+      now: Date.now(),
+    })
+  }
+  /** The latest follow-up of this watch, when a usage limit ended it. */
+  private refusedFollowUp(state: State) {
+    const latest = this.s.store
+      .get()
+      .tasks.filter(
+        (task) =>
+          task.delegation?.parentTaskId === state.taskId &&
+          task.delegation.parentRunId === watchRunId(state),
+      )
+      .flatMap((task) =>
+        task.history.latestTurn ? [{ taskId: task.id, turn: task.history.latestTurn }] : [],
+      )
+      .sort((a, b) => Date.parse(b.turn.startedAt) - Date.parse(a.turn.startedAt))[0]
+    return latest?.turn.status === 'failed' && latest.turn.quotaRetryAt ? latest : undefined
+  }
   private async startBabysitting() {
     if (!this.s.preferences.get().enablePullRequestBabysitting) return
     const watches = this.readAll()
@@ -803,13 +873,18 @@ export class PullRequestWatch {
     }
   }
   async tick(eventKeys?: ReadonlySet<string>) {
-    if (this.busy || this.stopped || !this.s.preferences.get().enablePullRequestWatching) return
-    this.busy = true
-    try {
-      if (!eventKeys) await this.startBabysitting()
+    if (this.stopped || !this.s.preferences.get().enablePullRequestWatching) return
+    if (!eventKeys)
+      this.discovering ??= this.startBabysitting().finally(() => {
+        this.discovering = undefined
+      })
+    const discovery = this.discovering
+    const existing = new Set(this.readAll().map((state) => state.id))
+    const poll = async (fresh: boolean) => {
       const reads = new Map<string, Promise<PullDetail>>()
       const states = this.readAll().filter(
-        (state) => !eventKeys || eventKeys.has(resourceKey(state)),
+        (state) =>
+          existing.has(state.id) !== fresh && (!eventKeys || eventKeys.has(resourceKey(state))),
       )
       const retryNow = this.retryRequested
       if (!eventKeys) this.retryRequested = false
@@ -822,6 +897,35 @@ export class PullRequestWatch {
           due: Math.max(previous?.due ?? 0, Date.parse(state.nextRetryAt ?? '') || 0),
         })
       }
+      const groups = new Map<string, State[]>()
+      for (const state of states)
+        groups.set(state.taskId, [...(groups.get(state.taskId) ?? []), state])
+      await Promise.all(
+        [...groups].map(([taskId, group]) =>
+          this.pollThread(taskId, group, { reads, retries, retryNow, eventKeys }),
+        ),
+      )
+    }
+    await Promise.all([poll(false), discovery?.then(() => poll(true))])
+  }
+  private async pollThread(
+    taskId: string,
+    states: State[],
+    {
+      reads,
+      retries,
+      retryNow,
+      eventKeys,
+    }: {
+      reads: Map<string, Promise<PullDetail>>
+      retries: ReadonlyMap<string, { failures: number; due: number }>
+      retryNow: boolean
+      eventKeys?: ReadonlySet<string>
+    },
+  ) {
+    if (this.polling.has(taskId)) return
+    this.polling.add(taskId)
+    try {
       for (const state of states) {
         if (this.stopped) return
         const task = this.s.store.get().tasks.find((task) => task.id === state.taskId)
@@ -945,6 +1049,7 @@ export class PullRequestWatch {
             careStatus: state.updateNotice,
             checkedAt: new Date().toISOString(),
             error: detail.warnings.join('\n') || undefined,
+            heldUntil: undefined,
             failedChecks: checksUnavailable
               ? state.failedChecks
               : [...knownFailures].filter((key) => failureKeys.includes(key)),
@@ -959,19 +1064,31 @@ export class PullRequestWatch {
           // Readiness needs a known review decision and a resolved state for every review thread.
           // GitHub reports a null decision when the target branch does not require a review.
           const reviewDecisionKnown = detail.pull.reviewDecision !== undefined
+          const required = detail.pull.requiredChecks
+          const passing = (check: PullDetail['checks'][number]) =>
+            checkOutcome(check.status) === 'passed' ||
+            ['neutral', 'skipped', 'not_applicable'].includes(check.status.toLowerCase())
+          const reviewsReady =
+            (detail.pull.reviewDecision === null ||
+              detail.pull.reviewDecision?.toUpperCase() === 'APPROVED') &&
+            detail.comments.every((comment) => comment.kind !== 'inline' || comment.resolved)
+          // GitHub can omit a required context that has not reported yet. Its merge state must also permit the head.
+          const requirementsMet =
+            required?.every(
+              (name) =>
+                detail.checks.some((c) => c.name === name) &&
+                detail.checks.filter((c) => c.name === name).every(passing),
+            ) && ['CLEAN', 'UNSTABLE'].includes(detail.pull.mergeStateStatus ?? '')
+          const holds = required
+            ? detail.checks.filter((c) => !required.includes(c.name) && !passing(c))
+            : []
           const ready =
+            !!requirementsMet &&
             !detail.warnings.length &&
-            reviewDecisionKnown &&
+            !detail.pull.draft &&
             detail.pull.mergeable === true &&
             behind === 0 &&
-            detail.checks.length > 0 &&
-            detail.checks.every(
-              (check) =>
-                checkOutcome(check.status) === 'passed' ||
-                ['neutral', 'skipped', 'not_applicable'].includes(check.status.toLowerCase()),
-            ) &&
-            detail.pull.reviewDecision?.toUpperCase() !== 'CHANGES_REQUESTED' &&
-            detail.comments.every((comment) => comment.kind !== 'inline' || comment.resolved)
+            reviewsReady
           const chunks: string[] = []
           let size = 0
           let remaining = false
@@ -984,6 +1101,25 @@ export class PullRequestWatch {
             chunks.push(text)
             return true
           }
+          if (!checksUnavailable) {
+            const names = new Set(detail.checks.map((c) => c.name))
+            const vanished = state.pendingChecks?.filter((name) => !names.has(name)) ?? []
+            if (vanished.length)
+              append(
+                'Previously pending checks disappeared: ' +
+                  vanished.join(', ').slice(0, 2000) +
+                  '. Verify required checks before merging.',
+              )
+            next.pendingChecks = detail.checks
+              .filter((c) => checkOutcome(c.status) === 'pending')
+              .map((c) => c.name)
+          }
+          if (detail.pull.mergeable === false && state.conflictHead !== detail.pull.headSha) {
+            append(
+              'This PR has merge conflicts. Inspect them and preserve both intents. Test any fix before pushing.',
+            )
+            next.conflictHead = detail.pull.headSha
+          } else if (detail.pull.mergeable === true) next.conflictHead = undefined
           if (babysitting) {
             if (state.updateNotice && append(state.updateNotice)) next.updateNotice = undefined
             if (!state.careStarted)
@@ -1040,7 +1176,11 @@ export class PullRequestWatch {
                 // Persist only issued mutations. A missing capability can recover at the same revision.
                 next.updateUnavailable = undefined
                 next.updateAttempt = updateKey
-                this.save({ ...state, careCheckout: next.careCheckout, updateAttempt: updateKey })
+                this.save({
+                  ...state,
+                  careCheckout: next.careCheckout,
+                  updateAttempt: updateKey,
+                })
                 let outcome: Pick<State, 'updateAccepted' | 'updateNotice' | 'careStatus'>
                 try {
                   const input = {
@@ -1053,7 +1193,10 @@ export class PullRequestWatch {
                   else await this.s.pulls.act(cwd, input)
                   this.s.pullCache.invalidate(cwd, state.number)
                   outcome = {
-                    updateAccepted: { head: detail.pull.headSha, at: new Date().toISOString() },
+                    updateAccepted: {
+                      head: detail.pull.headSha,
+                      at: new Date().toISOString(),
+                    },
                     careStatus: acceptedUpdateStatus,
                   }
                 } catch (cause) {
@@ -1086,16 +1229,9 @@ export class PullRequestWatch {
                 next.updateUnavailable = updateKey
               }
             }
-            if (
-              detail.pull.mergeable === false &&
-              (revisionChanged || !state.careStarted || state.careMergeable !== false)
-            )
-              append(
-                'This PR has merge conflicts. Inspect them and preserve both intents. Test any fix before pushing.',
-              )
             if (ready && !state.careReady && state.careReadyHead !== detail.pull.headSha)
               append(
-                'Reported checks passed, the branch is current with its target, no reviewer requested changes and every review thread is resolved. Check other review requirements and report readiness. Merge still needs the user’s approval.',
+                `Required checks passed and reviews are clear. Optional checks on hold: ${holds.map((c) => c.name).join(', ') || 'none'}. Merge still needs the user’s approval.`,
               )
             next.careMergeable = detail.pull.mergeable
             next.careStarted = true
@@ -1111,15 +1247,21 @@ export class PullRequestWatch {
               ? acceptedUpdateStatus
               : behind && behind > 0
                 ? 'Babysitting PR · target branch update needed'
-                : failures.length
-                  ? 'Babysitting PR · fixing failed checks'
-                  : ready
-                    ? 'Babysitting PR · ready for review or merge approval'
+                : ready
+                  ? holds.length
+                    ? `Babysitting PR · required checks passed · ${holds.length} optional holds · reviews clear · manual merge approval`
+                    : 'Babysitting PR · ready for review or merge approval'
+                  : failures.length
+                    ? 'Babysitting PR · fixing failed checks'
                     : behind === undefined
                       ? 'Babysitting PR · branch freshness unavailable'
                       : !reviewDecisionKnown
                         ? 'Babysitting PR · review state unavailable'
-                        : 'Babysitting PR · waiting for checks and reviews'
+                        : !required
+                          ? 'Babysitting PR · required checks unknown'
+                          : !reviewsReady
+                            ? 'Babysitting PR · waiting for reviews'
+                            : 'Babysitting PR · waiting for checks and reviews'
           }
           for (const check of failures) {
             const key = checkKey(detail, check)
@@ -1167,6 +1309,28 @@ export class PullRequestWatch {
           }
           if (detail.pull.state !== 'open' && !remaining && !unavailable.size)
             next.status = 'closed'
+          const refused = this.refusedFollowUp(state)
+          if (refused && refused.turn.id !== state.replacedTurn && detail.pull.state === 'open') {
+            chunks.unshift(
+              'The previous follow-up for this PR stopped at the provider usage limit before it finished. Read the current checks and unresolved review feedback again, including feedback from before this update.',
+            )
+            next.replacedTurn = refused.turn.id
+          }
+          const heldUntil = chunks.length ? this.accountLimitedUntil(state.taskId) : undefined
+          if (heldUntil) {
+            // Keep every cursor. The first check after the reset reads the PR again and
+            // reports only what still applies, in one update.
+            this.save({
+              ...(this.read(state.taskId, state.repositoryId) ?? state),
+              checkedAt: next.checkedAt,
+              error: next.error,
+              retryFailures: undefined,
+              nextRetryAt: undefined,
+              heldUntil,
+            })
+            if (state.heldUntil !== heldUntil) this.s.store.updateTask(state.taskId, (task) => task)
+            continue
+          }
           const messageId = `pr-watch:${state.id}:${randomUUID()}`
           const checkoutScope =
             babysitting && babysitting !== 'primary'
@@ -1178,13 +1342,23 @@ export class PullRequestWatch {
           this.s.store.transaction(() => {
             if (chunks.length) {
               const source: MessageSource = { kind: 'pull-request', url: state.url }
+              // This update replaces the ones that still wait behind the refused turn.
+              if (refused && next.replacedTurn === refused.turn.id)
+                this.s.store.updateTask(refused.taskId, (task) => ({
+                  ...task,
+                  queue: task.queue?.filter(
+                    (message) =>
+                      message.source?.kind !== 'pull-request' || message.source.url !== state.url,
+                  ),
+                }))
               const pullTitle = detail.pull.title.trim()
               targetTaskId = this.s.tasks.resolveWatchWakeupTarget({
                 taskId: state.taskId,
-                watchKey: `pr-watch:${state.id}`,
+                watchKey: watchRunId(state),
                 title: `PR #${state.number}${pullTitle ? ` · ${pullTitle}` : ''}`.slice(0, 120),
                 messageId,
                 source,
+                accountAvailable: true,
               })
               if (targetTaskId !== state.taskId) {
                 text = `${baseText}\n\nYour final reply will be reported back to the main thread automatically; summarize what changed, what was verified, and any remaining follow-up.`
@@ -1227,7 +1401,7 @@ export class PullRequestWatch {
         }
       }
     } finally {
-      this.busy = false
+      this.polling.delete(taskId)
     }
   }
   watchSettingsChanged() {
@@ -1265,14 +1439,12 @@ export class PullRequestWatch {
         this.eventTimer = undefined
         const keys = this.eventKeys
         this.eventKeys = new Set()
-        if (keys.size && Date.now() < this.nextFullCheck) await this.tick(keys)
-        else {
-          try {
-            await this.tick()
-          } finally {
-            this.nextFullCheck = Date.now() + interval()
-          }
-        }
+        const partial = keys.size > 0 && Date.now() < this.nextFullCheck
+        if (!partial) this.nextFullCheck = Date.now() + interval()
+        const running = this.tick(partial ? keys : undefined)
+          .catch((error) => console.error('PR feedback watcher failed', error))
+          .finally(() => this.background.delete(running))
+        this.background.add(running)
       }),
       {
         interval: () => Math.max(0, this.nextFullCheck - Date.now()),
@@ -1290,5 +1462,6 @@ export class PullRequestWatch {
     clearTimeout(this.eventTimer)
     this.eventTimer = undefined
     await this.poller?.stop()
+    await Promise.allSettled(this.background)
   }
 }

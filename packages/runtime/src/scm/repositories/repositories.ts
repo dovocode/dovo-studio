@@ -1,3 +1,4 @@
+import { forgeRepositoryName } from '../forges/integration/forge-url.js'
 import { Effect } from 'effect'
 import { runClientEffect } from '@dovo/client-runtime'
 import {
@@ -205,6 +206,10 @@ export function addRepositoryEffect(s: Services, value: unknown) {
           ? {
               forge: {
                 ...input.forge,
+                repository: forgeRepositoryName(
+                  s.forges.get(input.forge.connectionId),
+                  input.forge.repository,
+                ),
                 revision: s.forges.get(input.forge.connectionId).revision,
               },
             }

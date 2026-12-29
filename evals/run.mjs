@@ -1,0 +1,107 @@
+import { createRequire } from 'node:module'
+import { pathToFileURL } from 'node:url'
+import { isDeepStrictEqual } from 'node:util'
+import { fixtures } from './fixtures.mjs'
+
+export function loadEvaluators() {
+  const runtime = createRequire(new URL('../packages/runtime/package.json', import.meta.url))
+  const { require: load } = runtime('tsx/cjs/api')
+  const protocol = (path) => load('../packages/protocol/src/' + path + '.ts', import.meta.url)
+  const { rankPaths } = protocol('conversation/presentation/file-mentions')
+  const { parseModelMention, matchingModelMentions, matchedModelMentionReasoningLevels } = protocol(
+    'conversation/presentation/model-mentions',
+  )
+  const { changeTypeDistribution } = protocol('scm/pulls/file-breakdown')
+  const { generatedTitleSchema } = protocol('tasks/title-generation')
+  const { codeIntelToolInputSchema, verifyRunToolInputSchema } = protocol(
+    'tasks/mcp-efficiency-tools-schema',
+  )
+  const { decodeResult } = protocol('shared/schema')
+  const { normalizeGeneratedTitle } = load(
+    '../packages/runtime/src/agents/tasks/title-generation.ts',
+    import.meta.url,
+  )
+  return {
+    paths: rankPaths,
+    title(output) {
+      const title = normalizeGeneratedTitle(output)
+      return !/[\r\n]/.test(title) && decodeResult(generatedTitleSchema, { title }).success
+        ? title
+        : null
+    },
+    breakdown: (...args) => Object.fromEntries(changeTypeDistribution(...args).weights),
+    parse: (text) => parseModelMention(text) ?? null,
+    models: (...args) => matchingModelMentions(...args).map((model) => model.model),
+    levels: (...args) => matchedModelMentionReasoningLevels(...args).map((level) => level.id),
+    codeIntel: (value) => decodeResult(codeIntelToolInputSchema, value).success,
+    verifyRun: (value) => decodeResult(verifyRunToolInputSchema, value).success,
+  }
+}
+
+export function grade(evaluators, dataset = fixtures) {
+  return dataset.map(({ id, task, input, expected }) => {
+    try {
+      const actual = evaluators[task](...input)
+      return { id, expected, actual, pass: isDeepStrictEqual(actual, expected) }
+    } catch (error) {
+      return { id, expected, error: error.message, pass: false }
+    }
+  })
+}
+
+export async function live(
+  evaluators,
+  { DOVO_EVAL_URL: url, DOVO_EVAL_MODEL: model },
+  request = fetch,
+) {
+  if (!url || !model) throw new Error('Set DOVO_EVAL_URL and DOVO_EVAL_MODEL for --live.')
+  const tasks = [
+    {
+      id: 'live/title',
+      prompt: 'Write only a short task title for fixing offline draft recovery.',
+      check: (value) => !!evaluators.title(value) && /draft/i.test(value) && /offline/i.test(value),
+    },
+    {
+      id: 'live/tool',
+      prompt:
+        'Return only a JSON object for code_intel. Use action "outline" and path "src/index.ts".',
+      check: (value) => {
+        const args = JSON.parse(value)
+        return (
+          evaluators.codeIntel(args) && args.action === 'outline' && args.path === 'src/index.ts'
+        )
+      },
+    },
+  ]
+  return Promise.all(
+    tasks.map(async ({ id, prompt, check }) => {
+      try {
+        const response = await request(url, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          signal: AbortSignal.timeout(30000),
+          body: JSON.stringify({
+            model,
+            temperature: 0,
+            messages: [{ role: 'user', content: prompt }],
+          }),
+        })
+        if (!response.ok) throw new Error('HTTP ' + response.status)
+        return { id, pass: check((await response.json()).choices[0].message.content) }
+      } catch (error) {
+        return { id, pass: false, error: error.message }
+      }
+    }),
+  )
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const evaluators = loadEvaluators()
+  const results = grade(evaluators)
+  if (process.argv.includes('--live')) results.push(...(await live(evaluators, process.env)))
+  for (const result of results)
+    console.log(result.pass ? 'PASS ' + result.id : 'FAIL ' + JSON.stringify(result))
+  const passed = results.filter((result) => result.pass).length
+  console.log(`${passed}/${results.length} (${Math.round((100 * passed) / results.length)}%)`)
+  if (passed !== results.length) process.exitCode = 1
+}

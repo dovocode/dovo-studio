@@ -411,7 +411,9 @@ export async function codeFileCall(
   else if (change.kind === 'multi_edit') {
     for (const item of change.args.edits) checkContents(item.newText)
   } else checkContents(change.args.contents)
-  const filename = await safeFile(root, change.args.path)
+  const filename = await safeFile(root, change.args.path, {
+    dataDir: s.db.memory ? undefined : dirname(s.db.name),
+  })
   if (
     policy.approvalPolicy !== 'never' &&
     !policy.autoAcceptEdits &&
@@ -430,7 +432,9 @@ export async function codeFileCall(
       runtimeOperation(() =>
         withFileWrite(filename, async () => {
           check()
-          const target = await safeFile(root, change.args.path)
+          const target = await safeFile(root, change.args.path, {
+            dataDir: s.db.memory ? undefined : dirname(s.db.name),
+          })
           let contents: string
           if (change.kind === 'write' && change.args.expectedContents === null) {
             contents = change.args.contents
@@ -454,7 +458,9 @@ export async function codeFileCall(
             )
             try {
               const opened = await handle.stat(),
-                currentPath = await safeFile(root, change.args.path),
+                currentPath = await safeFile(root, change.args.path, {
+                  dataDir: s.db.memory ? undefined : dirname(s.db.name),
+                }),
                 after = await lstat(currentPath)
               if (
                 !opened.isFile() ||

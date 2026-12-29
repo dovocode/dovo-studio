@@ -37,7 +37,7 @@ function App(){
  const[state,setState]=useState({host:'one',boot:'boot-1',name:'Agent',model:'model',provider:'codex',env:{},alias:'lan',token:'device-token',permissionMode:'default',generation:'launch-1',version:'1',otherVersion:'1',active:false,online:true,availability:false,includeAgents:true,mounted:true});
  window.patch=change=>setState(old=>({...old,...change}));window.state=state;
  const profile={id:state.host,name:state.host,connection:{runtimeId:'logical-'+state.host,address:'http://'+state.alias,token:state.token}};
- const snapshot={runtimeId:'logical-'+state.host,runtimeInstanceId:state.boot,catalogGenerations:{codex:state.generation,'acp:selected':state.generation},acpInstallations:[{id:'selected',version:state.version,installedAt:'2026-10-14'},{id:'other',version:state.otherVersion,installedAt:'2026-10-14'}]};
+ const snapshot={workspace:{planLimits:state.account?[{provider:'codex',account:{id:state.account}}]:[]},runtimeId:'logical-'+state.host,runtimeInstanceId:state.boot,catalogGenerations:{codex:state.generation,'acp:selected':state.generation},acpInstallations:[{id:'selected',version:state.version,installedAt:'2026-10-14'},{id:'other',version:state.otherVersion,installedAt:'2026-10-14'}]};
  const agent={...defaultTaskHarness(state.provider),id:'selected',name:state.name,env:state.env,model:state.model,permissionMode:state.permissionMode,...(state.provider==='acp'?{acpInstallationId:'selected'}:{})};
  const request=useCallback(async(path,input)=>{
    const id=window.requests.length;window.requests.push({path,input,id});
@@ -334,6 +334,20 @@ try {
       6,
       'availability covers builtins/installations even without configured agents',
     )
+    const pendingA = await next({
+      active: true,
+      availability: false,
+      provider: 'codex',
+      account: 'private-A',
+    })
+    const pendingB = await next({ account: 'private-B' })
+    await finish(pendingA, catalog('A only'))
+    assert.equal(await page.evaluate(() => window.catalog.catalog), null)
+    await finish(pendingB, catalog('B only'))
+    await named('B only')
+    await patch({ account: 'private-A', active: false })
+    await named('A only')
+    assert.ok(!(await savedRaw()).includes('private-A'))
     assert.deepEqual(errors, [])
     console.log(
       `${platform}: persistence, stale hydration, visible demand, restart/account/config/install scope, late responses, empty/error retry, private-field stripping and live availability passed.`,

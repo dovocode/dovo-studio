@@ -12,6 +12,7 @@ import {
   taskFailureVersion,
   linkedThreadPageSchema,
   studioReference,
+  workerProgressSchema,
 } from '@dovo/protocol'
 import { startRuntime } from '../index.js'
 import { fixture } from '../testing/fixture.js'
@@ -809,6 +810,100 @@ it('bounds returned answers and exposes failed child outcomes instead of an earl
       await failed.json(),
     ),
   ).toEqual({ status: 'failed', result: undefined, error: 'Provider authentication expired' })
+})
+
+it('pages a long remote reply under one revision and never joins it with a newer reply', async () => {
+  const source = await setup(),
+    target = await setup()
+  const pairing = await pair(source, target)
+  const reply = 'a'.repeat(20_000) + 'b'.repeat(5000)
+  target.setChild(async (run) => run.onText(reply))
+  const child = decode(
+    childSchema,
+    await (await source.post('spawn', { ...request, runtimeId: pairing.peer.id })).json(),
+  )
+  await source.post('wait', { id: child.id })
+  const pageSchema = Schema.Struct({
+    result: Schema.optional(Schema.String),
+    nextOffset: Schema.optional(Schema.Number),
+    resultRevision: Schema.optional(Schema.String),
+    resultChanged: Schema.optional(Schema.Boolean),
+    note: Schema.optional(Schema.String),
+  })
+  const read = async (input: object = {}) =>
+    decode(pageSchema, await (await source.post('read', { id: child.id, ...input })).json())
+  const first = await read()
+  const rest = { offset: first.nextOffset, resultRevision: first.resultRevision }
+  expect(rest.offset).toBe(20_000)
+  expect(`${first.result}${(await read(rest)).result}`).toBe(reply)
+
+  const turn = target.s.store.taskSummary(child.threadId).history.latestTurn
+  target.s.store.updateTaskHistory(child.threadId, (task) => ({
+    ...task,
+    messages: task.messages.map((message) =>
+      message.id === turn?.assistantId ? { ...message, text: 'c'.repeat(reply.length) } : message,
+    ),
+  }))
+  expect(await read(rest)).toMatchObject({ resultChanged: true, nextOffset: 0 })
+  expect((await read(rest)).result).toBeUndefined()
+  expect((await read()).result).toBe('c'.repeat(20_000))
+
+  await pairing.register(false)
+  const offline = await read({ offset: 20_000 })
+  expect(offline.result).toBeUndefined()
+  expect(offline.note).toContain('Preferred desktop')
+})
+
+it('checks a quiet remote worker without a model turn and keeps the last confirmed time offline', async () => {
+  const source = await setup(),
+    target = await setup()
+  const pairing = await pair(source, target)
+  const release = barrier()
+  cleanups.push(async () => release.resolve())
+  const childRuns: string[] = []
+  target.setChild(async (run) => {
+    childRuns.push(run.prompt)
+    run.onActivity('Reading the project files')
+    await release.promise
+  })
+  const child = decode(
+    childSchema,
+    await (await source.post('spawn', { ...request, runtimeId: pairing.peer.id })).json(),
+  )
+  await waitForRuntime(() =>
+    expect(target.s.store.taskSummary(child.threadId).activity).toBe('Reading the project files'),
+  )
+  const check = async () => {
+    const response = await fetch(`${source.origin}/api/tasks/worker-progress`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${owner}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        taskId: source.parent.id,
+        worker: { kind: 'thread', runtimeId: child.runtimeId, threadId: child.threadId },
+      }),
+    })
+    expect(response.status).toBe(200)
+    return decode(workerProgressSchema, await response.json())
+  }
+  const turns = target.s.store.taskSummary(child.threadId).history.turns
+  expect(turns).toBe(1)
+  expect(await check()).toMatchObject({
+    activity: 'Reading the project files',
+    running: true,
+    offline: false,
+    computerName: 'Preferred desktop',
+  })
+  const confirmed = await check()
+  expect(childRuns).toHaveLength(1)
+  expect(target.s.store.taskSummary(child.threadId).history.turns).toBe(turns)
+  expect(source.s.store.taskSummary(source.parent.id).subagentInbox ?? []).toEqual([])
+
+  await pairing.register(false)
+  expect(await check()).toMatchObject({
+    offline: true,
+    running: true,
+    confirmedAt: confirmed.confirmedAt,
+  })
 })
 
 it('keeps ownership and capacity when monitoring is stopped, and can still cancel that work', async () => {

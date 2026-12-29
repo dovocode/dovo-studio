@@ -3,10 +3,8 @@ import {
   useLocalConnectors,
   localConnectorKinds,
 } from '@dovo/studio-core/local-connectors'
-import { useState } from 'react'
-import { Schema } from 'effect'
-import { Plug, RefreshCw, ShieldCheck, ShieldQuestion, Trash2, Users } from 'lucide-react'
-import { BOT_SECURITY_BOUNDARIES, type BotAccessRequest, type BotRoom } from '@dovo/protocol'
+import { Plug, RefreshCw, ShieldCheck, ShieldQuestion, Trash2 } from 'lucide-react'
+import { BOT_SECURITY_BOUNDARIES, type BotAccessRequest } from '@dovo/protocol'
 import { useWorkspace } from '@dovo/studio-core'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { ExternalSecretReferenceEditor } from '@dovo/studio-ui/external-secret-picker'
@@ -292,121 +290,6 @@ export function BotSecurityTransparencyPanel({
           </ul>
         </div>
       </div>
-    </section>
-  )
-}
-
-export function BotRoomsPanel({ rooms }: { rooms: readonly BotRoom[] }) {
-  const uiText = useInterfaceText()
-  const { workspace, snapshot, connected, request } = useWorkspace()
-  const [title, setTitle] = useState('')
-  const [selectedRoomId, setSelectedRoomId] = useState(rooms[0]?.id ?? '')
-  const [messageText, setMessageText] = useState('')
-  const [busy, setBusy] = useState(false)
-
-  const localBots = workspace.tasks.filter((t) => t.bot && !t.archivedAt && !t.replica)
-  const activeRoom = rooms.find((r) => r.id === selectedRoomId) ?? rooms[0]
-
-  const createRoom = async () => {
-    if (!title.trim() || !connected) return
-    setBusy(true)
-    try {
-      const res = (await request(
-        '/api/bot-rooms/create',
-        {
-          title: title.trim(),
-          members: localBots.slice(0, 4).map((b) => ({
-            runtimeId: snapshot?.runtimeId ?? 'local',
-            botId: b.id,
-            displayName: b.title,
-          })),
-        },
-        Schema.Unknown,
-      )) as { room: BotRoom }
-      setSelectedRoomId(res.room.id)
-      setTitle('')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const postToRoom = async () => {
-    if (!activeRoom || !messageText.trim() || !connected) return
-    setBusy(true)
-    try {
-      await request(
-        '/api/bot-rooms/post',
-        {
-          roomId: activeRoom.id,
-          text: messageText.trim(),
-          mentionedBotIds: activeRoom.members.map((m) => m.botId),
-        },
-        Schema.Unknown,
-      )
-      setMessageText('')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <section
-      aria-label={uiText('Bot Rooms')}
-      className="flex flex-col gap-3 rounded-lg border border-border bg-card p-3 text-xs"
-    >
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 font-semibold">
-          <Users className="size-4 text-primary" />
-          {uiText('Bot Rooms')} ({rooms.length})
-        </div>
-        <div className="flex items-center gap-1.5">
-          <Input
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder={uiText('New Bot Room name…')}
-            className="h-7 w-44 text-xs"
-            disabled={!connected || busy}
-          />
-          <Button
-            size="sm"
-            disabled={!connected || busy || !title.trim()}
-            onClick={() => void createRoom()}
-          >
-            {uiText('Create room')}
-          </Button>
-        </div>
-      </div>
-
-      {activeRoom && (
-        <div className="flex flex-col gap-2">
-          <div className="flex flex-wrap items-center gap-1">
-            {activeRoom.members.map((m) => (
-              <span
-                key={`${m.runtimeId}:${m.botId}`}
-                className="rounded-full bg-muted px-2 py-0.5 text-micro"
-              >
-                @{m.displayName}
-              </span>
-            ))}
-          </div>
-          <div className="flex items-center gap-1.5">
-            <Input
-              value={messageText}
-              onChange={(e) => setMessageText(e.target.value)}
-              placeholder={uiText('Post to room and mention Bots…')}
-              className="h-8 flex-1 text-xs"
-              disabled={!connected || busy}
-            />
-            <Button
-              size="sm"
-              disabled={!connected || busy || !messageText.trim()}
-              onClick={() => void postToRoom()}
-            >
-              {uiText('Send')}
-            </Button>
-          </div>
-        </div>
-      )}
     </section>
   )
 }

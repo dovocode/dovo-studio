@@ -5,7 +5,7 @@ import {
   taskFileShareSchema,
   taskImageReadSchema,
 } from '@dovo/protocol'
-import { useEffect, useState } from 'react'
+import { useImageRead } from '../chat/use-image-read'
 import type { WorkspaceContextValue } from '@dovo/studio-core'
 import { useSelectedWorkspace } from '../workspace-selector'
 import { Button } from '@dovo/studio-ui'
@@ -34,21 +34,20 @@ export function ProjectImagePreview({
   const { request, connection, connected } = useSelectedWorkspace(
     selectProjectImagePreviewWorkspace,
   )
-  const [revision, setRevision] = useState(0)
-  const [result, setResult] = useState<{ key: string; uri?: string; error?: string }>()
-  const key = JSON.stringify([
-    taskId,
-    checkoutId,
-    path,
-    connection?.address,
-    connection?.token,
-    revision,
-    refreshRevision,
-  ])
-  useEffect(() => {
-    if (!connected || !connection) return
-    let active = true
-    const load = async () => {
+  const current = useImageRead({
+    identity: JSON.stringify([
+      taskId,
+      checkoutId,
+      path,
+      connection?.runtimeId,
+      connection?.address,
+      connection?.token,
+      refreshRevision,
+    ]),
+    connected,
+    enabled: !!connection,
+    load: async () => {
+      if (!connection) throw new Error('Reconnect to preview this image.')
       if (checkoutId) {
         const preview = await request(
           '/api/tasks/files/preview',
@@ -70,21 +69,8 @@ export function ProjectImagePreview({
       }
       const { url } = await request('/api/tasks/files/share', { taskId, path }, taskFileShareSchema)
       return createRuntimeClient(connection).url(`${url}?content=1`)
-    }
-    void load().then(
-      (uri) => {
-        if (active) setResult({ key, uri })
-      },
-      (cause: unknown) => {
-        if (active)
-          setResult({ key, error: cause instanceof Error ? cause.message : String(cause) })
-      },
-    )
-    return () => {
-      active = false
-    }
-  }, [request, connected, connection, taskId, checkoutId, path, key])
-  const current = result?.key === key ? result : undefined
+    },
+  })
   const error = !connected ? 'Reconnect to preview this image.' : current?.error
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -104,7 +90,7 @@ export function ProjectImagePreview({
       {error ? (
         <div role="alert" className="space-y-3 p-4 text-sm">
           <p>{error}</p>
-          <Button disabled={!connected} onClick={() => setRevision((value) => value + 1)}>
+          <Button disabled={!connected} onClick={current.retry}>
             Retry file
           </Button>
         </div>
@@ -114,7 +100,7 @@ export function ProjectImagePreview({
           alt={path}
           className="min-h-48 flex-1 p-2"
           onError={() =>
-            setResult({ key, error: 'Could not load this image. Retry or open the original.' })
+            current.displayFailed('Could not load this image. Retry or open the original.')
           }
         />
       ) : (

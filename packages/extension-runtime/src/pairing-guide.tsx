@@ -26,14 +26,11 @@ const CUSTOM_ADDRESS = '__custom__'
 
 function friendlyNetworkLabel(name: string, address: string): string {
   const lower = name.toLowerCase()
-  if (
-    lower.includes('tailscale') ||
-    /^https?:\/\/100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./i.test(address)
-  )
-    return 'Tailscale'
   if (lower.includes('netbird') || lower.startsWith('wt')) return 'NetBird'
+  if (lower.includes('tailscale')) return 'Tailscale'
+  if (/^https?:\/\/100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./i.test(address)) return 'VPN'
   if (/^(utun|tun|tap|wg|vpn)/i.test(lower)) return 'VPN'
-  return 'Local Wi-Fi'
+  return /^(en|eth|wl|wi-fi)/i.test(name) ? 'LAN' : name
 }
 
 export function PairingGuide({
@@ -57,8 +54,17 @@ export function PairingGuide({
   const uiText = useInterfaceText()
 
   const available = [...(code.addresses?.map((item) => item.address) ?? []), fallbackAddress]
+  const preferredKey = 'dovo.pairing.interface'
+  let preferred: string | undefined
+  try {
+    preferred = code.addresses?.find(
+      (item) => item.name === localStorage.getItem(preferredKey),
+    )?.address
+  } catch {
+    /* Storage may be disabled. */
+  }
   const initialAddress =
-    available.find((address) => {
+    [preferred, ...available].find((address) => {
       if (!address) return false
       try {
         pairingInvitation({ ...code, address }, 0)
@@ -144,7 +150,16 @@ export function PairingGuide({
         <FormField label="Network address">
           <Select
             value={selectedAddress || CUSTOM_ADDRESS}
-            onValueChange={(next) => setAddress(next === CUSTOM_ADDRESS ? '' : next)}
+            onValueChange={(next) => {
+              const selected = addresses.find((item) => item.address === next)
+              try {
+                if (selected) localStorage.setItem(preferredKey, selected.name)
+                else localStorage.removeItem(preferredKey)
+              } catch {
+                /* The choice still applies to this code. */
+              }
+              setAddress(next === CUSTOM_ADDRESS ? '' : next)
+            }}
           >
             <SelectTrigger aria-label="Network address" className="w-full text-xs">
               <SelectValue />

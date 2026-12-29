@@ -25,6 +25,7 @@ import {
   type ArtifactLink,
 } from '@dovo/protocol'
 import { sameWorkspaceFields, useWorkspaceSelector, type useWorkspace } from '@dovo/studio-core'
+import { useDownloadNotice } from './use-download-notice'
 import {
   Button,
   Dialog,
@@ -178,6 +179,7 @@ export function ArtifactBrowser({
   const [previewError, setPreviewError] = useState('')
   const [versionsError, setVersionsError] = useState('')
   const [actionError, setActionError] = useState('')
+  const announceDownload = useDownloadNotice()
   const [refreshing, setRefreshing] = useState(false)
   const error = listError || previewError || actionError
   const unavailable = !!(artifactId && items && !metadata && !listError)
@@ -266,6 +268,7 @@ export function ArtifactBrowser({
     if (!artifact || downloading) return
     setDownloading(true)
     setActionError('')
+    announceDownload(artifact.title)
     try {
       const file = artifact.files
         ? await request(

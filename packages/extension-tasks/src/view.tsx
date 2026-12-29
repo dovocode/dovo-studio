@@ -123,6 +123,16 @@ import {
   cn,
 } from '@dovo/studio-ui'
 import { TaskList } from './list/task-list'
+import { ThreadRenameHost } from './detail/rename-thread'
+import { onRevealThreadFile, type RevealThreadFile } from './chat/thread/checkout-file'
+import { MiniPlayerHost } from './detail/mini-player'
+import {
+  closeMiniPlayer,
+  miniPlayerFrame,
+  miniPlayerKey,
+  openMiniPlayer,
+  useMiniPlayer,
+} from './detail/mini-player-state'
 const TaskProjectPanel = lazy(() =>
   import('./detail/task-project-panel').then((mod) => ({ default: mod.TaskProjectPanel })),
 )
@@ -158,6 +168,7 @@ import {
   type TaskEntry,
 } from './list/task-collection'
 import type { TaskSearchMode } from './dialogs/task-search-dialog'
+import { collectLocalStartupDraftEntries } from './dialogs/task-search-dialog'
 const TaskSearchDialog = lazy(() =>
   import('./dialogs/task-search-dialog').then((mod) => ({ default: mod.TaskSearchDialog })),
 )
@@ -278,6 +289,11 @@ export default function TasksView({
   const [startupDraft, setStartupDraft] = useState<{
     task: Task
     runtimeId: string | null
+  } | null>(null)
+  const [restoredStartupDraft, setRestoredStartupDraft] = useState<{
+    runtimeId: string | null
+    taskId: string
+    repositoryId: string
   } | null>(null)
   const reportStartupDraft = useCallback((task: Task | null, runtimeId: string | null) => {
     setStartupDraft(task ? { task, runtimeId } : null)
@@ -446,6 +462,7 @@ export default function TasksView({
     id: string
     text: string
     replaceKey?: string
+    once?: boolean
   } | null>(null)
   // Side chat results wait for their parent's composer, which appends each receipt once.
   const [handoffs, setHandoffs] = useState<
@@ -559,8 +576,26 @@ export default function TasksView({
     Record<string, string | undefined>
   >({})
   const browserDevToolsRequest = browserDevToolsRequests[threadKey]
-  const [browserPlacements, setBrowserPlacements] = useState<Record<string, PreviewPlacement>>({})
-  const browserPlacement = browserPlacements[threadKey] ?? 'inline'
+  const miniPlayer = useMiniPlayer()
+  const miniPlayerHere =
+    miniPlayer?.kind === 'browser' && miniPlayerKey(miniPlayer) === threadKey ? miniPlayer : null
+  const [expandedBrowsers, setExpandedBrowsers] = useState<Record<string, boolean>>({})
+  const browserPlacement: PreviewPlacement = expandedBrowsers[threadKey]
+    ? 'expanded'
+    : miniPlayerHere && !miniPlayerHere.returning
+      ? 'floating'
+      : 'inline'
+  const setBrowserPlacement = (placement: PreviewPlacement) => {
+    setExpandedBrowsers((current) => ({ ...current, [threadKey]: placement === 'expanded' }))
+    if (placement === 'floating' && task)
+      openMiniPlayer({
+        kind: 'browser',
+        runtimeId: activeRuntimeId,
+        taskId: task.id,
+        title: task.title,
+      })
+    else if (miniPlayerHere) closeMiniPlayer()
+  }
   const browserDetached = surface === 'browser' && browserPlacement !== 'inline'
   const toolsExpanded = surface !== 'chat' && (!compact || surface !== 'terminal')
   const fileViewer = surface === 'files' || surface === 'changes'
@@ -690,6 +725,18 @@ export default function TasksView({
       setBottomTerminalTaskId('')
     }
   })
+  const revealFile = useCommittedCallback((detail: RevealThreadFile) => {
+    if (detail.taskId !== task?.id) return
+    setFileReveal({ threadKey, path: detail.path, line: detail.line, requestId: randomUUID() })
+    selectSurface('files', true)
+  })
+  useEffect(() => onRevealThreadFile(revealFile), [revealFile])
+  const dockingMiniPlayer = !!miniPlayerHere?.returning
+  useEffect(() => {
+    if (!dockingMiniPlayer) return
+    closeMiniPlayer()
+    selectSurface('browser', true)
+  }, [dockingMiniPlayer, selectSurface])
   const closeRightTab = useCommittedCallback((tab: RightPaneTab) => {
     const index = rightTabs.indexOf(tab)
     if (index === -1) return
@@ -1035,8 +1082,35 @@ export default function TasksView({
         startupDraft.runtimeId === entry.source.runtimeId)
     )
       return
+    const isUnpersistedLocalDraft =
+      entry.task.status === 'draft' &&
+      !entry.source.workspace.tasks.some((item) => item.id === entry.task.id)
     const attempt = ++selectAttempt.current
     setError('')
+    if (isUnpersistedLocalDraft) {
+      try {
+        const runtimeId = entry.source.runtimeId
+        const remote = !!runtimeId && runtimeId !== activeRuntimeId
+        if (remote) await switchRuntime(runtimeId)
+        if (!mounted.current || attempt !== selectAttempt.current) return
+        setRestoredStartupDraft({
+          runtimeId,
+          taskId: entry.task.id,
+          repositoryId: entry.task.repositoryId,
+        })
+        setSelectedId('')
+        setDeselected(true)
+        setDraftVersion((value) => value + 1)
+        host.navigate({ viewId: 'tasks' }, { replace: true })
+        setListOpen(false)
+        if (compact) setSidebar(false)
+      } catch (error) {
+        if (attempt === selectAttempt.current)
+          setError(error instanceof Error ? error.message : String(error))
+      }
+      return
+    }
+    setRestoredStartupDraft(null)
     if (entry.source.online && entry.source.connection)
       prepareRuntimeTask(entry.source.connection, entry.task.id)
     try {
@@ -1786,6 +1860,15 @@ export default function TasksView({
       },
     ])[0]
   }, [storedTask, startupDraft, sources])
+  const switcherLocalDrafts = useMemo(() => {
+    const recovered = collectLocalStartupDraftEntries(sources, allEntries)
+    const includeTemp =
+      temporaryEntry &&
+      (temporaryEntry.task.draft.trim() || (temporaryEntry.task.draftAttachments?.length ?? 0) > 0)
+    return includeTemp
+      ? [temporaryEntry, ...recovered.filter((entry) => entry.key !== temporaryEntry.key)]
+      : recovered
+  }, [sources, allEntries, temporaryEntry, searching])
   const selectedKey = task
     ? taskCollectionKey(activeRuntimeId, task.id)
     : (temporaryEntry?.key ?? '')
@@ -1909,8 +1992,10 @@ export default function TasksView({
             <Suspense fallback={null}>
               <BotWorkSummary
                 task={task}
+                onLiveView={(kind) => selectSurface(kind, true)}
                 onRoutines={() => selectSurface('bot-routines', true)}
                 onWorkers={() => selectSurface('agents', true)}
+                onSettings={() => selectSurface('bot-settings', true)}
               />
             </Suspense>
           )
@@ -2185,6 +2270,7 @@ export default function TasksView({
                         selectSurface('changes')
                       }}
                       onOpenAgents={() => selectSurface('agents')}
+                      onOpenBotSettings={() => selectSurface('bot-settings')}
                       onTerminal={showTerminal}
                       onPullLink={(url) => openPullPreview(task, url)}
                       onArtifact={openArtifact}
@@ -2239,6 +2325,8 @@ export default function TasksView({
               label="tools sidebar"
               maxFraction={0.6}
               maxWidth={960}
+              minPrimaryWidth={640}
+              onAutoCollapse={() => selectSurface('chat')}
               resizable={
                 !compact &&
                 !browserDetached &&
@@ -2255,7 +2343,8 @@ export default function TasksView({
                       compact
                         ? 'flex-1'
                         : cn(
-                            'studio-thread-tools-panel',
+                            // The tab panel clips its content, so the resize handle can reach out.
+                            'studio-thread-tools-panel overflow-visible',
                             fileViewer && viewerExpanded ? 'flex-1' : 'shrink-0',
                           ),
                     )
@@ -2288,24 +2377,14 @@ export default function TasksView({
                         <IconButton
                           label="Float preview"
                           className="size-7"
-                          onClick={() =>
-                            setBrowserPlacements((current) => ({
-                              ...current,
-                              [threadKey]: 'floating',
-                            }))
-                          }
+                          onClick={() => setBrowserPlacement('floating')}
                         >
                           <PictureInPicture2 size={14} />
                         </IconButton>
                         <IconButton
                           label="Expand preview"
                           className="size-7"
-                          onClick={() =>
-                            setBrowserPlacements((current) => ({
-                              ...current,
-                              [threadKey]: 'expanded',
-                            }))
-                          }
+                          onClick={() => setBrowserPlacement('expanded')}
                         >
                           <Maximize2 size={14} />
                         </IconButton>
@@ -2319,7 +2398,10 @@ export default function TasksView({
                     host.browser
                       ? () => {
                           const id = randomUUID()
-                          setBrowserDevToolsRequests((current) => ({ ...current, [threadKey]: id }))
+                          setBrowserDevToolsRequests((current) => ({
+                            ...current,
+                            [threadKey]: id,
+                          }))
                           selectSurface('browser')
                         }
                       : undefined
@@ -2507,6 +2589,10 @@ export default function TasksView({
                             })
                             if (compact) selectSurface('chat', true)
                           },
+                          onQuote: (text) => {
+                            setComposerInsert({ threadKey, id: randomUUID(), text, once: true })
+                            if (compact) selectSurface('chat', true)
+                          },
                         }}
                       />
                     </Suspense>
@@ -2660,16 +2746,15 @@ export default function TasksView({
                         key={threadKey}
                         title={uiText('Browser')}
                         placement={browserPlacement}
-                        onPlacementChange={(placement) =>
-                          setBrowserPlacements((current) => ({
-                            ...current,
-                            [threadKey]: placement,
-                          }))
-                        }
+                        savedFrame={miniPlayerFrame}
+                        onPlacementChange={setBrowserPlacement}
                         inlineClassName="h-full"
                         hideInlineHeader={!compact}
                         returnLabel="Dock preview"
-                        onClose={() => selectSurface('chat', true)}
+                        onClose={() => {
+                          if (miniPlayerHere) closeMiniPlayer()
+                          selectSurface('chat', true)
+                        }}
                       >
                         <Suspense fallback={null}>
                           <BrowserPane
@@ -2876,6 +2961,7 @@ export default function TasksView({
             {usingStartupDraft ? (
               <StartupDraft
                 key={draftVersion}
+                restoredDraft={restoredStartupDraft}
                 onDraftChange={reportStartupDraft}
                 onBackgroundStarted={() => {
                   setDeselected(true)
@@ -3134,6 +3220,7 @@ export default function TasksView({
           <TaskSearchDialog
             mode={searching}
             entries={allEntries}
+            localDrafts={switcherLocalDrafts}
             onModeChange={setSearching}
             onClose={() => setSearching(null)}
             onSelect={(entry, messageId) => void selectTask(entry, messageId)}
@@ -3182,6 +3269,8 @@ export default function TasksView({
           />
         </Suspense>
       )}
+      <ThreadRenameHost />
+      <MiniPlayerHost shownInThread={browserDetached && !!miniPlayerHere} />
       <MruThreadSwitcherOverlay
         open={mruOpen}
         items={mruItems}

@@ -71,7 +71,8 @@ import { Effect } from 'effect';
 import { matchingModelMentions } from '@dovo/protocol';
 const listeners = new Set(); let preferences = { sendWith: 'enter', richTextComposer: true, showSkillsInSlashMenu: true };
 export const readAppPreferences = () => preferences;
-export const updateAppPreferences = changes => { preferences = { ...preferences, ...changes }; listeners.forEach(listener => listener()) };
+import { updateAppPreferences as realUpdate } from '../studio-core/src/preferences';
+export const updateAppPreferences = changes => { if (typeof changes === 'function') return realUpdate(changes); preferences = { ...preferences, ...changes }; listeners.forEach(listener => listener()) };
 export const useAppPreferences = () => useSyncExternalStore(listener => { listeners.add(listener); return () => listeners.delete(listener) }, () => preferences);
 const catalogModels = [
   {
@@ -636,17 +637,26 @@ try {
   })
   await setDraft('')
   await editor.pressSequentially('@gpt')
-  const extraOption = page.getByRole('option', {
-    name: 'Codex + GPT Exact · Extra',
-    exact: true,
-  })
-  await extraOption.waitFor()
-  await extraOption.click()
+
+  const efforts = page.getByRole('radiogroup', { name: 'Reasoning effort for Codex + GPT Exact' })
+  const extra = efforts.getByRole('radio', { name: /^Extra/ })
+  await extra.waitFor()
+  assert.equal(
+    await page.locator('[role="listbox"] [role="radio"], [role="listbox"] [role="group"]').count(),
+    0,
+  )
+  assert.equal(await page.locator('[role="option"] [role="option"]').count(), 0)
+  await extra.click()
   const reasoningSource = '`model:harness%3Acodex/gpt%2Fexact?reasoning=xhigh` '
   assert.equal(await text(), reasoningSource)
   const reasoningChip = editor.locator('[data-reference-kind="model"]')
   await reasoningChip.locator('svg[data-harness="codex"]').waitFor()
   assert.equal(await reasoningChip.innerText(), 'Codex + gpt/exact · Extra')
+  // One undo removes the mention, and redo restores it.
+  await page.keyboard.press('ControlOrMeta+z')
+  assert.equal(await text(), '@gpt')
+  await page.keyboard.press('ControlOrMeta+Shift+z')
+  assert.equal(await text(), reasoningSource)
   await editor.press('ControlOrMeta+a')
   const copiedReasoning = await editor.evaluate((element) => {
     const clipboardData = new DataTransfer()
@@ -656,49 +666,130 @@ try {
     return clipboardData.getData('text/plain')
   })
   assert.equal(copiedReasoning, reasoningSource)
-  await editor.press('ControlOrMeta+Shift+m')
-  await source.waitFor()
-  assert.equal(await source.inputValue(), reasoningSource)
-  await source.press('ControlOrMeta+Shift+m')
-  await editor.waitFor()
-  assert.equal(await reasoningChip.innerText(), 'Codex + gpt/exact · Extra')
 
-  // Keyboard navigation across inline reasoning options and back to provider default.
+  // The remembered level is selected and Enter inserts it.
+  const active = () =>
+    editor.evaluate(
+      (el) => document.getElementById(el.getAttribute('aria-activedescendant'))?.textContent,
+    )
   await setDraft('')
   await editor.pressSequentially('@gpt')
-  await extraOption.waitFor()
-  await page.keyboard.press('ArrowRight')
-  await page.keyboard.press('ArrowRight')
-  await page.keyboard.press('ArrowRight')
-  await page.keyboard.press('ArrowLeft')
-  await page.keyboard.press('Enter')
-  assert.equal(await text(), '`model:harness%3Acodex/gpt%2Fexact?reasoning=high` ')
-  await setDraft('')
-  await editor.pressSequentially('@gpt')
-  await extraOption.waitFor()
-  await page.keyboard.press('ArrowRight')
-  await page.keyboard.press('ArrowLeft')
-  await page.keyboard.press('Enter')
-  assert.equal(await text(), '`model:harness%3Acodex/gpt%2Fexact` ')
-
-  // Direct reasoning queries expand matching reasoning levels for immediate selection.
-  await setDraft('')
-  await editor.pressSequentially('@gpt-extra')
-  const expandedExtraOption = page
-    .getByRole('option')
-    .filter({ hasText: 'Codex + GPT Exact · Extra' })
-  await expandedExtraOption.waitFor()
-  assert.equal(
-    await expandedExtraOption.locator('span').first().innerText(),
-    'Codex + GPT Exact · Extra',
-  )
+  await extra.waitFor()
+  assert.equal(await extra.getAttribute('aria-checked'), 'true')
+  await page.getByText('Last used', { exact: true }).waitFor()
   await page.keyboard.press('Enter')
   assert.equal(await text(), reasoningSource)
+
+  // Provider default clears the remembered level. ArrowRight then starts on the model default.
+  await setDraft('')
+  await editor.pressSequentially('@gpt')
+  await efforts.getByRole('radio', { name: 'Default' }).click()
+  assert.equal(await text(), '`model:harness%3Acodex/gpt%2Fexact` ')
+  await setDraft('')
+  await editor.pressSequentially('@gpt')
+  await extra.waitFor()
+  assert.equal(await extra.getAttribute('aria-checked'), 'false')
+  await page.keyboard.press('ArrowRight')
+  assert.equal(await active(), 'High')
+  await page.keyboard.press('ArrowLeft')
+  assert.equal(await active(), 'Low')
+  await page.keyboard.press('ArrowLeft')
+  assert.equal(await active(), 'Default')
+  await page.keyboard.press('Alt+3')
+  assert.equal(await active(), 'Extra')
+  await page.keyboard.press('Alt+2')
+  await page.keyboard.press('Enter')
+  assert.equal(await text(), '`model:harness%3Acodex/gpt%2Fexact?reasoning=high` ')
+
+  // The chip changes effort in place; undo restores it.
+  await editor.pressSequentially('compare')
+  await reasoningChip.click()
+  const dialog = page.getByRole('dialog', { name: 'Change reasoning effort' })
+  await dialog.getByRole('radio', { name: /^Extra/ }).click()
+  await dialog.waitFor({ state: 'detached' })
+  assert.equal(await text(), reasoningSource + 'compare')
+  await page.keyboard.press('ControlOrMeta+z')
+  assert.equal(await text(), '`model:harness%3Acodex/gpt%2Fexact?reasoning=high` compare')
+  await reasoningChip.click()
+  await dialog.waitFor()
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'detached' })
+  assert.equal(await editor.evaluate((el) => el === document.activeElement), true)
+
+  // Direct reasoning queries still work, with a space or a separator.
+  for (const query of ['@gpt-extra', '@gpt extra']) {
+    await setDraft('')
+    await editor.pressSequentially(query)
+    await page.getByRole('option').filter({ hasText: 'Codex + GPT Exact · Extra' }).waitFor()
+    await page.keyboard.press('Enter')
+    assert.equal(await text(), reasoningSource)
+  }
   await setDraft('')
   await editor.pressSequentially('@gpt:')
   await page.getByRole('option').filter({ hasText: 'Codex + GPT Exact · Low' }).click()
   assert.equal(await text(), '`model:harness%3Acodex/gpt%2Fexact?reasoning=low` ')
 
+  // Lists continue with Enter, then leave and send.
+  const sent = await page.evaluate(() => window.submits.length)
+  await setDraft('')
+  await editor.pressSequentially('- first')
+  await page.keyboard.press('Enter')
+  await editor.pressSequentially('second')
+  assert.equal(await text(), '- first\n- second')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter')
+  assert.equal(await editor.locator('ul + p').count(), 1)
+  assert.equal(await page.evaluate(() => window.submits.length), sent)
+  await page.keyboard.press('Enter')
+  assert.equal(await page.evaluate(() => window.submits.length), sent + 1)
+  await setDraft('- one')
+  await editor.locator('li').click()
+  await page.keyboard.press('ControlOrMeta+Enter')
+  assert.equal(await page.evaluate(() => window.submits.length), sent + 2)
+
+  // A trailing code block can be left with ArrowDown or Cmd/Ctrl+Enter.
+  for (const key of ['ArrowDown', 'ControlOrMeta+Enter']) {
+    await setDraft('```ts\nconst a = 1\n```')
+    await editor.locator('pre code').click()
+    await page.keyboard.press('End')
+    await page.keyboard.press('Shift+Enter')
+    await page.keyboard.type('const b = 2')
+    await page.keyboard.press(key)
+    await page.keyboard.type('below')
+    assert.equal(await text(), '```ts\nconst a = 1\nconst b = 2\n```\n\nbelow')
+  }
+
+  // Math previews away from the caret, and the exact source stays in the draft.
+  await setDraft('')
+  await editor.pressSequentially('It is $O(n \\log n)$ fast')
+  await editor.locator('.dovo-math-preview math').waitFor()
+  assert.equal(await editor.locator('.dovo-math-source').first().isVisible(), false)
+  assert.equal(await text(), 'It is $O(n \\log n)$ fast')
+  await editor.locator('.dovo-math-preview').click()
+  await editor.locator('.dovo-math-preview').waitFor({ state: 'detached' })
+  await page.keyboard.type('!')
+  assert.equal(await text(), 'It is $O(n \\log n)!$ fast')
+
+  // A pasted patch keeps its one-space context line even when the clipboard also has HTML.
+  const patch = '@@ -1,3 +1,3 @@\n-old\n+new\n \n keep'
+  await setDraft('')
+  await editor.click()
+  await editor.evaluate((element, value) => {
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text/plain', value)
+    clipboardData.setData('text/html', '<pre>' + value + '</pre>')
+    element.dispatchEvent(
+      new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }),
+    )
+  }, patch)
+  assert.equal(await text(), '```diff\n' + patch + '\n```')
+  await page.keyboard.press('ControlOrMeta+z')
+  assert.equal(await text(), '')
+  // The popup keeps one line per model on a narrow pane.
+  await page.setViewportSize({ width: 420, height: 700 })
+  await setDraft('')
+  await editor.pressSequentially('@gpt')
+  await extra.waitFor()
   await setDraft(savedOpus)
   await opus.locator('svg[data-harness="claude"]').waitFor()
   await editor.press('ControlOrMeta+Shift+m')

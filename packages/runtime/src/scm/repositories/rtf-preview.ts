@@ -37,6 +37,10 @@ const rtfCodePageLabel = (codePage: number) =>
       950: 'big5',
       874: 'windows-874',
       10000: 'macintosh',
+      10001: 'shift_jis',
+      10002: 'big5',
+      10003: 'euc-kr',
+      10008: 'gbk',
     } as Record<number, string>
   )[codePage] ?? `windows-${codePage}`
 

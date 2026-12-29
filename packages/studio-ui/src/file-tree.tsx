@@ -5,6 +5,7 @@ import {
   Check,
   ChevronRight,
   File,
+  FileAudio,
   FileCode2,
   FileImage,
   FileJson,
@@ -20,6 +21,7 @@ import { cn } from './lib/utils'
 const icons = {
   code: { icon: FileCode2, color: 'text-[var(--dovo-cat-normal)]' },
   image: { icon: FileImage, color: 'text-[var(--dovo-cat-tests)]' },
+  audio: { icon: FileAudio, color: 'text-[var(--dovo-cat-docs)]' },
   data: { icon: FileJson, color: 'text-[var(--dovo-cat-generated)]' },
   config: { icon: Settings2, color: 'text-muted-foreground' },
   terminal: { icon: FileTerminal, color: 'text-[var(--dovo-cat-docs)]' },

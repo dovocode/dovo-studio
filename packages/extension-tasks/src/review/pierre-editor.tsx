@@ -20,6 +20,7 @@ import {
 import { Button, LineCommentForm, MessageResponse } from '@dovo/studio-ui'
 import { decode, mutableStruct, type CodeFinding } from '@dovo/protocol'
 import type { ChangedFile, Task } from '@dovo/studio-core'
+import { commentPosition } from './comment-position'
 import { formatCodeReference } from '../detail/code-reference'
 import { useReviewDraftText } from './review-drafts'
 import { Schema } from 'effect'
@@ -204,16 +205,21 @@ export function PierreEditor({
     }),
     [split, editing, diffs.options, focusedLine, file.path],
   )
-  const anchored = comments.filter((m) => {
+  const [savedEdit, setSavedEdit] = useApplicationState<{
+    key: string
+    origins: Map<string, string>
+    after: string
+  } | null>(null)
+  const anchored = comments.flatMap((m) => {
     const c = m.diffComment
-    return (
-      m.file === file.path &&
-      c &&
-      (c.side === 'additions' ? file.after : file.before)
-        .split('\n')
-        .slice(c.start - 1, c.end)
-        .join('\n') === c.excerpt
-    )
+    if (!c || m.file !== file.path) return []
+    const next = c.side === 'additions' ? file.after : file.before
+    const previous =
+      c.side === 'additions' && savedEdit?.key === editStateKey && savedEdit.after === next
+        ? (savedEdit.origins.get(m.id) ?? next)
+        : next
+    const position = commentPosition(c, previous, next)
+    return position ? [{ ...m, diffComment: position }] : []
   })
   const anchors = [
     ...new Map(
@@ -425,7 +431,18 @@ export function PierreEditor({
                   EditStateManager.clear('file-diff', editStateKey)
                   return 'reject'
                 }
-                saveRef.current(event.newFile?.contents ?? '')
+                const after = event.newFile?.contents ?? ''
+                const previous =
+                  savedEdit?.key === editStateKey && savedEdit.after === file.after
+                    ? savedEdit.origins
+                    : undefined
+                const origins = new Map(
+                  comments
+                    .filter((m) => m.file === file.path && m.diffComment?.side === 'additions')
+                    .map((m) => [m.id, previous?.get(m.id) ?? file.after]),
+                )
+                setSavedEdit({ key: editStateKey, origins, after })
+                saveRef.current(after)
                 setDirty(false)
                 return 'accept'
               }}
@@ -436,7 +453,10 @@ export function PierreEditor({
         </EditProvider>
       </Virtualizer>
       {comments
-        .filter((m) => m.file === file.path && m.diffComment && !anchored.includes(m))
+        .filter(
+          (m) =>
+            m.file === file.path && m.diffComment && !anchored.some((item) => item.id === m.id),
+        )
         .map((m) => (
           <p key={m.id} className="border-t px-3 py-2 text-xs">
             <strong>

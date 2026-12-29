@@ -171,7 +171,7 @@ jobs:
   mac:
     needs: draft
     if: ${{ needs.draft.outputs.build == 'true' }}
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 45
     env:
       DOVO_RELEASE_VERSION: ${{ needs.draft.outputs.version }}
@@ -184,6 +184,11 @@ jobs:
         id: setup
         with:
           packaging: 'true'
+      - name: Check selected Xcode
+        run: |
+          xcode-select --print-path
+          xcodebuild -version
+          test "$(xcodebuild -version | awk '/^Xcode / {print int($2)}')" -ge 26
       - name: Verify native macOS icon toolchain
         run: node scripts/packaging/mac-icon-toolchain.mjs
       - name: Verify Apple signing secrets

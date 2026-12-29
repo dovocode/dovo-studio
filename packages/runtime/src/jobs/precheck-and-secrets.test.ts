@@ -110,7 +110,7 @@ describe('dovo.yaml trust, shell precheck, and external secret resolver', () => 
     // Real executable shims on PATH matching exact CLI argv conventions for secret-tool, security, op, and aws.
     writeShim(
       'secret-tool',
-      'if [ "$1" = "lookup" ] && [ "$2" = "service" ] && [ "$4" = "account" ]; then printf "linux-keychain-val-3344\\n"; else exit 2; fi',
+      'if [ "$1" = "lookup" ] && [ "$2" = "--" ] && [ "$3" = "service" ] && [ "$5" = "account" ]; then printf "linux-keychain-val-3344\\n"; else exit 2; fi',
     )
     writeShim(
       'security',
@@ -118,7 +118,7 @@ describe('dovo.yaml trust, shell precheck, and external secret resolver', () => 
     )
     writeShim(
       'op',
-      'if [ "$1" = "read" ] && [ "$3" = "--no-newline" ]; then printf "op-live-secret-7788"; else exit 2; fi',
+      'if [ "$1" = "read" ] && [ "$2" = "--no-newline" ] && [ "$3" = "--" ]; then printf "op-live-secret-7788"; else exit 2; fi',
     )
     writeShim(
       'aws',
@@ -130,7 +130,7 @@ describe('dovo.yaml trust, shell precheck, and external secret resolver', () => 
     try {
       const resolver = new ExternalSecretResolver()
 
-      // 1. OS Keychain (`secret-tool` on Linux, `security` on macOS) with shell metacharacters in account — proves zero shell execution!
+      // 1. OS Keychain (`secret-tool` on Linux, `security` on macOS) with shell metacharacters in account.
       const kc = await resolver.testReference({
         provider: 'keychain',
         service: 'dovo-studio',
@@ -172,4 +172,28 @@ describe('dovo.yaml trust, shell precheck, and external secret resolver', () => 
       rmSync(binDir, { recursive: true, force: true })
     }
   })
+})
+
+it('uses Windows Credential Manager without putting user text in the PowerShell program', async () => {
+  const calls: string[][] = []
+  const resolver = new ExternalSecretResolver(async (file, args) => {
+    calls.push([file, ...args])
+    return 'fixture-value'
+  }, 'win32')
+  const ref = {
+    provider: 'keychain' as const,
+    service: 'test-service',
+    account: "account-with-'quote",
+  }
+  expect(await resolver.resolve(ref)).toBe('fixture-value')
+  expect(calls[0][0]).toBe('powershell.exe')
+  const script = Buffer.from(calls[0].at(-1)!, 'base64').toString('utf16le')
+  expect(script).toContain('CredRead')
+  expect(script).not.toContain(ref.account)
+  expect(script).not.toContain('fixture-value')
+  await expect(
+    new ExternalSecretResolver(async () => {
+      throw new Error('redacted')
+    }, 'win32').resolve(ref),
+  ).rejects.toThrow('Windows Credential Manager')
 })

@@ -31,6 +31,7 @@ export type TaskOwner = Pick<
   linkedCheckoutTemplatesSupported?: boolean
   threadParentLinkingSupported?: boolean
   subthreadPromotionSupported?: boolean
+  compressedThreadArchiveSupported?: boolean
 }
 export type TaskEntry = {
   key: string
@@ -209,6 +210,7 @@ export function retainTaskOwner(previous: TaskOwner | undefined, source: TaskSou
     linkedCheckoutTemplatesSupported: source.snapshot?.linkedCheckoutTemplatesSupported === true,
     threadParentLinkingSupported: source.snapshot?.threadParentLinkingSupported === true,
     subthreadPromotionSupported: source.snapshot?.subthreadPromotionSupported === true,
+    compressedThreadArchiveSupported: source.snapshot?.compressedThreadArchiveSupported === true,
   }
   return previous &&
     (Object.keys(next) as (keyof TaskOwner)[]).every((key) => Object.is(previous[key], next[key]))

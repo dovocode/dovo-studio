@@ -29,6 +29,11 @@ remain visibly incomplete rather than being assumed to be zero. Mixed-model turn
 cost breakdown are unpriced. External history from a remote provider must be available on its
 connected host; Dovo cannot inspect another computer's login directories through a model API.
 
+Codex history can report a request without a running total, or a total that does not match its
+request. Dovo then shows the provisional time range, the reason and an estimate. That estimate is
+not part of the totals. When a later total confirms the request, Dovo counts it once and removes the
+notice.
+
 ## Subscription limits
 
 Limits come from the signed-in host provider, independently of token and dollar totals. Refresh uses
@@ -52,9 +57,11 @@ reported reset passes, Dovo waits for a fresh reading instead of assuming the ac
 expose subscription windows are reported as unavailable. The composer shows account allowance
 separately from context-window fullness and does not block a send solely because a reading is full.
 
-Reset credits can be checked after the account has been verified, without creating a thread.
-Redeeming still requires explicit confirmation and a persistent attempt ID. Provider-specific
-limitations still apply; Claude reset redemption on macOS requires access not provided by this flow.
+Reset credits can be checked after the account has been verified, without creating a thread. Before
+you confirm, Dovo names the limits that the credit resets and the ones it does not change. If the
+affected limits are unknown, Dovo does not offer the reset. Redeeming still requires explicit
+confirmation and a persistent attempt ID. Provider-specific limitations still apply; Claude reset
+redemption on macOS requires access not provided by this flow.
 
 Thread details show what is left of the **Session** and **Weekly** limits for the account that ran
 the last turn. The values disappear when the reading is old or the period has reset.

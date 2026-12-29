@@ -37,8 +37,118 @@ import { RetryTurn } from '../actions/retry-turn'
 import { TaskActivity } from './task-activity'
 import { ProofReceiptCard } from './proof-receipt-card'
 import { QuoteSelection } from './quote-selection'
+import { soundClips } from './sound-clips'
+import { inlineCodeAt, selectContents, trimCopiedSelection } from './message-gestures'
 
 const streamingPreferenceKeys = ['responseStreaming'] as const
+/** Artifacts, images and sound clips stay visible while the work of a turn is folded. */
+const hasRichResult = ({ payload }: { payload: string }) =>
+  artifactReferences(payload).length > 0 || hasToolImages(payload) || soundClips(payload).length > 0
+const QUOTE_MENU_HEIGHT = 28
+const QUOTE_MENU_WIDTH = 84
+const QUOTE_MENU_GAP = 8
+
+export interface RectLike {
+  top: number
+  bottom: number
+  left: number
+  right: number
+  width: number
+  height: number
+}
+
+export interface SelectionQuotePlacement {
+  top: number
+  left: number
+  placement: 'above' | 'below'
+}
+
+/**
+ * Place the quote menu above the selection when it fits in both container and viewport;
+ * otherwise place it below so it never covers selected lines. Returns null if selection
+ * scrolled completely outside the visible viewport.
+ */
+export function computeSelectionQuotePosition({
+  selectionRect,
+  containerRect,
+  viewportRect,
+  menuWidth = QUOTE_MENU_WIDTH,
+  menuHeight = QUOTE_MENU_HEIGHT,
+  gap = QUOTE_MENU_GAP,
+}: {
+  selectionRect: RectLike
+  containerRect: RectLike
+  viewportRect: RectLike
+  menuWidth?: number
+  menuHeight?: number
+  gap?: number
+}): SelectionQuotePlacement | null {
+  if (!selectionRect.width && !selectionRect.height) return null
+  if (selectionRect.bottom <= viewportRect.top || selectionRect.top >= viewportRect.bottom) {
+    return null
+  }
+  const visibleTop = Math.max(viewportRect.top, containerRect.top)
+  const spaceAbove = selectionRect.top - visibleTop
+  const spaceBelow = viewportRect.bottom - selectionRect.bottom
+  const needed = menuHeight + gap
+
+  let placement: 'above' | 'below'
+  let viewportTop: number
+  if (spaceAbove >= needed) {
+    placement = 'above'
+    viewportTop = selectionRect.top - gap - menuHeight
+  } else if (spaceBelow >= needed) {
+    placement = 'below'
+    viewportTop = selectionRect.bottom + gap
+  } else if (spaceBelow >= spaceAbove) {
+    placement = 'below'
+    viewportTop = Math.min(selectionRect.bottom + gap, viewportRect.bottom - menuHeight)
+  } else {
+    placement = 'above'
+    viewportTop = Math.max(visibleTop, selectionRect.top - gap - menuHeight)
+  }
+
+  const minLeft = Math.max(containerRect.left, viewportRect.left)
+  const maxLeft = Math.max(minLeft, Math.min(containerRect.right, viewportRect.right) - menuWidth)
+  const clampedViewportLeft = Math.max(minLeft, Math.min(selectionRect.left, maxLeft))
+
+  return {
+    top: Math.round(viewportTop - containerRect.top),
+    left: Math.round(clampedViewportLeft - containerRect.left),
+    placement,
+  }
+}
+
+function findScrollViewportRect(element: HTMLElement): RectLike {
+  let node = element.parentElement
+  let top = 0
+  let left = 0
+  let right = window.innerWidth
+  let bottom = window.innerHeight
+  while (node && node !== document.documentElement) {
+    const style = window.getComputedStyle(node)
+    if (/(auto|scroll|hidden|clip)/.test(`${style.overflowY} ${style.overflowX}`)) {
+      const rect = node.getBoundingClientRect()
+      top = Math.max(top, rect.top)
+      left = Math.max(left, rect.left)
+      right = Math.min(right, rect.right)
+      bottom = Math.min(bottom, rect.bottom)
+    }
+    node = node.parentElement
+  }
+  return {
+    top,
+    left,
+    right,
+    bottom,
+    width: Math.max(0, right - left),
+    height: Math.max(0, bottom - top),
+  }
+}
+
+function selectionSignature(range: Range, text: string): string {
+  return `${text.length}:${range.startOffset}:${range.endOffset}:${text.slice(0, 32)}:${text.slice(-32)}`
+}
 
 export const ChatMessage = memo(function ChatMessage({
   taskId,
@@ -61,6 +171,7 @@ export const ChatMessage = memo(function ChatMessage({
   onJumpToMessage,
   onRetryPending,
   workOpen = true,
+  pipelineCard,
   final = true,
   footer = true,
   pullStatus,
@@ -69,6 +180,7 @@ export const ChatMessage = memo(function ChatMessage({
 }: {
   taskId: string
   onUseTemplate?: (prompt: string) => void
+  pipelineCard?: ReturnType<typeof watchMessage>
   message: Task['messages'][number]
   turn?: TaskTurn
   /** Status of the request this message belongs to. Only settled history can be forked. */
@@ -99,62 +211,113 @@ export const ChatMessage = memo(function ChatMessage({
   const { responseStreaming } = useAppPreferences(streamingPreferenceKeys)
   const [quoting, setQuoting] = useState(false)
   const messageContainerRef = useRef<HTMLDivElement>(null)
+  const quoteButtonRef = useRef<HTMLButtonElement>(null)
+  const previousFocusRef = useRef<HTMLElement | null>(null)
+  const dismissedSelectionRef = useRef<string | null>(null)
   const [selectionQuote, setSelectionQuote] = useState<{
     text: string
     top: number
     left: number
+    placement: 'above' | 'below'
+    /** The passage scrolled out of view. The button returns with it. */
+    hidden?: boolean
   } | null>(null)
-  const updateSelectionQuote = useCallback(() => {
-    if (message.role !== 'assistant' || !onUseTemplate || !message.text) {
-      setSelectionQuote(null)
-      return
-    }
-    const container = messageContainerRef.current
-    const selection = window.getSelection()
-    if (!container || !selection || selection.isCollapsed || selection.rangeCount === 0) {
-      setSelectionQuote(null)
-      return
-    }
-    const text = selection.toString().trim()
-    if (!text) {
-      setSelectionQuote(null)
-      return
-    }
-    const range = selection.getRangeAt(0)
-    if (!container.contains(range.commonAncestorContainer)) {
-      setSelectionQuote(null)
-      return
-    }
-    const rangeRect = range.getBoundingClientRect()
-    const containerRect = container.getBoundingClientRect()
-    if (!rangeRect.width && !rangeRect.height) {
-      setSelectionQuote(null)
-      return
-    }
-    setSelectionQuote({
-      text,
-      top: Math.max(0, rangeRect.top - containerRect.top - 34),
-      left: Math.max(0, Math.min(rangeRect.left - containerRect.left, containerRect.width - 84)),
-    })
-  }, [message.role, message.text, onUseTemplate])
+  const updateSelectionQuote = useCallback(
+    (allowDismissed = false) => {
+      if (message.role !== 'assistant' || !onUseTemplate || !message.text) {
+        setSelectionQuote(null)
+        return
+      }
+      const container = messageContainerRef.current
+      const selection = window.getSelection()
+      if (!container || !selection || selection.isCollapsed || selection.rangeCount === 0) {
+        dismissedSelectionRef.current = null
+        setSelectionQuote(null)
+        return
+      }
+      const range = selection.getRangeAt(0)
+      if (!container.contains(range.commonAncestorContainer)) {
+        dismissedSelectionRef.current = null
+        setSelectionQuote(null)
+        return
+      }
+      const text = range.toString().trim()
+      if (!text) {
+        dismissedSelectionRef.current = null
+        setSelectionQuote(null)
+        return
+      }
+      const sig = selectionSignature(range, text)
+      if (!allowDismissed && dismissedSelectionRef.current === sig) return
+      if (allowDismissed) dismissedSelectionRef.current = null
+      const rangeRect = range.getBoundingClientRect()
+      const containerRect = container.getBoundingClientRect()
+      const viewportRect = findScrollViewportRect(container)
+      const menuRect = quoteButtonRef.current?.getBoundingClientRect()
+      const position = computeSelectionQuotePosition({
+        selectionRect: rangeRect,
+        containerRect,
+        viewportRect,
+        menuWidth: menuRect?.width || QUOTE_MENU_WIDTH,
+        menuHeight: menuRect?.height || QUOTE_MENU_HEIGHT,
+      })
+      if (!position) {
+        setSelectionQuote((current) => current && { ...current, hidden: true })
+        return
+      }
+      const activeEl = document.activeElement
+      if (
+        activeEl instanceof HTMLElement &&
+        activeEl !== quoteButtonRef.current &&
+        activeEl !== document.body
+      ) {
+        previousFocusRef.current = activeEl
+      }
+      setSelectionQuote({
+        text,
+        top: position.top,
+        left: position.left,
+        placement: position.placement,
+      })
+    },
+    [message.role, message.text, onUseTemplate],
+  )
+  useEffect(() => {
+    if (message.role !== 'assistant' || !onUseTemplate || !message.text) return
+    const onSelectionChange = () => updateSelectionQuote(false)
+    document.addEventListener('selectionchange', onSelectionChange)
+    return () => document.removeEventListener('selectionchange', onSelectionChange)
+  }, [message.role, message.text, onUseTemplate, updateSelectionQuote])
   useEffect(() => {
     if (!selectionQuote) return
-    const clear = () => {
-      const sel = window.getSelection()
-      if (!sel || sel.isCollapsed) setSelectionQuote(null)
-    }
+    const reposition = () => updateSelectionQuote(false)
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return
       event.preventDefault()
+      const selection = window.getSelection()
+      if (selection && !selection.isCollapsed && selection.rangeCount > 0) {
+        const range = selection.getRangeAt(0)
+        dismissedSelectionRef.current = selectionSignature(range, range.toString().trim())
+      }
+      const shouldRestoreFocus = document.activeElement === quoteButtonRef.current
       setSelectionQuote(null)
+      if (shouldRestoreFocus) {
+        const target =
+          previousFocusRef.current && previousFocusRef.current.isConnected
+            ? previousFocusRef.current
+            : messageContainerRef.current
+        target?.focus({ preventScroll: true })
+      }
     }
-    document.addEventListener('selectionchange', clear)
+    window.addEventListener('scroll', reposition, true)
+    window.addEventListener('resize', reposition)
     document.addEventListener('keydown', onKey)
     return () => {
-      document.removeEventListener('selectionchange', clear)
+      window.removeEventListener('scroll', reposition, true)
+      window.removeEventListener('resize', reposition)
       document.removeEventListener('keydown', onKey)
     }
-  }, [selectionQuote])
+  }, [selectionQuote, updateSelectionQuote])
   const timeline = useMemo(
     () =>
       message.role === 'assistant'
@@ -166,9 +329,7 @@ export const ChatMessage = memo(function ChatMessage({
   const hasFailure = tools.some((tool) =>
     ['failed', 'error', 'cancelled', 'interrupted'].includes(tool.status),
   )
-  const hasRichResults = tools.some(
-    (tool) => artifactReferences(tool.payload).length > 0 || hasToolImages(tool.payload),
-  )
+  const hasRichResults = tools.some(hasRichResult)
   if (
     message.role === 'assistant' &&
     !workOpen &&
@@ -178,7 +339,8 @@ export const ChatMessage = memo(function ChatMessage({
     !hasRichResults
   )
     return null
-  const watch = message.role === 'user' ? watchMessage(message) : null
+  if (pipelineCard === null) return null
+  const watch = pipelineCard ?? (message.role === 'user' ? watchMessage(message) : null)
   const ownsFooter = turn?.assistantId === message.id && (workOpen || footer)
   const showContent =
     !!message.text ||
@@ -197,22 +359,34 @@ export const ChatMessage = memo(function ChatMessage({
     >
       <div
         ref={messageContainerRef}
-        onMouseUp={updateSelectionQuote}
-        onKeyUp={updateSelectionQuote}
-        className="group/message relative flex min-w-0 flex-col gap-2"
+        tabIndex={-1}
+        onMouseUp={() => updateSelectionQuote(true)}
+        onKeyUp={() => updateSelectionQuote(true)}
+        onCopyCapture={trimCopiedSelection}
+        onDoubleClick={(event) => {
+          const code = inlineCodeAt(event.target)
+          if (!code) return
+          selectContents(code)
+          updateSelectionQuote(true)
+        }}
+        className="group/message relative flex min-w-0 flex-col gap-2 outline-none"
       >
         {selectionQuote && onUseTemplate && (
           <button
+            ref={quoteButtonRef}
             type="button"
             data-surface="solid"
+            data-quote-placement={selectionQuote.placement}
+            hidden={selectionQuote.hidden}
             style={{ top: selectionQuote.top, left: selectionQuote.left }}
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => {
               onUseTemplate(responseSelectionReply(message.id, selectionQuote.text, ''))
               window.getSelection()?.removeAllRanges()
+              dismissedSelectionRef.current = null
               setSelectionQuote(null)
             }}
-            className="absolute z-30 inline-flex items-center gap-1 rounded-full border border-border/80 bg-popover px-2.5 py-1 text-xs font-medium text-popover-foreground shadow-md transition-colors hover:bg-accent"
+            className="absolute z-30 inline-flex items-center [&[hidden]]:hidden gap-1 rounded-full border border-border/80 bg-popover px-2.5 py-1 text-xs font-medium text-popover-foreground shadow-md transition-colors hover:bg-accent"
           >
             <Quote className="size-3" aria-hidden />
             {uiText('Quote')}
@@ -283,8 +457,7 @@ export const ChatMessage = memo(function ChatMessage({
                 block.tools.some(
                   (tool) =>
                     ['failed', 'error', 'cancelled', 'interrupted'].includes(tool.status) ||
-                    artifactReferences(tool.payload).length > 0 ||
-                    hasToolImages(tool.payload),
+                    hasRichResult(tool),
                 )
               ) ? null : block.kind === 'activity' ? (
                 <TaskActivity

@@ -2,7 +2,7 @@ import { runClientEffect } from '@dovo/client-runtime'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useImageEditor } from './image-editor'
 import { Effect, Schema } from 'effect'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { clipboardImageData } from './clipboard-image'
 import { nativeEffect, mobileWorkflow } from '../../runtime/state/native-effect'
 import { Alert, Keyboard, Linking, Platform } from 'react-native'
@@ -10,7 +10,7 @@ import * as ImagePicker from 'expo-image-picker'
 import * as Clipboard from 'expo-clipboard'
 import { optimizeAttachmentImage } from './optimize-attachment-image'
 import * as DocumentPicker from 'expo-document-picker'
-import { File, Paths } from 'expo-file-system'
+import { File } from 'expo-file-system'
 import { randomUUID } from 'expo-crypto'
 import {
   attachmentReadSchema,
@@ -28,6 +28,19 @@ import type { Runtime } from '../../runtime/connection/provider'
 import { useRuntimeLiveRef, useSelectedRuntime } from '../../runtime/connection/selector'
 import { useAction } from '../../ui/controls/use-action'
 import { copiedMessageImages } from '../../ui/content/copied-message-images'
+import { draftAttachments } from './draft-attachment-files'
+import {
+  isUnavailableAttachmentError,
+  LateQueueEditAttachmentStore,
+  orderedAttachmentsForSlots,
+  removeAttachmentSlot,
+  reserveAttachmentSlots,
+  resolveAttachmentSlot,
+  resolveQueueEditAttachmentDelivery,
+  retryAttachmentSlot,
+  type AttachmentSlot,
+  type QueueEditBinding,
+} from './attachment-slots'
 
 export type AttachmentAsset = {
   id?: string
@@ -55,6 +68,8 @@ export function useAttachmentPicker(
   taskId: string,
   editing?: {
     messageId: string
+    session?: string
+    version?: number
     files: Attachment[]
     uploaded: (file: Attachment, replaceId?: string) => boolean
   },
@@ -97,15 +112,43 @@ export function useAttachmentPicker(
   } | null>(null)
   const failedUploads = useRef(new Map<string, AttachmentAsset & { replaceId?: string }>())
   const [, setFailureVersion] = useState(0)
+  const [attachmentSlots, setAttachmentSlots] = useState<{
+    scope: string
+    items: AttachmentSlot[]
+  }>({ scope: '', items: [] })
+  const slotsRef = useRef<{ scope: string; items: AttachmentSlot[] }>({ scope: '', items: [] })
+  const lateEditStore = useMemo(
+    () => new LateQueueEditAttachmentStore(),
+    [taskId, profile?.id, profile?.connection.address, profile?.connection.token],
+  )
+  const [, setLateEditVersion] = useState(0)
   const [pasting, setPasting] = useState(false)
+  const activeEditBinding: QueueEditBinding | undefined = editing
+    ? {
+        messageId: editing.messageId,
+        session: editing.session ?? editing.messageId,
+        version: editing.version ?? 0,
+      }
+    : undefined
+  const activeEditBindingRef = useRef<QueueEditBinding | undefined>(activeEditBinding)
+  activeEditBindingRef.current = activeEditBinding
   const scopeKey = JSON.stringify([
     taskId,
     profile?.id,
     profile?.connection.address,
     profile?.connection.token,
     editing?.messageId,
+    editing?.session,
     detached?.key,
   ])
+  const updateSlots = (updater: (items: AttachmentSlot[]) => AttachmentSlot[]) => {
+    if (ownership.current.key !== scopeKey || !ownership.current.mounted) return []
+    const current = slotsRef.current.scope === scopeKey ? slotsRef.current.items : []
+    const next = updater(current)
+    slotsRef.current = { scope: scopeKey, items: next }
+    setAttachmentSlots({ scope: scopeKey, items: next })
+    return next
+  }
   const ownership = useRef({ key: scopeKey, generation: 0, mounted: true })
   if (ownership.current.key !== scopeKey) {
     ownership.current.key = scopeKey
@@ -123,23 +166,39 @@ export function useAttachmentPicker(
     },
     [profile, reviewAttachments],
   )
+  // Only the thread's own draft is saved. Edits and answers belong to a message that can change.
+  const savedDraft = profile && !editing && !detached && JSON.stringify([profile.id, taskId])
   useEffect(() => {
     const retained = failedUploads.current
+    let active = true
+    if (savedDraft)
+      void draftAttachments.restore(savedDraft).then(
+        (files) => {
+          if (!active || !files.length) return
+          for (const file of files)
+            if (!retained.has(file.id)) retained.set(file.id, { ...file, prepared: true })
+          setFailureVersion((value) => value + 1)
+        },
+        () => {
+          // The files stay on this phone. They return when the storage can be read.
+        },
+      )
     return () => {
-      for (const asset of retained.values()) {
-        const file = new File(asset.uri)
-        if (file.exists) file.delete()
-      }
+      active = false
       retained.clear()
     }
   }, [scopeKey])
-  const clearFailedUpload = (id: string) => {
-    const asset = failedUploads.current.get(id)
-    if (!asset) return
-    const file = new File(asset.uri)
-    if (file.exists) file.delete()
+  const forgetSavedUpload = (id: string) => {
     failedUploads.current.delete(id)
     setFailureVersion((value) => value + 1)
+    if (savedDraft)
+      void draftAttachments.discard(savedDraft, id).catch((cause: unknown) => {
+        Alert.alert(uiText('Could not remove the saved file'), String(cause))
+      })
+  }
+  const clearFailedUpload = (id: string) => {
+    if (failedUploads.current.has(id)) forgetSavedUpload(id)
+    updateSlots((items) => removeAttachmentSlot(items, id))
   }
   const prepare = async (asset: AttachmentAsset, replacing: boolean, editChatImage: boolean) => {
     const temporary = new Set<string>()
@@ -185,6 +244,7 @@ export function useAttachmentPicker(
     let complete: (failure?: string) => void = () => {}
     let failure: string | undefined
     const temporaryFiles: File[] = []
+    const releases = assets.map((asset) => draftAttachments.hold(asset.uri))
     return mobileWorkflow(function* () {
       if (!profile) throw new Error('Connect a computer first.')
       const generation = initialGeneration ?? ownership.current.generation
@@ -216,12 +276,35 @@ export function useAttachmentPicker(
         clearFailedUpload(id)
       }
       const captured = destination ?? (unconfirmed.length ? yield* captureDestination() : undefined)
+      const capturedEditBinding = activeEditBindingRef.current
       let guard = captured?.guard
-      const batch: { file: File; attachment: Attachment }[] = []
+      const batch: { id: string; file: File; attachment: Attachment }[] = []
       const oversized: AttachmentAsset[] = []
       const oversizedTemporaryFiles: File[] = []
       const rejected: string[] = []
-      for (const asset of unconfirmed) {
+      const preparedAssets = unconfirmed.map((asset) => ({
+        ...asset,
+        id: asset.id ?? randomUUID(),
+      }))
+      if (preparedAssets.length) {
+        const retainedIds = new Set(
+          (detached?.files ?? editing?.files ?? saved).map((file) => file.id),
+        )
+        updateSlots((items) =>
+          reserveAttachmentSlots(
+            items.filter((item) => retainedIds.has(item.id) || failedUploads.current.has(item.id)),
+            preparedAssets.map((asset) => ({
+              id: asset.id,
+              uri: asset.uri,
+              name: asset.name,
+              mimeType: asset.mimeType,
+              replaceId,
+            })),
+            capturedEditBinding,
+          ),
+        )
+      }
+      for (const asset of preparedAssets) {
         if (
           !replaceId &&
           !editing &&
@@ -234,25 +317,33 @@ export function useAttachmentPicker(
           )
           if (rawSize > MAX_ATTACHMENT_BYTES) {
             oversized.push(asset)
+            updateSlots((items) => removeAttachmentSlot(items, asset.id))
             continue
           }
         }
-        if (count - (replaceId ? 1 : 0) + batch.length >= MAX_ATTACHMENTS) {
-          rejected.push(`${asset.name}: attach up to 5 files per message.`)
-          continue
-        }
         yield* mobileWorkflow(function* () {
+          if (!asset.uri) throw new Error('The shared file is no longer available.')
+          const sourceFile = new File(asset.uri)
+          if (!sourceFile.exists) throw new Error('The shared file is no longer available.')
           const prepared = asset.prepared
             ? asset
             : yield* nativeEffect(() => prepare(asset, !!replaceId, editChatImage))
-          if (!prepared) return
+          if (!prepared) {
+            updateSlots((items) => removeAttachmentSlot(items, asset.id))
+            return
+          }
           const file = new File(prepared.uri)
           const isTemporary = prepared.uri !== asset.uri
           const size = file.size
+          if (size <= 0) {
+            if (isTemporary) temporaryFiles.push(file)
+            throw new Error('The shared file is unreadable or empty.')
+          }
           if (size > MAX_ATTACHMENT_BYTES) {
             if (!replaceId && !editing && !detached && serverUpload?.supported) {
               oversized.push(prepared)
               if (isTemporary) oversizedTemporaryFiles.push(file)
+              updateSlots((items) => removeAttachmentSlot(items, asset.id))
               return
             }
             if (isTemporary) temporaryFiles.push(file)
@@ -261,19 +352,51 @@ export function useAttachmentPicker(
             )
           }
           if (isTemporary) temporaryFiles.push(file)
-          const id = asset.id ?? randomUUID()
+          const attachment: Attachment = {
+            id: asset.id,
+            name: prepared.name,
+            size,
+            mime: prepared.mimeType ?? 'application/octet-stream',
+          }
+          let accepted = false
+          let slotError: string | undefined
+          updateSlots((items) => {
+            const resolved = resolveAttachmentSlot(
+              items,
+              asset.id,
+              { ok: true, attachment, uri: prepared.uri },
+              { existingCommittedCount: count + batch.length, maxAttachments: MAX_ATTACHMENTS },
+            )
+            accepted = resolved.accepted
+            slotError = resolved.error
+            return resolved.slots
+          })
+          if (!accepted) {
+            if (slotError) rejected.push(slotError)
+            return
+          }
           batch.push({
+            id: asset.id,
             file,
-            attachment: {
-              id,
-              name: prepared.name,
-              size,
-              mime: prepared.mimeType ?? 'application/octet-stream',
-            },
+            attachment,
           })
         }).pipe(
           Effect.catch((cause) =>
             Effect.sync(() => {
+              const unavailable = isUnavailableAttachmentError(cause)
+              updateSlots(
+                (items) =>
+                  resolveAttachmentSlot(
+                    items,
+                    asset.id,
+                    {
+                      ok: false,
+                      status: unavailable ? 'unavailable' : 'failed',
+                      error: cause.message,
+                    },
+                    { existingCommittedCount: count, maxAttachments: MAX_ATTACHMENTS },
+                  ).slots,
+              )
               rejected.push(`${asset.name}: ${cause.message}`)
             }),
           ),
@@ -316,13 +439,18 @@ export function useAttachmentPicker(
           if (item.file.size > MAX_ATTACHMENT_BYTES)
             throw new Error('The attachment is now larger than 5 MB.')
           const data = yield* nativeEffect(() => item.file.base64())
-          if (!owns()) throw new Error('Attachment cancelled because the conversation changed.')
+          const editDecision = resolveQueueEditAttachmentDelivery(
+            capturedEditBinding,
+            activeEditBindingRef.current,
+          )
+          if (!owns() || editDecision.kind !== 'deliver')
+            throw new Error('Attachment cancelled because the conversation changed.')
           const result = yield* requestAttachmentEffect(
             profile,
             {
               taskId,
-              queuedMessageId: editing?.messageId,
-              detached: !editing,
+              queuedMessageId: capturedEditBinding?.messageId ?? editing?.messageId,
+              detached: !capturedEditBinding && !editing,
               id: item.attachment.id,
               name: item.attachment.name,
               data,
@@ -330,7 +458,24 @@ export function useAttachmentPicker(
             },
             !!replaceId,
           )
-          if (!owns()) {
+          if (capturedEditBinding) {
+            const latestDecision = resolveQueueEditAttachmentDelivery(
+              capturedEditBinding,
+              activeEditBindingRef.current,
+            )
+            if (latestDecision.kind === 'deliver' && owns() && editing) {
+              if (!editing.uploaded(result.attachment, replaceId)) {
+                lateEditStore.record(capturedEditBinding.messageId, result.attachment)
+                setLateEditVersion((value) => value + 1)
+                reviewAttachments(profile)
+              } else stopped = false
+            } else {
+              // Late result from a cancelled or switched queue edit is scoped strictly to its origin item (#50).
+              lateEditStore.record(capturedEditBinding.messageId, result.attachment)
+              setLateEditVersion((value) => value + 1)
+              reviewAttachments(profile)
+            }
+          } else if (!owns()) {
             held++
             reviewAttachments(profile)
           } else if (detached) {
@@ -364,28 +509,34 @@ export function useAttachmentPicker(
               Effect.catch(() => Effect.sync(() => reviewAttachments(profile))),
             )
           }
-          clearFailedUpload(item.attachment.id)
+          if (failedUploads.current.has(item.attachment.id)) forgetSavedUpload(item.attachment.id)
         }).pipe(
           Effect.catch((cause) =>
             nativeEffect(async () => {
               rejected.push(`${item.attachment.name}: ${cause.message}`)
-              if (owns() && !editing && !detached) {
-                const previous = failedUploads.current.get(item.attachment.id)
-                const file = previous
-                  ? new File(previous.uri)
-                  : new File(Paths.cache, `pending-attachment-${item.attachment.id}`)
-                if (!previous && file.uri !== item.file.uri) {
-                  if (file.exists) file.delete()
-                  await item.file.copy(file)
-                }
-                failedUploads.current.set(item.attachment.id, {
-                  uri: file.uri,
+              updateSlots(
+                (items) =>
+                  resolveAttachmentSlot(
+                    items,
+                    item.id,
+                    {
+                      ok: false,
+                      status: isUnavailableAttachmentError(cause) ? 'unavailable' : 'failed',
+                      error: cause.message,
+                    },
+                    { existingCommittedCount: count, maxAttachments: MAX_ATTACHMENTS },
+                  ).slots,
+              )
+              if (owns() && savedDraft) {
+                const failed = {
+                  id: item.attachment.id,
                   name: item.attachment.name,
                   mimeType: item.attachment.mime,
-                  id: item.attachment.id,
-                  prepared: true,
                   replaceId,
-                })
+                }
+                const uri = await draftAttachments.save(savedDraft, failed, item.file.uri)
+                if (!owns()) return
+                failedUploads.current.set(failed.id, { ...failed, uri, prepared: true })
                 setFailureVersion((value) => value + 1)
               }
             }),
@@ -418,6 +569,7 @@ export function useAttachmentPicker(
               // The OS may already have evicted a temporary cache file.
             }
           }
+          for (const release of releases) release()
           if (operation) {
             operation.pending = false
             complete(failure)
@@ -493,7 +645,8 @@ export function useAttachmentPicker(
           { taskId, id },
           attachmentReadSchema,
         )
-        const file = new File(Paths.cache, `image-edit-${randomUUID()}`)
+        const saved = draftAttachments.open(`image-edit-${randomUUID()}`)
+        const file = new File(saved.uri)
         yield* mobileWorkflow(function* () {
           yield* nativeEffect(() => file.write(previous.data, { encoding: 'base64' }))
           yield* uploadAssets(
@@ -504,13 +657,7 @@ export function useAttachmentPicker(
             destination,
             generation,
           )
-        }).pipe(
-          Effect.ensuring(
-            Effect.sync(() => {
-              if (file.exists) file.delete()
-            }),
-          ),
-        )
+        }).pipe(Effect.ensuring(Effect.sync(saved.release)))
       }),
     ).finally(() => {
       uploading.current = false
@@ -599,7 +746,8 @@ export function useAttachmentPicker(
         if (!ownership.current.mounted || ownership.current.generation !== generation)
           throw new Error('The conversation changed before the image was pasted.')
         const data = clipboardImageData(image.data)
-        const file = new File(Paths.cache, `clipboard-${randomUUID()}.png`)
+        const saved = draftAttachments.open(`clipboard-${randomUUID()}.png`)
+        const file = new File(saved.uri)
         try {
           yield* nativeEffect(() => file.write(data, { encoding: 'base64' }))
           yield* uploadAssets(
@@ -611,7 +759,7 @@ export function useAttachmentPicker(
             generation,
           )
         } finally {
-          if (file.exists) file.delete()
+          saved.release()
         }
       }),
     ).finally(() => {
@@ -633,7 +781,7 @@ export function useAttachmentPicker(
     void run(() =>
       mobileWorkflow(function* () {
         const destination = yield* captureDestination()
-        const files: File[] = []
+        const releases: (() => void)[] = []
         try {
           const assets: AttachmentAsset[] = []
           for (const id of copied.ids.slice(0, MAX_ATTACHMENTS)) {
@@ -646,8 +794,9 @@ export function useAttachmentPicker(
             if (!isImageAttachment(attachment)) continue
             if (!ownership.current.mounted || ownership.current.generation !== generation)
               throw new Error('The conversation changed before the image was pasted.')
-            const file = new File(Paths.cache, `copied-image-${randomUUID()}`)
-            files.push(file)
+            const saved = draftAttachments.open(`copied-image-${randomUUID()}`)
+            releases.push(saved.release)
+            const file = new File(saved.uri)
             yield* nativeEffect(() => file.write(data, { encoding: 'base64' }))
             assets.push({
               uri: file.uri,
@@ -659,7 +808,7 @@ export function useAttachmentPicker(
           if (assets.length)
             yield* uploadAssets(assets, undefined, false, undefined, destination, generation)
         } finally {
-          for (const file of files) if (file.exists) file.delete()
+          for (const release of releases) release()
         }
       }),
     ).finally(() => {
@@ -668,8 +817,30 @@ export function useAttachmentPicker(
     })
   }
   const inFlightFiles = pendingUploads?.scope === scopeKey ? pendingUploads.files : []
+  const scopedSlots = attachmentSlots.scope === scopeKey ? attachmentSlots.items : []
+  const lateEditAttachments = editing ? lateEditStore.listForMessage(editing.messageId) : []
   return {
     submissionFiles: inFlightFiles,
+    attachmentSlots: scopedSlots,
+    orderedAttachments: (committed: Attachment[]) =>
+      orderedAttachmentsForSlots(committed, scopedSlots),
+    lateEditAttachments,
+    recoverLateEditAttachment: (id: string) => {
+      if (!editing) return false
+      const recovered = lateEditStore
+        .listForMessage(editing.messageId)
+        .find((file) => file.id === id)
+      if (!recovered || editing.files.length >= MAX_ATTACHMENTS || !editing.uploaded(recovered))
+        return false
+      lateEditStore.discardForMessage(editing.messageId, id)
+      setLateEditVersion((value) => value + 1)
+      return true
+    },
+    discardLateEditAttachment: (id: string) => {
+      if (!editing) return
+      lateEditStore.discardForMessage(editing.messageId, id)
+      setLateEditVersion((value) => value + 1)
+    },
     canSubmitWhileUploading: !!inFlightFiles.length && !editing && !detached && !imageEditor.editor,
     failedUploads: [...failedUploads.current.values()].map((asset) => ({
       id: asset.id!,
@@ -677,7 +848,10 @@ export function useAttachmentPicker(
     })),
     retryUpload: (id: string) => {
       const asset = failedUploads.current.get(id)
-      if (asset) void upload([asset], false, asset.replaceId)
+      if (asset) {
+        updateSlots((items) => retryAttachmentSlot(items, id))
+        void upload([asset], false, asset.replaceId)
+      }
     },
     discardFailedUpload: clearFailedUpload,
     waitForUploads: async (files: Attachment[] = []) => {
@@ -720,12 +894,12 @@ export function useAttachmentPicker(
     upload,
     attachText: async (text: string, name: string) => {
       const id = randomUUID()
-      const file = new File(Paths.cache, `ocr-${id}.txt`)
+      const saved = draftAttachments.open(`ocr-${id}.txt`)
       try {
-        await file.write(text)
-        await upload([{ id, uri: file.uri, name, mimeType: 'text/plain', prepared: true }])
+        await new File(saved.uri).write(text)
+        await upload([{ id, uri: saved.uri, name, mimeType: 'text/plain', prepared: true }])
       } finally {
-        if (!failedUploads.current.has(id) && file.exists) file.delete()
+        saved.release()
       }
     },
     uploadContext,

@@ -352,7 +352,7 @@ beforeAll(async () => {
               p === 'expo-crypto' ||
               p === '@react-native-async-storage/async-storage' ||
               p === '@dovo/client-runtime' ||
-              /\/(?:ui\/|shell\/|workspace\/|runtime\/connection\/(?:provider|context)|runtime\/preferences\/app-preferences|runtime\/state\/application-state|tasks\/preview\/use-preview-active)/.test(
+              /\/(?:ui\/|shell\/|workspace\/|runtime\/connection\/(?:provider|context)(?:$|\.)|runtime\/preferences\/app-preferences|runtime\/state\/application-state|tasks\/preview\/use-preview-active)/.test(
                 p,
               )
             ) {

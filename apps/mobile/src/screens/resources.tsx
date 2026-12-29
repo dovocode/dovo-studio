@@ -1,5 +1,6 @@
 import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
+import { McpServersOverview } from '../resources/fleet-connections-overview'
 import { HookSettings } from '../resources/hook-settings'
 import { PluginActivations } from '../resources/plugin-activations'
 import { ScopedSettings } from '../runtime/preferences/settings-target'
@@ -56,7 +57,10 @@ export default function ResourcesScreen() {
       <ScreenHeader title={uiText('MCP, skills & hooks')} />
       <ScopedSettings scrollable>
         {({ scope, repository }) => (
-          <ComputerResources selectedScope={scope} repositoryId={repository?.id} />
+          <>
+            <McpServersOverview />
+            <ComputerResources selectedScope={scope} repositoryId={repository?.id} />
+          </>
         )}
       </ScopedSettings>
     </SettingsPage>

@@ -115,6 +115,9 @@ it('lists task worktrees and removes only clean ones whose task is archived, kee
   await expect(remove()).rejects.toThrow('uncommitted changes')
 
   await rm(join(cwd, 'unsaved.txt'))
+  await s.git.command(cwd, ['branch', '-m', 'custom-feature'])
+  await s.git.command(cwd, ['commit', '--allow-empty', '-m', 'Feature commit'])
+  const sha = await s.git.command(cwd, ['rev-parse', 'HEAD'])
   const branch = (await entry())?.branch
   await remove()
   expect(existsSync(cwd)).toBe(false)
@@ -131,6 +134,7 @@ it('lists task worktrees and removes only clean ones whose task is archived, kee
   const restored = await s.checkouts.directory(task.id)
   cleanups.push(() => rm(restored, { recursive: true, force: true }))
   expect((await s.git.command(restored, ['branch', '--show-current'])).trim()).toBe(branch)
+  expect(await s.git.command(restored, ['rev-parse', 'HEAD'])).toBe(sha)
 })
 
 it('reuses a selected worktree and protects it while another task uses it', async () => {
@@ -174,7 +178,10 @@ it('reuses a selected worktree and protects it while another task uses it', asyn
   ).toBe('active')
   s.store.updateTask(owner.id, (task) => ({ ...task, archivedAt: new Date().toISOString() }))
   await expect(runClientEffect(removeWorktreeEffect(s, cwd))).rejects.toThrow('active task')
-  await expect(handoffTask(s, owner.id, 'main')).rejects.toThrow('Another task uses this worktree')
+  await expect(handoffTask(s, owner.id, 'main')).rejects.toMatchObject({
+    message: expect.stringContaining(guest.title),
+    blockingTaskId: guest.id,
+  })
   const external = join(dirname(f.directory), `external-${owner.id}`)
   await s.git.command(f.directory, ['worktree', 'add', '-b', `external-${owner.id}`, external])
   cleanups.push(async () => {

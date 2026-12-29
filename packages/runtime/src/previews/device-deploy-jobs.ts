@@ -102,7 +102,7 @@ export class DeviceDeployJobs {
   }
 
   start(
-    input: Start,
+    input: Start | Extract<DeviceDeployCommand, { action: 'launch-installed' }>,
     owner: string,
     grant: AbortSignal | undefined,
     hostId: string | undefined,
@@ -110,6 +110,7 @@ export class DeviceDeployJobs {
   ) {
     const key = JSON.stringify([owner, input.taskId, input.requestId])
     const previous = this.jobs.get(key)
+    const launch = input.action === 'launch-installed'
     if (previous) {
       const target = previous.input
       if (
@@ -118,7 +119,7 @@ export class DeviceDeployJobs {
         target.buildNumber !== input.buildNumber
       )
         throw new HttpError(409, 'This request ID already belongs to a different deployment.')
-      return this.status(previous)
+      if (!launch || !previous.result || previous.result.launched) return this.status(previous)
     }
     const saved = this.persisted.get(key)
     if (saved) {
@@ -129,8 +130,14 @@ export class DeviceDeployJobs {
         target.buildNumber !== input.buildNumber
       )
         throw new HttpError(409, 'This request ID already belongs to a different deployment.')
-      return this.persistedStatus(saved)
+      if (!launch || saved.result.launched) return this.persistedStatus(saved)
     }
+    const original = previous ?? saved
+    if (launch && (!original?.result?.installed || original.hostId !== hostId))
+      throw new HttpError(
+        409,
+        'Confirm an installed deployment on this device before launching it.',
+      )
     for (const [id, job] of this.jobs)
       if (job.finishedAt !== undefined && Date.now() - job.finishedAt > 60 * 60 * 1000)
         this.jobs.delete(id)
@@ -140,7 +147,7 @@ export class DeviceDeployJobs {
     const signal = grant ? AbortSignal.any([grant, controller.signal]) : controller.signal
     signal.throwIfAborted()
     const job: Job = {
-      input,
+      input: { ...input, action: 'start' },
       hostId,
       controller,
       signal,
@@ -148,11 +155,11 @@ export class DeviceDeployJobs {
       deploy,
     }
     this.jobs.set(key, job)
-    this.run(key, job)
+    this.run(key, job, launch)
     return this.status(job)
   }
 
-  private run(key: string, job: Job) {
+  private run(key: string, job: Job, launch = false) {
     job.result = undefined
     job.finishedAt = undefined
     job.done = Promise.resolve().then(async () => {
@@ -162,7 +169,8 @@ export class DeviceDeployJobs {
         job.result = await job.deploy(job.input, signal)
       } catch (error) {
         job.result = {
-          installed: false,
+          installed: launch,
+          ...(launch ? { built: true, verification: 'unknown' as const } : {}),
           launched: false,
           message: signal.aborted
             ? 'Deployment stopped. Check the installed build before retrying.'

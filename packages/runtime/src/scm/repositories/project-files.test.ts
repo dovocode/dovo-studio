@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vite-plus/test'
 import { spawnSync } from 'node:child_process'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { GitService } from '../git/git'
@@ -38,14 +38,15 @@ it('keeps a refreshed Git listing when an older in-flight listing finishes', asy
   const command = vi.spyOn(git, 'nulRecords').mockReturnValueOnce(older)
   command.mockResolvedValueOnce(listing('new.txt'))
   const files = new ProjectFiles(git)
-  const pending = files.all('/checkout')
-  expect(await files.all('/checkout', false, true)).toEqual({
+  const pending = files.all(tmpdir())
+  await vi.waitFor(() => expect(command).toHaveBeenCalledOnce())
+  expect(await files.all(tmpdir(), false, true)).toEqual({
     files: ['new.txt'],
     truncated: false,
   })
   resolve(listing('old.txt'))
   expect(await pending).toEqual({ files: ['old.txt'], truncated: false })
-  expect(await files.all('/checkout')).toEqual({ files: ['new.txt'], truncated: false })
+  expect(await files.all(tmpdir())).toEqual({ files: ['new.txt'], truncated: false })
   expect(command).toHaveBeenCalledTimes(2)
 })
 
@@ -59,17 +60,18 @@ it('does not evict a refreshed listing when the older read fails', async () => {
   command.mockResolvedValueOnce(listing('new.txt'))
   const files = new ProjectFiles(git)
   const failure = new Error('old failure')
-  const pending = files.all('/checkout').then(
+  const pending = files.all(tmpdir()).then(
     () => ({ error: undefined }),
     (error: unknown) => ({ error }),
   )
-  expect(await files.all('/checkout', false, true)).toEqual({
+  await vi.waitFor(() => expect(command).toHaveBeenCalledOnce())
+  expect(await files.all(tmpdir(), false, true)).toEqual({
     files: ['new.txt'],
     truncated: false,
   })
   reject(failure)
   expect((await pending).error).toBe(failure)
-  expect(await files.all('/checkout')).toEqual({ files: ['new.txt'], truncated: false })
+  expect(await files.all(tmpdir())).toEqual({ files: ['new.txt'], truncated: false })
   expect(command).toHaveBeenCalledTimes(2)
 })
 
@@ -80,9 +82,9 @@ it('allows retrying a failed refresh without reusing its rejected promise', asyn
     .mockRejectedValueOnce(new Error('refresh failed'))
     .mockResolvedValueOnce(listing('new.txt'))
   const files = new ProjectFiles(git)
-  await files.all('/checkout')
-  await expect(files.all('/checkout', false, true)).rejects.toThrow('refresh failed')
-  expect(await files.all('/checkout')).toEqual({ files: ['new.txt'], truncated: false })
+  await files.all(tmpdir())
+  await expect(files.all(tmpdir(), false, true)).rejects.toThrow('refresh failed')
+  expect(await files.all(tmpdir())).toEqual({ files: ['new.txt'], truncated: false })
   expect(command).toHaveBeenCalledTimes(3)
 })
 
@@ -170,5 +172,29 @@ it('leaves completeness unknown when probing skipped directories exceeds its bud
     expect(await files.all(directory, true, true)).toEqual({ files: [], truncated: true })
   } finally {
     await rm(directory, { recursive: true, force: true })
+  }
+})
+
+it('refreshes path and content results when a different checkout replaces the cached folder', async () => {
+  const parent = await mkdtemp(join(tmpdir(), 'dovo-search-root-'))
+  const cwd = join(parent, 'checkout')
+  const files = new ProjectFiles(new GitService())
+  async function populate(name: string) {
+    await mkdir(cwd)
+    await writeFile(join(cwd, name), 'needle')
+  }
+  async function search() {
+    const paths = await files.pathSearch(cwd, '.ts', true)
+    const content = await files.contentSearch(cwd, 'needle', true)
+    return [paths.files, content.matches.map((match) => match.path)]
+  }
+  try {
+    await populate('old.ts')
+    expect(await search()).toEqual([['old.ts'], ['old.ts']])
+    await rename(cwd, join(parent, 'previous'))
+    await populate('new.ts')
+    expect(await search()).toEqual([['new.ts'], ['new.ts']])
+  } finally {
+    await rm(parent, { recursive: true, force: true })
   }
 })

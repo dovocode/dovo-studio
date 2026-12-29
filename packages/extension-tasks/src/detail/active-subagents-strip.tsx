@@ -34,6 +34,8 @@ import {
   X,
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { runLabel, taskRun, type ChildRun } from '../list/child-run'
+import { SubagentRow, subagentControls } from './subagent-row'
 
 const EMPTY_TASKS: readonly Task[] = []
 const EMPTY_TERMINALS: readonly TerminalInfo[] = []
@@ -109,6 +111,8 @@ type ChildRow = {
   access?: string
   attention?: ChildAttention
   agent?: Subagent
+  computer?: string
+  run?: ChildRun
 }
 
 /** Children on other computers that wait for a person, grouped by thread. */
@@ -130,6 +134,7 @@ function remoteChildrenNeedingUser(
         rows.set(key, {
           key,
           name: input.threadTitle,
+          computer: watch.computerName,
           access: facts.get(key)?.access,
           attention:
             input.kind === 'approval' || rows.get(key)?.attention === 'Needs approval'
@@ -153,6 +158,7 @@ const selectActiveSubagentsWorkspace = (store: WorkspaceContextValue) => ({
   approvals: store.snapshot?.approvals ?? EMPTY_APPROVALS,
   questions: store.snapshot?.questions ?? EMPTY_QUESTIONS,
   secureInputs: store.snapshot?.secureInputs,
+  computer: store.snapshot?.runtimeHost,
   terminalScreenSupported: store.snapshot?.terminalScreenSupported === true,
   subagentPermissionMetadataSupported: store.snapshot?.subagentPermissionMetadataSupported === true,
   request: store.request,
@@ -188,6 +194,7 @@ export function ActiveSubagentsStrip({
     approvals,
     questions,
     secureInputs,
+    computer,
     terminalScreenSupported,
     subagentPermissionMetadataSupported,
     request,
@@ -213,14 +220,18 @@ export function ActiveSubagentsStrip({
       return {
         key: `${agent.provider}:${agent.id}:${index}`,
         name: agent.name,
-        activity: agent.activity,
+        activity: child?.activity ?? agent.activity,
+        computer,
+        run: child
+          ? taskRun(child, agents)
+          : { model: agent.executedModel ?? agent.model ?? '', effort: agent.reasoning ?? '' },
         access: child && childAccessLabel(child, agents),
         attention: childAttention(taskThreadInputSummary(inputs, agent.taskId ?? agent.id)),
         agent,
       }
     })
     return [...local, ...remote].sort((a, b) => attentionRank(a) - attentionRank(b))
-  }, [active, remote, tasks, agents, approvals, questions, secureInputs])
+  }, [active, remote, tasks, agents, approvals, questions, secureInputs, computer])
   const activeTerminals = useMemo(
     () =>
       connected
@@ -540,40 +551,30 @@ export function ActiveSubagentsStrip({
                   </button>
                 )}
               </div>
-              {children.map((child) => {
-                const elapsed = child.agent && subagentElapsed(child.agent, now)
-                return (
-                  <div
-                    key={child.key}
-                    className="flex items-center gap-2 rounded-[var(--radius-sm)] px-1.5 py-1 transition-colors hover:bg-control-hover/65"
-                  >
-                    <Bot size={12} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-                    <button
-                      type="button"
-                      className="min-w-0 flex-1 truncate text-left font-medium text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-primary"
-                      onClick={() => openChild(child)}
-                    >
-                      {child.name}
-                    </button>
-                    {child.attention && (
-                      <span className="shrink-0 rounded-full bg-status-warning/15 px-1.5 py-0.5 text-micro font-medium text-status-warning">
-                        {uiText(child.attention)}
-                      </span>
-                    )}
-                    {child.access && (
-                      <span className="shrink-0 text-muted-foreground">{uiText(child.access)}</span>
-                    )}
-                    {child.activity && (
-                      <span className="max-w-60 truncate text-muted-foreground">
-                        {child.activity}
-                      </span>
-                    )}
-                    {elapsed && (
-                      <span className="shrink-0 tabular-nums text-muted-foreground">{elapsed}</span>
-                    )}
-                  </div>
-                )
-              })}
+              {children.map((child) => (
+                <SubagentRow
+                  key={child.key}
+                  name={child.name}
+                  facts={[
+                    child.computer,
+                    child.run && runLabel(child.run),
+                    child.access && uiText(child.access),
+                  ].filter((fact): fact is string => !!fact)}
+                  activity={child.activity}
+                  elapsed={child.agent && subagentElapsed(child.agent, now)}
+                  attention={child.attention}
+                  controls={subagentControls(
+                    task,
+                    child.agent,
+                    child.agent?.source === 'dovo'
+                      ? tasks.find((item) => item.id === (child.agent?.taskId ?? child.agent?.id))
+                      : undefined,
+                    tasks,
+                  )}
+                  request={request}
+                  onOpen={() => openChild(child)}
+                />
+              ))}
             </div>
           )}
           {activeTerminals.length > 0 && (

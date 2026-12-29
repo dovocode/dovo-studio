@@ -295,9 +295,6 @@ try {
   })
   await tuneButton.waitFor()
   await tuneButton.click()
-  await page.getByRole('button', { name: 'Back', exact: true }).click()
-  await tuneButton.waitFor()
-  await tuneButton.click()
   await page
     .getByRole('button', { name: 'Mention model Codex + GPT Exact · Extra', exact: true })
     .click()

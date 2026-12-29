@@ -1,0 +1,72 @@
+import { expect, it, vi } from 'vite-plus/test'
+import { studioTray } from './tray'
+import { shouldNotify } from './desktop-notifications'
+
+const fixture = vi.hoisted(() => ({
+  menu: [] as Electron.MenuItemConstructorOptions[],
+  click: () => {},
+  destroy: vi.fn<() => void>(),
+}))
+vi.mock('electron', () => ({
+  nativeImage: { createFromPath: () => ({ isEmpty: () => false, resize: () => ({}) }) },
+  Menu: {
+    buildFromTemplate: (entries: Electron.MenuItemConstructorOptions[]) => {
+      fixture.menu = entries
+    },
+  },
+  Tray: class {
+    on(_event: string, listener: () => void) {
+      fixture.click = listener
+    }
+    isDestroyed() {
+      return false
+    }
+    destroy = fixture.destroy
+    setContextMenu() {}
+    setToolTip() {}
+  },
+}))
+
+it('hides only on ordinary close and restores access before removing the tray', () => {
+  const show = vi.fn<() => void>()
+  const quit = vi.fn<() => void>()
+  const pause = vi.fn<(value: boolean) => void>()
+  const tray = studioTray('icon.png', show, quit, pause)
+  const event = { preventDefault: vi.fn<() => void>() }
+  const window = { hide: vi.fn<() => void>() }
+  tray.close(event, window, false)
+  expect(window.hide).not.toHaveBeenCalled()
+  tray.update(true, 2, 1)
+  tray.close(event, window, false)
+  expect(window.hide).toHaveBeenCalledOnce()
+  expect(event.preventDefault).toHaveBeenCalledOnce()
+  expect(fixture.menu[0].label).toBe('2 active · 1 waiting for input')
+  const click = (label: string) => {
+    const entry = fixture.menu.find((item) => item.label === label)
+    if (!entry?.click) throw new Error('Missing action ' + label)
+    Reflect.apply(entry.click, entry, [])
+  }
+  fixture.click()
+  click('Show Window')
+  expect(show).toHaveBeenCalledTimes(2)
+  click('Pause Notifications')
+  expect(tray.paused).toBe(true)
+  click('Pause Notifications')
+  expect(pause).toHaveBeenLastCalledWith(false)
+  click('Quit')
+  expect(quit).toHaveBeenCalledOnce()
+  tray.close(event, window, true)
+  expect(window.hide).toHaveBeenCalledOnce()
+  tray.update(false, 0, 0)
+  expect(show).toHaveBeenCalledTimes(3)
+  expect(fixture.destroy).toHaveBeenCalledOnce()
+})
+
+it('only skips successful completions and can pause and restore every alert', () => {
+  expect(shouldNotify('done', true, false)).toBe(false)
+  expect(shouldNotify('done', false, false)).toBe(true)
+  for (const kind of ['input', 'approval', 'question', 'mention', 'failed', 'checks-failed']) {
+    expect(shouldNotify(kind, true, false)).toBe(true)
+    expect(shouldNotify(kind, true, true)).toBe(false)
+  }
+})

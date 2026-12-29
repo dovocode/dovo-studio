@@ -337,7 +337,46 @@ export class WorkspaceStore {
       .prepare('INSERT OR REPLACE INTO documents (id, value) VALUES (?, ?)')
       .run(`worktrees:${common}`, JSON.stringify([...paths, path]))
   }
+  saveWorktreeHead(taskId: string, common: string, branch: string | undefined, sha: string) {
+    this.db
+      .prepare('INSERT OR REPLACE INTO documents(id,value) VALUES(?,?)')
+      .run('worktree-head:' + taskId, JSON.stringify({ common, branch, sha }))
+  }
+  worktreeHead(taskId: string, common: string) {
+    const row = this.db
+      .prepare('SELECT value FROM documents WHERE id=?')
+      .pluck()
+      .get('worktree-head:' + taskId)
+    if (typeof row !== 'string') return
+    const head = decode(
+      Schema.Struct({
+        common: Schema.String,
+        branch: Schema.optional(Schema.String),
+        sha: Schema.String,
+      }),
+      JSON.parse(row),
+    )
+    if (head.common === common && /^[a-f0-9]{40,64}$/.test(head.sha)) return head
+  }
+  forgetWorktreeHead(taskId: string) {
+    this.db.prepare('DELETE FROM documents WHERE id=?').run('worktree-head:' + taskId)
+  }
+  pendingCleanup(common: string, path: string) {
+    const value = this.db
+      .prepare('SELECT value FROM documents WHERE id=?')
+      .pluck()
+      .get('worktree-cleanup:' + JSON.stringify([common, path]))
+    return typeof value === 'string' ? value : undefined
+  }
+  saveCleanup(common: string, path: string, value: string) {
+    this.db
+      .prepare('INSERT OR REPLACE INTO documents (id,value) VALUES (?,?)')
+      .run('worktree-cleanup:' + JSON.stringify([common, path]), value)
+  }
   forgetWorktree(common: string, path: string) {
+    this.db
+      .prepare('DELETE FROM documents WHERE id=?')
+      .run('worktree-cleanup:' + JSON.stringify([common, path]))
     this.db
       .prepare('INSERT OR REPLACE INTO documents (id, value) VALUES (?, ?)')
       .run(
@@ -504,6 +543,17 @@ export class WorkspaceStore {
         restartRecovery: {
           kind: queued ? 'queue' : 'turn',
           automatic: !queued && !task.queuePaused && !uncertain,
+          ...(task.runPhase === 'preparing' &&
+          task.activeRunId &&
+          !task.runAttempt &&
+          !queued &&
+          !task.queuePaused &&
+          !uncertain &&
+          this.providerActions.state('start:' + task.activeRunId) === 'pending' &&
+          complete.messages[0]?.source?.kind === 'automation' &&
+          !complete.turns?.length
+            ? { pendingSetupId: task.activeRunId }
+            : {}),
         },
         queuePaused: true,
         turns: complete.turns?.map((turn) =>
@@ -2007,6 +2057,7 @@ export class WorkspaceStore {
           record.autoSettled !== undefined ||
           record.waitingForFeedback !== undefined ||
           record.threadWatches !== undefined ||
+          record.sideConversationsElsewhere !== undefined ||
           record.spawnParent !== undefined ||
           record.groupedParent !== undefined ||
           record.failureVersion !== undefined ||

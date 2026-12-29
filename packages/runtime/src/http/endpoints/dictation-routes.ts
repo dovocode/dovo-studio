@@ -30,20 +30,21 @@ export function dictationRoute(request: IncomingMessage, path: string, token: st
       if (path === '/api/dictation/status') {
         const raw = yield* serviceResult(body(request).catch(() => ({})))
         const input = decode(statusSchema, raw && typeof raw === 'object' ? raw : {})
-        return yield* serviceResult(s.dictation.engine.status(input.modelId))
+        return {
+          ...(yield* serviceResult(s.dictation.engine.status(input.modelId))),
+          ...s.dictation.residency(),
+        }
+      }
+      if (path === '/api/dictation/unload') {
+        return yield* serviceResult(s.dictation.unload())
       }
       const controller = new AbortController()
       const abort = () => controller.abort()
       request.on('aborted', abort)
       request.socket.on('close', abort)
-      const timer = setInterval(() => {
-        try {
-          s.devices.authenticate(token)
-        } catch {
-          controller.abort()
-        }
-      }, 1000)
-      timer.unref()
+      const unsubscribe = s.devices.subscribeRevoked((id) => {
+        if (id === device.id) abort()
+      })
       try {
         if (path === '/api/dictation/cancel') {
           const input = decode(sessionSchema, yield* serviceResult(body(request)))
@@ -77,7 +78,7 @@ export function dictationRoute(request: IncomingMessage, path: string, token: st
         }
         throw new HttpError(404, 'Speech operation not found')
       } finally {
-        clearInterval(timer)
+        unsubscribe()
         request.off('aborted', abort)
         request.socket.off('close', abort)
       }

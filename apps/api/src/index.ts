@@ -1,6 +1,7 @@
 import { readRuntimeEnvironment } from './runtime-environment.js'
 import { Cause, Data, Effect, Exit } from 'effect'
-import { mkdirSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
+import { prepareDatabaseDirectory } from '@dovo/runtime/server-maintenance'
 import { dirname, join } from 'node:path'
 import { homedir } from 'node:os'
 import { discoverNetworks, resolveBindHost } from './network.js'
@@ -98,9 +99,7 @@ const program = Effect.scoped(
       process.env.DOVO_DATABASE_PATH ?? join(homedir(), '.dovo', 'runtime.sqlite')
     process.env.DOVO_DATABASE_PATH = databasePath
     const directory = dirname(databasePath)
-    yield* attempt('create data directory', () =>
-      mkdirSync(directory, { recursive: true, mode: 0o700 }),
-    )
+    yield* attempt('create data directory', () => prepareDatabaseDirectory(directory))
     yield* Effect.acquireRelease(
       attempt('acquire process lock', () => {
         const release = acquireProcessLock(join(directory, 'runtime-process.lock'))
@@ -195,6 +194,7 @@ const program = Effect.scoped(
       Effect.provide(
         runtimeLayer({
           databasePath,
+          development: process.env.DOVO_DEVELOPMENT === '1',
           ownerToken,
           refreshProviderPath,
           waitForProviderPath,
@@ -236,6 +236,10 @@ const program = Effect.scoped(
 
 const result = await Effect.runPromiseExit(program, { signal: shutdown.signal })
 if (Exit.isFailure(result) && !Cause.hasInterruptsOnly(result.cause)) {
-  console.error('Runtime failed', Cause.pretty(result.cause))
+  const message = Cause.pretty(result.cause)
+  if (message.includes('EADDRINUSE')) {
+    const port = message.match(/(?:port |:)(\d{1,5})(?:\s|$)/i)?.[1] ?? process.env.PORT ?? 8787
+    console.error('Port ' + port + ' is in use. Stop the other listener or choose another --port.')
+  } else console.error('Runtime failed', message)
   process.exitCode = 1
 }

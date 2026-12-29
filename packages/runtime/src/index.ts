@@ -15,6 +15,7 @@ import { startupProfile } from './diagnostics/startup-profile.js'
 export { startupProfile } from './diagnostics/startup-profile.js'
 export * from './server-maintenance.js'
 export { recordLastCrash } from './storage/last-crash.js'
+export { desktopImageSource } from './computer-use/bot-desktop.js'
 export { checkAdapterUpdates, type AdapterDiagnostic } from './agents/execution/diagnostics.js'
 export {
   createExternalBriefMcpServer,
@@ -23,6 +24,7 @@ export {
 } from './briefs/external-mcp.js'
 
 export interface RuntimeOptions {
+  development?: boolean
   databasePath: string
   ownerToken: string
   host?: string
@@ -75,6 +77,17 @@ export const runtimeLayer = (options: RuntimeOptions) =>
       profile?.('database opened')
       const afterActivation: Array<() => void> = []
       let verifying = Boolean(options.waitForActivation)
+      const paused =
+        options.development &&
+        process.env.DOVO_DEV_PAUSE_WORKERS !== '0' &&
+        !!db.prepare("SELECT 1 FROM documents WHERE id!='development' LIMIT 1").get() &&
+        !db.prepare("SELECT 1 FROM documents WHERE id='development'").get()
+      if (options.development && !paused)
+        db.prepare("INSERT OR IGNORE INTO documents VALUES('development','true')").run()
+      if (paused)
+        console.warn(
+          'Copied development database detected. Background workflows are paused. Set DOVO_DEV_PAUSE_WORKERS=0 to resume.',
+        )
       const services = yield* Effect.try({
         try: () =>
           createServices(
@@ -117,7 +130,7 @@ export const runtimeLayer = (options: RuntimeOptions) =>
         services.retrieval.start(
           async (request) => (await serveRetrieval(services, request, true)).value,
         )
-      if (!verifying) startRetrieval()
+      if (!verifying && !paused) startRetrieval()
       const finalizers = [
         () => services.stateReplication.stop(),
         () => services.retrieval.stop(),
@@ -125,6 +138,7 @@ export const runtimeLayer = (options: RuntimeOptions) =>
         () => taskPulls.dispose(),
         () => services.pullRequestWatch.dispose(),
         () => services.pipelineWatch.dispose(),
+        () => services.scheduledMoves.dispose(),
         () => services.projectTransfers.dispose(),
         () => services.threadWatch.dispose(),
         () => services.acpInstallations.dispose(),
@@ -183,7 +197,7 @@ export const runtimeLayer = (options: RuntimeOptions) =>
         })
         // Playwright Chromium downloads lazily on first RemoteBrowsers launch rather than blocking boot.
       })
-      if (!verifying) yield* startResources
+      if (!verifying && !paused) yield* startResources
       const http = yield* Effect.acquireRelease(
         Effect.try({
           try: () =>
@@ -222,6 +236,7 @@ export const runtimeLayer = (options: RuntimeOptions) =>
                         () => services.stateReplication.stop(),
                         () => services.store.usageHubs.dispose(),
                         () => services.retrieval.stop(),
+                        () => services.scheduledMoves.dispose(),
                         () => services.projectTransfers.dispose(),
                         () => housekeeping.dispose(),
                         () => taskPulls.dispose(),
@@ -279,10 +294,18 @@ export const runtimeLayer = (options: RuntimeOptions) =>
         }
         http.server.once('error', error)
         http.server.once('listening', listening)
-        http.server.listen(options.port ?? 8787, options.host ?? '127.0.0.1')
+        http.server.listen({
+          port: options.port ?? 8787,
+          host: options.host ?? '127.0.0.1',
+          exclusive: true,
+        })
         return Effect.sync(cleanup)
       })
       const address = http.server.address()
+      yield* Effect.tryPromise({
+        try: http.verifyOwnership,
+        catch: (cause) => new RuntimeStartupError({ operation: 'listen', cause }),
+      })
       profile?.('HTTP listening')
       if (!address || typeof address === 'string')
         return yield* Effect.fail(
@@ -341,6 +364,7 @@ export const runtimeLayer = (options: RuntimeOptions) =>
         yield* Effect.all(startupNetworkEffects, { concurrency: 'unbounded', discard: true })
       yield* Effect.sync(() => {
         services.tasks.setTaskTools(address.port, options.ownerToken, address.address)
+        if (paused) return
         resumeRaceChecks(services)
         services.tasks.continueAfterRestart(
           () => services.preferences.get().autoContinueAfterRestart,
@@ -377,19 +401,21 @@ export const runtimeLayer = (options: RuntimeOptions) =>
           if (defaultAgent) services.agents.prewarm(defaultAgent, { cwd: activeRepo?.path })
         }
       })
-      for (const [name, start] of [
-        ['Live activities', () => services.liveActivities.start()],
-        ['Push notifications', () => services.pushNotifications.start()],
-        ['MCP apps', () => services.mcpApps.start()],
-        ['Artifact feeds', () => services.artifactFeeds.start()],
-        ['Shared threads', () => services.sharedThreads.start()],
-        ['Housekeeping', () => housekeeping.start()],
-        ['Task pull watcher', () => taskPulls.start()],
-        ['Pull request watcher', () => services.pullRequestWatch.start()],
-        ['Pipeline watcher', () => services.pipelineWatch.start()],
-        ['Thread watcher', () => services.threadWatch.start()],
-      ] as const)
-        yield* startOptional(name, start)
+      if (!paused)
+        for (const [name, start] of [
+          ['Live activities', () => services.liveActivities.start()],
+          ['Push notifications', () => services.pushNotifications.start()],
+          ['MCP apps', () => services.mcpApps.start()],
+          ['Artifact feeds', () => services.artifactFeeds.start()],
+          ['Shared threads', () => services.sharedThreads.start()],
+          ['Housekeeping', () => housekeeping.start()],
+          ['Task pull watcher', () => taskPulls.start()],
+          ['Pull request watcher', () => services.pullRequestWatch.start()],
+          ['Pipeline watcher', () => services.pipelineWatch.start()],
+          ['Thread watcher', () => services.threadWatch.start()],
+          ['Scheduled thread moves', () => services.scheduledMoves.start()],
+        ] as const)
+          yield* startOptional(name, start)
       profile?.('workers started')
       return { services, port: address.port }
     }),

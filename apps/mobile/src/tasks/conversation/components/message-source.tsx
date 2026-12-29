@@ -1,6 +1,6 @@
 import { memo, type ReactNode } from 'react'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { messageSourceLabel, type MessageSource as Source } from '@dovo/protocol'
+import { type MessageSource as Source } from '@dovo/protocol'
 import { Alert, Pressable, type StyleProp, type ViewStyle } from 'react-native'
 import { router } from 'expo-router'
 import { Text } from '../../../ui/content/text'
@@ -11,6 +11,10 @@ import { automationHref } from '../../../shell/source-route'
 import { openAppLink } from '../../../ui/content/open-link'
 import { useLinkOrigin } from '../../../ui/content/link-origin'
 import { useSheetNavigation } from '../../../ui/layout/sheet'
+import {
+  compactMessageSenderLine,
+  resolveForwardedSourceNavigation,
+} from './message-source-provenance'
 
 export const MessageSource = memo(function MessageSource({
   source,
@@ -36,7 +40,7 @@ export const MessageSource = memo(function MessageSource({
   )
   const origin = useLinkOrigin(taskId)
   const navigateAfterSheet = useSheetNavigation()
-  const label = messageSourceLabel(source)
+  const label = compactMessageSenderLine(source)
   const linked = source.kind !== 'user' && source.kind !== 'system'
   const open = () => {
     if (source.kind === 'pipeline' || source.kind === 'pull-request') {
@@ -46,20 +50,27 @@ export const MessageSource = memo(function MessageSource({
         )
       })
     } else if (source.kind === 'thread') {
-      const saved = source.runtimeIdentity
-        ? (profiles.find((profile) => profile.connection.runtimeId === source.runtimeIdentity)
-            ?.id ??
-          overviews.find((overview) => overview.snapshot?.runtimeId === source.runtimeIdentity)
-            ?.profile.id)
-        : undefined
-      const owner = saved ?? (source.runtimeId === 'local' ? activeId : source.runtimeId)
-      if (!owner)
-        return Alert.alert(
-          uiText('Computer unavailable'),
-          uiText('Connect the owning computer to open this thread.'),
-        )
+      const target = resolveForwardedSourceNavigation(source, {
+        activeId,
+        profiles,
+        overviews,
+      })
+      if (!target.allowed) {
+        return Alert.alert(uiText('Computer unavailable'), target.message)
+      }
       navigateAfterSheet(() =>
-        router.push(taskHref(owner, source.threadId, undefined, undefined, source.runtimeIdentity)),
+        router.push(
+          taskHref(
+            target.ownerRuntimeId,
+            target.threadId,
+            undefined,
+            undefined,
+            target.runtimeIdentity,
+            undefined,
+            undefined,
+            target.messageId,
+          ),
+        ),
       )
     } else if (source.kind === 'automation' && activeId) {
       navigateAfterSheet(() => router.push(automationHref(activeId, source.automationId)))

@@ -53,6 +53,41 @@ export function UpdateSettings() {
         : `${state.version ? `Version ${state.version} · ` : ''}${statusLabels[state.status]}`
   return (
     <SettingsGroup title={uiText('Application updates')}>
+      {state?.installed && (
+        <div className="px-4 py-3 text-sm">
+          <details open={!state.installed.dismissed}>
+            <summary>
+              What changed · {state.installed.previous} → {state.installed.version}
+            </summary>
+            <p className="whitespace-pre-wrap">
+              {state.installed.notes || 'No release notes were available for this build.'}
+            </p>
+            {!state.installed.dismissed && (
+              <Button
+                variant="outline"
+                onClick={() =>
+                  void updates.dismissNotes?.().catch((cause) => setError(String(cause)))
+                }
+              >
+                {uiText('Dismiss')}
+              </Button>
+            )}
+          </details>
+        </div>
+      )}
+      {state?.waitingFor && (
+        <SettingRow
+          label="Install when idle"
+          description={`Waiting for ${state.waitingFor.join(', ')}`}
+        >
+          <Button
+            variant="outline"
+            onClick={() => void updates.cancelIdle?.().catch((cause) => setError(String(cause)))}
+          >
+            Cancel scheduled update
+          </Button>
+        </SettingRow>
+      )}
       <SettingRow
         label={uiText('Update status')}
         description={<span role="status">{description}</span>}
@@ -63,6 +98,7 @@ export function UpdateSettings() {
             !state ||
             busy ||
             appInfo?.channel === 'dev' ||
+            !!state.waitingFor ||
             state.status === 'downloading' ||
             state.status === 'restarting'
           }

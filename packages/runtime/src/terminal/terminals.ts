@@ -244,11 +244,10 @@ export class Terminals {
   getInfo(id: string): TerminalInfo | undefined {
     return this.sessions.get(id)?.info
   }
-  readTranscript(id: string): string | undefined {
+  readTranscript(id: string) {
     const session = this.sessions.get(id)
     if (!session) return undefined
-    const text = session.output.read()
-    return text || undefined
+    return { text: session.output.read(), truncated: session.output.truncated }
   }
   private recoveryTimer?: ReturnType<typeof setInterval>
   constructor(
@@ -1086,6 +1085,13 @@ export class Terminals {
       ...this.serverEnvironment(taskId),
       ...(this.browserOpen?.environmentForTerminal(id, taskId) ?? {}),
     })
+    if (process.platform === 'linux') {
+      const minimal = (locale: string | undefined) => !locale || /^(C|POSIX)$/i.test(locale)
+      if (minimal(env.LC_ALL)) {
+        delete env.LC_ALL
+        if (minimal(env.LANG)) env.LANG = 'C.UTF-8'
+      }
+    }
     delete env.DOVO_TERMINAL_ID
     // A shell is not the runtime. Programs started from it must not manage the holder's service.
     delete env.DOVO_TERMINAL_HOLDER_SUPERVISOR

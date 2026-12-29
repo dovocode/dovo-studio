@@ -1,3 +1,4 @@
+import { liveThumbnailKey, rememberScreenshot } from '@dovo/extension-runtime/live-thumbnails'
 import { useScreenshotAttachment } from './screenshot-attachment'
 import {
   createRuntimeClient,
@@ -95,6 +96,11 @@ export function RemoteBrowser({
     deviceId ? undefined : tabId,
     profileId,
   )
+  const botRuntimeId = useSelectedWorkspace(({ workspace, snapshot, activeRuntimeId }) =>
+    workspace?.tasks.some((task) => task.id === taskId && task.bot)
+      ? (snapshot?.runtimeId ?? activeRuntimeId ?? '')
+      : undefined,
+  )
   const theme = useResolvedTheme()
   const hasWorkspaceShortcuts = !!onShortcut
   const appearance = useRef(theme)
@@ -130,24 +136,40 @@ export function RemoteBrowser({
   const post = useCallback((message: object) => {
     frame.current?.contentWindow?.postMessage({ channel: 'dovo-browser', ...message }, '*')
   }, [])
+  const capture = useCallback(
+    () =>
+      new Promise<string | undefined>((resolve) => {
+        const id = ++captureId.current
+        const finish = (image?: string) => {
+          clearTimeout(timer)
+          captures.current.delete(id)
+          resolve(image)
+        }
+        const timer = setTimeout(() => finish(), 500)
+        captures.current.set(id, finish)
+        post({ type: 'snapshot', id })
+      }),
+    [post],
+  )
+  useEffect(() => {
+    if (!active || botRuntimeId === undefined) return
+    const key = liveThumbnailKey(botRuntimeId, taskId, deviceId ? 'devices' : 'browser')
+    const timer = setInterval(() => {
+      if (online.current && !document.hidden)
+        void capture()
+          .then((image) => (image ? rememberScreenshot(key, image) : undefined))
+          // Live views show an icon when no still is available.
+          .catch(() => {})
+    }, 15_000)
+    return () => clearInterval(timer)
+  }, [active, botRuntimeId, taskId, deviceId, capture])
   useImperativeHandle(
     ref,
     () => ({
       input: (input) => post({ type: 'input', input }),
       keyboard: () => post({ type: 'keyboard' }),
       screenshot: () => post({ type: 'screenshot' }),
-      capture: () =>
-        new Promise((resolve) => {
-          const id = ++captureId.current
-          const finish = (image?: string) => {
-            clearTimeout(timer)
-            captures.current.delete(id)
-            resolve(image)
-          }
-          const timer = setTimeout(() => finish(), 500)
-          captures.current.set(id, finish)
-          post({ type: 'snapshot', id })
-        }),
+      capture,
       reconnect: () => post({ type: 'reconnect' }),
       certificate: () => post({ type: 'certificate' }),
       performance: () => post({ type: 'performance' }),
@@ -159,7 +181,7 @@ export function RemoteBrowser({
           ...(safeArea === undefined ? {} : { safeArea }),
         }),
     }),
-    [post],
+    [post, capture],
   )
   useLayoutEffect(() => {
     appearance.current = theme
@@ -178,6 +200,7 @@ export function RemoteBrowser({
     if (!connection || pending.current) return
     const generation = version.current
     pending.current = true
+    post({ type: 'opening' })
     post({ type: 'appearance', theme: appearance.current })
     if (externalNavigation)
       post({
@@ -219,6 +242,7 @@ export function RemoteBrowser({
         type: 'connect',
         url: target,
         device: result.device,
+        viewerControl: result.viewerControl,
         previousSessionId: previousBrowserSession(sessionKey),
         previousEndReason: result.previousEndReason,
       })
@@ -318,6 +342,10 @@ export function RemoteBrowser({
         typeof data.shift === 'boolean'
       )
         shortcut(data.key, data.shift)
+      if (data.type === 'cancelOpening') {
+        version.current++
+        pending.current = false
+      }
       if (data.type === 'reconnect') void connect()
       if (data.type === 'close') {
         rememberBrowserSession(sessionKey, undefined)
@@ -351,12 +379,13 @@ export function RemoteBrowser({
     screenshots.busy,
     sessionKey,
   ])
-  useEffect(
+  useLayoutEffect(
     () => () => {
       version.current++
+      pending.current = false
       for (const finish of captures.current.values()) finish()
     },
-    [],
+    [sessionKey, connection, deviceId, targetId],
   )
   return (
     <>

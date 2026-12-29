@@ -3,13 +3,17 @@ import {
   watchMessage,
   watchMessagePreview,
   messageSourceFor,
+  messageSourceLabel,
   canSendQueuedImmediately,
+  deliveryOrderLabel,
   queuedMessageVersion,
   randomUUID,
   turnSettingsBadge,
   harnessIconData,
   harnessIconProvider,
   type PendingMessage,
+  queuedTurnPreview,
+  resolveTaskAgent,
 } from '@dovo/protocol'
 import { WatchMessageCard } from './watch-message'
 import { MessageSource } from './message-source'
@@ -63,6 +67,37 @@ const rowActionClass =
 const handleHides =
   'transition-opacity group-hover/queue-row:opacity-0 group-focus-within/queue-row:opacity-0'
 
+export function QueuedTurnSettings({
+  computerName,
+  preview,
+  queueAccessReviewSupported = true,
+}: {
+  computerName?: string
+  preview: ReturnType<typeof queuedTurnPreview>
+  queueAccessReviewSupported?: boolean
+}) {
+  const uiText = useInterfaceText()
+  // Narrow rows cut the end of this line, so what the turn may do comes first.
+  const settings = [uiText(preview.access), preview.settings, computerName]
+    .filter(Boolean)
+    .join(' · ')
+  return (
+    <div className="min-w-0 text-micro text-muted-foreground">
+      <p className="truncate" title={settings}>
+        {settings}
+      </p>
+      {preview.previousAccess && queueAccessReviewSupported && (
+        <p role="status" className="text-status-warning">
+          {uiText('Queued with {before} access. Resume it to run with {after} access.', {
+            before: uiText(preview.previousAccess),
+            after: uiText(preview.access),
+          })}
+        </p>
+      )}
+    </div>
+  )
+}
+
 export function MessageQueue({
   task,
   pending,
@@ -86,6 +121,9 @@ export function MessageQueue({
     queueSendNowSupported,
     promptQueueStagingSupported,
     queueRestorePlanSupported,
+    queueAccessReviewSupported,
+    agents,
+    computerName,
   } = useSelectedWorkspace((store: WorkspaceContextValue) => ({
     request: store.request,
     connected: store.connected,
@@ -94,7 +132,11 @@ export function MessageQueue({
     queueSendNowSupported: store.snapshot?.queueSendNowSupported === true,
     promptQueueStagingSupported: store.snapshot?.promptQueueStagingSupported === true,
     queueRestorePlanSupported: store.snapshot?.queueRestorePlanSupported === true,
+    queueAccessReviewSupported: store.snapshot?.queueAccessReviewSupported === true,
+    agents: store.workspace.agents,
+    computerName: store.snapshot?.runtimeHost?.trim(),
   }))
+  const threadAgent = resolveTaskAgent(task, agents)
   const [error, setError] = useApplicationState(''),
     [busy, setBusy] = useApplicationState(false)
   const [selectedId, setSelectedId] = useApplicationState<string | null>(null)
@@ -462,6 +504,8 @@ export function MessageQueue({
         >
           {displayQueue.map((message, index) => {
             const source = messageSourceFor(message)
+            const preview =
+              threadAgent && queuedTurnPreview(threadAgent, message, queue, acpInstallations)
             const messagePaused = !!message.paused
             const paused = !!(message.paused || task.queuePaused)
             const disabled =
@@ -488,7 +532,9 @@ export function MessageQueue({
               ? 'Plan-mode messages run as their own read-only turn'
               : message.turnSettings
                 ? 'Edit this message to use thread defaults before steering'
-                : undefined
+                : index
+                  ? deliveryOrderLabel('steer', { running: true, queueCount: index })
+                  : undefined
             const blockedBy = firstPaused >= 0 && firstPaused < index ? firstPaused + 1 : undefined
             const state = [
               paused ? 'Paused' : '',
@@ -611,10 +657,15 @@ export function MessageQueue({
                     </IconButton>
                   )}
                 </span>
-                <div className="flex min-w-24 flex-1 flex-col gap-0.5">
+                <div data-queue-summary="" className="flex min-w-24 flex-1 flex-col gap-0.5">
                   {source && source.kind !== 'user' && (
                     <div className="flex min-w-0 [&>*]:font-medium [&>*]:text-foreground">
-                      <MessageSource source={source} />
+                      <MessageSource
+                        source={source}
+                        className="min-w-0 truncate text-left text-xs text-muted-foreground hover:underline disabled:no-underline"
+                      >
+                        {messageSourceLabel(source)}
+                      </MessageSource>
                     </div>
                   )}
                   <div className="flex min-w-0 items-center gap-1">
@@ -634,6 +685,13 @@ export function MessageQueue({
                       </span>
                     )}
                   </div>
+                  {preview && (
+                    <QueuedTurnSettings
+                      computerName={computerName}
+                      preview={preview}
+                      queueAccessReviewSupported={queueAccessReviewSupported}
+                    />
+                  )}
                 </div>
                 {message.plan && (
                   <span

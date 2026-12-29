@@ -438,3 +438,139 @@ it('caches immutable branch comparison previews and skips redundant ls-tree look
   expect(lsTreeCalls).toBe(0)
   expect(diffCalls).toBe(afterFirstDiffCalls)
 })
+
+it('refuses missing trees and a locked index before publishing the restore backup', async () => {
+  const f = await fixture()
+  cleanups.push(f.cleanup)
+  const git = new GitService()
+  const ref = 'refs/dovo/restore/preflight'
+  const before = await git.snapshot(f.directory, ref + '-target')
+  await writeFile(join(f.directory, 'hello.txt'), 'mine')
+  await expect(git.restoreSnapshot(f.directory, 'f'.repeat(40), ref)).rejects.toThrow(
+    /checkpoint.*unavailable/i,
+  )
+  await writeFile(join(f.directory, '.git', 'index.lock'), 'locked')
+  await expect(git.restoreSnapshot(f.directory, before, ref)).rejects.toThrow(/index.*locked/i)
+  expect(await readFile(join(f.directory, 'hello.txt'), 'utf8')).toBe('mine')
+  await expect(git.command(f.directory, ['rev-parse', '--verify', ref])).rejects.toThrow(
+    /revision|reference|fatal/i,
+  )
+})
+it('can recover a newly staged previously ignored file after restore', async () => {
+  const f = await fixture()
+  cleanups.push(f.cleanup)
+  const git = new GitService()
+  const local = join(f.directory, 'overrides.local')
+  await writeFile(join(f.directory, '.gitignore'), 'overrides.local\n')
+  await writeFile(local, 'personal\n')
+  const before = await git.snapshot(f.directory, 'refs/dovo/checkpoints/ignored/before')
+  await writeFile(join(f.directory, '.gitignore'), '')
+  await git.command(f.directory, ['add', 'overrides.local'])
+  const backup = await git.restoreSnapshot(
+    f.directory,
+    before,
+    'refs/dovo/checkpoints/ignored/undo',
+  )
+  expect(await git.command(f.directory, ['show', backup + ':overrides.local'])).toBe('personal\n')
+})
+it.each(['lf', 'crlf'])('restores bytes using target %s attributes', async (eol) => {
+  const f = await fixture()
+  cleanups.push(f.cleanup)
+  const git = new GitService()
+  const attributes = join(f.directory, '.gitattributes'),
+    file = join(f.directory, 'hello.txt')
+  const original = eol === 'lf' ? 'before\n' : 'before\r\n'
+  await writeFile(attributes, 'hello.txt text eol=' + eol + '\n')
+  await writeFile(file, original)
+  await git.command(f.directory, ['add', '.'])
+  await git.commit(f.directory, 'Set line endings')
+  const before = await git.snapshot(f.directory, 'refs/dovo/checkpoints/eol/before')
+  await writeFile(attributes, 'hello.txt text eol=' + (eol === 'lf' ? 'crlf' : 'lf') + '\n')
+  await writeFile(file, 'changed\n')
+  await git.restoreSnapshot(f.directory, before, 'refs/dovo/checkpoints/eol/undo')
+  expect(await readFile(file, 'utf8')).toBe(original)
+  expect(await git.command(f.directory, ['status', '--porcelain'])).toBe('')
+})
+
+it('restores a line-ending-only change when Git normalized the same blob in both trees', async () => {
+  const f = await fixture()
+  cleanups.push(f.cleanup)
+  const git = new GitService()
+  const attributes = join(f.directory, '.gitattributes'),
+    file = join(f.directory, 'hello.txt')
+  await writeFile(attributes, 'hello.txt text eol=lf\n')
+  await writeFile(file, 'hello\n')
+  await git.command(f.directory, ['add', '.'])
+  await git.commit(f.directory, 'Set LF')
+  const before = await git.snapshot(f.directory, 'refs/dovo/checkpoints/eol/same')
+  await writeFile(attributes, 'hello.txt text eol=crlf\n')
+  await writeFile(file, 'hello\r\n')
+  await git.restoreSnapshot(f.directory, before, 'refs/dovo/checkpoints/eol/backup')
+  expect(await readFile(file, 'utf8')).toBe('hello\n')
+  expect(await git.command(f.directory, ['status', '--porcelain'])).toBe('')
+})
+
+it('restores a removed CRLF rule without normalizing unrelated local line endings', async () => {
+  const f = await fixture()
+  cleanups.push(f.cleanup)
+  const git = new GitService()
+  await git.command(f.directory, ['config', 'core.autocrlf', 'false'])
+  const attributes = join(f.directory, '.gitattributes')
+  const file = join(f.directory, 'hello.txt')
+  const unrelated = join(f.directory, 'settings.txt')
+  const rule = 'settings.txt text eol=lf\n'
+  await writeFile(attributes, rule)
+  await writeFile(file, 'hello\n')
+  await writeFile(unrelated, 'personal\r\n')
+  await git.command(f.directory, ['add', '.'])
+  await git.commit(f.directory, 'Set LF for settings')
+  const before = await git.snapshot(f.directory, 'refs/dovo/checkpoints/eol/initial')
+  await writeFile(attributes, rule + 'hello.txt text eol=crlf\n')
+  await writeFile(file, 'hello\r\n')
+  await git.restoreSnapshot(f.directory, before, 'refs/dovo/checkpoints/eol/saved')
+  expect.soft(await readFile(file, 'utf8')).toBe('hello\n')
+  expect.soft(await readFile(unrelated, 'utf8')).toBe('personal\r\n')
+  expect(await git.command(f.directory, ['status', '--porcelain'])).toBe('')
+})
+
+it('restores a mode 160000 commit after .gitmodules was removed and leaves unrelated edits alone', async () => {
+  const f = await fixture(),
+    sub = await fixture()
+  cleanups.push(f.cleanup, sub.cleanup)
+  const git = new GitService()
+  const at = join(f.directory, 'module')
+  await git.command(f.directory, [
+    '-c',
+    'protocol.file.allow=always',
+    'submodule',
+    'add',
+    sub.directory,
+    'module',
+  ])
+  await git.command(f.directory, ['commit', '-m', 'Link submodule'])
+  const original = await git.command(at, ['rev-parse', 'HEAD'])
+  const before = await git.snapshot(f.directory, 'refs/dovo/links/before')
+  await rm(join(f.directory, '.gitmodules'))
+  await writeFile(join(at, 'hello.txt'), 'second')
+  await git.command(at, [
+    '-c',
+    'user.name=Test',
+    '-c',
+    'user.email=test@example.org',
+    'commit',
+    '-am',
+    'Change module',
+  ])
+  await writeFile(join(f.directory, 'hello.txt'), 'unrelated')
+  const after = await git.snapshot(f.directory, 'refs/dovo/links/after')
+  expect(await git.command(f.directory, ['ls-tree', after, 'module'])).toContain(
+    '160000 commit ' + (await git.command(at, ['rev-parse', 'HEAD'])).trim(),
+  )
+  await git.restoreSnapshot(f.directory, before, 'refs/dovo/links/backup', [
+    'module',
+    '.gitmodules',
+  ])
+  expect(await git.command(at, ['rev-parse', 'HEAD'])).toBe(original)
+  expect(await readFile(join(f.directory, '.gitmodules'), 'utf8')).toContain('module')
+  expect(await readFile(join(f.directory, 'hello.txt'), 'utf8')).toBe('unrelated')
+})

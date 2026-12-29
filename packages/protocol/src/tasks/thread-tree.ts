@@ -38,6 +38,10 @@ export type NestedThread = {
   completionViewed?: boolean
   settled?: boolean
   executedModel?: string
+  requestedProvider?: string
+  requestedModel?: string
+  requestedEffort?: string
+  reportedEffort?: string
   key: string
   runtimeId: string | null
   runtimeIdentity?: string

@@ -200,6 +200,10 @@ it('reuses the published linked after tree when saving is retried after a later 
   expect(turn?.status).toBe('completed')
   const ref = `refs/dovo/checkpoints/${turn?.id}/linked/backend-link/after`
   const published = (await s.git.command(linkedDirectory, ['rev-parse', ref])).trim()
+  expect(turn?.checkpoint?.after).toBeTruthy()
+  expect(turn?.checkpoint?.linked).toMatchObject([
+    { after: published, error: 'Linked checkpoint diff was interrupted' },
+  ])
   expect(await s.git.command(linkedDirectory, ['show', `${published}:hello.txt`])).toBe(
     'agent edit\n',
   )

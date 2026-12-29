@@ -189,6 +189,12 @@ export const sharedSettingsCatalog: readonly SharedSettingsPage[] = [
   },
 
   {
+    semanticId: 'git.projects',
+    group: 'coding',
+    desktopViewId: 'projects',
+    storage: 'computer',
+  },
+  {
     semanticId: 'git.sourceControl',
     group: 'coding',
     desktopViewId: 'source-control',
@@ -244,6 +250,12 @@ export const sharedSettingsCatalog: readonly SharedSettingsPage[] = [
     mobilePath: '/settings/device-hosts',
     storage: 'computer',
   },
+  {
+    semanticId: 'computers.sharingAccess',
+    group: 'computers',
+    desktopViewId: 'sharing-access',
+    storage: 'aggregate',
+  },
 
   {
     semanticId: 'app.updates',
@@ -257,6 +269,12 @@ export const sharedSettingsCatalog: readonly SharedSettingsPage[] = [
     group: 'support',
     desktopViewId: 'activity',
     mobilePath: '/settings/activity-retention',
+    storage: 'computer',
+  },
+  {
+    semanticId: 'history.storage',
+    group: 'support',
+    desktopViewId: 'storage',
     storage: 'computer',
   },
   {

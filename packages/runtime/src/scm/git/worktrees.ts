@@ -1,4 +1,10 @@
 import { Effect } from 'effect'
+import {
+  inspectCleanup,
+  finishCleanup,
+  decodeCleanup,
+  type CleanupManifest,
+} from './locked-worktree.js'
 import { worktreeChanged } from './worktree-changes.js'
 import { readdir, rmdir } from 'node:fs/promises'
 import { basename, dirname } from 'node:path'
@@ -134,6 +140,7 @@ export function listWorktreesEffect(s: WorktreeServices) {
         branch: string
         owners: ReturnType<typeof s.store.get>['tasks']
         prunable: boolean
+        cleanup?: CleanupManifest
       }> = []
       const currentTasks = s.store.get().tasks
       for (const entry of listedRepos) {
@@ -162,17 +169,40 @@ export function listWorktreesEffect(s: WorktreeServices) {
             prunable: record.some((line) => line.startsWith('prunable')),
           })
         }
+        for (const path of s.store.managedWorktrees(common)) {
+          if (seen.has(path) || path === top) continue
+          const record = s.store.pendingCleanup(common, path)
+          if (!record) continue
+          const cleanup = decodeCleanup(record)
+          const branch = cleanup.branch
+          seen.add(path)
+          candidates.push({
+            repository,
+            path,
+            branch,
+            owners: currentTasks.filter((task) =>
+              referencesWorktree(task, repository.id, common, root, path, branch),
+            ),
+            prunable: false,
+            cleanup,
+          })
+        }
       }
       const inspected = yield* runtimeOperation(() =>
         Promise.all(
-          candidates.map(async ({ repository, path, branch, owners, prunable }) => {
+          candidates.map(async ({ repository, path, branch, owners, prunable, cleanup }) => {
             const owner = owners.find((task) => !task.archivedAt) ?? owners[0]
             // A live standalone shell holds the checkout without becoming a task owner.
             const [shells, dirty] = await Promise.all([
               liveShellTitles(s, path),
               // Prunable registrations may still have files on disk. Inspect those too.
               // Unreadable status counts as changed: never offer to delete what we can't inspect.
-              worktreeChanged(s.git, path).catch(() => true),
+              cleanup
+                ? inspectCleanup(path, branch, cleanup).then(
+                    () => false,
+                    () => true,
+                  )
+                : worktreeChanged(s.git, path).catch(() => true),
             ])
             const state: Worktree['state'] =
               shells.length || (owner && !owner.archivedAt)
@@ -247,17 +277,29 @@ export function removeWorktreeEffect(
         const common = (
           await s.git.command(top, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
         ).trim()
-        if (!force && (await worktreeChanged(s.git, path)))
+        const pending = s.store.pendingCleanup(common, path)
+        const cleanup = pending ? decodeCleanup(pending) : undefined
+        if (cleanup) await inspectCleanup(path, cleanup.branch, cleanup)
+        const registered =
+          !cleanup ||
+          (await s.git.command(top, ['worktree', 'list', '--porcelain', '-z']))
+            .split('\0')
+            .includes('worktree ' + path)
+        if (registered && !force && (await worktreeChanged(s.git, path)))
           throw new HttpError(
             409,
             'This worktree has uncommitted changes. Commit or discard them before removing it.',
           )
-        if (!force && !entry.branch && (await hasUnbranchedCommits(s.git, path)))
+        if (registered && !force && !entry.branch && (await hasUnbranchedCommits(s.git, path)))
           throw new HttpError(
             409,
             'This worktree is on a detached HEAD with commits that no branch contains. Create a branch for them before removing it.',
           )
         const branch = `refs/heads/${entry.branch}`
+        const initial =
+          process.platform === 'win32' && !force && !entry.prunable && !cleanup
+            ? await inspectCleanup(path, branch).catch(() => undefined)
+            : undefined
         // Shell and Git inspection both yield. Check owners after the final await.
         const opened = await liveShellTitles(s, path)
         if (opened.length) throw shellInUse(opened)
@@ -276,11 +318,35 @@ export function removeWorktreeEffect(
         const ids = owners.map((task) => task.id)
         const reservation = s.tasks.reserveDeletion(ids)
         try {
+          if (registered && !entry.prunable && owners.length) {
+            const sha = (await s.git.command(path, ['rev-parse', 'HEAD'])).trim()
+            for (const task of owners)
+              if (
+                task.repositoryId === repository.id &&
+                task.execution === 'worktree' &&
+                !task.existingWorktreePath
+              )
+                s.store.saveWorktreeHead(task.id, common, entry.branch || undefined, sha)
+          }
           // Force is used only for explicit user-approved race loser cleanup; default keeps dirty checkouts safe.
-          await s.git.command(
-            top,
-            force ? ['worktree', 'remove', '--force', path] : ['worktree', 'remove', path],
-          )
+          if (!registered && cleanup) await finishCleanup(path, cleanup)
+          else
+            try {
+              await s.git.command(
+                top,
+                force ? ['worktree', 'remove', '--force', path] : ['worktree', 'remove', path],
+              )
+            } catch (error) {
+              if (initial) {
+                s.store.saveCleanup(common, path, JSON.stringify(initial))
+                throw new HttpError(
+                  409,
+                  'Worktree cleanup was interrupted. Close any programs using its files and retry removal. ' +
+                    (error instanceof Error ? error.message : ''),
+                )
+              }
+              throw error
+            }
           s.store.forgetWorktree(common, path)
         } finally {
           s.tasks.releaseDeletion(ids, reservation)

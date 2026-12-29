@@ -1,0 +1,12 @@
+{"event":"click","canClick":true,"canObserve":true}
+{"event":"open","canClick":false,"canObserve":false}
+{"event":"disconnect","canClick":true,"canObserve":true}
+{"event":"open","canClick":false,"canObserve":false}
+{"event":"take","canClick":false,"canObserve":false}
+{"event":"disconnect","canClick":false,"canObserve":false}
+{"event":"open","canClick":false,"canObserve":false}
+{"event":"handback","canClick":false,"canObserve":false}
+{"event":"disconnect","canClick":false,"canObserve":true}
+{"event":"emptyFrame","canClick":false,"canObserve":true}
+{"event":"image","canClick":true,"canObserve":true}
+{"event":"click","canClick":true,"canObserve":true}

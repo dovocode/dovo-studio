@@ -1,3 +1,4 @@
+import { useCheckoutBlocker } from './checkout-blocker'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 import { useRepositoryOpen } from '@dovo/studio-core/repository-open'
@@ -61,6 +62,7 @@ export function TaskBranchMenu({
   const [notice, setNotice] = useApplicationState('')
   const [moving, setMoving] = useApplicationState(false)
   const [moveBusy, setMoveBusy] = useApplicationState(false)
+  const { recordBlocker, link } = useCheckoutBlocker()
   const [moveError, setMoveError] = useApplicationState('')
   const inWorktree = task.execution === 'worktree'
   // Only a started, idle task with its own checkout can move; drafts choose it in the composer.
@@ -74,6 +76,7 @@ export function TaskBranchMenu({
     if (moveBusy) return
     setMoveBusy(true)
     setMoveError('')
+    recordBlocker()
     void request(
       '/api/tasks/handoff',
       { id: task.id, target: inWorktree ? 'main' : 'worktree' },
@@ -83,9 +86,10 @@ export function TaskBranchMenu({
         setMoving(false)
         setNotice(inWorktree ? 'Moved to the project folder' : 'Moved to its own worktree')
       })
-      .catch((cause: unknown) =>
-        setMoveError(cause instanceof Error ? cause.message : String(cause)),
-      )
+      .catch((cause: unknown) => {
+        recordBlocker(cause)
+        setMoveError(cause instanceof Error ? cause.message : String(cause))
+      })
       .finally(() => setMoveBusy(false))
   }
   useEffect(() => {
@@ -210,7 +214,7 @@ export function TaskBranchMenu({
           </DialogDescription>
           {moveError && (
             <p role="alert" className="text-xs text-destructive">
-              {moveError}
+              {moveError} {link}
             </p>
           )}
           <div className="flex justify-end gap-2">

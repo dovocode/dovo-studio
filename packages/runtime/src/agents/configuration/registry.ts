@@ -10,10 +10,11 @@ import { runtimeOperation, runtimeFailure } from '../../errors.js'
 import { decode } from '@dovo/protocol'
 import { ExtensionHost, runClientEffect } from '@dovo/client-runtime'
 import { commandsSchema, type CommandSettings, type AgentDiscovery } from '@dovo/protocol'
-import type { Agent } from '@dovo/protocol'
+import type { Agent, ProviderStatus } from '@dovo/protocol'
 import type { AcpLaunch, AgentAdapter } from '../execution/types.js'
 import type { SandboxSession } from '../../sandbox/launcher.js'
 import type { ExternalSecretResolver } from '../../storage/external-secret-resolver.js'
+import { ProviderLaunches } from './provider-launch.js'
 const expandHome = (path: string) =>
   path === '~' ? homedir() : path.startsWith('~/') ? join(homedir(), path.slice(2)) : path
 
@@ -22,6 +23,7 @@ const sandboxWritableDetail = (command: string) =>
 
 export class AgentRegistry {
   readonly secretReferences = new SecretReferences()
+  private launches = new ProviderLaunches()
   get secretGeneration() {
     return this.secretReferences.generation
   }
@@ -282,7 +284,22 @@ export class AgentRegistry {
           }
           const acpLaunch = this.launch(agent)
           await this.waitForPath?.()
-          if (!run.prepareSandbox) return adapter.run({ ...run, agent, acpLaunch })
+          if (!run.prepareSandbox) {
+            const turn = this.launches.watchTurn(run.agent.id, agent, acpLaunch)
+            return adapter.run({
+              ...run,
+              agent,
+              acpLaunch,
+              onOwnedProcess: (child) => {
+                turn.owned(child)
+                run.onOwnedProcess?.(child)
+              },
+              onSession: (id) => {
+                turn.session()
+                run.onSession(id)
+              },
+            })
+          }
           const sandbox = await run.prepareSandbox(agent, acpLaunch)
           run.signal.throwIfAborted()
           return adapter.run(await sandboxRun({ ...run, agent, acpLaunch }, sandbox))
@@ -325,6 +342,19 @@ export class AgentRegistry {
           : {}),
       } satisfies AgentAdapter
     })
+  }
+  /** Check a profile and report the executable that its next turn starts. */
+  async check(agent: Agent): Promise<ProviderStatus> {
+    const adapter = await this.get(agent.provider)
+    const status = await adapter.probe(agent)
+    const resolved = await this.secretReferences.resolve(this.configure(agent))
+    const launch = this.launch(resolved)
+    const blocked = await this.sandboxWritableCommand(resolved, launch)
+    const report = await this.launches.report(agent.id, resolved, launch, {
+      available: status.available,
+      ran: !blocked,
+    })
+    return report ? { ...status, launch: report } : status
   }
   private hostCommandWritable?: (
     command: string,

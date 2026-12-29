@@ -55,7 +55,7 @@ createRoot(document.getElementById('app')).render(<App/>);
         b.onLoad({ filter: /.*/, namespace: 'fixture' }, ({ path }) => ({
           contents:
             path === '@dovo/studio-core'
-              ? `export * from '${root}packages/studio-core/src/index.ts';export const useWorkspace=()=>window.store;export const useWorkspaceSelector=(select)=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));`
+              ? `export * from '${root}packages/studio-core/src/index.ts';export const useConfirmation=()=>async()=>true;export const useWorkspace=()=>window.store;export const useWorkspaceSelector=(select)=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));`
               : path === './host-page'
                 ? 'export const HostPage=({children})=>children;'
                 : 'export const RemoteDesktopPreferences=()=>null;',

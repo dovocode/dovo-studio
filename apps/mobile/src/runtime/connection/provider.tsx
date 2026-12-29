@@ -108,7 +108,17 @@ import {
   beginMobileResumeTiming,
   cancelMobileResumeTiming,
   markMobileResume,
+  mobileReconnectTrace,
 } from '../state/resume-timing'
+import AsyncStorage from '@react-native-async-storage/async-storage'
+import { classifyConnectionRoute } from './reconnect-metrics'
+import {
+  clearForgottenAfterExplicitPairing,
+  filterForgottenFromRegistry,
+  recordForgottenComputer,
+  type ForgottenComputerRecord,
+} from './forgotten-computers'
+import { TransportGenerationTracker } from './transport-generation'
 import * as Network from 'expo-network'
 import * as SecureStore from 'expo-secure-store'
 import { Data, Effect, Result, Schema, Semaphore } from 'effect'
@@ -230,6 +240,10 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
     setStorageIssue('mutations', mutationRestoreFailures.current.values().next().value ?? null)
   }, [setStorageIssue])
   const [previews, setPreviews] = useApplicationState<OptimisticTask[]>([])
+  const [forgottenComputers, setForgottenComputers, forgottenRef] = useApplicationState<
+    ForgottenComputerRecord[]
+  >([])
+  const transportGenerations = useRef(new TransportGenerationTracker())
   const networkAvailable = useRef(true)
   const wakeSelectedLive = useRef<(() => void) | undefined>(undefined)
   const wakeSelectedFallback = useRef<(() => void) | undefined>(undefined)
@@ -302,6 +316,10 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
       // OPEN socket or waiting for a ticket issued on the previous network.
       for (const owner of current.current.profiles) {
         if (owner.id !== selected?.id && !warmSyncs.current.has(owner.id)) continue
+        transportGenerations.current.retireOnNetworkSwitch(owner.id, {
+          transportFailed: true,
+          connectionKey: syncConnectionKey(owner.connection),
+        })
         recoverOwner(owner)
       }
       if (selected && !entryRef.current[selected.id]?.unauthorized) {
@@ -336,7 +354,13 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
       } else if (state === 'active' && backgrounded) {
         const suspendedMs = Date.now() - backgroundedAt
         backgrounded = false
-        beginMobileResumeTiming()
+        const activeOwner = current.current.profiles.find(
+          (item) => item.id === current.current.activeId,
+        )
+        const activeGen = activeOwner
+          ? Math.max(1, transportGenerations.current.currentGeneration(activeOwner.id))
+          : 1
+        beginMobileResumeTiming(classifyConnectionRoute(activeOwner?.connection), activeGen)
         setPeerConnectionsAppState(state)
         // Re-check native network state immediately: iOS can change Wi-Fi/cellular/VPN
         // while the app is suspended without delivering a background listener event.
@@ -825,8 +849,13 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
                         (entryRef.current[profile.id]?.snapshot?.revision ?? -1) > snapshot.revision
                       )
                     ) {
-                      if (current.current.activeId === profile.id)
+                      if (current.current.activeId === profile.id) {
+                        mobileReconnectTrace.markFirstSnapshot(
+                          Math.max(1, transportGenerations.current.currentGeneration(profile.id)),
+                          'http',
+                        )
                         markMobileResume('fresh-snapshot', 'http')
+                      }
                       mutations.workspaceRefreshed(
                         profile.connection,
                         workspaceCheckpoint,
@@ -1138,6 +1167,18 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
               throw new Error('Computer connection changed while connecting. Try again.')
             return upsertRuntime(saved, next)
           })
+        yield* Effect.sync(() => {
+          const cleared = clearForgottenAfterExplicitPairing(forgottenRef.current, {
+            profileId: next.id,
+            runtimeId: next.connection.runtimeId,
+            pairingCodeVerified: Boolean(proof || value.token),
+            deviceAuthorized: Boolean(value.token),
+          })
+          if (cleared.length !== forgottenRef.current.length) {
+            setForgottenComputers(cleared)
+            void AsyncStorage.setItem('dovo.mobile.forgotten-computers.v1', JSON.stringify(cleared))
+          }
+        })
         yield* refreshOverviewEffect(next)
       })
     },
@@ -1370,6 +1411,19 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
             )
           return removeRuntime(saved, id)
         })
+        if (profile) {
+          const updatedForgotten = recordForgottenComputer(
+            forgottenRef.current,
+            profile,
+            entryRef.current[id]?.snapshot?.runtimeId,
+          )
+          setForgottenComputers(updatedForgotten)
+          void AsyncStorage.setItem(
+            'dovo.mobile.forgotten-computers.v1',
+            JSON.stringify(updatedForgotten),
+          )
+          transportGenerations.current.remove(id)
+        }
         const next = {
           ...entryRef.current,
         }
@@ -1677,7 +1731,20 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
           }),
         removeItem: (key) => SecureStore.deleteItemAsync(key),
       })
-      const saved = restored
+      const rawForgotten = yield* Effect.tryPromise(() =>
+        AsyncStorage.getItem('dovo.mobile.forgotten-computers.v1'),
+      ).pipe(Effect.catch(() => Effect.succeed(null)))
+      let restoredForgotten: ForgottenComputerRecord[] = []
+      if (rawForgotten) {
+        try {
+          const parsed = JSON.parse(rawForgotten)
+          if (Array.isArray(parsed)) restoredForgotten = parsed
+        } catch {
+          restoredForgotten = []
+        }
+      }
+      if (!disposed) setForgottenComputers(restoredForgotten)
+      const saved = filterForgottenFromRegistry(restored, restoredForgotten)
       if (!disposed) setLegacyDraftRuntimeId(draftRuntimeId)
       if (disposed) return
       for (const profile of [
@@ -1873,14 +1940,19 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
     for (const owner of targets) {
       const connectionKey = syncConnectionKey(owner.connection)
       if (warmSyncs.current.has(owner.id)) continue
+      const syncGeneration = transportGenerations.current.begin(owner.id, connectionKey, owner.id)
       let stopped = false
       let wakeFallback = () => {}
       let connecting = true
+      let baselineDelivered = false
       const live = startRuntimeSync(owner.connection, {
         active: () => networkAvailable.current,
         onWake: () => wakeFallback(),
         onError: (message) => {
-          if (stopped) return
+          if (stopped || !transportGenerations.current.acceptCallback(owner.id, syncGeneration))
+            return
+          if (current.current.activeId === owner.id)
+            mobileReconnectTrace.markFailed(message, { generation: syncGeneration })
           updateEntry(owner, (previous) => ({
             ...previous,
             connected: false,
@@ -1888,19 +1960,29 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
           }))
         },
         onStatus: (status) => {
+          if (stopped || !transportGenerations.current.acceptCallback(owner.id, syncGeneration))
+            return
           connecting = status === 'connecting'
+          if (status === 'live' && current.current.activeId === owner.id) {
+            mobileReconnectTrace.markConnected(syncGeneration)
+          }
           wakeFallback()
         },
         onSnapshot: (snapshot) => {
           if (
             stopped ||
+            !transportGenerations.current.acceptCallback(owner.id, syncGeneration, snapshot) ||
             !mutations.acceptsWorkspaceSnapshot(owner.connection, snapshot) ||
             (entryRef.current[owner.id]?.snapshot?.runtimeInstanceId ===
               snapshot.runtimeInstanceId &&
               (entryRef.current[owner.id]?.snapshot?.revision ?? -1) > snapshot.revision)
           )
             return
-          if (current.current.activeId === owner.id) markMobileResume('fresh-snapshot', 'websocket')
+          baselineDelivered = true
+          if (current.current.activeId === owner.id) {
+            mobileReconnectTrace.markFirstSnapshot(syncGeneration, 'websocket')
+            markMobileResume('fresh-snapshot', 'websocket')
+          }
           sequence.current.set(owner.id, (sequence.current.get(owner.id) ?? 0) + 1)
           mutations.workspaceRefreshed(
             owner.connection,
@@ -1922,6 +2004,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
         current.current.activeId === owner.id &&
         networkAvailable.current &&
         !live.online() &&
+        !baselineDelivered &&
         // A revoked pairing cannot recover by polling; explicit Reconnect still checks it.
         !entryRef.current[owner.id]?.unauthorized &&
         // Cached UI is usable during the first handshake. Its existing deadlines/status
@@ -2454,6 +2537,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
       profiles: registry.profiles,
       activeId: registry.activeId,
       overviews,
+      forgottenComputers,
       snapshot,
       connected,
       ready,
@@ -2511,6 +2595,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
       registry.profiles,
       registry.activeId,
       overviews,
+      forgottenComputers,
       snapshot,
       connected,
       ready,

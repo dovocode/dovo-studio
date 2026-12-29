@@ -213,6 +213,34 @@ export default function GeneralSettings() {
             onChange={(backgroundActivity) => updateAppPreferences({ backgroundActivity })}
           />
         </SettingRow>
+        <SettingRow
+          label={uiText('Fold earlier worker updates')}
+          description={uiText(
+            'Show only the newest background update from a worker thread. Earlier ones stay behind one line you can open.',
+          )}
+        >
+          <Toggle
+            label={uiText('Fold earlier worker updates')}
+            checked={preferences.foldSupersededBackgroundUpdates}
+            onChange={(foldSupersededBackgroundUpdates) =>
+              updateAppPreferences({ foldSupersededBackgroundUpdates })
+            }
+          />
+        </SettingRow>
+        {host.appInfo && (
+          <SettingRow
+            label={uiText('Keep running in system tray when closing window')}
+            description={uiText(
+              'Threads and Bot computers on this computer keep running. Choose Quit in the tray menu to exit.',
+            )}
+          >
+            <Toggle
+              label={uiText('Keep running in system tray when closing window')}
+              checked={preferences.closeToTray}
+              onChange={(closeToTray) => updateAppPreferences({ closeToTray })}
+            />
+          </SettingRow>
+        )}
         {host.appInfo && (
           <SettingRow
             label={uiText('Quit shortcut')}

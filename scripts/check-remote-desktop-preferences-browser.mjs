@@ -39,7 +39,7 @@ const built = await bundleBrowser(
   [
     {
       path: '@dovo/studio-core',
-      contents: `export {clientTaskScope} from '@dovo/client-runtime';export const useWorkspace=()=>window.runtime;export const useStudioHost=()=>({navigate:target=>window.navigation.push(target)});export const useSettingsDraft=()=>{};`,
+      contents: `export const useConfirmation=()=>async()=>true;export {clientTaskScope} from '@dovo/client-runtime';export const useWorkspace=()=>window.runtime;export const useStudioHost=()=>({navigate:target=>window.navigation.push(target)});export const useSettingsDraft=()=>{};`,
     },
     {
       path: '@dovo/studio-core/state',
@@ -47,7 +47,11 @@ const built = await bundleBrowser(
     },
     {
       path: '@dovo/studio-ui',
-      contents: `import {Switch} from '${root}packages/studio-ui/src/components/ui/switch.tsx';export const Input=props=><input {...props}/>;export const Button=({children,variant,size,...props})=><button {...props}>{children}</button>;export const Select=({children})=>children;export const SelectContent=Select;export const SelectItem=Select;export const SelectTrigger=Select;export const SelectValue=()=>null;export const SettingsGroup=({title,description,children})=><section><h2>{title}</h2><p>{description}</p>{children}</section>;export const SettingRow=({label,children})=><div>{label}{children}</div>;export const Toggle=({label,checked,disabled,onChange})=><Switch aria-label={label} checked={checked} disabled={disabled} onCheckedChange={onChange}/>;`,
+      contents: `export * as Popover from '${root}packages/studio-ui/src/components/ui/popover.tsx';
+      export {Badge} from '${root}packages/studio-ui/src/components/ui/badge.tsx';
+      export {Checkbox} from '${root}packages/studio-ui/src/components/ui/checkbox.tsx';
+      export {Dialog,DialogContent,DialogTitle} from '${root}packages/studio-ui/src/components/ui/dialog.tsx';
+      import {Switch} from '${root}packages/studio-ui/src/components/ui/switch.tsx';export const Input=props=><input {...props}/>;export const Button=({children,variant,size,...props})=><button {...props}>{children}</button>;export const Select=({children})=>children;export const SelectContent=Select;export const SelectItem=Select;export const SelectTrigger=Select;export const SelectValue=()=>null;export const SettingsGroup=({title,description,children})=><section><h2>{title}</h2><p>{description}</p>{children}</section>;export const SettingRow=({label,children})=><div>{label}{children}</div>;export const Toggle=({label,checked,disabled,onChange})=><Switch aria-label={label} checked={checked} disabled={disabled} onCheckedChange={onChange}/>;`,
     },
     {
       path: './host-page',

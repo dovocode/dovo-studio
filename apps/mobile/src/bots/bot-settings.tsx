@@ -41,6 +41,7 @@ import { BotResources } from './bot-resources'
 import { BotMemory } from './bot-memory'
 import { BotWakeupsSection } from './bot-wakeups'
 import { BotIntelligenceCard } from './bot-intelligence-card'
+import { BotUbuntuApps } from './bot-ubuntu-apps'
 import { useAction } from '../ui/controls/use-action'
 import { useTheme } from '../ui/theme'
 
@@ -458,6 +459,13 @@ function BotSettingsEditor({
                           />
                         ))}
                       </>
+                    )}
+                    {snapshot.botDesktopLifecycleSupported && (
+                      <BotUbuntuApps
+                        botId={task.id}
+                        appCenter={(bot.desktopApps?.center ?? 'off') !== 'off'}
+                        disabled={busy || saving}
+                      />
                     )}
                   </>
                 )}

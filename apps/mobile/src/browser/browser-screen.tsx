@@ -1,4 +1,5 @@
 import { useBrowserPinSync } from '@dovo/studio-core/browser-pin-sync'
+import { runtimeIconName } from '../runtime/connection/runtime-icon-name'
 import { BrowserPinSharing } from './browser-pin-sharing'
 import { useMobileBookmarkSync } from './browser-bookmark-sync'
 import { MobileBrowserTransfer } from './browser-link-transfer'
@@ -1965,7 +1966,11 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
         >
           <Action
             secondary
-            label={uiText('Close preview')}
+            label={uiText('Return to {value0}', {
+              value0:
+                current.current.tabs.find((tab) => tab.id === active.previewOf)?.title ||
+                uiText('original tab'),
+            })}
             disabled={busy}
             onPress={() => void act(() => close(active))}
           />
@@ -2854,6 +2859,7 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
               ...runtime.overviews.map((entry) => ({
                 id: entry.profile.id,
                 name: entry.profile.name,
+                icon: runtimeIconName(entry.snapshot?.runtimeIcon),
                 disabled: !entry.connected,
               })),
             ]}

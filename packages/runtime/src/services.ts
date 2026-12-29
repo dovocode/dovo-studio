@@ -45,6 +45,7 @@ import { ThreadWatch } from './studio/thread-watch.js'
 import { routedStudioTool } from './studio/peers.js'
 import { SharedRetrieval } from './retrieval/coordinator.js'
 import { RetrievalPeers } from './retrieval/peers.js'
+import { ScheduledMoves } from './scm/repositories/scheduled-moves.js'
 import { ProjectTransfers } from './scm/repositories/project-transfers.js'
 import { enabledStudioTools } from '@dovo/protocol'
 import { ModelSelection } from './agents/tasks/model-selection.js'
@@ -334,6 +335,7 @@ export function createServices(
           ? 'github'
           : undefined
       },
+      db.memory ? undefined : dirname(resolve(db.name)),
     ),
     pulls: ForgePullRequests = new ForgePullRequests(git, forges, store),
     terminals = new Terminals(
@@ -1100,6 +1102,7 @@ export function createServices(
     pullCache,
     tasks,
     activity,
+    providerAccounts,
   })
   forgeWork.retrieval = retrieval
   retrieval.onInvalidate = () => {
@@ -1140,6 +1143,11 @@ export function createServices(
         () => {},
         policy,
       ),
+    (moveId, result) =>
+      services.projectTransfers.deliverWatchResult(moveId, {
+        ...result,
+        sourceRuntimeId: services.runtimeId,
+      }),
   )
   tasks.onStopChildren = (parentId) => threadWatch.requestChildStop(parentId)
   // Older runtimes retained watches on settled threads; do not resume those after an upgrade.
@@ -1375,11 +1383,26 @@ export function createServices(
   })
   const privateDesktop = new PrivateDesktopManager({
     enabled: initialCommands.cuaEnabled && initialCommands.cuaPrivateDesktop,
-    onChange: notifyComputerUseChanged,
+    onChange: () => {
+      if (!db.open) return
+      const { running, detail } = privateDesktop.status()
+      activity.add(
+        'integration',
+        'locked-use',
+        running ? 'private-desktop-start' : 'private-desktop-stop',
+        {
+          actor: 'runtime',
+          detail: detail ?? (running ? 'Private desktop started' : 'Private desktop stopped'),
+        },
+      )
+      notifyComputerUseChanged()
+    },
   })
   const lockedUseProvider = new LockedUseProvider({
     runtimeId,
     enabled: initialCommands.cuaEnabled && initialCommands.cuaLockedUseEnabled,
+    audit: (action, actor, detail) =>
+      activity.add('integration', 'locked-use', action, { actor, detail }),
     loadDevices: loadLockedUseDevices,
     saveDevices: saveLockedUseDevices,
     onChange: notifyComputerUseChanged,
@@ -1393,6 +1416,26 @@ export function createServices(
   }
   const computerUseBroker = new ComputerUseBroker({
     botDesktopApps,
+    botResolution: (id) => store.get().tasks.find((t) => t.id === id)?.bot?.desktopResolution,
+    rememberImage: (id, image) => {
+      db.prepare('INSERT OR REPLACE INTO documents(id,value) VALUES(?,?)').run(
+        'bot-image:' + id,
+        JSON.stringify(image),
+      )
+      const enabled = new Set(
+        store
+          .get()
+          .tasks.filter((t) => t.bot?.desktop)
+          .map((t) => 'bot-image:' + t.id),
+      )
+      const rows = db
+        .prepare("SELECT id,value FROM documents WHERE id LIKE 'bot-image:%'")
+        .all() as { id: string; value: string }[]
+      return new Set([
+        image,
+        ...rows.filter((row) => enabled.has(row.id)).map((row) => JSON.parse(row.value) as string),
+      ])
+    },
     settings: () => commands.get(),
     readiness: (target) =>
       desktopReadiness({
@@ -1442,6 +1485,7 @@ export function createServices(
     dictation: new RuntimeDictation(db.name === ':memory:' ? tmpdir() : dirname(resolve(db.name))),
     policy,
     projectTransfers: new ProjectTransfers(() => services, db),
+    scheduledMoves: new ScheduledMoves(() => services, db),
     threadWatch,
     displaySleepGuard,
     privateDesktop,
@@ -1887,6 +1931,7 @@ export interface Services {
   threadArchive: LegacyThreadArchive
   policy: ManagedPolicy
   projectTransfers: ProjectTransfers
+  scheduledMoves: ScheduledMoves
   displaySleepGuard: DisplaySleepGuard
   privateDesktop: PrivateDesktopManager
   lockedUseProvider: LockedUseProvider

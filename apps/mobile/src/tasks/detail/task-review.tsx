@@ -52,6 +52,8 @@ import type { DraftPersistence } from '../../runtime/state/detail-drafts'
 import { DraftStorageNotice } from '../../ui/content/draft-storage-notice'
 export type FileEditDraft = { path: string; contents: string; expected: string }
 export function TaskReview({
+  onOpenThread,
+  onFullFile,
   initialCheckpoint = '',
   initialPath = '',
   initialCheckoutId = '',
@@ -61,6 +63,9 @@ export function TaskReview({
   onEditChange: setEdit,
   draftPersistence,
 }: {
+  onOpenThread?: (id: string) => void
+  /** Offered for the file a chat link opened. */
+  onFullFile?: () => void
   initialCheckpoint?: string
   initialPath?: string
   initialCheckoutId?: string
@@ -103,7 +108,12 @@ export function TaskReview({
     diffAttributionSupported: !!runtime.snapshot?.diffAttributionSupported,
     hunkStagingSupported: runtime.snapshot?.hunkStagingSupported === true,
   }))
-  const { busy, error, act } = useAction()
+  const { busy, error, act, blockingTaskId } = useAction()
+  const blockingThread = useSelectedRuntime(runtimeProvider, (runtime) =>
+    blockingTaskId
+      ? runtime.snapshot?.workspace.tasks.find((item) => item.id === blockingTaskId)?.id
+      : undefined,
+  )
   const tools = useRef<SheetHandle>(null)
   const [checkpoint, setCheckpoint] = useApplicationState(initialCheckpoint)
   const [batchedAnnotations, setBatchedAnnotations] = useState<ReviewAnnotation[]>([])
@@ -921,6 +931,11 @@ export function TaskReview({
             />
           </View>
         )}
+        {onFullFile && file?.path === initialPath && !edit && (
+          <View style={{ alignItems: 'flex-end', paddingHorizontal: 12 }}>
+            <Action secondary label={uiText('Full file')} onPress={onFullFile} />
+          </View>
+        )}
         {!file && !edit && hiddenTests ? (
           <View style={styles.content}>
             <Text style={styles.muted}>
@@ -1156,6 +1171,13 @@ export function TaskReview({
         <Text accessibilityRole="alert" style={styles.error}>
           {workingPreview.error}
         </Text>
+      )}
+      {!!error && blockingThread && onOpenThread && (
+        <Action
+          secondary
+          label={uiText('Open thread')}
+          onPress={() => onOpenThread(blockingThread)}
+        />
       )}
       {!!error && (
         <Text

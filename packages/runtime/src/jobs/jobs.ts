@@ -67,6 +67,7 @@ import {
   runFailures,
   stepWorkerTurn,
   type StoredRun,
+  canResumeSetup,
 } from './run-state.js'
 const startupRetryChanged =
   'Provider startup retry stopped because the task or retry setting changed. Review the run.'
@@ -165,6 +166,9 @@ export class Jobs {
     ) => Promise<string | undefined>,
   ) {
     createRoutineChangeTable(db)
+    db.exec(
+      'CREATE TABLE IF NOT EXISTS webhook_history (automation TEXT NOT NULL, at TEXT NOT NULL, disposition TEXT NOT NULL, runId TEXT); CREATE INDEX IF NOT EXISTS webhook_history_flow ON webhook_history(automation)',
+    )
     this.unsubscribeBotPolicy = store.onCommitted((before, after) => {
       if (before.automations !== after.automations) {
         this.mcpEventTriggers?.reconcile()
@@ -309,6 +313,21 @@ export class Jobs {
         !run.readyToAdvance &&
         run.stepAdmission?.phase !== 'reserved'
       ) {
+        const worker = run.steps.find((step) => step.nodeId === run.currentNodeId)?.taskId
+        const summary = worker && this.store.get().tasks.find((t) => t.id === worker)
+        const setupId = summary && summary.restartRecovery?.pendingSetupId
+        if (
+          setupId &&
+          summary &&
+          canResumeSetup(
+            run,
+            this.store.task(summary.id),
+            this.store.providerActions.state('start:' + setupId) === 'pending',
+          )
+        ) {
+          this.save({ ...run, readyToAdvance: true, recoveredSetupNode: run.currentNodeId })
+          continue
+        }
         const recovered = this.reconcileCompletedTasks(run)
         this.runs.set(run.id, recovered)
         if (runReadyToFinish(recovered)) this.finish(run.id, 'completed')
@@ -687,6 +706,7 @@ export class Jobs {
         this.db.prepare('DELETE FROM documents WHERE id=?').run(`webhook:${id}`)
         this.db.prepare('DELETE FROM documents WHERE id=?').run(`automation-source:${id}`)
         this.db.prepare('DELETE FROM documents WHERE id=?').run(`automation-scenarios:${id}`)
+        this.db.prepare('DELETE FROM webhook_history WHERE automation=?').run(id)
         forgetRoutineChanges(this.db, id)
       })
       this.saveNext(id, undefined)
@@ -861,6 +881,38 @@ export class Jobs {
       occupy(name, limit)
       this.launch(run.id)
     }
+  }
+  webhookHistory(id: string) {
+    return this.db
+      .prepare(
+        'SELECT at,disposition,runId FROM webhook_history WHERE automation=? ORDER BY rowid DESC LIMIT 50',
+      )
+      .all(id)
+  }
+  recordDelivery(id: string, disposition: 'accepted' | 'duplicate' | 'paused', runId?: string) {
+    this.db.transaction(() => {
+      this.db
+        .prepare('INSERT INTO webhook_history VALUES (?,?,?,?)')
+        .run(id, new Date().toISOString(), disposition, runId ?? null)
+      this.db
+        .prepare(
+          'DELETE FROM webhook_history WHERE automation=? AND rowid NOT IN (SELECT rowid FROM webhook_history WHERE automation=? ORDER BY rowid DESC LIMIT 50)',
+        )
+        .run(id, id)
+    })()
+  }
+  startWebhook(id: string, key: string, payload: unknown) {
+    const delivery = 'webhook:' + key
+    if (this.db.prepare('SELECT 1 FROM deliveries WHERE key=?').get(id + ':' + delivery)) {
+      const previous = [...this.runs.values()].find(
+        (run) => run.automationId === id && run.deliveryKey === delivery,
+      )
+      this.recordDelivery(id, 'duplicate', previous?.id)
+      throw new HttpError(409, 'This trigger was already delivered')
+    }
+    return this.start(id, delivery, payload, (runId) => {
+      this.recordDelivery(id, 'accepted', runId)
+    })
   }
   startManual(id: string, requestId?: string, subject?: AutomationRunSubject) {
     const key = requestId ? `manual:${requestId}` : undefined
@@ -2334,6 +2386,7 @@ export class Jobs {
           currentNodeId: undefined,
           retryTurnId: undefined,
           stepAdmission: undefined,
+          recoveredSetupNode: undefined,
           readyToAdvance: true,
         }
         if (current.pause?.phase === 'afterStep' && !runReadyToFinish(nextRun)) {

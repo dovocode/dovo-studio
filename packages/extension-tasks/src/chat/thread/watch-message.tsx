@@ -197,6 +197,8 @@ export function WatchMessageCard({
               )}
             </div>
           )}
+        {update.attempts && <p className="text-xs">{update.attempts}</p>}
+        {update.retryStatus && <p className="text-xs">{update.retryStatus}</p>}
         {(update.commit || update.attempt) && (
           <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground tabular-nums">
             {update.commit && (

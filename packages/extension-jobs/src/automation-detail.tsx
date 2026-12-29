@@ -1,6 +1,6 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { RoutineOptions } from './routine-options'
-import { automationBotJobSummary, githubEventChoices } from '@dovo/protocol'
+import { responses, automationBotJobSummary, githubEventChoices } from '@dovo/protocol'
 import { PageHeader } from '@dovo/studio-ui'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { ArrowLeft, Ellipsis, Monitor, Plus, Settings2, Workflow, X } from 'lucide-react'
@@ -48,6 +48,9 @@ export function AutomationDetail({
   const actions = useJobActions()
   const [runId, setRunId] = useApplicationState<string | null>(initialRunId ?? null)
   const [surface, setSurface] = useApplicationState<'runs' | 'canvas' | 'triggers'>(initialSurface)
+  const [deliveries, setDeliveries] = useApplicationState<
+    { at: string; disposition: string; runId: string | null }[]
+  >([])
   const [deleting, setDeleting] = useApplicationState(false)
   const active = snapshot?.runs.some(
     (run) => run.automationId === automationId && ['running', 'waiting'].includes(run.status),
@@ -253,6 +256,34 @@ export function AutomationDetail({
               ))}
             </div>
           </JobControls>
+          {snapshot?.webhookHistorySupported &&
+            triggers.some((t) => t.data.trigger === 'webhook') && (
+              <details
+                className="max-h-44 overflow-y-auto border-b p-2 text-xs"
+                onToggle={(event) => {
+                  if (event.currentTarget.open)
+                    void request(
+                      '/api/jobs/webhook-history',
+                      { id: automationId },
+                      responses.webhookHistory,
+                    )
+                      .then(setDeliveries)
+                      .catch((e: unknown) => setMessages([String(e)]))
+                }}
+              >
+                <summary>Recent webhook deliveries</summary>
+                {deliveries.map((entry, i) => (
+                  <div key={i} className="flex items-center gap-2">
+                    {new Date(entry.at).toLocaleString()} · {entry.disposition}
+                    {entry.runId && (
+                      <Button variant="ghost" size="sm" onClick={() => selectRun(entry.runId!)}>
+                        View run
+                      </Button>
+                    )}
+                  </div>
+                ))}
+              </details>
+            )}
           {messages.length > 0 && (
             <div role="status" className="flex items-start gap-2 border-b px-4 py-2 text-xs">
               <div className="min-w-0 flex-1">

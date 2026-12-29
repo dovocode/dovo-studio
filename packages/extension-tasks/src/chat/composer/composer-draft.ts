@@ -12,6 +12,7 @@ export function createComposerDraft(
   write: (text: string, expected?: string) => void,
   onError: (cause: unknown) => void = () => {},
   protect: (text: string, expected?: string) => boolean | void = () => {},
+  sentElsewhere: () => boolean = () => false,
 ) {
   const listeners = new Set<() => void>()
   const publish = () => listeners.forEach((listener) => listener())
@@ -30,9 +31,21 @@ export function createComposerDraft(
     clearTimeout(timer)
     timer = undefined
   }
+  const receiveSent = () => {
+    if (!text || protectedRevision !== revision || !sentElsewhere()) return false
+    cancel()
+    consumed.add(text.trim())
+    dirty = false
+    expected = undefined
+    protectionExpected = undefined
+    text = ''
+    revision++
+    publish()
+    return true
+  }
   const flush = () => {
     cancel()
-    if (!dirty) return
+    if (!dirty || receiveSent()) return
     if (protectedRevision !== revision) {
       if (protect(text, protectionExpected ?? expected) === false) {
         dirty = false
@@ -144,5 +157,6 @@ export function createComposerDraft(
       return text
     },
     flush,
+    receiveSent,
   }
 }

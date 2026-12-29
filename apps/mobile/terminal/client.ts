@@ -197,9 +197,9 @@ window.connectTerminal = (url, attempt) => {
   socket = new WebSocket(url)
   socket.binaryType = 'arraybuffer'
   const current = socket
+  awaitingReplay = true
   let replayReceived = false
   socket.onopen = () => {
-    awaitingReplay = true
     resize()
     heartbeat = startSocketHeartbeat(
       (message) => current.send(message),
@@ -213,11 +213,13 @@ window.connectTerminal = (url, attempt) => {
   }
   socket.onmessage = (event) => {
     if (typeof event.data === 'string') {
-      const replay = !replayReceived
+      // The first text frame is history. xterm emits its replies before the write
+      // callback. Keep live chunks in parser order, even across a split query.
+      if (replayReceived) return terminal.write(event.data)
       replayReceived = true
-      if (replay) terminal.reset()
+      terminal.reset()
       terminal.write(event.data, () => {
-        if (!replay || currentAttempt !== attempt || socket !== current) return
+        if (currentAttempt !== attempt || socket !== current) return
         awaitingReplay = false
         window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'connected', attempt }))
         for (const button of buttons) button.disabled = readOnly

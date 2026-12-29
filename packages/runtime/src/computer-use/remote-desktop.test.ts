@@ -902,3 +902,14 @@ it('blocks capture and unlock tickets for unattended grants even if the physical
   active = false
   expect(await f.request({ action: 'frame', id: f.id })).toHaveProperty('frame')
 })
+
+it('propagates stream takeover and explicit handback to the desktop driver', async () => {
+  const f = await fixture()
+  const setHumanControl = vi.fn<(enabled: boolean) => void>()
+  f.connect.mockResolvedValue({ call: f.call, close: f.close, setHumanControl })
+  await f.start()
+  await f.desktop.streamCommand(f.id, 'device', () => {}, { type: 'control', enabled: true })
+  expect(setHumanControl).toHaveBeenLastCalledWith(true)
+  await f.desktop.streamCommand(f.id, 'device', () => {}, { type: 'control', enabled: false })
+  expect(setHumanControl.mock.calls).toEqual([[true], [false]])
+})

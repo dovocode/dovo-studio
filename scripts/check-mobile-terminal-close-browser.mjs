@@ -7,7 +7,8 @@ const built = await bundleBrowser(
     stdin: {
       contents: `import React from 'react';import {createRoot} from 'react-dom/client';import {Effect} from 'effect';import {TerminalPane} from './src/terminal/terminal-pane';
 window.closes=[];window.selected='one';window.task={id:'task',execution:'local'};
-window.runtime={connected:true,connection:{address:'http://runtime',token:'paired'},snapshot:{terminals:[{id:'one',taskId:'task',title:'Shell'}]},callEffect:(path,input)=>Effect.tryPromise({try:async()=>{
+window.runtime={connected:true,connection:{address:'http://runtime',token:'paired'},snapshot:{terminalExportBufferSupported:true,terminalExportRangeSupported:true,terminals:[{id:'one',taskId:'task',title:'Shell'}]},callEffect:(path,input)=>Effect.tryPromise({try:async()=>{
+if(path==='/api/terminals/export-buffer'){if(input.maxLines!==undefined)throw Error('Missing retained range');return {export:{terminalId:input.terminalId,lines:2500,truncated:false,text:Array.from({length:2500},(_,i)=>i===9?'unique first error':'line '+(i+1)).join('\\n')}}}
 if(path==='/api/terminals/close'){window.closes.push(input.id);if(window.hold)await new Promise(resolve=>{window.finish=resolve});if(window.fail)throw Error('Close failed');window.runtime.snapshot.terminals=window.runtime.snapshot.terminals.filter(t=>t.id!==input.id);window.render();return {ok:true}}
 if(path==='/api/terminals'){const terminal={id:'two',taskId:'task',title:'Split'};window.runtime.snapshot.terminals.push(terminal);return terminal}throw Error('Unexpected request '+path)},catch:e=>e}),refresh:async()=>{},call:async(path,input)=>{
 if(path!=='/api/terminals/update')throw Error('Unexpected request '+path);window.renames??=[];window.renames.push(input);
@@ -49,7 +50,7 @@ const root=createRoot(document.getElementById('app'));window.render=()=>root.ren
     {
       importer: root + 'apps/mobile',
       path: '../ui/content/clipboard',
-      contents: `export const copyText=async()=>{};`,
+      contents: `export const copyText=async(text)=>{window.copied=text};`,
     },
     {
       importer: root + 'apps/mobile',
@@ -109,6 +110,18 @@ try {
   page.on('pageerror', (error) => errors.push(error.message))
   await page.setContent('<div id="app"></div>')
   await page.addScriptTag({ content: built.outputFiles[0].text })
+  const copy = page.getByRole('button', { name: 'Copy', exact: true })
+  const partial = page.getByRole('dialog', { name: 'Partial terminal log' })
+  await copy.click()
+  await partial.getByText('Lines 501-2500 of 2500', { exact: true }).waitFor()
+  await partial.getByRole('button', { name: 'Cancel' }).click()
+  assert.equal(await page.evaluate(() => window.copied), undefined)
+  await copy.click()
+  await partial.getByRole('button', { name: 'Open full saved log' }).click()
+  await partial.getByText(/unique first error/).waitFor()
+  await partial.getByRole('button', { name: 'Copy full log' }).click()
+  await partial.waitFor({ state: 'detached' })
+  assert.equal(await page.evaluate(() => window.copied.split('\n')[9]), 'unique first error')
   await page.getByRole('button', { name: 'Rename Shell', exact: true }).click()
   const renameDialog = page.getByRole('dialog', { name: 'Rename terminal', exact: true })
   const titleInput = renameDialog.getByRole('textbox', { name: 'Terminal title' })

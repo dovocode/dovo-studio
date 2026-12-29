@@ -1,3 +1,4 @@
+import { dirname } from 'node:path'
 import { linearIssueQuerySchema } from '@dovo/protocol'
 import { conditionalRead } from '../support/conditional-read.js'
 import { conditionalPullRead } from '../../scm/pulls/conditional-read.js'
@@ -38,7 +39,7 @@ import {
   verifyPullUrl,
   pullHeadBranch,
 } from '@dovo/protocol'
-import { gitActionState } from '../../scm/git/action-state.js'
+import { inspectActionState, setExistingUpstream } from '../../scm/git/action-state.js'
 import { checkGithubConnection } from '../../scm/forges/integration/github-connection-check.js'
 import { githubConnectionCheckQuerySchema } from '@dovo/protocol'
 import { loadSelectedTaskChange, refreshTaskChanges } from '../../scm/git/task-changes.js'
@@ -238,7 +239,10 @@ export function scmRoute(request: IncomingMessage, path: string) {
           }),
           yield* serviceResult(body(request)),
         )
-        const editor = new ProjectInstructions(s.store)
+        const editor = new ProjectInstructions(
+          s.store,
+          s.db.memory ? undefined : dirname(s.db.name),
+        )
         if (path === '/api/scm/instructions/read')
           return yield* serviceResult(editor.read(input.repositoryId, input.name))
         if (input.text === undefined || !input.version)
@@ -787,14 +791,17 @@ export function scmRoute(request: IncomingMessage, path: string) {
             sshAddress: s.preferences.get().sshAddress,
             kind: 'folder',
           }
-        if (path === '/api/scm/action-state') {
-          const [status, remotes] = yield* serviceResult(
-            Promise.all([
-              s.git.command(cwd, ['status', '--porcelain=v2', '--branch']),
-              s.git.command(cwd, ['remote']),
-            ]),
+        if (path === '/api/scm/action-state')
+          return yield* serviceResult(inspectActionState(s.git, cwd))
+        if (path === '/api/scm/set-upstream') {
+          const ref = maxValue(minValue(Schema.String, 1), 4096)
+          const target = decode(
+            mutableStruct({ branch: ref, missing: ref, replacement: ref }),
+            input,
           )
-          return gitActionState(status, remotes)
+          return yield* serviceResult(
+            s.tasks.withCheckoutMutation(cwd, () => setExistingUpstream(s.git, cwd, target)),
+          )
         }
         if (path === '/api/scm/push') {
           yield* serviceResult(

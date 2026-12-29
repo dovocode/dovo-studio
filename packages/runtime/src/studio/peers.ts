@@ -29,11 +29,12 @@ type Session = Registration & { deviceId: string; seen: number; authorize: () =>
 const instances = new WeakMap<Services, StudioPeers>()
 export function studioPeers(s: Services) {
   let peers = instances.get(s)
-  if (!peers) instances.set(s, (peers = new StudioPeers()))
+  if (!peers) instances.set(s, (peers = new StudioPeers(s.retrievalPeers)))
   return peers
 }
 /** Pairings stay in memory while the local Studio client is connected. */
 export class StudioPeers {
+  constructor(private readonly registry?: Services['retrievalPeers']) {}
   private sessions = new Map<string, Session>()
   register(deviceId: string, value: unknown, authorize: () => void) {
     authorize()
@@ -65,7 +66,10 @@ export class StudioPeers {
         continue
       }
       // Sessions are not merged by profile ID, so conflicting computers remain detectable.
-      peers.push(...session.peers)
+      peers.push(
+        ...(this.registry?.accepted(id, { sessionId: session.sessionId, peers: session.peers })
+          .peers ?? session.peers),
+      )
     }
     return peers
   }

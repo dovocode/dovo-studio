@@ -8,13 +8,16 @@ import { pathToFileURL } from 'node:url'
 import {
   clearFileRegistry,
   configureLauncherFilesPrivacy,
+  copyLocalFile,
   fileAction,
+  fileClipboardFormats,
   getLauncherFilesAvailability,
   getLauncherFilesPrivacy,
   LauncherFilesError,
   resetLauncherFilesPrivacy,
   searchFiles,
   systemAction,
+  windowsFileDrop,
   type FileAction,
   type SystemAction,
 } from './launcher-files.js'
@@ -866,4 +869,88 @@ describe('Platform availability reporting', () => {
     expect(restricted.filePreview.available).toBe(false)
     expect(restricted.systemActions.mute.available).toBe(false)
   })
+})
+
+const write = vi.hoisted(() => vi.fn<(items: unknown[]) => Promise<void>>(async () => {}))
+vi.mock('electron', () => ({
+  clipboard: { write },
+  ClipboardItem: class {
+    constructor(readonly formats: Record<string, string>) {}
+  },
+}))
+
+it('publishes the Finder plist and both Linux clipboard types atomically', async () => {
+  const path = '/home/dovo/A & B #1.png'
+  expect(Object.values(fileClipboardFormats(path, 'darwin'))[0]).toContain(
+    '<string>/home/dovo/A &amp; B #1.png</string>',
+  )
+  const uri = pathToFileURL(path).href
+  expect(Object.values(fileClipboardFormats(path, 'linux'))).toEqual([uri + '\r\n', 'copy\n' + uri])
+  const dir = await makeTempDir()
+  configureLauncherFilesPrivacy({ allowedRoots: [dir] })
+  const report = join(dir, 'report.pdf')
+  await writeFile(report, 'report')
+  state.exec.mockResolvedValue({ stdout: '', stderr: '' })
+  expect(await copyLocalFile(report)).toBe('Copied report.pdf')
+  const actual =
+    process.platform === 'win32' ? state.exec.mock.calls.at(-1)?.[3] : write.mock.calls.at(-1)?.[0]
+  const expected =
+    process.platform === 'win32'
+      ? Buffer.from(report).toString('base64')
+      : [
+          {
+            formats: fileClipboardFormats(
+              report,
+              process.platform === 'darwin' ? 'darwin' : 'linux',
+            ),
+          },
+        ]
+  expect(actual).toEqual(expected)
+})
+
+it('copies a Windows file as FileDrop and FileNameW without putting the path in the command', () => {
+  const path = 'C:\\Reports\\$(test) Å.csv'
+  const { script, stdin } = windowsFileDrop(path)
+  expect(script).toContain('[Windows.Forms.DataFormats]::FileDrop')
+  expect(script).toContain("'FileNameW'")
+  expect(script).not.toContain(path)
+  expect(Buffer.from(stdin, 'base64').toString('utf8')).toBe(path)
+})
+
+it('rejects remote, relative, private, missing, directory and symlink copies', async () => {
+  write.mockClear()
+  const dir = await makeTempDir()
+  configureLauncherFilesPrivacy({ allowedRoots: [dir] })
+  const report = join(dir, 'report.pdf')
+  await writeFile(report, 'report')
+  for (const path of [
+    'report.pdf',
+    'file:///tmp/report.pdf',
+    '//remote/share/report.pdf',
+    dir,
+    dir + '/../report.pdf',
+    report + '\0',
+    join(dir, 'missing'),
+  ])
+    await expect(copyLocalFile(path)).rejects.toBeInstanceOf(LauncherFilesError)
+  if (process.platform !== 'win32') {
+    const link = join(dir, 'alias.pdf')
+    await symlink(report, link)
+    await expectFilesError(copyLocalFile(link), 'blocked')
+  }
+  configureLauncherFilesPrivacy({ allowReveal: false })
+  await expectFilesError(copyLocalFile(report), 'private')
+  expect(write).not.toHaveBeenCalled()
+})
+
+it('blocks Windows network shares, device paths and alternate data streams before a native call', async () => {
+  vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
+  for (const path of [
+    '\\\\server\\file.pdf',
+    '\\\\?\\C:\\file.pdf',
+    'C:\\file.pdf:stream',
+    'C:file.pdf',
+  ])
+    await expectFilesError(copyLocalFile(path), 'blocked')
+  expect(state.exec).not.toHaveBeenCalled()
 })

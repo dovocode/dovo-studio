@@ -86,6 +86,7 @@ export type BrowserFrame = {
   height: number
   detail?: boolean
 }
+import { viewerControl } from './viewer-control.js'
 export type BrowserOutput =
   | Exclude<
       RemoteBrowserMessage,
@@ -1317,6 +1318,8 @@ export class RemoteBrowsers {
         const pending = this.create(resource, profileId, undefined, isolated, workspace, popup)
         this.sessions.set(resource, pending)
         this.owners.set(resource, STUDIO_BROWSER_SCOPE)
+        const forgetPopup = viewerControl(this).popup(taskId, resource)
+        popup.once('close', forgetPopup)
         children.set(id, popup)
         const publish = () => {
           session.state.createdTabs = [...children].map(([id, child]) => ({
@@ -2559,7 +2562,29 @@ export class RemoteBrowsers {
     return resource
   }
   async openStudioTarget(targetId: string, profileId = 'default', url?: string) {
-    const existing = this.resolveStudioSession(targetId)
+    let existing = this.resolveStudioSession(targetId)
+    if (existing) this.requireAgentAccessible(existing)
+    const remembered = existing ? await this.sessions.get(existing) : undefined
+    if (
+      (!remembered || remembered.closing || remembered.page.isClosed()) &&
+      targetId.startsWith('workspace:') &&
+      !url
+    ) {
+      for (const [key, pending] of this.sessions) {
+        const identity = studioSessionIdentity(key, this.owners.get(key))
+        if (
+          identity.kind !== 'workspace' ||
+          identity.private ||
+          (identity.profileId ?? 'default') !== profileId
+        )
+          continue
+        const sibling = await pending.catch(() => undefined)
+        if (sibling && !sibling.closing && !sibling.page.isClosed()) {
+          existing = key
+          break
+        }
+      }
+    }
     if (existing) {
       this.requireAgentAccessible(existing)
       const session = await this.sessions.get(existing)

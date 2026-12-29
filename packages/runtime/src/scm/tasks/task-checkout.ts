@@ -524,6 +524,43 @@ export class TaskCheckout {
       }))
       return this.prepare(id, directory, steps, branch, signal)
     }
+    const saved = this.store.worktreeHead(id, common)
+    if (saved) {
+      const branch = saved.branch ?? taskBranchName(task.title, suffix, this.branchPrefix())
+      await this.git.command(root, ['cat-file', '-e', saved.sha + '^{commit}'])
+      const tip = (
+        await this.git
+          .command(root, ['rev-parse', '--verify', '--end-of-options', 'refs/heads/' + branch])
+          .catch(() => '')
+      ).trim()
+      const exact = tip === saved.sha && !records.some((r) => r.branch === 'refs/heads/' + branch)
+      const directory = join(
+        worktrees,
+        taskWorktreePath(eagerIdentity, root, branch, this.branchPrefix()),
+      )
+      await mkdir(dirname(directory), { recursive: true })
+      this.resetPreparation(id)
+      const args = exact
+        ? [directory, branch]
+        : !tip
+          ? ['-b', branch, directory, saved.sha]
+          : ['--detach', directory, saved.sha]
+      await this.git.addWorktree(root, directory, args, signal)
+      this.store.updateTask(id, (t) => ({
+        ...t,
+        checkoutBranch: exact || !tip ? branch : undefined,
+        worktreeSetupComplete: false,
+        worktreeSubmodulesComplete: false,
+      }))
+      this.store.forgetWorktreeHead(id)
+      return this.prepare(
+        id,
+        directory,
+        ['restore', ...(setup ? ['setup'] : []), 'agent'],
+        branch,
+        signal,
+      )
+    }
     // A removed worktree keeps its branch (Settings → Worktrees, or the archive cleanup). Reattach
     // that branch so committed work carries on, even if the title or prefix changed since.
     let prefetchedRefs: Awaited<ReturnType<typeof listBranches>> | undefined = eagerRefsResult
@@ -777,7 +814,7 @@ export class TaskCheckout {
     if (!originUrl) return
     signal?.throwIfAborted()
 
-    const defaultBranch = originHead?.startsWith('refs/remotes/origin/')
+    let defaultBranch = originHead?.startsWith('refs/remotes/origin/')
       ? originHead.slice('refs/remotes/origin/'.length)
       : undefined
     let currentTrackedOnOrigin = false
@@ -795,14 +832,11 @@ export class TaskCheckout {
     const ssh = await this.sshMultiplex.environment(originUrl, baseEnv, coreSshCommand)
     const fetchEnv = englishGitMessagesEnv(ssh.env ? { ...baseEnv, ...ssh.env } : baseEnv)
 
-    const runFetch = async (
-      refspecs: string[],
-      prune = false,
-    ): Promise<'ok' | 'missing-ref' | 'failed'> => {
+    const runFetch = async (refspecs: string[]): Promise<'ok' | 'missing-ref' | 'failed'> => {
       try {
         await this.git.checkoutCommand(
           root,
-          ['fetch', '--quiet', '--no-tags', ...(prune ? ['--prune'] : []), 'origin', ...refspecs],
+          ['fetch', '--quiet', '--no-tags', 'origin', ...refspecs],
           signal,
           fetchEnv,
           30000,
@@ -818,6 +852,7 @@ export class TaskCheckout {
 
     let fetched = false
     let needsSetHead = !defaultBranch
+    defaultBranch ??= await this.git.originDefault(root, signal, fetchEnv)
     if (defaultBranch) {
       const primaryRefspecs =
         currentTrackedOnOrigin && currentBranch
@@ -835,23 +870,35 @@ export class TaskCheckout {
         }
       }
       if (outcome === 'missing-ref') {
-        // Origin's default branch may have been renamed; fall back to a pruning full fetch so stale
-        // deleted remote refs are cleared even when Git's fetch.prune config is false, then re-learn origin/HEAD.
         needsSetHead = true
-        outcome = await runFetch([], true)
+        const previousDefault = defaultBranch
+        defaultBranch = await this.git.originDefault(root, signal, fetchEnv)
+        if (defaultBranch) {
+          outcome = await runFetch([originRefspec(defaultBranch)])
+          if (outcome === 'ok' && previousDefault !== defaultBranch)
+            await this.git
+              .command(root, ['update-ref', '-d', 'refs/remotes/origin/' + previousDefault])
+              .catch(() => undefined)
+        }
       }
       fetched = outcome === 'ok'
     } else {
-      fetched = (await runFetch([])) === 'ok'
+      fetched = (await runFetch(['HEAD'])) === 'ok'
     }
 
     signal?.throwIfAborted()
     // A second remote request cannot teach us the default branch while origin is offline.
     if (!fetched) return
     // Learn origin's default branch once, for clones that never recorded origin/HEAD (or after a rename).
-    if (needsSetHead)
+    if (needsSetHead && defaultBranch)
       await this.git
-        .checkoutCommand(root, ['remote', 'set-head', 'origin', '--auto'], signal, fetchEnv, 30000)
+        .checkoutCommand(
+          root,
+          ['remote', 'set-head', 'origin', defaultBranch],
+          signal,
+          fetchEnv,
+          30000,
+        )
         .catch((error: unknown) => {
           if (error instanceof OwnedProcessShutdownError || signal?.aborted) throw error
         })

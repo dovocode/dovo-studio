@@ -4,6 +4,7 @@ import {
   formatFileMention,
   insertMention,
   mentionQuery,
+  normalizeSearchText,
   rankPaths,
 } from './file-mentions.js'
 import { composerReferences } from './composer-references.js'
@@ -80,4 +81,13 @@ it('formats local upload paths as @file mentions that parse back and render as f
   expect(references).toHaveLength(1)
   expect(references[0]?.kind).toBe('file')
   expect(references[0]?.label).toBe('my "report" 2026.pdf')
+})
+
+it('matches decomposed macOS NFD filenames and curly apostrophes against NFC ASCII queries', () => {
+  const nfdCafe = 'docs/Cafe\u0301-notes.md'
+  const curlyQuote = 'notes/Dominic\u2019s-plan.md'
+  expect(normalizeSearchText('Cafe\u0301')).toBe('café')
+  expect(normalizeSearchText('Dominic\u2019s')).toBe("dominic's")
+  expect(rankPaths([nfdCafe, curlyQuote], 'Café')).toEqual([nfdCafe])
+  expect(rankPaths([nfdCafe, curlyQuote], "Dominic's")).toEqual([curlyQuote])
 })

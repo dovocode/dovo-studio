@@ -144,3 +144,24 @@ it('suggests /goal for ACP and Grok threads only when native goals are advertise
   expect(commandSuggestions('go', 'grok', false).map((item) => item.id)).toEqual([])
   expect(commandSuggestions('go', 'grok', true).map((item) => item.id)).toEqual(['goal'])
 })
+
+it('keeps @ mention active for space-separated effort tokens while closing on ordinary prose', () => {
+  expect(composerMention('Ask @opus xhigh', 15)).toEqual({
+    trigger: '@',
+    start: 4,
+    query: 'opus xhigh',
+  })
+  expect(composerMention('Ask @claude max', 15)).toEqual({
+    trigger: '@',
+    start: 4,
+    query: 'claude max',
+  })
+  expect(composerMention('Ask @gpt low', 12)).toEqual({
+    trigger: '@',
+    start: 4,
+    query: 'gpt low',
+  })
+  expect(composerMention('Ask @bot hi', 11)).toBeUndefined()
+  expect(composerMention('Ask @unknown hello', 18)).toBeUndefined()
+  expect(composerMention('Ask @opus and', 13)).toBeUndefined()
+})

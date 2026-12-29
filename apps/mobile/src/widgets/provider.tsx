@@ -7,6 +7,7 @@ import { useAppActive } from '../runtime/state/app-active'
 import { useRuntimeSelector } from '../runtime/connection/provider'
 import { selectWidgetSurfaces, sameWidgetSurfaces } from '../runtime/connection/task-surfaces'
 import { useMobilePreferences } from '../runtime/preferences/app-preferences'
+import { recordSync } from '../runtime/diagnostics/sync-health'
 
 export function selectActiveWidgetRows(
   overviews: readonly RuntimeOverview[],
@@ -124,6 +125,7 @@ export function TaskWidgetProvider({ children }: { children: ReactNode }) {
           const { launcher, ...tasksSnapshot } = latest.current
           tasksWidget.default.updateSnapshot({ ...tasksSnapshot, updatedLabel })
           launcherWidget.default.updateSnapshot({ ...launcher, updatedLabel })
+          recordSync('widget', now.getTime())
           if (!disposed) written.current = fingerprint
         })
         .catch((error: unknown) => console.error('Could not update task widget', error))

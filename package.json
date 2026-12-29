@@ -3,6 +3,7 @@
   "version": "0.0.9",
   "private": true,
   "scripts": {
+    "evals": "node evals/run.mjs",
     "test:a2ui:browser": "node scripts/build-mcp-apps.mjs && pnpm --filter @dovo/runtime... -r build && node scripts/check-a2ui-browser.mjs && node scripts/check-a2ui-inline-browser.mjs",
     "test:image-gallery:browser": "node scripts/check-image-gallery-browser.mjs",
     "test:bot-harness:browser": "node scripts/check-bot-harness-picker-browser.mjs && node scripts/check-harness-row-browser.mjs",
@@ -22,7 +23,7 @@
     "test:file-drafts:native": "node scripts/check-file-drafts-native.mjs",
     "test:clipboard:browser": "node scripts/check-clipboard-browser.mjs",
     "test:mobile-clipboard:browser": "node scripts/check-mobile-clipboard-browser.mjs",
-    "test:project-transfer:browser": "node scripts/check-project-transfer-browser.mjs && node scripts/check-thread-handoff-browser.mjs && node scripts/check-inline-harness-handoff-browser.mjs",
+    "test:project-transfer:browser": "node scripts/check-project-transfer-browser.mjs && node scripts/check-thread-handoff-browser.mjs && node scripts/check-thread-move-browser.mjs && node scripts/check-inline-harness-handoff-browser.mjs",
     "test:directory-picker:browser": "node scripts/check-directory-picker-browser.mjs",
     "test:project-deletion:browser": "node scripts/check-project-deletion-browser.mjs && node scripts/check-mobile-project-deletion-browser.mjs",
     "dev": "pnpm --filter @dovo/design --filter @dovo/client-runtime... -r build && vp run --parallel dev",
@@ -34,7 +35,7 @@
     "build:unit": "pnpm --filter './packages/*' --filter './apps/*' --filter '!@dovo/site' --filter '!@dovo/design-system' --filter '!@dovo/web' --filter '!@dovo/desktop' -r build",
     "build:mobile-smoke": "pnpm --filter @dovo/runtime^... --filter @dovo/mobile... -r build && pnpm --filter @dovo/runtime exec tsc -p tsconfig.build.json",
     "check": "pnpm check:prepare && vp check",
-    "check:changed": "pnpm check:prepare && node scripts/ci/check-changed.mjs",
+    "check:changed": "node scripts/check-browser-fixtures.mjs && pnpm check:prepare && node scripts/ci/check-changed.mjs",
     "check:prepare": "pnpm --filter @dovo/mobile prepare:assets && pnpm --filter @dovo/design-system prepare:catalog && pnpm --filter @dovo/mobile exec sb-rn-get-stories --config-path .rnstorybook",
     "check:fix": "vp check --fix",
     "fmt": "vp fmt",
@@ -287,6 +288,7 @@
     "test:launcher-settings:browser": "node scripts/check-launcher-upgrades-browser.mjs && node scripts/check-settings-window-and-launcher-browser.mjs",
     "test:briefs:browser": "node scripts/check-briefs-browser.mjs",
     "test:server-file-uploads:browser": "pnpm --filter @dovo/desktop build && node scripts/check-server-file-uploads-browser.mjs",
+    "test:reset-credits:browser": "node scripts/check-reset-credits-browser.mjs",
     "test:weekly-features:browser": "node scripts/check-weekly-features-browser.mjs && node scripts/check-response-replies-browser.mjs"
   },
   "devDependencies": {

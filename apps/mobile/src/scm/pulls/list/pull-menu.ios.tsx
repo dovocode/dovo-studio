@@ -57,7 +57,7 @@ export function PullMenu(props: PullMenuProps) {
               <NativeMenuButton
                 key={computer.id}
                 label={computer.name}
-                icon={computer.id === props.computerId ? 'check' : 'server'}
+                icon={computer.id === props.computerId ? 'check' : computer.icon}
                 onPress={() => props.onComputerChange?.(computer.id)}
                 modifiers={[disabled(computer.disabled || props.taskDisabled)]}
               />

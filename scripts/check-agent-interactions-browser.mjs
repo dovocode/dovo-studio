@@ -30,7 +30,7 @@ export const AppState={currentState:'active',addEventListener:(type,listener)=>{
 export const AccessibilityInfo={setAccessibilityFocus:node=>node?.focus?.()};
 export const findNodeHandle=node=>node;
 export const Pressable=({children,onPress,disabled,style,accessibilityRole,accessibilityLabel,accessibilityState})=><button style={css(style)} role={accessibilityRole} aria-label={accessibilityLabel} aria-expanded={accessibilityState?.expanded} aria-checked={accessibilityState?.checked} disabled={disabled} onClick={onPress}>{children}</button>;
-export const Keyboard={dismiss:()=>{}};
+export const Keyboard={dismiss:()=>{}};export const useWindowDimensions=()=>({width:390,height:844,scale:2,fontScale:1});
 export const Text=({children,style,accessibilityRole,numberOfLines})=><span role={accessibilityRole} style={{...css(style),...(numberOfLines===1?{overflow:'hidden',whiteSpace:'nowrap',textOverflow:'ellipsis'}:{})}}>{children}</span>;
 export const Icon=()=>null;
 export const Action=({label,onPress,disabled})=><button disabled={disabled} onClick={onPress}>{label}</button>;

@@ -220,7 +220,10 @@ export async function verifySourceContext(
             await providerHttp.json('api/v4/user'),
           ).id,
         )
-      else if (provider === 'bitbucket')
+      else if (provider === 'bitbucket' && connection.deployment === 'datacenter') {
+        await providerHttp.json('rest/api/1.0/repos?limit=1')
+        account = opaqueIdentity([authorization])
+      } else if (provider === 'bitbucket')
         account = decode(
           mutableStruct({ uuid: forgeIdentityTokenSchema }),
           await providerHttp.json('user'),

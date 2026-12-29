@@ -1,3 +1,4 @@
+import { ProviderEndedTurn } from '../../execution/turn-end.js'
 import { tmpdir } from 'node:os'
 import { configureAcpV2 } from './acp-v2-config.js'
 import { grokSteering } from './grok-steering.js'
@@ -52,6 +53,7 @@ function acpV2SpareKey(launch: AcpLaunch) {
 }
 
 type Warm = {
+  handlers: V2Handlers
   connection: Connection
   session: Session
   sessionId: string
@@ -61,6 +63,7 @@ type Warm = {
   state: {
     run: AgentRun
     updates?: AcpV2Updates
+    interactions: number
     prompting: boolean
     resuming: boolean
     compact: boolean
@@ -75,6 +78,7 @@ type Warm = {
 
 function working(value: Warm) {
   return (
+    value.state.interactions > 0 ||
     !!value.state.updates?.background ||
     (!!value.state.foreground && value.state.foreground !== 'idle')
   )
@@ -249,6 +253,7 @@ export function createAcpV2Adapter(options?: { prewarm?: boolean | (() => boolea
       }
       const state: Warm['state'] = warm?.state ?? {
         run,
+        interactions: 0,
         prompting: false,
         resuming: false,
         compact: false,
@@ -285,84 +290,111 @@ export function createAcpV2Adapter(options?: { prewarm?: boolean | (() => boolea
         prepareSpare()
       }
       const liveHandlers: V2Handlers = {
-        permission: async ({ params }) => {
-          const owner = state.run
-          const phase = interactionPhase()
-          if (!phase || params.sessionId !== sessionId || owner.signal.aborted)
-            return { outcome: { outcome: 'cancelled' } }
-          const subject = params.subject
-          let operation: 'read' | 'edit' | 'execute' | 'other' = 'other'
-          const toolCall =
-            subject && RequestPermissionSubject.isToolCall(subject)
-              ? mergeAcpToolCall(
-                  state.updates?.tools.get(subject.toolCall.toolCallId),
-                  subject.toolCall,
-                )
-              : undefined
-          if (subject && RequestPermissionSubject.isToolCall(subject)) {
-            if (phase === 'prompt') state.updates?.tool(subject.toolCall, params.sessionId)
-            const kind = toolCall?.kind
-            operation = ['read', 'search', 'think'].includes(kind ?? '')
-              ? 'read'
-              : kind === 'edit'
-                ? 'edit'
-                : 'other'
-          } else if (subject && RequestPermissionSubject.isCommand(subject)) operation = 'execute'
-          const permissionTool = toolCall
-            ? { ...toolCall, title: toolCall.title ?? params.title }
-            : operation !== 'execute' && params.title
-              ? { title: params.title }
-              : undefined
-          const disposition = await acpPermissionDisposition(
-            owner,
-            operation,
-            permissionProvider,
-            permissionTool,
-          )
-          const allow =
-            disposition === 'allow' ||
-            (disposition === 'ask' &&
-              (await owner.approve(
-                params.title,
-                [params.description, JSON.stringify(toolCall ?? subject, null, 2)]
-                  .filter(Boolean)
-                  .join('\n'),
-                operation === 'execute' ? 'command' : undefined,
-              )) !== 'deny')
-          if (owner.signal.aborted || owner !== state.run || phase !== interactionPhase())
-            return { outcome: { outcome: 'cancelled' } }
-          const option = allow
-            ? params.options.find((option) => option.kind === 'allow_once')
-            : (params.options.find((option) => option.kind === 'reject_once') ??
-              params.options.find((option) => option.kind === 'reject_always'))
-          return {
-            outcome: option
-              ? { outcome: 'selected', optionId: option.optionId }
-              : { outcome: 'cancelled' },
+        permission: async ({ params, signal: withdrawn }) => {
+          state.interactions++
+          try {
+            const owner = state.run
+            const phase = interactionPhase()
+            if (
+              !phase ||
+              params.sessionId !== sessionId ||
+              owner.signal.aborted ||
+              withdrawn.aborted
+            )
+              return { outcome: { outcome: 'cancelled' } }
+            const subject = params.subject
+            let operation: 'read' | 'edit' | 'execute' | 'other' = 'other'
+            const toolCall =
+              subject && RequestPermissionSubject.isToolCall(subject)
+                ? mergeAcpToolCall(
+                    state.updates?.tools.get(subject.toolCall.toolCallId),
+                    subject.toolCall,
+                  )
+                : undefined
+            if (subject && RequestPermissionSubject.isToolCall(subject)) {
+              if (phase === 'prompt') state.updates?.tool(subject.toolCall, params.sessionId)
+              const kind = toolCall?.kind
+              operation = ['read', 'search', 'think'].includes(kind ?? '')
+                ? 'read'
+                : kind === 'edit'
+                  ? 'edit'
+                  : 'other'
+            } else if (subject && RequestPermissionSubject.isCommand(subject)) operation = 'execute'
+            const permissionTool = toolCall
+              ? { ...toolCall, title: toolCall.title ?? params.title }
+              : operation !== 'execute' && params.title
+                ? { title: params.title }
+                : undefined
+            const disposition = await acpPermissionDisposition(
+              owner,
+              operation,
+              permissionProvider,
+              permissionTool,
+            )
+            const allow =
+              disposition === 'allow' ||
+              (disposition === 'ask' &&
+                (await owner.approve(
+                  params.title,
+                  [params.description, JSON.stringify(toolCall ?? subject, null, 2)]
+                    .filter(Boolean)
+                    .join('\n'),
+                  operation === 'execute' ? 'command' : undefined,
+                  undefined,
+                  withdrawn,
+                )) !== 'deny')
+            if (
+              owner.signal.aborted ||
+              withdrawn.aborted ||
+              owner !== state.run ||
+              phase !== interactionPhase()
+            )
+              return { outcome: { outcome: 'cancelled' } }
+            const option = allow
+              ? params.options.find((option) => option.kind === 'allow_once')
+              : (params.options.find((option) => option.kind === 'reject_once') ??
+                params.options.find((option) => option.kind === 'reject_always'))
+            return {
+              outcome: option
+                ? { outcome: 'selected', optionId: option.optionId }
+                : { outcome: 'cancelled' },
+            }
+          } finally {
+            state.interactions--
           }
         },
-        elicitation: async ({ params }) => {
-          const owner = state.run
-          const phase = interactionPhase()
-          if (
-            !phase ||
-            !('sessionId' in params) ||
-            params.sessionId !== sessionId ||
-            owner.signal.aborted ||
-            (params.mode !== undefined && params.mode !== 'form')
-          )
-            return { action: 'cancel' }
-          if (phase === 'prompt') owner.onPromptAccepted?.()
-          owner.onEvent?.('elicitation/create', params)
-          const content = await formQuestions(
-            params.message,
-            params.requestedSchema,
-            owner,
-            owner.signal,
-          )
-          if (owner.signal.aborted || owner !== state.run || phase !== interactionPhase())
-            return { action: 'cancel' }
-          return content ? { action: 'accept', content } : { action: 'decline' }
+        elicitation: async ({ params, signal: withdrawn }) => {
+          state.interactions++
+          try {
+            const owner = state.run
+            const phase = interactionPhase()
+            if (
+              !phase ||
+              !('sessionId' in params) ||
+              params.sessionId !== sessionId ||
+              owner.signal.aborted ||
+              (params.mode !== undefined && params.mode !== 'form')
+            )
+              return { action: 'cancel' }
+            if (phase === 'prompt') owner.onPromptAccepted?.()
+            owner.onEvent?.('elicitation/create', params)
+            const content = await formQuestions(
+              params.message,
+              params.requestedSchema,
+              owner,
+              AbortSignal.any([owner.signal, withdrawn]),
+            )
+            if (
+              owner.signal.aborted ||
+              withdrawn.aborted ||
+              owner !== state.run ||
+              phase !== interactionPhase()
+            )
+              return { action: 'cancel' }
+            return content ? { action: 'accept', content } : { action: 'decline' }
+          } finally {
+            state.interactions--
+          }
         },
         update: (params) => {
           if (params.sessionId !== sessionId) return
@@ -395,7 +427,8 @@ export function createAcpV2Adapter(options?: { prewarm?: boolean | (() => boolea
             state.run.onEvent?.('dovo/acp/usage', { sessionId: sid, usage })
         },
       }
-      if (prewarmed) Object.assign(prewarmed.handlers, liveHandlers)
+      const handlers = warm?.handlers ?? prewarmed?.handlers ?? liveHandlers
+      Object.assign(handlers, liveHandlers)
       const connection =
         warm?.connection ??
         prewarmed?.connection ??
@@ -572,6 +605,7 @@ export function createAcpV2Adapter(options?: { prewarm?: boolean | (() => boolea
           state.goal =
             session.availableCommands?.some((command) => command.name === 'goal') ?? state.goal
           warm = {
+            handlers,
             connection,
             session,
             sessionId,
@@ -665,7 +699,11 @@ export function createAcpV2Adapter(options?: { prewarm?: boolean | (() => boolea
           await Promise.race([cancellation, connection.exited])
           return undefined
         })
-        if (!inserted) return true
+        if (!inserted) {
+          if (acknowledgedCancellation && sessionUpdates.background)
+            throw new NativeForegroundCancelled()
+          return true
+        }
         run.onPromptAccepted?.()
         if (!warm.image && run.attachments?.some(isImageAttachment))
           run.onActivity(
@@ -674,12 +712,14 @@ export function createAcpV2Adapter(options?: { prewarm?: boolean | (() => boolea
           )
         const result = await Promise.race([finished, connection.exited])
         if (result.reason !== 'end_turn' && !(cancelling && result.reason === 'cancelled'))
-          throw new Error(result.error ?? `ACP v2 stopped: ${result.reason}`)
+          throw new ProviderEndedTurn(result.error ?? `ACP v2 stopped: ${result.reason}`)
         run.onTextBoundary?.()
         if (run.compact && !cancelling && !sessionUpdates.compactionCompleted)
           run.onEvent?.('dovo/compaction/completed', { sessionId })
         run.onNativeTurnEnd?.()
         completed = true
+        if (acknowledgedCancellation && sessionUpdates.background)
+          throw new NativeForegroundCancelled()
         return true
       } catch (error) {
         if (!run.signal.aborted && warm && working(warm) && !connection.signal.aborted) {
@@ -700,7 +740,6 @@ export function createAcpV2Adapter(options?: { prewarm?: boolean | (() => boolea
         if (keepCancelled || (completed && !run.signal.aborted)) retain()
         if (retained) {
           await idle.prune(releaseIdleProvider())
-          if (keepCancelled) throw new NativeForegroundCancelled()
         } else {
           try {
             if (sessionId && !connection.signal.aborted && !run.signal.aborted) {

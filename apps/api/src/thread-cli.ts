@@ -18,6 +18,7 @@ export const threadCliOptions = {
   all: { type: 'boolean' },
   worktree: { type: 'boolean' },
   main: { type: 'boolean' },
+  local: { type: 'boolean' },
   stat: { type: 'boolean' },
 } as const
 
@@ -26,11 +27,21 @@ export type ThreadCliValues = {
   project?: string
   worktree?: boolean
   main?: boolean
+  local?: boolean
   stat?: boolean
   json?: boolean
 }
 
-export type ThreadCommand = 'threads' | 'ls' | 'inbox' | 'start' | 'diff' | 'attach'
+export type ThreadCommand =
+  | 'threads'
+  | 'ls'
+  | 'inbox'
+  | 'start'
+  | 'diff'
+  | 'attach'
+  | 'show'
+  | 'settle'
+  | 'unsettle'
 
 export function threadCliHelp(cliName: string) {
   return `Usage:
@@ -39,12 +50,13 @@ export function threadCliHelp(cliName: string) {
   ${cliName} attach <thread-id> [--json]
   ${cliName} thread list|ls [--project <name|id>] [--all] [--json]
   ${cliName} thread inbox [--json]
-  ${cliName} thread start <prompt> [--project <name|id>] [--worktree | --main] [--json]
+  ${cliName} thread start <prompt> [--project <name|id>] [--worktree | --main | --local] [--json]
+  ${cliName} thread show|settle|unsettle <thread-id> [--json]
   ${cliName} thread diff <thread-id> [--stat] [--json]
   ${cliName} thread attach <thread-id> [--json]
 
 Manage threads against the local Dovo runtime in --data-dir using its owner credential.
-Prefix matching is supported for <thread-id> in diff and attach.
+Prefix matching is supported for <thread-id> for thread commands.
 In thread start, --project defaults to the registered project matching the current directory.`
 }
 
@@ -68,9 +80,10 @@ async function requestJson(
   path: string,
   body?: unknown,
   fetchImpl: typeof fetch = fetch,
+  method?: 'PATCH',
 ): Promise<unknown> {
   const response = await fetchImpl(connection.address + path, {
-    method: body === undefined ? 'GET' : 'POST',
+    method: method ?? (body === undefined ? 'GET' : 'POST'),
     headers: {
       Authorization: `Bearer ${connection.token}`,
       'Content-Type': 'application/json',
@@ -493,9 +506,9 @@ export async function runThreadCommand(
     const prompt = args.join(' ').trim()
     if (!prompt)
       throw new Error(
-        `Usage: ${cliName} thread start <prompt> [--project <name|id>] [--worktree | --main] [--json]`,
+        `Usage: ${cliName} thread start <prompt> [--project <name|id>] [--worktree | --main | --local] [--json]`,
       )
-    if (values.worktree && values.main)
+    if (values.worktree && (values.main || values.local))
       throw new Error('Choose either --worktree or --main, not both.')
     const connection = readRuntimeConnection(directory)
     const snapshot = decode(
@@ -512,7 +525,7 @@ export async function runThreadCommand(
     const defaults = resolveTaskDefaults(snapshot.defaults, project)
     const execution: 'worktree' | 'main' = values.worktree
       ? 'worktree'
-      : values.main
+      : values.main || values.local
         ? 'main'
         : defaults.execution === 'worktree' && project.kind !== 'scratch'
           ? 'worktree'
@@ -568,8 +581,9 @@ export async function runThreadCommand(
     return 0
   }
 
-  if (command === 'attach') {
-    if (args.length !== 1) throw new Error(`Usage: ${cliName} thread attach <thread-id> [--json]`)
+  if (['attach', 'show', 'settle', 'unsettle'].includes(command)) {
+    if (args.length !== 1)
+      throw new Error(`Usage: ${cliName} thread ${command} <thread-id> [--json]`)
     const connection = readRuntimeConnection(directory)
     const overview = decode(
       overviewSnapshotSchema,
@@ -579,7 +593,43 @@ export async function runThreadCommand(
     const liveTerminal = overview.terminals.find(
       (terminal) => terminal.taskId === target.id && !terminal.exited && !terminal.dormant,
     )
-    if (liveTerminal && !values.json && io.attachTerminal) {
+    if (command === 'settle' || command === 'unsettle') {
+      const archived = command === 'settle'
+      if (Boolean(target.archived) !== archived) {
+        if (archived)
+          await requestJson(
+            connection,
+            '/api/tasks/list-action',
+            {
+              action: 'settle',
+              id: target.id,
+              expectedArchived: target.archived ?? null,
+              expectedSnoozedUntil: target.snoozedUntil ?? null,
+              snoozedUntil: null,
+            },
+            fetchImpl,
+          )
+        else
+          await requestJson(
+            connection,
+            '/api/workspace',
+            {
+              collection: 'tasks',
+              id: target.id,
+              changes: { archived: { before: true, after: false } },
+            },
+            fetchImpl,
+            'PATCH',
+          )
+      }
+      print(
+        values.json
+          ? JSON.stringify({ id: target.id, archived })
+          : `${target.id} ${archived ? 'settled' : 'unsettled'}`,
+      )
+      return 0
+    }
+    if (command === 'attach' && liveTerminal && !values.json && io.attachTerminal) {
       return io.attachTerminal(liveTerminal.id)
     }
     const detail = decode(
@@ -592,7 +642,29 @@ export async function runThreadCommand(
       ),
     )
     const full = detail.workspace.tasks.find((task) => task.id === target.id) ?? target
-    const recentMessages = full.messages.slice(-6).map((message) => ({
+    if (command === 'show' && values.json) {
+      print(
+        JSON.stringify({
+          ...full,
+          messages: full.messages.map((message) => ({
+            ...message,
+            sender: {
+              role: message.role,
+              source: message.source ?? null,
+              device:
+                message.source?.kind === 'thread'
+                  ? {
+                      runtimeId: message.source.runtimeId,
+                      name: message.source.computerName ?? null,
+                    }
+                  : null,
+            },
+          })),
+        }),
+      )
+      return 0
+    }
+    const recentMessages = full.messages.slice(command === 'show' ? 0 : -6).map((message) => ({
       id: message.id,
       role: message.role,
       text: message.text,
@@ -616,7 +688,7 @@ export async function runThreadCommand(
     )
     if (liveTerminal) {
       print(
-        `Running terminal: ${liveTerminal.id} — attach with: ${cliName} terminal attach ${liveTerminal.id}`,
+        `Running terminal: ${liveTerminal.id}. Attach with: ${cliName} terminal attach ${liveTerminal.id}`,
       )
     }
     if (!recentMessages.length) {

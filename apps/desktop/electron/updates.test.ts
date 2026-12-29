@@ -909,7 +909,7 @@ it.each([0, 1])('offers a local restart with work retained, choice %s', async (c
   await updates.install()
   expect(f.message).toHaveBeenLastCalledWith(
     expect.objectContaining({
-      buttons: ['Restart and resume', 'Later'],
+      buttons: ['Restart and resume', 'Later', 'Install when idle'],
       defaultId: 1,
       cancelId: 1,
     }),
@@ -1011,7 +1011,7 @@ it('offers restart recovery for live native subagents between parent turns', asy
   f.message.mockResolvedValueOnce({ response: 0 }).mockResolvedValueOnce({ response: 1 })
   await updates.install()
   expect(f.message).toHaveBeenLastCalledWith(
-    expect.objectContaining({ buttons: ['Restart and resume', 'Later'] }),
+    expect.objectContaining({ buttons: ['Restart and resume', 'Later', 'Install when idle'] }),
   )
   expect(f.install).not.toHaveBeenCalled()
   expect(updates.state().status).toBe('downloaded')
@@ -1068,4 +1068,83 @@ it('selects the latest nightly with Windows feed assets when a newer daytime nig
     provider: 'generic',
     url: 'https://github.com/dovocode/dovo-studio/releases/download/v0.0.9-nightly.1246/',
   })
+})
+
+it.each(['finish', 'cancel', 'replace'])(
+  'waits for the selected download to be idle: %s',
+  async (mode) => {
+    const { registerUpdates } = await import('./updates')
+    const updates = registerUpdates('/unused', async (before) => {
+      await before()
+      return async () => {}
+    })
+    let title = 'Routine'
+    stubRuntimeFetch(async (input) =>
+      Response.json(
+        requestUrl(input).endsWith('/prepare-restart')
+          ? { id: 'lease' }
+          : {
+              ...snapshot,
+              runs: title
+                ? [
+                    {
+                      id: 'run',
+                      automationId: title,
+                      status: 'running',
+                      agentId: 'agent',
+                      createdAt: '',
+                      messages: [],
+                      completedNodes: [],
+                      taskIds: [],
+                    },
+                  ]
+                : [],
+            },
+      ),
+    )
+    f.message.mockResolvedValueOnce({ response: 0 }).mockResolvedValueOnce({ response: 2 })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      await updates.install()
+      expect(updates.state().waitingFor).toEqual(['Routine'])
+      title = 'New work'
+      await vi.advanceTimersByTimeAsync(5000)
+      await vi.waitFor(() => expect(updates.state().waitingFor).toEqual(['New work']))
+      expect(f.install).not.toHaveBeenCalled()
+      if (mode === 'cancel') updates.cancelIdle()
+      if (mode === 'replace') {
+        f.next = 'replacement'
+        await updates.refresh()
+      }
+      title = ''
+      await vi.advanceTimersByTimeAsync(5000)
+      await vi.waitFor(() => expect(f.install).toHaveBeenCalledTimes(mode === 'finish' ? 1 : 0))
+      expect(updates.state().waitingFor).toBeUndefined()
+    } finally {
+      vi.useRealTimers()
+    }
+  },
+)
+
+it('only offers cached notes for the installed build and keeps dismissal', async () => {
+  const { registerUpdates } = await import('./updates')
+  let record: unknown = { version: 'next', previous: 'old', notes: 'offline notes' }
+  vi.mocked(readLocalSettingsSection).mockImplementation((key) =>
+    key === 'installedRelease' ? record : undefined,
+  )
+  vi.mocked(writeLocalSettingsSection).mockImplementation((key, update) => {
+    if (key === 'installedRelease') record = update(record)
+  })
+  const start = () => registerUpdates('/unused', async () => async () => {})
+  expect(start().state().installed).toBeUndefined()
+  f.version = 'next'
+  const updated = start()
+  expect(updated.state().installed).toEqual({
+    version: 'next',
+    previous: 'old',
+    notes: 'offline notes',
+    dismissed: false,
+  })
+  updated.dismissNotes()
+  expect(start().state().installed?.dismissed).toBe(true)
 })

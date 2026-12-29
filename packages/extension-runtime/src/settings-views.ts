@@ -225,6 +225,35 @@ export const runtimeSettings: readonly StudioView[] = [
     load: () => import('./running-tasks-view'),
   },
   {
+    id: 'sharing-access',
+    settingsFields: [
+      'What paired computers and devices may do',
+      'Paired clients',
+      'Shared threads',
+    ],
+    navigationGroup: 'settings',
+    title: 'Sharing & access',
+    icon: 'runtime',
+    order: 4.2,
+    settingsSection: 'computers',
+    keywords:
+      'sharing access paired clients devices phones laptops revoke approve guest links shared threads stop sharing every computer remote desktop bulk',
+    load: () => import('./sharing-access/sharing-access-view'),
+  },
+  {
+    id: 'storage',
+    settingsFields: ['Remove tool output older than', 'Return free space to the disk'],
+    navigationGroup: 'settings',
+    settingsScope: 'computer',
+    title: 'Storage & cleanup',
+    icon: 'runtime',
+    order: 8.6,
+    settingsSection: 'support',
+    keywords:
+      'storage cleanup disk space database sqlite size bytes prune tool output vacuum shrink retention',
+    load: () => import('./storage/storage-view'),
+  },
+  {
     id: 'activity',
     settingsFields: ['Keep activity history'],
     navigationGroup: 'settings',

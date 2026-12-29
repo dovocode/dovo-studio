@@ -6,6 +6,7 @@ import {
   resolveTaskAgent,
   taskHarnessSchema,
   botPaused,
+  nativeAgentWorking,
   type TaskHarness,
 } from '@dovo/protocol'
 import type { Services } from '../../services.js'
@@ -88,6 +89,8 @@ export async function applyBotBackup(s: Services, id: string, turnId: string) {
     task.runAttempt.promptAccepted ||
     task.runPhase ||
     task.queue?.length ||
+    // Workers still belong to the current session, so its provider cannot be replaced yet.
+    task.subagents?.some((child) => child.source !== 'dovo' && nativeAgentWorking(child)) ||
     task.subagentInbox?.length ||
     turn.checkpoint?.error ||
     task.draftTurnSettings ||

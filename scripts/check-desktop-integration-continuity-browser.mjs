@@ -7,6 +7,7 @@ import {createContext,useContext,useState,useCallback} from 'react';
 export * from '@dovo/protocol';
 export {ConfirmationContext,useConfirmation} from '${root}packages/studio-core/src/confirmation.tsx';export * from '@dovo/client-runtime';
 const Store=createContext(null),Host=createContext(null);
+const quietToast={notify:()=>'',dismiss:()=>{}};export const useToast=()=>quietToast;
 export const useWorkspace=()=>useContext(Store);export const useStudioHost=()=>useContext(Host);
 // This integration-navigation fixture has no active remote desktop sessions.
 export const useRuntimeSources=()=>[];

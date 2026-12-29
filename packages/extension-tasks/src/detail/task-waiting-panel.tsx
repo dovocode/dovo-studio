@@ -176,6 +176,7 @@ export function TaskWaitingPanel({
               className="inline-flex max-w-full shrink-0 items-center rounded-full bg-control-bg/75 transition-colors hover:bg-control-hover"
               title={[
                 item.pausedReason ?? item.status,
+                item.heldUntil && `Resumes after ${new Date(item.heldUntil).toLocaleString()}`,
                 `Last check ${new Date(item.checkedAt).toLocaleString()}`,
                 item.lastSuccessAt
                   ? `Last successful poll ${new Date(item.lastSuccessAt).toLocaleString()}`
@@ -242,7 +243,9 @@ export function TaskWaitingPanel({
               )}
               {panel && !item.pausedReason && (
                 <span className="pr-1 text-micro text-muted-foreground">
-                  {item.status.replaceAll('_', ' ')}
+                  {item.heldUntil
+                    ? `Held for usage limit · resumes ${new Date(item.heldUntil).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}`
+                    : item.status.replaceAll('_', ' ')}
                 </span>
               )}
               {item.pausedReason && (

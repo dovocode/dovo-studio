@@ -164,11 +164,17 @@ import {
   stripVolatilePrewarmEnv,
 } from '../../execution/warm-processes.js'
 import { watchAntigravityTurn } from './antigravity-outcome.js'
-import { isCorruptedProviderHistory } from '../../execution/handover.js'
+import { isCorruptedProviderHistory, NativeSessionBusyError } from '../../execution/handover.js'
 import { readAntigravityTranscript } from './antigravity-transcript.js'
 import { antigravityProfile } from './antigravity-profile.js'
 import { antigravityPluginSkills } from './antigravity-skills.js'
+import {
+  knownAntigravityMcpRequest,
+  mergeAntigravityMcpRequest,
+  type AntigravityMcpRequest,
+} from './antigravity-mcp-request.js'
 import { providerFailureKind } from '../../execution/provider-failure.js'
+import { ProviderEndedTurn } from '../../execution/turn-end.js'
 import { AcpPrewarmer } from './acp-prewarm.js'
 import type { ClientCapabilities } from '@agentclientprotocol/sdk/unstable'
 import type { AcpLaunch } from '../../execution/types.js'
@@ -407,7 +413,9 @@ export function createAcpAdapter(options?: {
       const knownV1 = canReuse(held)
       if (acpV2Enabled(launch) && !knownV1) {
         if (held?.native.agents.some(nativeAgentWorking))
-          throw new Error('Stop native ACP agents before changing protocol versions')
+          throw new NativeSessionBusyError(
+            'Stop native ACP agents before changing protocol versions',
+          )
         if (run.taskId) await idle.release(run.taskId)
         if (await v2.run(run, launch)) return
       } else if (run.taskId) await v2.beforeV1(run.taskId)
@@ -417,7 +425,9 @@ export function createAcpAdapter(options?: {
       if (previous && !reusable) {
         if (previous.native.agents.some(nativeAgentWorking)) {
           if (run.taskId) idle.set(run.taskId, previous)
-          throw new Error('Stop native ACP agents before changing their session configuration')
+          throw new NativeSessionBusyError(
+            'Stop native ACP agents before changing their session configuration',
+          )
         }
         await close(previous)
       }
@@ -458,6 +468,7 @@ export function createAcpAdapter(options?: {
       let promptSequence = 0
       let steeredCount = 0
       let settleTimer: ReturnType<typeof setTimeout> | undefined
+      let settleScan: AbortController | undefined
       let settleRetries = 0
       const flushExecutorErrorBuffer = () => {
         bufferingExecutorError = false
@@ -479,21 +490,51 @@ export function createAcpAdapter(options?: {
         if (rearm) bufferingExecutorError = true
       }
       const clearSettleTimer = () => {
+        settleScan?.abort()
+        settleScan = undefined
         if (!settleTimer) return
         clearTimeout(settleTimer)
         settleTimer = undefined
       }
+      const readyToSettle = () =>
+        prompting &&
+        !cancelling &&
+        settlePrompt !== undefined &&
+        sawReplyUsage &&
+        openInteractions === 0 &&
+        openForegroundTools.size === 0 &&
+        !hasActiveSchedule &&
+        !nativeAgents.some(nativeAgentWorking)
+      /** Stop, an approval or newer provider activity aborts the scan, so its result is dropped. */
+      const settleFromRecords = async (watcher: NonNullable<typeof turnWatcher>) => {
+        const scan = new AbortController()
+        settleScan = scan
+        const outcome = await watcher.inspect({ backgroundTaskIds, signal: scan.signal })
+        if (scan.signal.aborted || !readyToSettle()) return
+        settleScan = undefined
+        if (outcome.kind === 'error') {
+          failedBeforeReceipt = true
+          const failure =
+            isAntigravityExecutorErrorBanner(executorErrorBuffer) &&
+            isCorruptedProviderHistory(executorErrorBuffer) &&
+            !isCorruptedProviderHistory(outcome.error)
+              ? new Error(executorErrorBuffer.trim(), { cause: outcome.error })
+              : outcome.error
+          failPrompt?.(failure)
+          return
+        }
+        if (outcome.kind === 'completed') {
+          settlePrompt?.({ result: { stopReason: 'end_turn' }, withoutReceipt: true })
+          return
+        }
+        if ((steeredCount > 0 || outcome.kind === 'incomplete') && settleRetries < 3) {
+          settleRetries += 1
+          scheduleAntigravitySettle(Math.min(antigravitySteerSettleMs, 1000))
+        }
+      }
       const scheduleAntigravitySettle = (delayMs?: number) => {
         clearSettleTimer()
-        if (!antigravity || !prompting || cancelling || !settlePrompt) return
-        if (
-          !sawReplyUsage ||
-          openInteractions > 0 ||
-          openForegroundTools.size > 0 ||
-          hasActiveSchedule ||
-          nativeAgents.some(nativeAgentWorking)
-        )
-          return
+        if (!antigravity || !readyToSettle()) return
         if (
           !turnWatcher &&
           (steeredCount === 0 || !sawAssistantText) &&
@@ -508,38 +549,9 @@ export function createAcpAdapter(options?: {
           (steeredCount > 0 && turnWatcher ? antigravitySteerSettleMs : antigravityIdleSettleMs)
         settleTimer = setTimeout(() => {
           settleTimer = undefined
-          if (
-            cancelling ||
-            !prompting ||
-            !settlePrompt ||
-            !sawReplyUsage ||
-            openInteractions > 0 ||
-            openForegroundTools.size > 0 ||
-            hasActiveSchedule ||
-            nativeAgents.some(nativeAgentWorking)
-          )
-            return
+          if (!readyToSettle()) return
           if (turnWatcher) {
-            const outcome = turnWatcher.inspect({ backgroundTaskIds })
-            if (outcome.kind === 'error') {
-              failedBeforeReceipt = true
-              const failure =
-                isAntigravityExecutorErrorBanner(executorErrorBuffer) &&
-                isCorruptedProviderHistory(executorErrorBuffer) &&
-                !isCorruptedProviderHistory(outcome.error)
-                  ? new Error(executorErrorBuffer.trim(), { cause: outcome.error })
-                  : outcome.error
-              failPrompt?.(failure)
-              return
-            }
-            if (outcome.kind === 'completed') {
-              settlePrompt({ result: { stopReason: 'end_turn' }, withoutReceipt: true })
-              return
-            }
-            if (steeredCount > 0 && settleRetries < 3) {
-              settleRetries += 1
-              scheduleAntigravitySettle(Math.min(antigravitySteerSettleMs, 1000))
-            }
+            void settleFromRecords(turnWatcher)
             return
           }
           if (
@@ -550,9 +562,8 @@ export function createAcpAdapter(options?: {
             failPrompt?.(new Error(executorErrorBuffer.trim()))
             return
           }
-          if (steeredCount > 0 && sawAssistantText) {
-            settlePrompt({ result: { stopReason: 'end_turn' }, withoutReceipt: true })
-          }
+          if (steeredCount > 0 && sawAssistantText)
+            settlePrompt?.({ result: { stopReason: 'end_turn' }, withoutReceipt: true })
         }, waitMs)
         settleTimer.unref()
       }
@@ -571,8 +582,14 @@ export function createAcpAdapter(options?: {
         if (!ownsChild(id) || !interactions) return
         return {
           ...run,
-          approve: (title, detail, kind, options) =>
-            interactions.approve(title, detail, lifetime.signal, kind, options),
+          approve: (title, detail, kind, options, signal) =>
+            interactions.approve(
+              title,
+              detail,
+              signal ? AbortSignal.any([lifetime.signal, signal]) : lifetime.signal,
+              kind,
+              options,
+            ),
           ask: interactions.ask,
         }
       }
@@ -605,10 +622,11 @@ export function createAcpAdapter(options?: {
         ))
       let prompting = false
       const permissionTools = new Map<string, ToolCallUpdate>()
+      const mcpRequests = new Map<string, AntigravityMcpRequest>()
       const toolKey = (session: string, tool: string) => JSON.stringify([session, tool])
       const handlers: AcpClient = {
         ...tools.client,
-        createElicitation: async (params) => {
+        createElicitation: async (params, withdrawn) => {
           const owner =
             'sessionId' in params && typeof params.sessionId === 'string'
               ? requestRun(params.sessionId)
@@ -639,8 +657,9 @@ export function createAcpAdapter(options?: {
               form.data.message,
               form.data.requestedSchema,
               owner,
-              AbortSignal.any([lifetime.signal, owner.signal]),
+              AbortSignal.any([lifetime.signal, owner.signal, ...(withdrawn ? [withdrawn] : [])]),
             )
+            if (withdrawn?.aborted) return { action: 'cancel' }
             return content
               ? {
                   action: 'accept',
@@ -653,19 +672,22 @@ export function createAcpAdapter(options?: {
             openInteractions -= 1
           }
         },
-        requestPermission: async (params) => {
+        requestPermission: async (params, withdrawn) => {
           const owner = requestRun(params.sessionId)
-          if (cancelling || lifetime.signal.aborted || !owner)
+          if (cancelling || lifetime.signal.aborted || withdrawn?.aborted || !owner)
             return { outcome: { outcome: 'cancelled' } }
           openInteractions += 1
           clearSettleTimer()
           try {
             if (prompting) run.onPromptAccepted?.()
             run.onEvent?.('permission', params)
-            const toolCall = mergeAcpToolCall(
-              permissionTools.get(toolKey(params.sessionId, params.toolCall.toolCallId)),
-              params.toolCall,
-            )
+            const key = toolKey(params.sessionId, params.toolCall.toolCallId)
+            const toolCall = mergeAcpToolCall(permissionTools.get(key), params.toolCall)
+            const mcpRequest = antigravity
+              ? knownAntigravityMcpRequest(
+                  mergeAntigravityMcpRequest(mcpRequests.get(key), params.toolCall),
+                )
+              : undefined
             const disposition = await acpPermissionDisposition(
               owner,
               ['read', 'search', 'think'].includes(toolCall.kind ?? '')
@@ -680,11 +702,17 @@ export function createAcpAdapter(options?: {
               disposition === 'allow' ||
               (disposition === 'ask' &&
                 (await owner.approve(
-                  toolCall.title ?? 'ACP tool request',
-                  JSON.stringify(toolCall, null, 2),
+                  mcpRequest
+                    ? `Use ${mcpRequest.tool} on ${mcpRequest.server}`
+                    : (toolCall.title ?? 'ACP tool request'),
+                  JSON.stringify(mcpRequest ? { mcpRequest, ...toolCall } : toolCall, null, 2),
                   toolCall.kind === 'fetch' ? 'web' : undefined,
+                  undefined,
+                  withdrawn,
                 )) !== 'deny')
-            if (cancelling || run.signal.aborted) return { outcome: { outcome: 'cancelled' } }
+            // A withdrawn request takes no decision, not even a rejection.
+            if (cancelling || run.signal.aborted || withdrawn?.aborted)
+              return { outcome: { outcome: 'cancelled' } }
             const option = allow
               ? params.options.find((option) => option.kind === 'allow_once')
               : (params.options.find((option) => option.kind === 'reject_once') ??
@@ -710,9 +738,14 @@ export function createAcpAdapter(options?: {
             (update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update')
           ) {
             const key = toolKey(params.sessionId, update.toolCallId)
-            if (update.status === 'completed' || update.status === 'failed')
+            if (update.status === 'completed' || update.status === 'failed') {
               permissionTools.delete(key)
-            else permissionTools.set(key, mergeAcpToolCall(permissionTools.get(key), update))
+              mcpRequests.delete(key)
+            } else {
+              permissionTools.set(key, mergeAcpToolCall(permissionTools.get(key), update))
+              if (antigravity)
+                mcpRequests.set(key, mergeAntigravityMcpRequest(mcpRequests.get(key), update))
+            }
           }
           // Cold load can replay child identities before session setup returns. Only
           // child announcements from the requested parent may establish ownership.
@@ -722,6 +755,9 @@ export function createAcpAdapter(options?: {
             (params.sessionId === parentId || children.has(params.sessionId))
               ? params.update
               : undefined
+          // Only an accepted prompt can start a worker, so a retry must not send it again.
+          if (child && prompting && !loading && !children.has(child.sessionId))
+            run.onPromptAccepted?.()
           if (child) children.set(child.sessionId, { ...children.get(child.sessionId), ...child })
           if (child || params.sessionId === sessionId || children.has(params.sessionId)) {
             nativeAgents = updateSubagents(
@@ -999,6 +1035,8 @@ export function createAcpAdapter(options?: {
           .catch((error) => console.error('Could not drain exited ACP process:', error))
       const { rpc, exited } = connection
       let succeeded = false
+      let heldSession: (() => WarmAcp) | undefined
+      let heldForWorkers = false
       let canCloseSession =
         (reusable?.initialization ?? prewarmed?.initialization)?.agentCapabilities
           ?.sessionCapabilities?.close ?? false
@@ -1157,6 +1195,22 @@ export function createAcpAdapter(options?: {
           ).sessionId
         if (!id) throw new Error('ACP agent did not return a session id')
         sessionId = id
+        heldSession = () => ({
+          connection,
+          client,
+          initialization,
+          session,
+          sessionId: id,
+          launchKey,
+          cwd: run.cwd,
+          compactAvailable,
+          goalAvailable,
+          commandsReceived,
+          lastCostUsd,
+          processStartedAtMs,
+          native: state,
+        })
+        const openSession = heldSession
         run.onSession(id)
         if (commandsReceived)
           run.onEvent?.('dovo/acp/capabilities', { sessionId: id, goals: goalAvailable })
@@ -1174,21 +1228,7 @@ export function createAcpAdapter(options?: {
                   throw new Error(
                     'This ACP agent does not advertise cancellation for this child; stop the thread instead',
                   )
-                await close({
-                  connection,
-                  client,
-                  initialization,
-                  session,
-                  sessionId: id,
-                  launchKey,
-                  cwd: run.cwd,
-                  compactAvailable,
-                  goalAvailable,
-                  commandsReceived,
-                  lastCostUsd,
-                  processStartedAtMs,
-                  native: state,
-                })
+                await close(openSession())
                 if (run.taskId) idle.delete(run.taskId)
                 return
               }
@@ -1492,29 +1532,32 @@ export function createAcpAdapter(options?: {
         flushExecutorErrorBuffer()
         if (result.stopReason !== 'cancelled') run.onPromptAccepted?.()
         if (result.stopReason !== 'end_turn' && !(cancelling && result.stopReason === 'cancelled'))
-          throw new Error(`ACP stopped: ${result.stopReason}`)
+          throw new ProviderEndedTurn(`ACP stopped: ${result.stopReason}`)
         if (run.compact && !cancelling && !compactionCompletedThisTurn)
           run.onEvent?.('dovo/compaction/completed', { sessionId: id })
         run.onNativeTurnEnd?.()
         succeeded = true
         if (!completedWithoutReceipt && run.taskId && run.tools !== 'none' && !run.signal.aborted) {
-          idle.set(run.taskId, {
-            connection,
-            client,
-            initialization,
-            session,
-            sessionId: id,
-            launchKey,
-            cwd: run.cwd,
-            compactAvailable,
-            goalAvailable,
-            commandsReceived,
-            lastCostUsd,
-            processStartedAtMs,
-            native: state,
-          })
+          idle.set(run.taskId, openSession())
           await idle.prune(releaseIdleProvider())
         }
+      } catch (error) {
+        // A provider limit stops the parent only. Closing the session would stop its workers,
+        // and a replacement session would start them again.
+        if (
+          heldSession &&
+          run.taskId &&
+          run.tools !== 'none' &&
+          !run.signal.aborted &&
+          !connection.signal.aborted &&
+          ['quota', 'capacity'].includes(providerFailureKind(error)) &&
+          state.agents.some(nativeAgentWorking)
+        ) {
+          idle.set(run.taskId, heldSession())
+          heldForWorkers = true
+          throw new NativeSessionBusyError(error instanceof Error ? error.message : String(error))
+        }
+        throw error
       } finally {
         clearSettleTimer()
         prompting = false
@@ -1527,6 +1570,7 @@ export function createAcpAdapter(options?: {
         run.signal.removeEventListener('abort', abort)
         if (
           !completedWithoutReceipt &&
+          !heldForWorkers &&
           (!succeeded || !run.taskId || run.tools === 'none' || run.signal.aborted) &&
           sessionId &&
           !run.signal.aborted &&
@@ -1566,11 +1610,12 @@ export function createAcpAdapter(options?: {
           }
         }
         if (
-          completedWithoutReceipt ||
-          !succeeded ||
-          !run.taskId ||
-          run.tools === 'none' ||
-          run.signal.aborted
+          !heldForWorkers &&
+          (completedWithoutReceipt ||
+            !succeeded ||
+            !run.taskId ||
+            run.tools === 'none' ||
+            run.signal.aborted)
         ) {
           lifetime.abort()
           await connection.close()

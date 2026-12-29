@@ -7,6 +7,7 @@ import { SettingsTargetProvider } from './runtime/preferences/settings-target'
 import { PushNotificationProvider } from './notifications/provider'
 import { InAppInputNotifications } from './notifications/in-app-input'
 import { TaskQuickActions } from './shell/task-quick-actions'
+import { AccentColorProvider } from './runtime/preferences/accent-color'
 import { useTheme } from './ui/theme'
 import { MobileAppearance } from './ui/appearance'
 import { MobileSkinOverlay } from './ui/skin-overlay'
@@ -44,7 +45,7 @@ function DeferredQuickActions() {
 
 function ThemedApp() {
   const { colors, mode } = useTheme()
-  const { browserWorkspaceEnabled, interfaceLanguage } = useMobilePreferences()
+  const { accentColors, browserWorkspaceEnabled, interfaceLanguage } = useMobilePreferences()
   const deviceLanguages = useMemo(() => getLocales().map((locale) => locale.languageTag), [])
   const direction = useMemo(
     () => interfaceDirection(resolveInterfaceLanguage(interfaceLanguage, deviceLanguages)),
@@ -76,30 +77,32 @@ function ThemedApp() {
         <SafeAreaProvider>
           <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />
           <ThemeProvider value={theme}>
-            <RegistryProvider>
-              <RuntimeProvider>
-                <MobileAccountProvider>
-                  <SettingsTargetProvider>
-                    <PushNotificationProvider>
-                      <LiveActivityProvider>
-                        <TaskWidgetProvider>
-                          <NativeBrowserProvider enabled={browserWorkspaceEnabled}>
-                            <BrowserWorkspaceProvider>
-                              <WorkspaceViewProvider>
-                                <Workbench />
-                                <InAppInputNotifications />
-                                <MobileSkinOverlay />
-                              </WorkspaceViewProvider>
-                            </BrowserWorkspaceProvider>
-                          </NativeBrowserProvider>
-                          <DeferredQuickActions />
-                        </TaskWidgetProvider>
-                      </LiveActivityProvider>
-                    </PushNotificationProvider>
-                  </SettingsTargetProvider>
-                </MobileAccountProvider>
-              </RuntimeProvider>
-            </RegistryProvider>
+            <AccentColorProvider value={accentColors}>
+              <RegistryProvider>
+                <RuntimeProvider>
+                  <MobileAccountProvider>
+                    <SettingsTargetProvider>
+                      <PushNotificationProvider>
+                        <LiveActivityProvider>
+                          <TaskWidgetProvider>
+                            <NativeBrowserProvider enabled={browserWorkspaceEnabled}>
+                              <BrowserWorkspaceProvider>
+                                <WorkspaceViewProvider>
+                                  <Workbench />
+                                  <InAppInputNotifications />
+                                  <MobileSkinOverlay />
+                                </WorkspaceViewProvider>
+                              </BrowserWorkspaceProvider>
+                            </NativeBrowserProvider>
+                            <DeferredQuickActions />
+                          </TaskWidgetProvider>
+                        </LiveActivityProvider>
+                      </PushNotificationProvider>
+                    </SettingsTargetProvider>
+                  </MobileAccountProvider>
+                </RuntimeProvider>
+              </RegistryProvider>
+            </AccentColorProvider>
           </ThemeProvider>
         </SafeAreaProvider>
       </GestureHandlerRootView>

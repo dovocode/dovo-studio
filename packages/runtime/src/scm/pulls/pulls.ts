@@ -6,7 +6,7 @@ import { pullStatuses } from './pull-statuses.js'
 import { actOnGithubPull, createGithubPull } from '../forges/providers/github-actions.js'
 import { githubThreads } from '../forges/providers/github-threads.js'
 import { githubChecks } from '../forges/providers/github-checks.js'
-import { githubLifecycle } from '../forges/providers/github-lifecycle.js'
+import { githubLifecycle, requiredChecksForHead } from '../forges/providers/github-lifecycle.js'
 import {
   deleteGithubPullArtifact,
   getGithubPullArtifact,
@@ -887,6 +887,7 @@ export class PullRequests {
               state: lifecycle.value.state.toLowerCase(),
               behindBy: lifecycle.value.baseRef?.compare?.behindBy,
               mergeStateStatus: lifecycle.value.mergeStateStatus,
+              requiredChecks: requiredChecksForHead(lifecycle.value),
               autoMergeEnabled: !!lifecycle.value.autoMergeRequest,
               inMergeQueue: lifecycle.value.isInMergeQueue,
               ...(lifecycle.value.reviewDecision !== undefined

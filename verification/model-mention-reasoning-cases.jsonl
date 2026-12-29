@@ -1,0 +1,21 @@
+{"available":[],"query":"Atlas","levels":[]}
+{"available":[],"query":"Atlas:","levels":[]}
+{"available":[],"query":"Atlas high","levels":[]}
+{"available":[],"query":"Atlas hi","levels":[]}
+{"available":[],"query":"Atlas low","levels":[]}
+{"available":[],"query":"Atlas ultra","levels":[]}
+{"available":[],"query":"high","levels":[]}
+{"available":["low"],"query":"Atlas","levels":[]}
+{"available":["low"],"query":"Atlas:","levels":["low"]}
+{"available":["low"],"query":"Atlas high","levels":[]}
+{"available":["low"],"query":"Atlas hi","levels":[]}
+{"available":["low"],"query":"Atlas low","levels":["low"]}
+{"available":["low"],"query":"Atlas ultra","levels":[]}
+{"available":["low"],"query":"high","levels":[]}
+{"available":["low","high"],"query":"Atlas","levels":[]}
+{"available":["low","high"],"query":"Atlas:","levels":["low","high"]}
+{"available":["low","high"],"query":"Atlas high","levels":["high"]}
+{"available":["low","high"],"query":"Atlas hi","levels":["high"]}
+{"available":["low","high"],"query":"Atlas low","levels":["low"]}
+{"available":["low","high"],"query":"Atlas ultra","levels":[]}
+{"available":["low","high"],"query":"high","levels":[]}

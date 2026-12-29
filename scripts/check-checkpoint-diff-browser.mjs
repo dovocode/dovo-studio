@@ -20,6 +20,7 @@ const built = await bundleBrowser(
       loader: 'tsx',
       contents: `
 import {useState} from 'react';import {createRoot} from 'react-dom/client';
+import {RuntimeRequestError} from '@dovo/protocol';
 import {TurnCheckpoint,CheckpointDiff} from './src/chat/thread/turn-checkpoint';
 import {MessageAttachments} from './src/chat/composer/message-attachments';
 import {SavedFilePreview} from './src/files/saved-file-preview';
@@ -27,7 +28,7 @@ const image={id:'image',name:'A very long screenshot attachment filename.png',mi
 const text={id:'text',name:'notes.txt',mime:'text/plain',size:32};
 window.imageData='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=';
 window.calls=[];window.edited=[];window.failSyntax=false;
-window.store={connected:true,snapshot:{fastPatchPreviewSupported:true},request:async(path,input)=>{window.calls.push({path,input});if(path==='/api/tasks/images/read')return {uri:'data:image/png;base64,'+window.imageData};if(path==='/api/attachments/read')return {attachment:input.id==='image'?image:text,data:input.id==='image'?window.imageData:btoa('Attachment preview text')};if(path==='/api/tasks/file/restore')return {ok:true};if(path==='/api/tasks/file/preview'){if(window.failFull&&input.full)throw Error('Diff read failed');const prefix='same line\\n'.repeat(20000);const reportedSize=input.path==='over-2mb.txt'?3*1024*1024:prefix.length+12;if(input.patchOnly)return {before:{kind:'text',size:reportedSize,truncated:false},after:{kind:'text',size:reportedSize,truncated:false},patch:'--- a/'+input.path+'\\n+++ b/'+input.path+'\\n@@ -19999,2 +19999,2 @@\\n same line\\n-old tail\\n+new tail\\n'};return {before:{kind:'text',size:reportedSize,text:input.full?prefix+'old tail\\n':prefix.slice(0,65536),truncated:!input.full},after:{kind:'text',size:reportedSize,text:input.full?prefix+'new tail\\n':prefix.slice(0,65536),truncated:!input.full}}};throw Error('Unexpected request '+path)}};
+window.store={activeRuntimeId:'runtime',workspace:{tasks:[{id:'owner',title:'Build thread'}]},connected:true,snapshot:{fastPatchPreviewSupported:true},request:async(path,input)=>{window.calls.push({path,input});if(path==='/api/tasks/images/read')return {uri:'data:image/png;base64,'+window.imageData};if(path==='/api/attachments/read')return {attachment:input.id==='image'?image:text,data:input.id==='image'?window.imageData:btoa('Attachment preview text')};if(path==='/api/tasks/file/restore'){if(window.blocked)throw new RuntimeRequestError({kind:'response',status:409,message:'The checkout is busy.',blockingTaskId:'owner'});return {ok:true}};if(path==='/api/tasks/file/preview'){if(window.failFull&&input.full)throw Error('Diff read failed');const prefix='same line\\n'.repeat(20000);const reportedSize=input.path==='over-2mb.txt'?3*1024*1024:prefix.length+12;if(input.patchOnly)return {before:{kind:'text',size:reportedSize,truncated:false},after:{kind:'text',size:reportedSize,truncated:false},patch:'--- a/'+input.path+'\\n+++ b/'+input.path+'\\n@@ -19999,2 +19999,2 @@\\n same line\\n-old tail\\n+new tail\\n'};return {before:{kind:'text',size:reportedSize,text:input.full?prefix+'old tail\\n':prefix.slice(0,65536),truncated:!input.full},after:{kind:'text',size:reportedSize,text:input.full?prefix+'new tail\\n':prefix.slice(0,65536),truncated:!input.full}}};throw Error('Unexpected request '+path)}};
 const before='export function greeting(name: string) {\\n  return "Hello " + name;\\n}\\n';
 const after='export function greeting(name: string) {\\n  return \\x60Hello, \\x24{name}!\\x60;\\n}\\n';
 const turn={id:'turn',status:'completed',checkpoint:{before:'a'.repeat(40),after:'b'.repeat(40),files:[{path:'src/greeting.ts',before,after,viewed:false},{path:'src/added.ts',before:'',after:'export const added = true;\\n',viewed:false},{path:'src/removed.ts',before:'export const old = true;\\n',after:'',viewed:false},{path:'src/mode.ts',before:'same\\n',after:'same\\n',viewed:false}],omitted:[]}};
@@ -67,7 +68,7 @@ function App(){const [current,setTurn]=useState(turn);window.setTurn=setTurn;con
   [
     {
       path: '@dovo/studio-core',
-      contents: `export * from '@dovo/protocol';export {studioSyntaxTheme,studioThemeIds} from '${root}/packages/studio-core/src/themes.ts';export const useWorkspace=()=>window.store;export const whitespaceOnlyFile=()=>false;export const useAppPreferences=()=>({collapseChangedFiles:true,hideWhitespaceChanges:false,importedCodeThemes:[]});export const readAppPreferences=()=>({theme:'dark',themePalette:'dovo',codeTheme:'app',importedCodeThemes:[]});export const useDiffOptions=()=>({defaultSplit:false,options:{theme:'dovo-dovo-dark',themeType:'dark',overflow:'scroll'}});`,
+      contents: `export * from '@dovo/protocol';export {studioSyntaxTheme,studioThemeIds} from '${root}/packages/studio-core/src/themes.ts';export const useWorkspace=()=>window.store;export const useStudioHost=()=>({navigate:target=>window.opened=target});export const whitespaceOnlyFile=()=>false;export const useAppPreferences=()=>({collapseChangedFiles:true,hideWhitespaceChanges:false,importedCodeThemes:[]});export const readAppPreferences=()=>({theme:'dark',themePalette:'dovo',codeTheme:'app',importedCodeThemes:[]});export const useDiffOptions=()=>({defaultSplit:false,options:{theme:'dovo-dovo-dark',themeType:'dark',overflow:'scroll'}});`,
     },
     {
       path: '@dovo/studio-core/preferences',
@@ -264,6 +265,19 @@ try {
     { id: 'task', path: 'src/added.ts', turnId: 'turn', checkoutId: 'linked' },
   )
   await page.screenshot({ path: '/tmp/dovo-turn-checkpoint-narrow.png' })
+  await page.evaluate(() => {
+    window.blocked = true
+  })
+  await dialog.getByRole('button', { name: 'Revert this file' }).click()
+  const ownerLink = dialog.getByRole('button', { name: 'Open Build thread' })
+  await ownerLink.click()
+  assert.deepEqual(await page.evaluate(() => window.opened), { viewId: 'tasks', entityId: 'owner' })
+  await page.evaluate(() => {
+    window.blocked = false
+  })
+  await dialog.getByRole('button', { name: 'Revert this file' }).click()
+  await dialog.getByText('Reverted src/added.ts.', { exact: true }).waitFor()
+  assert.equal(await ownerLink.count(), 0)
   await dialog.getByRole('button', { name: 'Close', exact: true }).click()
   assert.equal(
     await page.getByRole('textbox', { name: 'Message thread' }).inputValue(),

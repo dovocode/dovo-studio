@@ -198,7 +198,7 @@ function CheckoutActions({
 
   const openRepository = useRepositoryOpen()
   const host = useStudioHost()
-  const { request, connected } = useWorkspace(),
+  const { request, connected, snapshot } = useWorkspace(),
     [checkout, setCheckout] = useApplicationState(''),
     [branch, setBranch] = useApplicationState(taskId ? '' : repo.branch),
     [files, setFiles] = useApplicationState<ChangedFile[]>([]),
@@ -275,15 +275,19 @@ function CheckoutActions({
             ? `Could not check Push availability: ${pushState.message}. Use Refresh Git to retry.`
             : !actionState?.branch
               ? 'Check out a branch before pushing.'
-              : actionState.behind > 0
-                ? `${actionState.behind} ${actionState.behind === 1 ? 'commit' : 'commits'} behind upstream. Pull or rebase before pushing.`
-                : !actionState.canPush
-                  ? 'No push destination available. Configure a Git remote.'
-                  : !actionState.tracking
-                    ? 'Publish this branch and set its upstream.'
-                    : actionState.ahead > 0
-                      ? `${actionState.ahead} ${actionState.ahead === 1 ? 'commit' : 'commits'} ready to push.`
-                      : 'Branch is up to date.'
+              : actionState.upstreamStatus === 'gone'
+                ? `Upstream ${actionState.upstream} is missing. Fetch and choose an existing upstream before pushing.`
+                : actionState.upstreamStatus === 'unknown'
+                  ? 'Upstream counts unavailable. Refresh Git before pushing.'
+                  : actionState.behind > 0
+                    ? `${actionState.behind} ${actionState.behind === 1 ? 'commit' : 'commits'} behind upstream. Pull or rebase before pushing.`
+                    : !actionState.canPush
+                      ? 'No push destination available. Configure a Git remote.'
+                      : !actionState.tracking
+                        ? 'Publish this branch and set its upstream.'
+                        : actionState.ahead > 0
+                          ? `${actionState.ahead} ${actionState.ahead === 1 ? 'commit' : 'commits'} ready to push.`
+                          : 'Branch is up to date.'
   const readPushState = async (): Promise<PushState> => {
     try {
       return {
@@ -781,6 +785,42 @@ function CheckoutActions({
         >
           {pushReason}
         </p>
+        {snapshot?.gitUpstreamStatusSupported &&
+          actionState?.upstreamStatus === 'gone' &&
+          !!actionState.replacements?.length && (
+            <DropdownMenu.Root>
+              <DropdownMenu.Trigger asChild>
+                <Button disabled={!connected || busy || loading} size="sm" variant="outline">
+                  Choose replacement upstream
+                </Button>
+              </DropdownMenu.Trigger>
+              <DropdownMenu.Content className="studio-menu-surface z-50 max-h-64 overflow-auto">
+                {actionState.replacements.map((replacement) => (
+                  <DropdownMenu.Item
+                    key={replacement}
+                    onClick={() =>
+                      act(async () => {
+                        await request(
+                          '/api/scm/set-upstream',
+                          {
+                            ...input,
+                            branch: actionState.branch,
+                            missing: actionState.upstream,
+                            replacement,
+                          },
+                          responses.ok,
+                        )
+                        setStatus('Tracking ' + replacement + '.')
+                        await refresh()
+                      })
+                    }
+                  >
+                    {replacement}
+                  </DropdownMenu.Item>
+                ))}
+              </DropdownMenu.Content>
+            </DropdownMenu.Root>
+          )}
         {checkout && (
           <p className="break-all font-mono text-micro text-muted-foreground">{checkout}</p>
         )}

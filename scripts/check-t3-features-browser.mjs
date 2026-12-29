@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { chromium } from './browser/harness.mjs'
 const root = fileURLToPath(new URL('../', import.meta.url))
 const native = `
-export const View=({children})=><div>{children}</div>;export const ScrollView=View;
+export const View=({children})=><div>{children}</div>;export const ScrollView=View;export const useWindowDimensions=()=>({width:390,height:844,scale:2,fontScale:1});
 export const Text=({children,accessibilityRole})=><span role={accessibilityRole}>{children}</span>;
 export const Keyboard={dismiss(){}};export const AppState={currentState:'active',addEventListener:()=>({remove(){}})};export const AccessibilityInfo={setAccessibilityFocus(){}};export const findNodeHandle=()=>null;export const Linking={openSettings(){}};export const Platform={OS:'ios'};export const Alert={alert(){}};
 export const Action=({label,onPress,disabled})=><button disabled={disabled} onClick={onPress}>{label}</button>;
@@ -41,7 +41,7 @@ try {
       'expo-document-picker': `export const getDocumentAsync=async()=>({canceled:true});`,
       'expo-clipboard': `export const getImageAsync=async()=>null;`,
       'expo-crypto': `let id=0;export const randomUUID=()=>"00000000-0000-4000-8000-"+String(++id).padStart(12,'0');`,
-      'expo-file-system': `const files=new Map([['file://note.txt','hello']]);export const Paths={cache:'cache'};export class File{constructor(...parts){this.uri=parts.join('/')}get exists(){return files.has(this.uri)}get size(){return (files.get(this.uri)??'').length}async base64(){return btoa(files.get(this.uri)??'')}async copy(destination){if(!this.exists)throw Error('Source file missing');files.set(destination.uri,files.get(this.uri))}write(data){files.set(this.uri,atob(data))}delete(){files.delete(this.uri)}}`,
+      'expo-file-system': `const files=new Map([['file://note.txt','hello']]);export const Paths={cache:'cache',document:'document'};export class File{constructor(...parts){this.uri=parts.join('/')}get exists(){return files.has(this.uri)}get size(){return (files.get(this.uri)??'').length}async base64(){return btoa(files.get(this.uri)??'')}async copy(destination){if(!this.exists)throw Error('Source file missing');files.set(destination.uri,files.get(this.uri))}write(data){files.set(this.uri,atob(data))}delete(){files.delete(this.uri)}}`,
     }
     const built = await build({
       stdin: {

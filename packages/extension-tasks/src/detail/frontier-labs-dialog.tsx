@@ -306,7 +306,7 @@ export function FrontierLabsDialog({
               ['experiment', uiText('Worktree check'), FlaskConical],
               ['bisect', uiText('Git bisect'), GitCommitHorizontal],
               ['scorecard', uiText('Model scorecard'), BarChart3],
-              ['platform', uiText('Orchestrator & Host'), Play],
+              ['platform', uiText('Pairing & Host'), Play],
             ] as const
           ).map(([id, label, Icon]) => (
             <Button

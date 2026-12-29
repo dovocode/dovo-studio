@@ -150,6 +150,14 @@ jobs:
         run: pnpm check:interface-catalogs
       - if: needs.changes.outputs.code == 'true'
         run: pnpm test:ci:scripts
+      - name: Check browser fixtures and conformance
+        if: needs.changes.outputs.code == 'true'
+        run: |
+          node scripts/check-browser-fixtures.mjs
+          pnpm exec vp test --config scripts/ci/guardrails.config.ts --maxWorkers=2
+      - name: Replay traces for verification-only changes
+        if: needs.changes.outputs.verification == 'true' && needs.changes.outputs.code != 'true'
+        run: pnpm exec vp test --config scripts/ci/guardrails.config.ts verification/conformance.test.mjs
       - if: needs.changes.outputs.code == 'true'
         run: pnpm check
       - if: needs.changes.outputs.code == 'true'
@@ -249,6 +257,8 @@ jobs:
           pnpm exec vp run --cache --filter './packages/*' --filter './apps/*' --filter '!@dovo/design' --filter '!@dovo/desktop' --filter '!@dovo/design-system' --filter '!@dovo/site' build
           pnpm --filter @dovo/desktop build
       - uses: ./.github/actions/setup-browser
+      - name: Verify Desktop notification settings, tray status and file actions
+        run: node apps/desktop/scripts/check-desktop-bindings.mjs
       - name: Prepare verified Electron for native checks
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

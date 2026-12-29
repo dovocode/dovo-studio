@@ -9,16 +9,19 @@ import { localCommitsSchema } from '../../scm/local-commits.js'
 import { remoteDesktopSessionSchema } from '../remote-desktop.js'
 import { computerUseTaskStatusSchema, lockedUseChallengeSchema } from '../locked-use.js'
 import { peerConfigSchema, peerRelayIdentitySchema, peerRelayProviderSchema } from './peer.js'
+import { scheduledThreadMoveSchema } from '../../tasks/thread-move.js'
 import { projectTransferSchema } from '../../scm/repositories/project-transfer.js'
 import { studioExtensionPageLinkSchema } from '../studio-extensions.js'
 import { studioToolsSchema } from '../studio-tools.js'
 import { runtimeIconSchema } from './runtime-icon.js'
+import { providerLaunchSchema } from './provider-launch.js'
 import { unattendedSpendLimitSchema } from '../../tasks/spend-limit.js'
 import { botItemSchema } from '../../tasks/bot-items.js'
 import { botSuggestionSchema } from '../../tasks/bot-look-around.js'
 import { botDigestConfigSchema, defaultBotDigestConfig } from '../../tasks/bot-proactivity.js'
 import { botRoomSchema } from '../../tasks/bot-rooms.js'
 import { botAccessRequestSchema } from '../../tasks/bot-external-trust.js'
+import { threadWaitBarrierSchema } from '../../tasks/thread-barriers.js'
 import { threadGroupSchema } from '../../tasks/thread-groups.js'
 import { agentWidgetSchema } from '../../tasks/agent-widgets.js'
 import { mdxSignalEntrySchema } from '../../conversation/presentation/mdx-signals.js'
@@ -359,6 +362,8 @@ export const providerStatusSchema = mutableStruct({
   provider: providerSchema,
   available: Schema.Boolean,
   detail: Schema.String,
+  /** Absent on older runtimes and for providers that Studio does not start as a command. */
+  launch: Schema.optional(providerLaunchSchema),
 })
 export const peerUpgradeSchema = mutableStruct({
   id: Schema.String,
@@ -411,6 +416,7 @@ export const snapshotSchema = mutableStruct({
   remoteDesktopMultiDisplaySupported: Schema.optional(Schema.Boolean),
   desktopPhoneLayoutSupported: Schema.optional(Schema.Boolean),
   terminalExportBufferSupported: Schema.optional(Schema.Boolean),
+  terminalExportRangeSupported: Schema.optional(Schema.Literal(true)),
   inboxStateSyncSupported: Schema.optional(Schema.Boolean),
   threadHandoffSupported: Schema.optional(Schema.Boolean),
   appearanceSyncSupported: Schema.optional(Schema.Boolean),
@@ -445,6 +451,8 @@ export const snapshotSchema = mutableStruct({
   queueTemplatesSupported: Schema.optional(Schema.Literal(true)),
   queueRestorePlanSupported: Schema.optional(Schema.Literal(true)),
   queueSendNowSupported: Schema.optional(Schema.Literal(true)),
+  /** A queued message waits for review if its turn would start with more access. */
+  queueAccessReviewSupported: Schema.optional(Schema.Literal(true)),
   checkedDraftMoveSupported: Schema.optional(Schema.Literal(true)),
   threadServersSupported: Schema.optional(Schema.Boolean),
   workspaceRoutingSelectionsSupported: Schema.optional(Schema.Literal(true)),
@@ -458,6 +466,8 @@ export const snapshotSchema = mutableStruct({
   workspaceTerminalLaunchOptionsSupported: Schema.optional(Schema.Literal(true)),
   workspaceTerminalRequestIdSupported: Schema.optional(Schema.Literal(true)),
   settingsScopesSupported: Schema.optional(Schema.Boolean),
+  preferenceCompareSupported: Schema.optional(Schema.Literal(true)),
+  resetCreditPreviewSupported: Schema.optional(Schema.Literal(true)),
   stateReplicationVersion: Schema.optional(Schema.Literal(1)),
   threadReplicationVersion: Schema.optional(Schema.Literal(1)),
   worktreeDeletionOverrideSupported: Schema.optional(Schema.Boolean),
@@ -762,6 +772,8 @@ export const snapshotSchema = mutableStruct({
   localRepoDiscoverySupported: Schema.optional(Schema.Literal(true)),
   /** Direct human-triggered subagent launch from the thread Agents panel. */
   manualSubagentSpawnSupported: Schema.optional(Schema.Literal(true)),
+  /** `/api/tasks/worker-progress` reads a worker's last activity without a model turn. */
+  workerProgressSupported: Schema.optional(Schema.Literal(true)),
   /** Local same-repo subagents can run inside their own isolated Git worktree. */
   localSubagentWorktreeSupported: Schema.optional(Schema.Literal(true)),
   /** Loopback in-process Streamable HTTP MCP endpoint (`/api/agent-tools/mcp`) available. */
@@ -769,6 +781,38 @@ export const snapshotSchema = mutableStruct({
   botMentionAutoRunSupported: Schema.optional(Schema.Literal(true)),
   /** The runtime accepts a dedicated desktop preference on /api/bots/update. */
   botDesktopSupported: Schema.optional(Schema.Literal(true)),
+  /** Direct start/stop/restart, idle countdown/extend, App Center apply/inspect, transfer, telemetry, image refresh, Chrome reset, archive export. */
+  botDesktopLifecycleSupported: Schema.optional(Schema.Literal(true)),
+  botOrchestratorSupported: Schema.optional(Schema.Literal(true)),
+  /** Preflight compatibility check and cross-computer thread supervision for Bot Orchestrator. */
+  orchestratorPreflightSupported: Schema.optional(Schema.Literal(true)),
+  /** Live Wait Barrier summaries streamed inside workspace snapshots. */
+  threadBarrierSnapshotsSupported: Schema.optional(Schema.Literal(true)),
+  activeBarriers: Schema.optional(mutableArray(threadWaitBarrierSchema)),
+  /** Locked-Device Cua guided self-test and panic relock support. */
+  lockedUseSelfTestSupported: Schema.optional(Schema.Literal(true)),
+  /** Unload resident local Whisper speech model from memory (`POST /api/dictation/unload`). */
+  dictationUnloadSupported: Schema.optional(Schema.Literal(true)),
+  /** Direct M4A (`audio/mp4`) remote dictation upload without client WAV re-encoding. */
+  dictationM4aSupported: Schema.optional(Schema.Literal(true)),
+  /** Storage breakdown and opt-in aged tool-call payload pruner. */
+  storageCleanupSupported: Schema.optional(Schema.Literal(true)),
+  /** Self-hosted Bitbucket Data Center REST 1.0 forge adapter. */
+  bitbucketDataCenterSupported: Schema.optional(Schema.Literal(true)),
+  /** Reassign idle threads between projects directly from the project picker. */
+  threadProjectMoveSupported: Schema.optional(Schema.Literal(true)),
+  /** Portable gzip-compressed `.dovo-thread.gz` thread export and viewer support. */
+  compressedThreadArchiveSupported: Schema.optional(Schema.Literal(true)),
+  /** Central Guest Links listing and revocation across threads. */
+  sharedLinksManagerSupported: Schema.optional(Schema.Literal(true)),
+  /** Local Usage Wrapped and per-project spend breakdown endpoints. */
+  usageWrappedSupported: Schema.optional(Schema.Literal(true)),
+  /** Local read-aloud voice selector and Codex sound clip playback. */
+  readAloudVoicesSupported: Schema.optional(Schema.Literal(true)),
+  browserViewerControlSupported: Schema.optional(Schema.Literal(true)),
+  launchInstalledSupported: Schema.optional(Schema.Literal(true)),
+  webhookHistorySupported: Schema.optional(Schema.Literal(true)),
+  gitUpstreamStatusSupported: Schema.optional(Schema.Literal(true)),
   botDesktopAppsSupported: Schema.optional(Schema.Literal(true)),
   projectFilePagingSupported: Schema.optional(Schema.Literal(true)),
   projectRtfPreviewSupported: Schema.optional(Schema.Literal(true)),
@@ -937,7 +981,11 @@ export const snapshotSchema = mutableStruct({
   /** Queued model/reasoning choices become thread defaults when their turn starts. */
   persistentTurnModelsSupported: Schema.optional(Schema.Boolean),
   projectTransfersSupported: Schema.optional(Schema.Boolean),
+  /** Review what blocks a thread move, list what stays behind, and schedule the move. */
+  scheduledThreadMovesSupported: Schema.optional(Schema.Literal(true)),
   threadHandoffsSupported: Schema.optional(Schema.Boolean),
+  /** `/api/tasks/continue-harness` can hold queued messages as paused drafts. */
+  harnessSwitchKeepsQueueSupported: Schema.optional(Schema.Literal(true)),
   /** `/api/tasks/fork-message` forks settled history into a new thread. */
   messageForkSupported: Schema.optional(Schema.Literal(true)),
   /** Stores project pin/archive categories and the local-only repository flags. */
@@ -1046,6 +1094,7 @@ export const snapshotSchema = mutableStruct({
   terminalBrowserOpens: Schema.optional(mutableArray(terminalBrowserOpenEventSchema)),
   projectWorktreeTransfersSupported: Schema.optional(Schema.Boolean),
   projectTransfers: Schema.optional(mutableArray(projectTransferSchema)),
+  scheduledThreadMoves: Schema.optional(mutableArray(scheduledThreadMoveSchema)),
   taskBehaviorSupported: Schema.optional(Schema.Boolean),
   /** Present on scoped replicas; only these threads contain authoritative history. */
   detailTaskIds: Schema.optional(mutableArray(Schema.String)),
@@ -1058,6 +1107,13 @@ export const snapshotSchema = mutableStruct({
   lastCrash: Schema.optional(mutableStruct({ at: Schema.String, message: Schema.String })),
   protocolVersion: Schema.optional(Schema.Number.pipe(Schema.check(Schema.isInt()))),
   runtimeHost: Schema.optional(Schema.String),
+  /** Absent on older hosts. Never infer build support from a profile name. */
+  buildEnvironment: Schema.optional(
+    mutableStruct({
+      platform: Schema.Literals(['macos', 'linux', 'windows', 'unknown']),
+      xcodebuild: Schema.Boolean,
+    }),
+  ),
   runtimeIcon: Schema.optional(runtimeIconSchema),
   sshAddress: Schema.optional(sshAddressSchema),
   releaseVersion: Schema.optional(Schema.String),
@@ -1377,6 +1433,13 @@ export type RtfSpan = typeof rtfSpan.Type
 
 export const responses = {
   automationSubjectRuns: mutableStruct({ runs: mutableArray(jobRunSchema) }),
+  webhookHistory: mutableArray(
+    mutableStruct({
+      at: Schema.String,
+      disposition: Schema.Literals(['accepted', 'duplicate', 'paused']),
+      runId: Schema.NullOr(Schema.String),
+    }),
+  ),
   relaySettings: relaySettingsSchema,
   internetStatus: internetStatusSchema,
   internetSetup: internetSetupSchema,
@@ -1452,6 +1515,9 @@ export const responses = {
     ahead: Schema.Number,
     behind: Schema.Number,
     tracking: Schema.Boolean,
+    upstream: Schema.optional(Schema.String),
+    upstreamStatus: Schema.optional(Schema.Literals(['gone', 'unknown'])),
+    replacements: Schema.optional(mutableArray(Schema.String)),
     canPush: Schema.Boolean,
   }),
   inspected: mutableStruct({
@@ -1746,6 +1812,19 @@ export const runtimePreferencesSchema = mutableStruct({
     ),
   ).pipe(Schema.withDecodingDefaultType(Effect.sync(() => 'dovo/'))),
 })
+
+/** Only transmit the baseline of fields being edited. Unrelated edits remain independent. */
+export function preferenceSaveInput(
+  changes: Partial<typeof runtimePreferencesSchema.Type>,
+  base: typeof runtimePreferencesSchema.Type | null,
+  compareSupported?: boolean,
+) {
+  if (!base || !compareSupported) return changes
+  const expectedPreferences = Object.fromEntries(
+    Object.keys(changes).map((field) => [field, base[field as keyof typeof base]]),
+  )
+  return { ...changes, expectedPreferences }
+}
 
 /** Tidies a typed branch prefix (`feature` → `feature/`) and reports whether Git accepts it. */
 export function normalizeBranchPrefix(input: string) {

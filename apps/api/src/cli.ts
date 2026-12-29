@@ -18,6 +18,8 @@ async function main() {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
     options: {
+      'data-dir': { type: 'string' },
+      'check-updates': { type: 'boolean' },
       connection: {
         type: 'string',
       },
@@ -41,8 +43,17 @@ async function main() {
   })
   const pairCli =
     process.env.DOVO_SERVER_DISTRIBUTION === 'archive' ? 'dovo-server pair' : 'pnpm pair'
+  if (positionals[0] === 'doctor' && !values.help) {
+    const { serverDoctor, doctorText } = await import('./server-doctor.js')
+    const { serverDirectory } = await import('./server-config.js')
+    const report = await serverDoctor(serverDirectory(values['data-dir']), values['check-updates'])
+    console.log(values.json ? JSON.stringify(report) : doctorText(report))
+    if (!report.runtime.running) process.exitCode = 1
+    return
+  }
   if (values.help) {
     console.log(`Usage: ${pairCli} [code | devices | internet on|off|status | relay-key | approve <request-id> | deny <request-id>]
+  doctor [--data-dir <directory>] [--json]  Inspect runtime health without changing settings
   --connection <file>       Select a runtime-connection.json file
   --public-address <url>    Address to display for the phone (does not change runtime binding)
   --network <name>         Choose local, tailscale or netbird address

@@ -189,3 +189,36 @@ it('allows only a paired human to open an enabled Bot and never falls back to th
   expect(remoteDesktop.status()).toBeNull()
   expect(store.taskSummary(bot.id).bot?.desktop).toBe(true)
 })
+
+it('follows independent threads with a read-only coordinator and no attached tool servers', async () => {
+  const f = await setupBotRuntime()
+  const a = decode(botResultSchema, await (await f.create()).response.json())
+  const worker = { ...f.draft(), title: 'Worker A', draft: 'private draft' }
+  const other = { ...f.draft(), title: 'Worker B' }
+  const s = f.runtime.services
+  s.store.update((w) => ({ ...w, tasks: [...w.tasks, worker, other] }))
+  const update = (ids: string[] | null) =>
+    f.request('/api/bots/update', {
+      id: a.id,
+      expectedRevision: s.store.taskSummary(a.id).bot!.revision,
+      followedThreadIds: ids,
+    })
+  expect((await update([a.id])).status).toBe(409)
+  expect((await update([worker.id, other.id])).status).toBe(200)
+  await f.request('/api/tasks/message', {
+    id: a.id,
+    messageId: randomUUID(),
+    text: 'Report status',
+  })
+  await waitForRuntime(() => expect(s.store.taskSummary(a.id).status).toBe('review'))
+  const input = f.inputs[0]
+  expect(input.agent.permission).toBe('read-only')
+  expect(input.agent.resources?.mcpServers ?? []).toHaveLength(0)
+  expect(input.agent.instructions).toContain('Worker A')
+  expect(input.agent.instructions).not.toContain('private draft')
+  expect((await update([other.id])).status).toBe(200)
+  expect(s.store.task(worker.id).draft).toBe('private draft')
+  expect(s.store.task(worker.id).delegation).toBeUndefined()
+  expect((await update(null)).status).toBe(200)
+  expect(s.store.taskSummary(a.id).bot?.followedThreadIds).toBeUndefined()
+})

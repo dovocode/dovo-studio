@@ -25,6 +25,17 @@ export const scmExtension = defineStudioExtension(
       load: () => import('./work/pipelines-view'),
     },
     {
+      id: 'projects',
+      title: 'Projects',
+      icon: 'workspace',
+      order: 2.9,
+      navigationGroup: 'settings',
+      settingsScope: 'computer',
+      settingsSection: 'coding',
+      keywords: 'project folder repository add import orca conductor delete remove worktree',
+      load: () => import('./connections/projects-settings'),
+    },
+    {
       id: 'source-control',
       title: 'Source control',
       icon: 'pulls',

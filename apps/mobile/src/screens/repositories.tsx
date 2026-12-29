@@ -1,4 +1,5 @@
 import { InterfaceText } from '@dovo/studio-core/interface-language'
+import { runtimeIconName } from '../runtime/connection/runtime-icon-name'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { contentColumn } from '../ui/layout/content-column'
 import { EmptyState } from '../ui/content/empty-state'
@@ -146,6 +147,11 @@ export default function RepositoriesScreen() {
                     backgroundColor: entry.connected ? colors?.success : colors?.muted,
                   }}
                 />
+                <Icon
+                  name={runtimeIconName(entry.snapshot?.runtimeIcon)}
+                  size={14}
+                  color={colors?.muted}
+                />
                 <Text
                   accessibilityRole="header"
                   style={[
@@ -242,79 +248,80 @@ export default function RepositoriesScreen() {
                             borderBottomColor: colors.border,
                           }}
                         >
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityState={{ expanded }}
-                            onPress={() => toggleProject(projectKey)}
-                            style={({ pressed }) => ({
-                              flexDirection: 'row',
-                              alignItems: 'center',
-                              gap: 10,
-                              minHeight: 48,
-                              paddingVertical: 9,
-                              borderRadius: 8,
-                              backgroundColor: pressed ? colors.selection : 'transparent',
-                            })}
-                          >
-                            <View
-                              style={{
-                                width: 26,
-                                height: 26,
-                                borderRadius: 7,
-                                overflow: 'hidden',
+                          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityState={{ expanded }}
+                              onPress={() => toggleProject(projectKey)}
+                              style={({ pressed }) => ({
+                                flex: 1,
+                                flexDirection: 'row',
                                 alignItems: 'center',
-                                justifyContent: 'center',
-                                backgroundColor:
-                                  repository.kind === 'scratch'
-                                    ? colors.elevated
-                                    : projectIconColor(repository),
-                                flexShrink: 0,
-                              }}
+                                gap: 10,
+                                minHeight: 48,
+                                paddingVertical: 9,
+                                borderRadius: 8,
+                                backgroundColor: pressed ? colors.selection : 'transparent',
+                              })}
                             >
-                              {iconUri ? (
-                                <Image
-                                  source={{ uri: iconUri }}
-                                  style={{ width: '100%', height: '100%' }}
-                                />
-                              ) : repository.kind === 'scratch' ? (
-                                <Icon name="chat" size={14} color={colors.muted} />
-                              ) : (
-                                <Text
-                                  style={{
-                                    color: colors.onSaturated,
-                                    fontSize: 11,
-                                    fontWeight: '700',
-                                  }}
-                                >
-                                  {projectIconInitials(repository)}
-                                </Text>
-                              )}
-                            </View>
-                            <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-                              <Text
-                                numberOfLines={1}
-                                style={[styles.text, { fontSize: 15, fontWeight: '500' }]}
+                              <View
+                                style={{
+                                  width: 26,
+                                  height: 26,
+                                  borderRadius: 7,
+                                  overflow: 'hidden',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  backgroundColor:
+                                    repository.kind === 'scratch'
+                                      ? colors.elevated
+                                      : projectIconColor(repository),
+                                  flexShrink: 0,
+                                }}
                               >
-                                {projectDisplayName(repository)}
-                              </Text>
-                              {!!subtitle && (
-                                <Text numberOfLines={1} style={[styles.muted, { fontSize: 12 }]}>
-                                  {subtitle}
+                                {iconUri ? (
+                                  <Image
+                                    source={{ uri: iconUri }}
+                                    style={{ width: '100%', height: '100%' }}
+                                  />
+                                ) : repository.kind === 'scratch' ? (
+                                  <Icon name="chat" size={14} color={colors.muted} />
+                                ) : (
+                                  <Text
+                                    style={{
+                                      color: colors.onSaturated,
+                                      fontSize: 11,
+                                      fontWeight: '700',
+                                    }}
+                                  >
+                                    {projectIconInitials(repository)}
+                                  </Text>
+                                )}
+                              </View>
+                              <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+                                <Text
+                                  numberOfLines={1}
+                                  style={[styles.text, { fontSize: 15, fontWeight: '500' }]}
+                                >
+                                  {projectDisplayName(repository)}
                                 </Text>
-                              )}
-                            </View>
-                            <Icon
-                              name={expanded ? 'down' : 'next'}
-                              size={12}
-                              color={colors.muted}
-                            />
-                          </Pressable>
+                                {!!subtitle && (
+                                  <Text numberOfLines={1} style={[styles.muted, { fontSize: 12 }]}>
+                                    {subtitle}
+                                  </Text>
+                                )}
+                              </View>
+                              <Icon
+                                name={expanded ? 'down' : 'next'}
+                                size={12}
+                                color={colors.muted}
+                              />
+                            </Pressable>
+                            <DeleteProjectAction repository={repository} />
+                          </View>
                           {expanded && (
                             <View style={{ gap: 8, paddingBottom: 12 }}>
                               <RepositoryCheckouts repository={repository} />
-                              {repository.kind !== 'scratch' && (
-                                <DeleteProjectAction repository={repository} />
-                              )}
                             </View>
                           )}
                         </View>

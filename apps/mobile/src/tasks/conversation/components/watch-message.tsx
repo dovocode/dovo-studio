@@ -243,6 +243,8 @@ export const WatchMessageCard = memo(function WatchMessageCard({
               )}
             </View>
           )}
+        {update.attempts && <Text style={styles.muted}>{update.attempts}</Text>}
+        {update.retryStatus && <Text style={styles.muted}>{update.retryStatus}</Text>}
         {(update.commit || update.attempt) && (
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
             {update.commit && (

@@ -76,3 +76,11 @@ export function pullLinkedTasks<
     return identities.has(target)
   })
 }
+
+/** Combine computers before ranking. Settled threads are still visible outside the archive. */
+export function orderLinkedThreads<T extends { task: Pick<Task, 'archived' | 'archivedAt'> }>(
+  rows: readonly T[],
+) {
+  const rank = ({ task }: T) => (task.archivedAt ? 2 : task.archived ? 1 : 0)
+  return [...rows].sort((a, b) => rank(a) - rank(b))
+}

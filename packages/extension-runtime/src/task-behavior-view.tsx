@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react'
 import { useStudioHost, useSettingsTarget, type WorkspaceContextValue } from '@dovo/studio-core'
 import { Button } from '@dovo/studio-ui'
 import { SettingsScopePage, TaskBehaviorSettings } from '@dovo/studio-ui'
+import { ScopedCopyPanel } from './computer-settings/scoped-copy-panel'
 import { useSelectedWorkspaceExact } from './workspace-selector'
 
 const selectActiveRuntimeId = (store: WorkspaceContextValue) => store.activeRuntimeId
@@ -79,6 +80,7 @@ export default function TaskBehaviorView({ entityId }: { entityId?: string }) {
             repository={repository}
             onOpenRuntime={() => host.navigate({ viewId: 'runtime' })}
           />
+          <ScopedCopyPanel group="taskBehavior" scope={scope} repository={repository} />
         </>
       )}
     </SettingsScopePage>

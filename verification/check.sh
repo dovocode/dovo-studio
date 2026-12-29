@@ -62,3 +62,6 @@ check_cases SubthreadPromotion.lean subthread-promotion-cases.jsonl
 check_cases SettingsWindowAndShortcuts.lean settings-window-and-shortcuts-cases.jsonl
 check_cases LauncherSafetyAndNavigation.lean launcher-safety-and-navigation-cases.jsonl
 check_cases ThreadActions.lean thread-action-cases.jsonl
+check_cases BotDesktopTakeover.lean bot-desktop-takeover-cases.jsonl
+check_cases BotOrchestrator.lean bot-orchestrator-cases.jsonl
+check_cases ModelMentionReasoning.lean model-mention-reasoning-cases.jsonl

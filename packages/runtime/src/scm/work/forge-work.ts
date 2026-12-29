@@ -1,3 +1,4 @@
+import { RunnerRetries, runnerTarget } from './runner-retries.js'
 import type { WatchSource } from '../tasks/watch-source.js'
 import { retrievalFresh, type RetrievalHook } from '../../retrieval/context.js'
 import { mutableStruct } from '@dovo/protocol'
@@ -101,6 +102,7 @@ export class ForgeWork {
     }
   }
   private cache: ForgeWorkCache
+  readonly runnerRetries: RunnerRetries
   constructor(
     db: Database.Database,
     private store: WorkspaceStore,
@@ -111,6 +113,7 @@ export class ForgeWork {
     private jiraRun?: typeof runForgeCli,
   ) {
     this.cache = new ForgeWorkCache(db)
+    this.runnerRetries = new RunnerRetries(db)
   }
   /** Several fresh reads of one project can share a lookup, so its Git remote and account are
    * verified once. Every provider request still validates the project binding and account. */
@@ -197,6 +200,7 @@ export class ForgeWork {
     action: 'failed-logs' | 'retry-failed',
     jobId: string | undefined,
     authorize: () => void,
+    retry?: { taskId: string; limit: number; approve: (text: string) => Promise<boolean> },
   ) {
     const { cwd, provider, scope } = await this.target(repositoryId, true)
     if (!provider || scope?.provider !== 'github')
@@ -209,7 +213,73 @@ export class ForgeWork {
     }
     const github = scope.github && { ...scope.github, beforeDispatch: checkScope }
     checkScope()
+    if (action === 'retry-failed' && jobId) {
+      if (!retry) throw new HttpError(403, 'Job retries require approval.')
+      const key = { taskId: retry.taskId, repositoryId, runId }
+      const verify = async () => {
+        const detail = await provider.pipeline(runId, undefined, undefined, true)
+        if (
+          detail.run.id !== runId ||
+          detail.run.url !== run.url ||
+          detail.run.attempt !== run.attempt ||
+          detail.run.sha !== run.sha
+        )
+          throw new HttpError(409, 'The run changed before retry.')
+        return runnerTarget(detail, jobId)
+      }
+      const target = await verify()
+      checkScope()
+      let approval
+      if (!this.runnerRetries.read(key)) {
+        approval = { limit: retry.limit, expires: Date.now() + 60 * 60_000 }
+        const description = JSON.stringify(
+          {
+            ...target,
+            runId,
+            reason: 'GitHub could not assign a runner. No steps ran.',
+            maximumRetries: retry.limit,
+            expires: new Date(approval.expires).toISOString(),
+            effects:
+              'Retry this job and dependent jobs. This may publish and distribute a release. Stop the pipeline watch to revoke remaining retries.',
+          },
+          null,
+          2,
+        )
+        if (!(await retry.approve(description)))
+          throw new HttpError(403, 'Job retry was not approved.')
+        if (JSON.stringify(await verify()) !== JSON.stringify(target))
+          throw new HttpError(409, 'The job changed before retry.')
+      }
+      checkScope()
+      const receipt = this.runnerRetries.reserve(key, target, approval)
+      await this.git.githubAccount(
+        [
+          'api',
+          '--hostname',
+          scope.host,
+          '--method',
+          'POST',
+          repository + '/actions/jobs/' + jobId + '/rerun',
+        ],
+        undefined,
+        cwd,
+        github,
+      )
+      return {
+        id: runId,
+        url: run.url,
+        remaining: receipt.left,
+        expires: new Date(receipt.expires).toISOString(),
+        message:
+          'Requested this job and dependents only. Register pipeline_watch for the replacement attempt.',
+      }
+    }
     if (action === 'retry-failed') {
+      if (retry && this.runnerRetries.read({ taskId: retry.taskId, repositoryId, runId }))
+        throw new HttpError(
+          409,
+          'A job-specific retry cannot be broadened to all failed jobs. Check the current attempt and job ID.',
+        )
       if (!['failure', 'timed_out', 'action_required'].includes(run.status))
         throw new HttpError(409, 'Only a failed run can retry failed jobs.')
       await this.git.githubAccount(

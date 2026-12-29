@@ -1,7 +1,15 @@
 import { setImmediate } from 'node:timers/promises'
 import { readOpenCodeUsage } from './usage-opencode.js'
-import { readAntigravityUsage } from './usage-antigravity.js'
+import { AntigravityUsageCache, readAntigravityUsage } from './usage-antigravity.js'
 import { transcriptSourceIdentity } from './usage-transcript-source.js'
+import {
+  codexCounters,
+  CodexUsageGaps,
+  type CodexTotal,
+  type CodexUsage,
+  type CodexUsageGap,
+  type GapReason,
+} from './codex-usage-gaps.js'
 import { antigravityAppDataDirs } from '../agents/providers/acp/antigravity-profile.js'
 import { acpPermissionProvider } from '../agents/providers/acp/acp-permissions.js'
 import { createReadStream } from 'node:fs'
@@ -11,7 +19,7 @@ import { readdir, open, realpath, type FileHandle } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createHash } from 'node:crypto'
-import { type Agent, type UsageRecord } from '@dovo/protocol'
+import { type Agent, type ProvisionalUsage, type UsageRecord } from '@dovo/protocol'
 import { processEnvironment } from '../process.js'
 const retainedSize = (value: unknown) => JSON.stringify(value).length * 2
 const record = (value: unknown): Record<string, unknown> =>
@@ -20,17 +28,12 @@ const record = (value: unknown): Record<string, unknown> =>
     : {}
 const count = (value: unknown) =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0
-const codexCounters = [
-  'input_tokens',
-  'cached_input_tokens',
-  'cache_write_input_tokens',
-  'output_tokens',
-  'reasoning_output_tokens',
-  'total_tokens',
-] as const
-type CodexCounter = (typeof codexCounters)[number]
-type CodexUsage = Record<CodexCounter, number>
-type CodexTotal = Partial<CodexUsage> & { total_tokens: number }
+const gapNotices: Record<GapReason, string> = {
+  'missing-total':
+    'codex: excluded CLI records without cumulative token counters; usage may be incomplete.',
+  'mismatched-total': 'codex: skipped inconsistent token counters in CLI history.',
+  'invalid-counters': 'codex: skipped inconsistent token counters in CLI history.',
+}
 function codexTotal(value: Record<string, unknown>): CodexTotal | undefined {
   if (typeof value.total_tokens !== 'number') return
   const counters: Partial<CodexUsage> = {}
@@ -85,15 +88,68 @@ function codexUsage(value: Record<string, unknown>): CodexUsage | undefined {
     return
   return usage
 }
+const uncachedInput = (usage: CodexUsage) => ({
+  input: usage.input_tokens - usage.cached_input_tokens - usage.cache_write_input_tokens,
+  output: usage.output_tokens,
+  cacheRead: usage.cached_input_tokens,
+  cacheWrite: usage.cache_write_input_tokens,
+})
+function codexRecord(
+  session: string,
+  model: string,
+  usage: CodexUsage,
+  at: string,
+  evidence: readonly unknown[],
+): UsageRecord {
+  const [first, ...rest] = evidence
+  const id = createHash('sha256')
+    .update(JSON.stringify([session, first, usage, at, ...rest]))
+    .digest('hex')
+  return {
+    taskId: `cli:codex:${session}`,
+    title: 'Codex CLI',
+    sessionId: session,
+    origin: 'cli',
+    turn: {
+      id,
+      assistantId: id,
+      agentId: 'cli:codex',
+      provider: 'codex',
+      model,
+      startedAt: at,
+      finishedAt: at,
+      status: 'completed',
+      tokens: usage.input_tokens + usage.output_tokens,
+      tokenUsage: uncachedInput(usage),
+    },
+  }
+}
+function provisionalUsage(gap: CodexUsageGap, source?: string): ProvisionalTranscriptUsage {
+  const { from, to, reason, requests, usage } = gap
+  return {
+    usage: {
+      provider: 'codex',
+      from,
+      to,
+      reason,
+      requests,
+      notice: gapNotices[reason],
+      ...(usage ? { tokens: usage.total_tokens } : {}),
+      ...(source ? { source } : {}),
+    },
+    ...(usage ? { record: codexRecord(gap.sessionId, gap.model, usage, to, [reason]) } : {}),
+  }
+}
 type ParserState = {
   session: string
   model: string
   lastTotal?: CodexTotal
   lastUsage?: CodexUsage
   lastTotalAt?: string
+  gaps: CodexUsageGaps
 }
 function createTranscriptUsage(
-  provider: 'codex' | 'claude',
+  provider: 'codex' | 'claude' | 'copilot',
   fallbackSession: string,
   since = 0,
   initial?: ParserState,
@@ -108,14 +164,59 @@ function createTranscriptUsage(
   let lastUsage = initial?.lastUsage
   let lastTotalAt = initial?.lastTotalAt
   let invalidTotalAt: number | undefined
+  const gaps = initial?.gaps ?? new CodexUsageGaps()
   const issues = new Map<string, number>()
   const notices = () => [...issues].filter(([, at]) => at >= since).map(([notice]) => notice)
   return {
     accept(line: unknown) {
       const value = record(line),
         payload = record(value.payload)
+      if (provider === 'copilot') {
+        const data = record(value.data)
+        if (value.type === 'session.start' && typeof data.sessionId === 'string')
+          session = data.sessionId
+        if (typeof data.model === 'string') model = data.model
+        if (value.type !== 'assistant.usage' && value.type !== 'assistant.message') return
+        const usage = value.type === 'assistant.usage' ? data : record(data.usage)
+        if (
+          typeof usage.inputTokens !== 'number' ||
+          typeof usage.outputTokens !== 'number' ||
+          typeof value.timestamp !== 'string' ||
+          !(Date.parse(value.timestamp) >= since)
+        )
+          return
+        const id = String(data.messageId ?? value.id ?? value.timestamp)
+        const input = count(usage.inputTokens),
+          output = count(usage.outputTokens),
+          cacheRead = count(usage.cacheReadTokens),
+          cacheWrite = count(usage.cacheWriteTokens)
+        const usd = usage.costUsd ?? usage.estimatedCostUsd
+        rows.set(id, {
+          taskId: 'cli:copilot:' + session,
+          title: 'GitHub Copilot CLI',
+          sessionId: session,
+          origin: 'cli',
+          turn: {
+            id,
+            assistantId: id,
+            agentId: 'cli:copilot',
+            provider,
+            model,
+            startedAt: value.timestamp,
+            finishedAt: value.timestamp,
+            status: 'completed',
+            tokens: input + output + cacheRead + cacheWrite,
+            tokenUsage: { input, output, cacheRead, cacheWrite },
+            ...(typeof usd === 'number' && usd >= 0
+              ? { estimatedCostUsd: usd, costSource: 'provider' }
+              : {}),
+          },
+        })
+        return
+      }
       if (provider === 'codex' && value.type === 'session_meta' && typeof payload.id === 'string') {
         if (session !== payload.id) {
+          gaps.close(session)
           lastTotal = undefined
           lastUsage = undefined
           lastRowId = undefined
@@ -137,22 +238,20 @@ function createTranscriptUsage(
           rawTotal = record(info.total_token_usage),
           total = codexTotal(rawTotal),
           usage = codexUsage(record(info.last_token_usage))
-        const inconsistent = () =>
-          issues.set(
-            'codex: skipped inconsistent token counters in CLI history.',
-            Date.parse(timestamp),
-          )
-        if (Object.keys(rawTotal).length && !total) {
-          inconsistent()
-          return
-        }
         // A request-only event does not establish a new billable request, even
         // before the first baseline. Its paired notification may arrive later.
         if (!total) {
-          if (usage)
-            issues.set(
-              'codex: excluded CLI records without cumulative token counters; usage may be incomplete.',
-              Date.parse(timestamp),
+          const unreadableTotal = Object.keys(rawTotal).length > 0
+          if (usage || unreadableTotal)
+            gaps.wait(
+              {
+                at: timestamp,
+                reason: unreadableTotal ? 'invalid-counters' : 'missing-total',
+                model,
+                usage,
+              },
+              lastTotalAt,
+              session,
             )
           return
         }
@@ -173,7 +272,20 @@ function createTranscriptUsage(
           !!total &&
           !!previousTotal &&
           codexCounters.every((key) => total[key] === previousTotal[key])
-        if (duplicate && !lastRowId) return
+        const corrected = duplicate && !lastRowId && !!usage && gaps.corrected(total, usage)
+        if (duplicate && !lastRowId && !corrected) return
+        const baselineAt = lastTotalAt
+        const mismatched = () => {
+          gaps.mismatch({
+            at: timestamp,
+            baselineAt,
+            sessionId: session,
+            model,
+            total,
+            previous: previousTotal,
+          })
+          invalidTotalAt = Math.min(invalidTotalAt ?? Infinity, Date.parse(timestamp))
+        }
         if (!duplicate) {
           lastTotal = total
           lastTotalAt = timestamp
@@ -182,20 +294,19 @@ function createTranscriptUsage(
         if (!usage) {
           // Codex can repeat a cumulative snapshot with zero request counters and a
           // context-size total. It contains no new billable usage; keep the accepted row.
-          if (duplicate) return
-          inconsistent()
-          if (!duplicate && lastTotal)
-            invalidTotalAt = Math.min(invalidTotalAt ?? Infinity, Date.parse(timestamp))
+          if (!duplicate) mismatched()
           return
         }
         if (
           duplicate &&
+          !corrected &&
           (!acceptedUsage || codexCounters.some((key) => usage[key] !== acceptedUsage[key]))
         )
           return
+        const contained = duplicate ? [] : gaps.explain(total, previousTotal, usage)
         if (
+          !contained?.length &&
           !duplicate &&
-          total &&
           codexCounters.some((key) => {
             const current = total[key],
               previous = previousTotal?.[key]
@@ -203,40 +314,25 @@ function createTranscriptUsage(
             return previous === undefined ? current < usage[key] : current - previous !== usage[key]
           })
         ) {
-          inconsistent()
-          invalidTotalAt = Math.min(invalidTotalAt ?? Infinity, Date.parse(timestamp))
+          mismatched()
           return
         }
+        // An inherited total can contain anything, so it cannot confirm the waiting requests.
+        if (!contained) gaps.close(session)
         if (!total || codexCounters.some((key) => total[key] === undefined))
           issues.set(
             'codex: CLI history has partial token counters; reconciliation is limited.',
             Date.parse(timestamp),
           )
-        const cacheRead = usage.cached_input_tokens,
-          cacheWrite = usage.cache_write_input_tokens,
-          input = usage.input_tokens - cacheRead - cacheWrite,
-          output = usage.output_tokens
-        const id = createHash('sha256')
-          .update(JSON.stringify([session, total, usage, timestamp]))
-          .digest('hex')
-        const row: UsageRecord = {
-          taskId: `cli:codex:${session}`,
-          title: 'Codex CLI',
-          sessionId: session,
-          origin: 'cli',
-          turn: {
-            id,
-            assistantId: id,
-            agentId: 'cli:codex',
-            provider,
-            model,
-            startedAt: timestamp,
-            finishedAt: timestamp,
-            status: 'completed',
-            tokens: input + output + cacheRead + cacheWrite,
-            tokenUsage: { input, output, cacheRead, cacheWrite },
-          },
+        for (const [index, request] of (contained ?? []).entries()) {
+          const row = codexRecord(session, request.model, request.usage, request.at, [
+            'explained',
+            index,
+          ])
+          rows.set(row.turn.id, row)
         }
+        const row = codexRecord(session, model, usage, timestamp, [total])
+        const id = row.turn.id
         if (duplicate && lastRowId) {
           const copies = duplicates.get(lastRowId) ?? []
           // Exact retransmissions need no additional retained state.
@@ -292,6 +388,7 @@ function createTranscriptUsage(
     requiresRescan: (cutoff: number) => invalidTotalAt !== undefined && invalidTotalAt < cutoff,
     advance(cutoff: number) {
       since = cutoff
+      gaps.advance(cutoff)
       for (const [id, row] of rows) {
         const copies = (duplicates.get(id) ?? []).filter(
           (copy) => Date.parse(copy.turn.startedAt) >= since,
@@ -311,19 +408,24 @@ function createTranscriptUsage(
         lastRowId = undefined
       }
     },
-    preview(line: unknown): { records: UsageRecord[]; notices: string[] } {
+    preview(line: unknown): {
+      records: UsageRecord[]
+      notices: string[]
+      gaps: CodexUsageGap[]
+    } {
       const preview = createTranscriptUsage(provider, fallbackSession, since, {
         session,
         model,
         lastTotal,
         lastUsage,
         lastTotalAt,
+        gaps: gaps.copy(),
       })
       preview.accept(line)
-      return { records: preview.records(), notices: preview.notices() }
+      return { records: preview.records(), notices: preview.notices(), gaps: preview.gaps() }
     },
     retainedBytes: (limit: number) => {
-      let bytes = 0
+      let bytes = retainedSize(gaps.list(session))
       for (const row of rows.values()) {
         bytes += retainedSize(row)
         if (bytes > limit) return bytes
@@ -336,11 +438,12 @@ function createTranscriptUsage(
       return bytes
     },
     records: (): UsageRecord[] => [...rows.values()],
+    gaps: () => gaps.list(session),
     notices,
   }
 }
 export function transcriptUsage(
-  provider: 'codex' | 'claude',
+  provider: 'codex' | 'claude' | 'copilot',
   lines: readonly unknown[],
   fallbackSession: string,
 ): UsageRecord[] {
@@ -361,7 +464,7 @@ async function* files(directory: string, compressed: boolean): AsyncGenerator<st
   }
 }
 type TranscriptScan = {
-  provider: 'codex' | 'claude'
+  provider: 'codex' | 'claude' | 'copilot'
   device: number
   inode: number
   size: number
@@ -540,13 +643,20 @@ type TranscriptLimits = {
   resultBytes: number
   idleMs: number
 }
+/** `record` only prices the estimate. It is never saved or counted. */
+export type ProvisionalTranscriptUsage = {
+  usage: ProvisionalUsage
+  record?: UsageRecord
+}
 type TranscriptUsageResult = {
   records: UsageRecord[]
+  provisional: ProvisionalTranscriptUsage[]
   notices: string[]
   transcriptNoticeSources?: Record<string, string[]>
 }
 
 export class UsageTranscripts {
+  private readonly antigravity: AntigravityUsageCache
   constructor(
     private readonly limits: TranscriptLimits = {
       lineBytes: 4 * 1024 * 1024,
@@ -555,15 +665,21 @@ export class UsageTranscripts {
       resultBytes: 8 * 1024 * 1024,
       idleMs: 300_000,
     },
-  ) {}
+  ) {
+    this.antigravity = new AntigravityUsageCache(
+      Math.min(8 * 1024 * 1024, limits.cacheBytes),
+      limits.files,
+    )
+  }
   private expiry?: ReturnType<typeof setTimeout>
   private lastRead = 0
   private expire() {
     this.cache.clear()
+    this.antigravity.prune(new Set())
     this.completed = undefined
   }
   private scheduleExpiry() {
-    if (!this.cache.size && !this.completed) return
+    if (!this.cache.size && !this.antigravity.size && !this.completed) return
     this.expiry = setTimeout(() => {
       this.expiry = undefined
       this.expire()
@@ -602,7 +718,10 @@ export class UsageTranscripts {
     knownSessions: ReadonlySet<string>,
     force = false,
   ): Promise<TranscriptUsageResult> {
-    const directories = new Map<string, 'codex' | 'claude' | 'opencode' | 'antigravity'>()
+    const directories = new Map<
+      string,
+      'codex' | 'claude' | 'copilot' | 'opencode' | 'antigravity'
+    >()
     for (const agent of agents) {
       if (agent.provider === 'acp') {
         const launch = { command: agent.endpoint, args: agent.args ?? [], env: agent.env ?? {} }
@@ -617,6 +736,7 @@ export class UsageTranscripts {
       if (
         agent.provider !== 'codex' &&
         agent.provider !== 'claude' &&
+        agent.provider !== 'copilot' &&
         agent.provider !== 'opencode'
       )
         continue
@@ -624,19 +744,28 @@ export class UsageTranscripts {
       const env = processEnvironment(agent.env),
         home = env.HOME || homedir()
       const configured =
-        agent.provider === 'opencode'
-          ? env.OPENCODE_DATA_DIR ||
-            join(env.XDG_DATA_HOME || join(home, '.local', 'share'), 'opencode')
-          : agent.provider === 'codex'
-            ? env.CODEX_HOME || join(home, '.codex')
-            : env.CLAUDE_CONFIG_DIR || join(home, '.claude')
+        agent.provider === 'copilot'
+          ? env.COPILOT_HOME || join(home, '.copilot')
+          : agent.provider === 'opencode'
+            ? env.OPENCODE_DATA_DIR ||
+              join(env.XDG_DATA_HOME || join(home, '.local', 'share'), 'opencode')
+            : agent.provider === 'codex'
+              ? env.CODEX_HOME || join(home, '.codex')
+              : env.CLAUDE_CONFIG_DIR || join(home, '.claude')
       const base = configured.startsWith('~/')
         ? join(home, configured.slice(2))
         : resolve(configured)
       const directory =
         agent.provider === 'opencode'
           ? base
-          : join(base, agent.provider === 'codex' ? 'sessions' : 'projects')
+          : join(
+              base,
+              agent.provider === 'copilot'
+                ? 'session-state'
+                : agent.provider === 'codex'
+                  ? 'sessions'
+                  : 'projects',
+            )
       directories.set(`${agent.provider}:${directory}`, agent.provider)
     }
     const key = JSON.stringify([...directories.keys(), ...[...knownSessions].sort()])
@@ -658,11 +787,13 @@ export class UsageTranscripts {
       const records = new Map<string, UsageRecord>(),
         noticeSources = new Map<string, Set<string | undefined>>(),
         seen = new Set<string>(),
-        scannedFiles = new Set<string>()
+        scannedFiles = new Set<string>(),
+        provisional: ProvisionalTranscriptUsage[] = []
       const since = Date.now() - 90 * 86400000
       for (const [source, provider] of directories) {
         const directory = source.slice(provider.length + 1)
         const notices: string[] = []
+        const gaps: CodexUsageGap[] = []
         let canonical: string | undefined
         try {
           canonical = await realpath(directory)
@@ -670,7 +801,13 @@ export class UsageTranscripts {
           if (seen.has(key)) continue
           seen.add(key)
           if (provider === 'antigravity') {
-            const result = await readAntigravityUsage(canonical, since, knownSessions)
+            const result = await readAntigravityUsage(
+              canonical,
+              since,
+              knownSessions,
+              this.antigravity,
+              scannedFiles,
+            )
             notices.push(...result.notices)
             for (const row of result.records) records.set(`antigravity:${row.turn.id}`, row)
             continue
@@ -762,6 +899,7 @@ export class UsageTranscripts {
                 scan.mtime = info.mtimeMs
                 scan.ctime = info.ctimeMs
                 rows = scan.parser.records()
+                let fileGaps = scan.parser.gaps()
                 // Preserve valid unterminated final records without committing parser state:
                 // a writer can still extend that line, including a UTF-8 code point.
                 if (scan.trailing.length) {
@@ -777,9 +915,16 @@ export class UsageTranscripts {
                     const ids = new Set(preview.records.map((row) => row.turn.id))
                     rows = rows.filter((row) => !ids.has(row.turn.id)).concat(preview.records)
                     notices.push(...preview.notices)
+                    fileGaps = preview.gaps
                   }
                 }
                 notices.push(...scan.parser.notices())
+                // Dovo counts its own sessions itself, so a gap in their transcript hides nothing.
+                const external = fileGaps.filter(
+                  (gap) => !knownSessions.has(`${provider}:${gap.sessionId}`),
+                )
+                gaps.push(...external)
+                notices.push(...external.map((gap) => gapNotices[gap.reason]))
                 if (scan.incomplete)
                   notices.push(`${provider}: skipped an incomplete transcript row.`)
                 if (scan.oversized)
@@ -805,6 +950,7 @@ export class UsageTranscripts {
         } finally {
           if (notices.length) {
             const source = canonical ? await this.sourceIdentity(provider, canonical) : undefined
+            provisional.push(...gaps.map((gap) => provisionalUsage(gap, source)))
             for (const notice of notices) {
               const sources = noticeSources.get(notice) ?? new Set<string | undefined>()
               sources.add(source)
@@ -813,6 +959,7 @@ export class UsageTranscripts {
           }
         }
       }
+      this.antigravity.prune(scannedFiles)
       for (const path of this.cache.keys()) if (!scannedFiles.has(path)) this.cache.delete(path)
       const shared = Object.fromEntries(
         [...noticeSources].flatMap(([notice, sources]) =>
@@ -823,13 +970,18 @@ export class UsageTranscripts {
       )
       return {
         records: [...records.values()],
+        provisional,
         notices: [...noticeSources.keys()],
         ...(Object.keys(shared).length ? { transcriptNoticeSources: shared } : {}),
       }
     })()
     try {
       const result = await this.pending
-      let resultBytes = retainedSize([result.notices, result.transcriptNoticeSources])
+      let resultBytes = retainedSize([
+        result.notices,
+        result.transcriptNoticeSources,
+        result.provisional,
+      ])
       for (const row of result.records) {
         resultBytes += retainedSize(row)
         if (resultBytes > this.limits.resultBytes) break

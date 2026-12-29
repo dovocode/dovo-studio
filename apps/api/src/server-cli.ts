@@ -1,5 +1,6 @@
 import {
   RuntimeBackups,
+  prepareDatabaseDirectory,
   restoreRuntimeBackup,
   rehearseRuntimeRestore,
   exportRuntimeRecovery,
@@ -125,7 +126,7 @@ leaves the runtime running. Preview and status change nothing; disable removes o
 Connect on|off|status manages account-authorized internet access (browser sign-in, no device pairing).
 Pair accepts code/devices/relay-key/approve/deny and --network/--manual${packaged ? '' : ', like pnpm pair'}.
 Terminal start|list|read|send|attach|wait|events|close manages shells. Run ${cliName} terminal --help.
-Thread list|inbox|start|diff (plus top-level threads and inbox) manages threads. Run ${cliName} thread --help.
+Thread list|inbox|start|diff|show|settle|unsettle (plus top-level threads and inbox) manages threads. Run ${cliName} thread --help.
 Brief-mcp exposes one Brief over stdio MCP using a revocable grant token. Run ${cliName} brief-mcp --help.
 ${
   packaged
@@ -258,7 +259,19 @@ Build first: pnpm --filter @dovo/api... -r build`
     } else {
       const [rawSub = 'list', ...rest] = args
       const normalized = rawSub === 'list' ? 'threads' : rawSub === 'new' ? 'start' : rawSub
-      if (!['threads', 'ls', 'inbox', 'start', 'diff', 'attach'].includes(normalized))
+      if (
+        ![
+          'threads',
+          'ls',
+          'inbox',
+          'start',
+          'diff',
+          'attach',
+          'show',
+          'settle',
+          'unsettle',
+        ].includes(normalized)
+      )
         throw new Error(`Invalid thread command "${rawSub}". Run ${cliName} thread --help.`)
       subcommand = normalized as ThreadCommand
       subArgs = rest
@@ -273,6 +286,7 @@ Build first: pnpm --filter @dovo/api... -r build`
         project: values.project,
         worktree: values.worktree,
         main: values.main,
+        local: values.local,
         stat: values.stat,
         json: values.json,
       },
@@ -294,6 +308,7 @@ Build first: pnpm --filter @dovo/api... -r build`
     all: values.all,
     worktree: values.worktree,
     main: values.main,
+    local: values.local,
     stat: values.stat,
   })
     .filter(([, value]) => value !== undefined)
@@ -398,13 +413,10 @@ Build first: pnpm --filter @dovo/api... -r build`
       await forwardNode(doctorArgs)
       return
     }
-    const { serverDoctor } = await import('./server-doctor.js')
+    const { serverDoctor, doctorText } = await import('./server-doctor.js')
     const report = await serverDoctor(directory, values['check-updates'])
     if (values.json) console.log(JSON.stringify(report))
-    else
-      console.log(
-        `Dovo ${report.version} · Node ${report.nodeVersion} · ${report.platform}\nRuntime: ${report.runtime.running ? 'running' : 'offline'}${report.runtime.address ? ` at ${report.runtime.address}` : ''}\n${report.warnings.map((warning) => `Note: ${warning}\n`).join('')}\n${report.adapters.map((adapter) => `${adapter.name}: ${adapter.installedVersion ?? 'not detected'}${adapter.latestVersion ? ` (latest ${adapter.latestVersion})` : ''} — ${adapter.updateStatus}\n  ${adapter.detail}\n  ${adapter.guidance}`).join('\n\n')}`,
-      )
+    else console.log(doctorText(report))
     if (!report.runtime.running) process.exitCode = 1
     return
   }
@@ -427,7 +439,8 @@ Build first: pnpm --filter @dovo/api... -r build`
     return
   }
   let result: unknown
-  mkdirSync(directory, { recursive: true, mode: 0o700 })
+  if (command === 'setup') prepareDatabaseDirectory(directory)
+  else mkdirSync(directory, { recursive: true, mode: 0o700 })
   const release =
     command === 'status' ? () => {} : acquireProcessLock(join(directory, 'server-operation.lock'))
   try {

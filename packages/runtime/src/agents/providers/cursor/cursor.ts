@@ -1,3 +1,4 @@
+import { ProviderConnectionLost } from '../../execution/turn-end.js'
 import { checkedPolicyRun } from '../shared/permission-policy.js'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
@@ -47,9 +48,9 @@ export function openCursorWorker(agent: AgentDiscovery, cwd: string, entry?: URL
     rpc.dispose()
   }
   child.on('error', fail)
-  child.on('exit', (code) => fail(new Error(`Cursor SDK worker exited (${code})`)))
+  child.on('exit', (code) => fail(new ProviderConnectionLost(`Cursor SDK worker exited (${code})`)))
   rpc.onError(([error]) => fail(error))
-  rpc.onClose(() => fail(new Error('Cursor SDK worker connection closed')))
+  rpc.onClose(() => fail(new ProviderConnectionLost('Cursor SDK worker connection closed')))
   rpc.listen()
   return {
     child,

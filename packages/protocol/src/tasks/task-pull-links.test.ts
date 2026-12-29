@@ -96,3 +96,15 @@ it('refreshes reverse links when immutable associations change and ignores crede
     ),
   ).toEqual([])
 })
+
+it('orders active links across computers without hiding archived or settled threads', async () => {
+  const { orderLinkedThreads } = await import('./task-pull-links')
+  const rows = [
+    { task: { archivedAt: '2026-01-01' }, host: 1 },
+    { task: { archived: true }, host: 2 },
+    { task: { archivedAt: null }, host: 3 },
+    { task: { archived: false }, host: 4 },
+  ]
+  expect(orderLinkedThreads(rows).map((row) => row.host)).toEqual([3, 4, 2, 1])
+  expect(rows[0]?.host).toBe(1)
+})

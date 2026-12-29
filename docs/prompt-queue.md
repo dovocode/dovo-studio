@@ -10,6 +10,13 @@ can be duplicated and reordered before they run. Normal **Send** keeps its exist
 Updated runtimes also preserve pauses made by another client while an automatic addition is in
 flight. Retries keep that intent; **Add and run queue** remains an explicit resume action.
 
+A waiting queue keeps its order. While the agent works, the default send action adds behind waiting
+prompts, also when you prefer **Steer**. Choose **Steer** for one prompt to send it ahead. The send
+button shows which of the two applies.
+
+A queued prompt remembers the access that you saw when you queued it. If the thread later gets more
+access, Dovo holds the prompt until you review it and send it again. Less access applies at once.
+
 Staging a follow-up checks its message ID without loading the conversation into runtime memory. Both
 current submission receipts and messages saved by older runtimes still prevent duplicate queue
 entries.

@@ -174,7 +174,9 @@ try {
       ['failDestination', 'Destination refresh failed', '/api/tasks/draft-moved'],
       [
         'offline',
-        mobile ? 'This machine or project is unavailable.' : 'This computer is offline.',
+        mobile
+          ? 'Destination is offline. Reconnect Destination or choose another computer. Your draft stays here.'
+          : 'This computer is offline.',
         null,
       ],
     ]) {

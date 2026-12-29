@@ -738,6 +738,7 @@ export class GitService {
     private repositoryGithubEnvironment?: (cwd: string) => Promise<Record<string, string>>,
     private worktreeCreated?: (common: string, directory: string) => void,
     private repositoryProvider?: (identity: string) => 'github' | undefined,
+    private dataDir?: string,
   ) {}
   async githubEnvironment(cwd: string) {
     return this.repositoryGithubEnvironment?.(cwd) ?? {}
@@ -1500,9 +1501,11 @@ export class GitService {
                 !hasPostCheckoutHook
               ) {
                 const [submodulesEntry, statusZ] = await Promise.all([
-                  this.readCommand(root, ['ls-tree', commit, '--', '.gitmodules'], {
+                  this.readCommand(root, ['ls-tree', '-rz', commit], {
                     signal,
-                  }).catch(() => 'skip'),
+                  })
+                    .then((tree) => (/(?:^|\0)160000 |\t\.gitmodules\0/.test(tree) ? 'skip' : ''))
+                    .catch(() => 'skip'),
                   this.readCommand(
                     root,
                     ['--no-optional-locks', 'status', '--porcelain=v1', '--ignored=matching', '-z'],
@@ -1973,7 +1976,13 @@ export class GitService {
     // Ambiguous remotes remain separate rather than changing identity with the branch.
     return undefined
   }
+  private nonGit = new Map<string, number>()
+  private rememberNonGit(path: string) {
+    if (this.nonGit.size >= 256) this.nonGit.delete(this.nonGit.keys().next().value!)
+    this.nonGit.set(resolve(path), Date.now() + 1500)
+  }
   async isRepository(cwd: string) {
+    if ((this.nonGit.get(resolve(cwd)) ?? 0) > Date.now()) return false
     try {
       return (
         (
@@ -1984,7 +1993,10 @@ export class GitService {
         ).trim() === 'true'
       )
     } catch (error) {
-      if (/not a git repository/i.test(errorMessage(error))) return false
+      if (/not a git repository/i.test(errorMessage(error))) {
+        this.rememberNonGit(cwd)
+        return false
+      }
       throw error
     }
   }
@@ -2004,8 +2016,12 @@ export class GitService {
   }
   async inspect(path: string) {
     const cwd = await repositoryPath(path)
+    if ((this.nonGit.get(cwd) ?? 0) > Date.now()) throw new HttpError(400, 'Not a Git repository')
     const [rootRaw, branchRaw] = await Promise.all([
-      this.command(cwd, ['rev-parse', '--show-toplevel']),
+      this.command(cwd, ['rev-parse', '--show-toplevel']).catch((error) => {
+        if (/not a git repository/i.test(errorMessage(error))) this.rememberNonGit(cwd)
+        throw error
+      }),
       this.command(cwd, ['branch', '--show-current']).catch(() => ''),
     ])
     const root = rootRaw.replace(/\r?\n$/, '')
@@ -2760,6 +2776,7 @@ export class GitService {
         '--no-optional-locks',
         'status',
         '--porcelain=v1',
+        '--ignore-submodules=none',
         '--untracked-files=normal',
         '-z',
       ]).catch(() => null),
@@ -2784,7 +2801,7 @@ export class GitService {
         const info = await lstat(filePath, { bigint: true })
         return {
           sig: `${info.mode}:${info.ino}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`,
-          mtimeMs: Number(info.mtimeNs / 1_000_000n),
+          mtimeMs: info.isDirectory() ? Infinity : Number(info.mtimeNs / 1_000_000n),
         }
       } catch (error) {
         if (error instanceof Error && 'code' in error && error.code === 'ENOENT')
@@ -2929,12 +2946,79 @@ export class GitService {
   ) {
     // Snapshot paths belong to the repository tree, even for a thread started in a subfolder.
     cwd = (await this.command(cwd, ['rev-parse', '--show-toplevel'])).replace(/\r?\n$/, '')
+    signal?.throwIfAborted()
+    const indexPath = (
+      await this.command(cwd, ['rev-parse', '--path-format=absolute', '--git-path', 'index'])
+    ).replace(/\r?\n$/, '')
+    const checkIndex = async () => {
+      const lock = await lstat(indexPath + '.lock').catch((error: unknown) => {
+        if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return undefined
+        throw error
+      })
+      if (lock)
+        throw new HttpError(
+          409,
+          'The Git index is locked. Finish the other Git operation before restoring.',
+        )
+    }
+    await checkIndex()
+    const tree = await this.command(cwd, [
+      'rev-parse',
+      '--verify',
+      '--end-of-options',
+      target + '^{tree}',
+    ]).catch(() => '')
+    if (!tree.trim())
+      throw new HttpError(
+        409,
+        'The selected checkpoint is unavailable in this checkout. No files were restored.',
+      )
+    target = tree.trim()
     const current = await this.snapshot(cwd, backupRef, signal)
+    if (only?.length === 0 || (!only && current === target)) return current
+    const entries = (
+      await this.command(cwd, [
+        '--literal-pathspecs',
+        '-c',
+        'diff.relative=false',
+        'diff',
+        '--raw',
+        '--no-abbrev',
+        '--no-renames',
+        '--ignore-submodules=none',
+        '-z',
+        current,
+        target,
+        '--',
+        ...(only ?? []),
+      ])
+    ).split('\0')
+    const names: string[] = []
+    const submodules = new Map<string, string>()
+    for (let i = 0; i + 1 < entries.length; i += 2) {
+      const name = entries[i + 1]!
+      const [from, to, , sha] = entries[i]!.slice(1).split(' ')
+      if (from !== '160000' && to !== '160000') {
+        names.push(name)
+        continue
+      }
+      if (from !== to || !sha || !/^[a-f0-9]{40,64}$/.test(sha) || (only && !only.includes(name)))
+        throw new HttpError(409, 'Restore the submodule layout before restoring this checkpoint.')
+      const sub = await safeFile(cwd, name, { dataDir: this.dataDir })
+      if (
+        (await lstat(sub)).isSymbolicLink() ||
+        (await this.command(sub, ['rev-parse', '--show-toplevel'])).trimEnd() !== sub ||
+        (await this.command(sub, ['status', '--porcelain=v1', '-z', '--ignore-submodules=none']))
+      )
+        throw new HttpError(409, 'Save pending submodule changes before restoring this checkpoint.')
+      await this.command(sub, ['cat-file', '-e', sha + '^{commit}'])
+      submodules.set(name, sha)
+    }
     if (only) {
       const root = resolve(cwd)
       const conflict = () =>
         new HttpError(409, 'Cannot restore a single file across a directory change.')
-      if (!only.length) return current
+
       const backedUp = new Set(
         (
           await this.command(cwd, [
@@ -2955,7 +3039,8 @@ export class GitService {
         for (let entry = path; entry !== root; entry = dirname(entry)) {
           try {
             const info = await lstat(entry)
-            if (entry === path ? info.isDirectory() : !info.isDirectory()) throw conflict()
+            if (entry === path ? info.isDirectory() && !submodules.has(name) : !info.isDirectory())
+              throw conflict()
             if (entry === path && !backedUp.has(name))
               throw new HttpError(
                 409,
@@ -2969,24 +3054,7 @@ export class GitService {
         }
       }
     }
-    if (current === target) return current
-    const names = (
-      await this.command(cwd, [
-        '--literal-pathspecs',
-        '-c',
-        'diff.relative=false',
-        'diff',
-        '--name-only',
-        '--no-renames',
-        '-z',
-        current,
-        target,
-        '--',
-        ...(only ?? []),
-      ])
-    )
-      .split('\0')
-      .filter(Boolean)
+
     if (only && names.some((name) => !only.includes(name)))
       throw new HttpError(409, 'Cannot restore a single file across a directory change.')
     const directory = await mkdtemp(join(tmpdir(), 'dovo-restore-'))
@@ -2996,27 +3064,111 @@ export class GitService {
         this.checkoutCommand(cwd, args, signal, {
           ...processEnvironment(),
           GIT_INDEX_FILE: index,
+          GIT_ATTR_SOURCE: target,
         })
       await run(['read-tree', target])
       const chunks = <T>(items: T[]) =>
         Array.from({ length: Math.ceil(items.length / 200) }, (_, at) =>
           items.slice(at * 200, at * 200 + 200),
         )
+      // Changing .gitattributes can change the checkout bytes without changing a blob ID.
+      const endings = async (paths: string[]) => {
+        const files = new Map<string, string>()
+        for (const row of (
+          await run(['--literal-pathspecs', 'ls-files', '--eol', '-z', '--', ...paths])
+        ).split('\0')) {
+          const tab = row.indexOf('\t')
+          if (tab < 0) continue
+          const match = /^i\/lf\s+w\/(lf|crlf|mixed)\s/.exec(row.slice(0, tab))
+          if (match) files.set(row.slice(tab + 1), match[1]!)
+        }
+        return files
+      }
+      const changed = new Set(names)
+      const attrChange =
+        !only && names.some((path) => path === '.gitattributes' || path.endsWith('/.gitattributes'))
+      const candidates = attrChange ? await endings([]) : new Map<string, string>()
+      const eolRules = async (paths: string[]) => {
+        const rules = new Map<string, string>()
+        for (const chunk of chunks(paths)) {
+          const fields = (
+            await run([
+              '--literal-pathspecs',
+              'check-attr',
+              '--cached',
+              '-z',
+              'eol',
+              'text',
+              '--',
+              ...chunk,
+            ])
+          ).split('\0')
+          for (let i = 0; i + 5 < fields.length; i += 6) {
+            const eol = fields[i + 2]
+            if (fields[i + 5] !== 'unset' && (eol === 'lf' || eol === 'crlf'))
+              rules.set(fields[i]!, eol)
+          }
+        }
+        return rules
+      }
+      const expected = await eolRules([
+        ...new Set([...names, ...(only ?? []), ...candidates.keys()]),
+      ])
+      if (only) {
+        for (const chunk of chunks(only))
+          for (const [path, eol] of await endings(chunk))
+            if (
+              !changed.has(path) &&
+              only.includes(path) &&
+              expected.has(path) &&
+              expected.get(path) !== eol
+            )
+              names.push(path)
+      } else if (attrChange) {
+        // Compare both trees before touching a file whose content did not change.
+        // When an explicit rule disappears Git chooses the platform default.
+        await run(['read-tree', current])
+        const previous = await eolRules([...candidates.keys()])
+        await run(['read-tree', target])
+        for (const [path, eol] of candidates) {
+          const rule = expected.get(path)
+          if (!changed.has(path) && rule !== previous.get(path) && rule !== eol) names.push(path)
+        }
+      }
       const present = new Set<string>()
       for (const chunk of chunks(names))
         for (const name of (
           await run(['--literal-pathspecs', 'ls-files', '-z', '--', ...chunk])
         ).split('\0'))
           if (name) present.add(name)
+      await checkIndex()
+      for (const path of names)
+        await safeFile(cwd, path, { followFinalSymlink: false, dataDir: this.dataDir })
+      for (const [name, sha] of submodules) {
+        signal?.throwIfAborted()
+        await this.command(join(cwd, name), ['switch', '--detach', '--no-overwrite-ignore', sha])
+      }
       // Remove first, so a file replaced by a folder (or the reverse) can be written after.
       for (const name of names) {
         signal?.throwIfAborted()
         if (!present.has(name))
-          await rm(await safeFile(cwd, name, { followFinalSymlink: false }), { force: true })
+          await rm(
+            await safeFile(cwd, name, { followFinalSymlink: false, dataDir: this.dataDir }),
+            { force: true },
+          )
       }
       const write = names.filter((name) => present.has(name))
       for (const chunk of chunks(write))
         await run(['--literal-pathspecs', 'checkout-index', '-f', '--', ...chunk])
+      for (const chunk of chunks(write.filter((path) => expected.has(path)))) {
+        for (const [path, actual] of await endings(chunk)) {
+          if (expected.get(path) !== actual)
+            throw new HttpError(
+              409,
+              `Restored ${path}, but its line endings are ${actual} instead of ${expected.get(path)}. Check the file before continuing. Git saved the previous files in ${backupRef}.`,
+            )
+        }
+      }
     } finally {
       await rm(directory, { recursive: true, force: true })
     }
@@ -3406,6 +3558,19 @@ export class GitService {
   /** A recorded base applies only while its branch is checked out: its ref first, then the
    * commit the branch started from once that ref is deleted. Otherwise the default branch is
    * used. The checked-out branch is never its own base: comparing it finds no changes. */
+  async originDefault(cwd: string, signal?: AbortSignal, env = this.nonInteractiveEnv()) {
+    const output = await this.checkoutCommand(
+      cwd,
+      ['ls-remote', '--symref', 'origin', 'HEAD'],
+      signal,
+      env,
+      10000,
+    ).catch((error) => {
+      if (signal?.aborted || error instanceof OwnedProcessShutdownError) throw error
+      return ''
+    })
+    return /^ref: refs\/heads\/([^\s]+)\s+HEAD$/m.exec(output)?.[1]
+  }
   async branchTrees(cwd: string, recorded?: BranchBase) {
     const [headRaw, currentRaw, originHeadRaw] = await Promise.all([
       this.command(cwd, ['rev-parse', '--verify', 'HEAD']),
@@ -3432,8 +3597,11 @@ export class GitService {
         if (before) return { before, after: head, base }
       }
     }
+    const remoteDefault = originHeadRaw.trim() || (await this.originDefault(cwd))
     const candidates = [
-      originHeadRaw.trim(),
+      remoteDefault
+        ? 'refs/remotes/origin/' + remoteDefault.replace(/^refs\/remotes\/origin\//, '')
+        : '',
       'refs/remotes/origin/main',
       'refs/remotes/origin/master',
       'refs/heads/main',
@@ -3459,11 +3627,11 @@ export class GitService {
   }
   async save(path: string, name: string, expected: string, contents: string) {
     const { path: root } = await this.inspect(path)
-    const full = await safeFile(root, name)
+    const full = await safeFile(root, name, { dataDir: this.dataDir })
     return withFileWrite(full, async () => {
       // Compare after admission: another Studio client may have applied a draft while
       // this operation waited. External editors continue to own their own writes.
-      const target = await safeFile(root, name)
+      const target = await safeFile(root, name, { dataDir: this.dataDir })
       let current = ''
       try {
         current = await readFile(target, 'utf8')

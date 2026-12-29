@@ -7,6 +7,7 @@ export function taskHref(
   runtimeIdentity?: string,
   nativeAgentKey?: string,
   approvalId?: string,
+  messageId?: string,
 ) {
   return {
     pathname: '/(tasks)/thread/[runtimeId]/[taskId]' as const,
@@ -17,6 +18,7 @@ export function taskHref(
       ...(runtimeIdentity ? { runtimeIdentity } : {}),
       ...(questionId ? { questionId } : {}),
       ...(approvalId ? { approvalId } : {}),
+      ...(messageId ? { messageId } : {}),
       ...(parent
         ? {
             parentRuntimeId: parent.runtimeId,
@@ -39,6 +41,7 @@ export type TaskRouteParams = {
   nativeAgentKey?: string
   questionId?: string
   approvalId?: string
+  messageId?: string
   parentRuntimeId?: string
   parentRuntimeIdentity?: string
   parentTaskId?: string
@@ -65,5 +68,6 @@ export function taskRouteHref(
     params.runtimeIdentity,
     params.nativeAgentKey,
     params.approvalId,
+    params.messageId,
   )
 }

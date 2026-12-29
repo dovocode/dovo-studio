@@ -1,6 +1,11 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import type { SettingsScope } from '@dovo/protocol'
 import { useApplicationState } from '@dovo/studio-core/state'
+import {
+  executableSourceLabel,
+  launchChangedSinceConnection,
+  type ProviderLaunch,
+  type SettingsScope,
+} from '@dovo/protocol'
 import {
   responses,
   type Agent,
@@ -58,6 +63,48 @@ const selectProviderCheckWorkspace = (store: WorkspaceContextValue) => ({
   connected: store.connected,
   request: store.request,
 })
+
+function LaunchReport({ launch }: { launch: ProviderLaunch }) {
+  const uiText = useInterfaceText()
+  const { lastConnected } = launch
+  const rows: Array<[label: string, value: string]> = [
+    [uiText('Computer'), launch.computer],
+    [uiText('Executable'), launch.executable ?? `${launch.command} (${uiText('not found')})`],
+    ...(launch.version ? [[uiText('Version'), launch.version] as [string, string]] : []),
+    ...(launch.source
+      ? [
+          [uiText('Found through'), uiText(executableSourceLabel(launch.source))] as [
+            string,
+            string,
+          ],
+        ]
+      : []),
+    [
+      uiText('Last successful connection'),
+      lastConnected
+        ? `${new Date(lastConnected.at).toLocaleString()} · ${lastConnected.by === 'turn' ? uiText('Thread turn') : uiText('Provider check')}`
+        : uiText('None since Studio started on this computer'),
+    ],
+  ]
+  return (
+    <div className="space-y-1.5 rounded-lg border border-border/60 bg-muted/40 p-2.5">
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
+        {rows.map(([label, value]) => (
+          <div key={label} className="contents">
+            <dt className="text-muted-foreground">{label}</dt>
+            <dd className="break-all text-foreground">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      {lastConnected && launchChangedSinceConnection(launch) && (
+        <p className="text-muted-foreground">
+          {uiText('The last connection used another executable:')}{' '}
+          <span className="break-all">{lastConnected.executable}</span>
+        </p>
+      )}
+    </div>
+  )
+}
 
 export function ProviderCheck({
   agent,
@@ -119,6 +166,7 @@ export function ProviderCheck({
               {result.detail ? ` · ${result.detail}` : ''}
             </span>
           </p>
+          {result.launch && <LaunchReport launch={result.launch} />}
           {!result.available && setup && (
             <div className="rounded-lg border border-border/60 bg-muted/40 p-2.5">
               <p className="mb-1.5 font-medium text-foreground">{setup.label}</p>

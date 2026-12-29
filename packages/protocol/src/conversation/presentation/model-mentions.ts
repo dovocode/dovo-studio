@@ -10,6 +10,7 @@ import { modelDisplayName, reasoningShortLabel } from '../../tasks/model-display
 export const modelMentionReasoningLevelSchema = mutableStruct({
   id: Schema.String,
   name: Schema.String,
+  description: Schema.optional(Schema.String),
 })
 export type ModelMentionReasoningLevel = typeof modelMentionReasoningLevelSchema.Type
 
@@ -29,30 +30,81 @@ export const modelMentionsSchema = mutableStruct({
 })
 export type ModelMention = typeof modelMentionSchema.Type
 
+function extractStructuredReasoningValue(reasoning: string): string | undefined {
+  if (!reasoning.startsWith('{') || !reasoning.endsWith('}')) return undefined
+  try {
+    const parsed: unknown = JSON.parse(reasoning)
+    if (!parsed || typeof parsed !== 'object') return undefined
+    const record = parsed as Record<string, unknown>
+    for (const key of ['value', 'reasoning', 'effort'] as const) {
+      const candidate = record[key]
+      if (typeof candidate === 'string' && candidate.trim()) return candidate.trim()
+    }
+  } catch {
+    return undefined
+  }
+  return undefined
+}
+
 export function modelMentionReasoningLabel(reasoning: string, name?: string) {
   const shortFromId = reasoningShortLabel(reasoning)
   if (shortFromId !== reasoning) return shortFromId
-  if (reasoning.startsWith('{') && reasoning.endsWith('}')) {
-    try {
-      const parsed: unknown = JSON.parse(reasoning)
-      if (
-        parsed &&
-        typeof parsed === 'object' &&
-        'value' in parsed &&
-        typeof parsed.value === 'string' &&
-        parsed.value.trim()
-      ) {
-        return reasoningShortLabel(parsed.value)
-      }
-    } catch {
-      // Keep the literal reasoning ID when it is not a structured Cursor parameter.
-    }
-  }
+  const structured = extractStructuredReasoningValue(reasoning)
+  if (structured) return reasoningShortLabel(structured)
   if (name && name !== reasoning) {
     if (name.trim().toLowerCase() === 'extra high') return 'Extra'
     return reasoningShortLabel(name)
   }
   return shortFromId
+}
+
+export type ModelMentionReasoningTier = 'off' | 'fast' | 'balanced' | 'deep' | 'max'
+
+export type ModelMentionReasoningHint = {
+  label: string
+  subtitle: string
+  tier: ModelMentionReasoningTier
+}
+
+/** Concise speed and thinking-budget hint for a reasoning level inside the @ picker. */
+export function modelMentionReasoningHint(
+  reasoning: string,
+  name?: string,
+  description?: string,
+): ModelMentionReasoningHint {
+  const label = modelMentionReasoningLabel(reasoning, name)
+  const raw = (extractStructuredReasoningValue(reasoning) ?? reasoning).trim().toLowerCase()
+  const normName = (name ?? label).trim().toLowerCase()
+  const key = `${raw} ${normName}`
+  let tier: ModelMentionReasoningTier = 'balanced'
+  let subtitle = 'Balanced'
+  if (/\b(?:none|off|disabled|no)\b/.test(key)) {
+    tier = 'off'
+    subtitle = 'No thinking'
+  } else if (/\b(?:minimal|min|low|fast|quick|light)\b/.test(key)) {
+    tier = 'fast'
+    subtitle = 'Fast'
+  } else if (/\b(?:xhigh|x-high|extra|max|maximum|ultra)\b/.test(key)) {
+    tier = 'max'
+    subtitle = 'Max thinking'
+  } else if (/\b(?:high|deep|heavy)\b/.test(key)) {
+    tier = 'deep'
+    subtitle = 'Deep thinking'
+  } else if (/\b(?:medium|med|balanced|auto|default)\b/.test(key)) {
+    tier = 'balanced'
+    subtitle = 'Balanced'
+  }
+  return {
+    label,
+    subtitle: description?.trim() || subtitle,
+    tier,
+  }
+}
+
+export function modelMentionReasoningCapabilitiesNote(reasoningSupported: boolean): string | null {
+  return reasoningSupported
+    ? null
+    : 'Reasoning overrides are unavailable on this older runtime. Update the computer to pick effort levels.'
 }
 
 /** Keep the encoded identity for sending and copying, even when two labels coincide. */
@@ -105,7 +157,8 @@ export function modelMentionQueryWords(query: string) {
 
 function reasoningLevelWords(level: ModelMentionReasoningLevel) {
   const display = modelMentionReasoningLabel(level.id, level.name)
-  const rawId = level.id.startsWith('{') && level.id.endsWith('}') ? '' : level.id
+  const structured = extractStructuredReasoningValue(level.id)
+  const rawId = structured ?? (level.id.startsWith('{') && level.id.endsWith('}') ? '' : level.id)
   return `${rawId} ${level.name} ${display}`.toLowerCase().split(wordSplit).filter(Boolean)
 }
 

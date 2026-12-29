@@ -1,7 +1,14 @@
-import { Fragment, useState, type ReactNode } from 'react'
+import { lazy, Suspense, Fragment, useState, type ReactNode } from 'react'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Pressable, View } from 'react-native'
-import { botResultSchema, botWorkSummary, taskIsWorking, type Task } from '@dovo/protocol'
+import {
+  liveViewsSchema,
+  type LiveViews,
+  botResultSchema,
+  botWorkSummary,
+  taskIsWorking,
+  type Task,
+} from '@dovo/protocol'
 import * as runtimeProvider from '../runtime/connection/provider'
 import type { Runtime } from '../runtime/connection/context'
 import { useSelectedRuntime } from '../runtime/connection/selector'
@@ -13,10 +20,15 @@ import { useLiquidGlass } from '../ui/layout/floating-chrome'
 import { Sheet } from '../ui/layout/sheet'
 import { Surface } from '../ui/layout/surface'
 import { useTheme } from '../ui/theme'
+import { useNavigation } from '../shell/navigation'
 import { MobileBotHome } from './bot-home'
 
+const BotViewer = lazy(async () => ({
+  default: (await import('../screens/remote-desktop')).MobileRemoteDesktop,
+}))
 const selectBotWorkProfile = (runtime: Runtime) => runtime.profile
 export function BotWorkSummary(props: {
+  onLiveView?: (kind: 'browser' | 'devices') => void
   task: Task
   floating?: boolean
   onRoutines: () => void
@@ -31,21 +43,26 @@ export function BotWorkSummary(props: {
   )
 }
 function BotWorkControls({
+  onLiveView,
   task,
   floating = false,
   onRoutines,
   onWorkers,
 }: {
+  onLiveView?: (kind: 'browser' | 'devices') => void
   task: Task
   floating?: boolean
   onRoutines: () => void
   onWorkers: () => void
 }) {
   const uiText = useInterfaceText()
+  const { navigate } = useNavigation()
   const {
     connected,
     call,
     botItemsSupported,
+    desktop,
+    liveSupported,
     botConversationArchiveSupported,
     openItemsCount,
     needsYouCount,
@@ -73,6 +90,8 @@ function BotWorkControls({
     )
     return {
       connected: runtime.connected,
+      desktop: !!(task.bot?.desktop && snap?.botDesktopSupported),
+      liveSupported: !!onLiveView && snap?.browserViewerControlSupported === true,
       call: runtime.call,
       botItemsSupported: Boolean(snap?.botItemsSupported),
       botConversationArchiveSupported: Boolean(snap?.botConversationArchiveSupported),
@@ -90,6 +109,28 @@ function BotWorkControls({
   const glass = useLiquidGlass()
   const lastMessageId = task.messages.at(-1)?.id
   const [revision, setRevision] = useState<{ revision: string; lastMessageId: string }>()
+  const [showDesktop, setShowDesktop] = useState(false)
+  const [views, setViews] = useState<LiveViews>()
+  const labels = { browser: 'Browser', devices: 'Devices', desktop: 'Bot computer' }
+  const viewStatus = (item: LiveViews['views'][number]) =>
+    item.unavailable ??
+    item.controller +
+      ' · ' +
+      (item.lastFrame
+        ? 'Last frame ' + new Date(item.lastFrame).toLocaleTimeString()
+        : 'No frame reported')
+  const loadViews = async () => {
+    try {
+      setViews(await call('/api/previews/live-views', { taskId: task.id }, liveViewsSchema))
+    } catch {
+      setViews({ computer: 'Could not load live views. Reconnect and try again.', views: [] })
+    }
+  }
+  const openView = (kind: LiveViews['views'][number]['kind']) => {
+    setViews(undefined)
+    if (kind === 'desktop') setShowDesktop(true)
+    else onLiveView?.(kind)
+  }
   const [homeOpen, setHomeOpen] = useState(false)
   const action = useAction()
   const status = failed
@@ -303,9 +344,51 @@ function BotWorkControls({
             {statusSummary}
           </Text>
         ))}
+      {liveSupported && (
+        <Action
+          secondary
+          label={uiText('Live views')}
+          disabled={!connected}
+          onPress={() => void loadViews()}
+        />
+      )}
+      {views && (
+        <Sheet title={task.title + ' · ' + views.computer} onClose={() => setViews(undefined)}>
+          {views.views.map((item) => (
+            <View key={item.kind} style={{ gap: 4, padding: 8 }}>
+              <Action
+                secondary
+                disabled={!!item.unavailable}
+                label={labels[item.kind]}
+                onPress={() => openView(item.kind)}
+              />
+              <Text style={styles.muted}>{viewStatus(item)}</Text>
+            </View>
+          ))}
+        </Sheet>
+      )}
+      {desktop && (
+        <Action
+          secondary
+          label={uiText('Open Bot computer')}
+          disabled={!connected}
+          onPress={() => setShowDesktop(true)}
+        />
+      )}
+      {desktop && showDesktop && (
+        <Suspense fallback={null}>
+          <BotViewer botId={task.id} botName={task.title} onClose={() => setShowDesktop(false)} />
+        </Suspense>
+      )}
       {homeOpen && (
         <Sheet title={uiText('Bot Home')} onClose={() => setHomeOpen(false)}>
-          <MobileBotHome task={task} />
+          <MobileBotHome
+            task={task}
+            onOpenTask={(id) => {
+              setHomeOpen(false)
+              navigate('tasks', id)
+            }}
+          />
         </Sheet>
       )}
       {!!revision && (

@@ -41,6 +41,12 @@ unavailable sections cannot generate notifications. Polls await fresh feedback a
 across threads watching the same PR. Existing single-project watches migrate automatically; legacy
 comment cursors acquire edit tracking on their first fresh read without replaying old feedback.
 
+When a provider refuses a turn at its usage limit, Dovo holds PR follow-ups for that account until
+the reported reset. It keeps checking the PR, and **Watching** shows when follow-ups resume. The
+first check after the reset sends one update with only the feedback that still applies. Threads on
+another account continue. The hold ends early when you switch the account or a new reading shows
+quota left. Stop the watch to receive nothing after the reset.
+
 Paused queues remain paused, and read-only threads are not awakened. Finished threads with active
 watches move into **Waiting**. New actionable feedback revives them through the normal message
 queue. Settling or archiving removes their watches; restoring a thread does not restore a watch.

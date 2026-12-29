@@ -3,26 +3,217 @@ import { useTaskSearch } from '../list/use-task-search'
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useWorkspace } from '@dovo/studio-core'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { watchRuntimeSettled } from '@dovo/protocol'
+import { runtimeRecoveryScope, taskIsWorking, watchRuntimeSettled, type Task } from '@dovo/protocol'
 import { MessageSquare, Search } from 'lucide-react'
 import { Dialog, DialogContent, DialogDescription, DialogTitle, Input, cn } from '@dovo/studio-ui'
-import type { TaskEntry } from '../list/task-collection'
+import { isSnoozed } from '../list/task-priority'
+import { taskCollectionKey, type TaskEntry, type TaskSource } from '../list/task-collection'
 import { switcherThreadGroups } from '../list/task-search'
 import { useSearchSubthreads } from '../list/use-search-subthreads'
 
 export type TaskSearchMode = 'tasks' | 'messages'
+
+const COMPOSER_RECOVERY_PREFIX = 'dovo.composer-recovery.v1.'
+
+/** Reuse the sidebar's status label vocabulary for thread switcher items. */
+export function switcherEntryStatus(entry: TaskEntry, now = Date.now()): string {
+  const { task, needsInput } = entry
+  if (task.archivedAt) return 'Archived'
+  if (task.archived) return 'Settled'
+  if (isSnoozed(task, now)) return 'Snoozed'
+  if (needsInput) return 'Needs input'
+  const working = taskIsWorking(task)
+  if (task.bot?.state === 'paused' && !working) return 'Paused'
+  if (working) {
+    return task.status === 'running' && task.runPhase === 'finalizing'
+      ? 'Saving changes'
+      : 'Working'
+  }
+  if (task.waitingForFeedback) return 'Waiting'
+  switch (task.status) {
+    case 'draft':
+      return 'Draft'
+    case 'running':
+      return task.runPhase === 'finalizing' ? 'Saving changes' : 'Working'
+    case 'failed':
+      return 'Failed'
+    case 'cancelled':
+      return 'Stopped'
+    default:
+      return ''
+  }
+}
+
+export function isLocalDraftEntry(entry: TaskEntry, localDraftKeys?: ReadonlySet<string>): boolean {
+  return entry.task.status === 'draft' || (localDraftKeys ? localDraftKeys.has(entry.key) : false)
+}
+
+export function switcherEntryDetail(
+  entry: TaskEntry,
+  options?: {
+    matchingSubthreads?: number
+    now?: number
+    localDraft?: boolean
+  },
+): string {
+  const status = switcherEntryStatus(entry, options?.now) || (options?.localDraft ? 'Draft' : '')
+  const offline =
+    !entry.source.online && !!entry.source.runtimeId && (status === 'Draft' || options?.localDraft)
+  const attachmentCount =
+    status === 'Draft' || options?.localDraft ? (entry.task.draftAttachments?.length ?? 0) : 0
+  const matchingSubthreads = options?.matchingSubthreads ?? 0
+  return [
+    entry.projectName,
+    entry.source.name,
+    status,
+    offline ? 'Offline' : '',
+    attachmentCount > 0 ? `${attachmentCount} attachment${attachmentCount === 1 ? '' : 's'}` : '',
+    matchingSubthreads > 0
+      ? `${matchingSubthreads} matching subthread${matchingSubthreads === 1 ? '' : 's'}`
+      : '',
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+
+/**
+ * Discover unsaved local startup drafts persisted in composer recovery storage across
+ * connected and offline computers without creating threads in workspace state.
+ */
+export function collectLocalStartupDraftEntries(
+  sources: readonly TaskSource[],
+  existingEntries: readonly TaskEntry[],
+  storage: Pick<Storage, 'length' | 'key' | 'getItem'> | undefined = typeof localStorage !==
+  'undefined'
+    ? localStorage
+    : undefined,
+): TaskEntry[] {
+  if (!storage || typeof storage.length !== 'number') return []
+  const existingKeys = new Set(existingEntries.map((entry) => entry.key))
+  const found: TaskEntry[] = []
+  const seenKeys = new Set<string>()
+
+  for (const source of sources) {
+    const owner = source.connection
+      ? { ...source.connection, runtimeId: source.runtimeId ?? undefined }
+      : null
+    const prefix = `${COMPOSER_RECOVERY_PREFIX}${runtimeRecoveryScope(owner)}.`
+    const repoMap = new Map(source.workspace.repositories.map((repo) => [repo.id, repo]))
+
+    for (let index = 0; index < storage.length; index++) {
+      const key = storage.key(index)
+      if (!key?.startsWith(prefix)) continue
+      const encodedId = key.slice(prefix.length)
+      let taskId = ''
+      try {
+        taskId = decodeURIComponent(encodedId)
+      } catch {
+        continue
+      }
+      if (!taskId) continue
+      const entryKey = taskCollectionKey(source.runtimeId, taskId)
+      if (existingKeys.has(entryKey) || seenKeys.has(entryKey)) continue
+      try {
+        const raw = storage.getItem(key)
+        if (!raw) continue
+        const parsed = JSON.parse(raw) as {
+          text?: unknown
+          startup?: { repositoryId?: unknown; editedAt?: unknown }
+        }
+        const text = typeof parsed.text === 'string' ? parsed.text : ''
+        const repositoryId =
+          typeof parsed.startup?.repositoryId === 'string' ? parsed.startup.repositoryId : ''
+        const editedAt =
+          typeof parsed.startup?.editedAt === 'number' && Number.isFinite(parsed.startup.editedAt)
+            ? parsed.startup.editedAt
+            : Date.now()
+        if (!text.trim() || !repositoryId) continue
+        const repository = repoMap.get(repositoryId)
+        if (!repository && source.workspace.repositories.length > 0) continue
+        const timestamp = new Date(editedAt).toISOString()
+        const firstLine = text.trim().split(/\r?\n/)[0]?.slice(0, 80) || 'New thread'
+        const draftTask = {
+          id: taskId,
+          title: firstLine,
+          objective: '',
+          agentId: '',
+          repositoryId,
+          status: 'draft',
+          draft: text,
+          messages: [],
+          files: [],
+          createdAt: timestamp,
+          updatedAt: timestamp,
+        } as unknown as Task
+        seenKeys.add(entryKey)
+        found.push({
+          key: entryKey,
+          task: draftTask,
+          source,
+          needsInput: false,
+          projectKey: taskCollectionKey(source.runtimeId, repositoryId),
+          projectName:
+            repository?.kind === 'scratch' ? 'No Project' : (repository?.name ?? 'No Project'),
+        })
+      } catch {
+        // Preserve damaged recovery entries without breaking Quick Open.
+      }
+    }
+  }
+  return found
+}
+
+export function mergeSwitcherEntries(
+  entries: readonly TaskEntry[],
+  localDrafts: readonly TaskEntry[] = [],
+): { entries: TaskEntry[]; localDraftKeys: Set<string> } {
+  const seen = new Set(entries.map((entry) => entry.key))
+  const localDraftKeys = new Set<string>()
+  const merged = [...entries]
+  for (const draft of localDrafts) {
+    localDraftKeys.add(draft.key)
+    if (!seen.has(draft.key)) {
+      seen.add(draft.key)
+      merged.unshift(draft)
+    }
+  }
+  return { entries: merged, localDraftKeys }
+}
+
+function matchesDraftQuery(entry: TaskEntry, query: string): boolean {
+  const terms = query.toLowerCase().trim().split(/\s+/).filter(Boolean)
+  if (!terms.length) return true
+  const attachmentNames = (entry.task.draftAttachments ?? [])
+    .map((attachment) => attachment.name)
+    .join(' ')
+  const haystack = [
+    entry.task.title,
+    entry.task.draft,
+    entry.projectName,
+    entry.source.name,
+    switcherEntryStatus(entry),
+    !entry.source.online ? 'offline' : '',
+    attachmentNames,
+  ]
+    .join(' ')
+    .toLowerCase()
+  return terms.every((term) => haystack.includes(term))
+}
 
 /** ⌘P jumps to any task on any computer; ⌘⇧F searches every conversation and opens the
  * message. Arrow keys move and Enter opens. Tab follows normal dialog navigation. */
 export function TaskSearchDialog({
   mode,
   entries,
+  localDrafts = [],
   onModeChange,
   onClose,
   onSelect,
 }: {
   mode: TaskSearchMode | null
   entries: readonly TaskEntry[]
+  /** Unsaved local drafts not yet committed to workspace.tasks (e.g. startup drafts). */
+  localDrafts?: readonly TaskEntry[]
   onModeChange: (mode: TaskSearchMode) => void
   onClose: () => void
   onSelect: (entry: TaskEntry, messageId?: string) => void
@@ -88,14 +279,29 @@ export function TaskSearchDialog({
     setShowSubthreads(state.showSubthreads)
     restoring.current = true
   }, [mode])
-  const search = useTaskSearch(entries, mode === 'messages' ? query : '')
+  const [bestMatch, setBestMatch] = useState(false)
+  const { entries: switcherEntries, localDraftKeys } = useMemo(
+    () => mergeSwitcherEntries(entries, localDrafts),
+    [entries, localDrafts],
+  )
+  const search = useTaskSearch(entries, mode === 'messages' ? query : '', bestMatch)
   const searchFailed = search.failures.length > 0
   const altHeld = useSearchSubthreads(mode === 'tasks')
   const revealSubthreads = showSubthreads || altHeld
-  const threadGroups = useMemo(
-    () => (mode === 'tasks' ? switcherThreadGroups(entries, query) : []),
-    [entries, query, mode],
-  )
+  const threadGroups = useMemo(() => {
+    if (mode !== 'tasks') return []
+    const base = switcherThreadGroups(switcherEntries, query)
+    const present = new Set(base.map((group) => group.entry.key))
+    const extraDraftGroups = switcherEntries
+      .filter(
+        (entry) =>
+          !present.has(entry.key) &&
+          isLocalDraftEntry(entry, localDraftKeys) &&
+          matchesDraftQuery(entry, query),
+      )
+      .map((entry) => ({ entry, matches: [] as TaskEntry[] }))
+    return [...extraDraftGroups, ...base]
+  }, [switcherEntries, localDraftKeys, query, mode])
   const matchingSubthreads = threadGroups.some((group) => group.matches.length)
   const results = useMemo(
     () =>
@@ -105,33 +311,46 @@ export function TaskSearchDialog({
             entry: hit.entry,
             messageId: hit.messageId,
             title: hit.entry.task.title,
-            detail: `${hit.entry.projectName} · ${hit.entry.source.name}${hit.entry.task.archivedAt ? ' · Archived' : ''}`,
+            detail: switcherEntryDetail(hit.entry),
             snippet: hit.snippet,
             child: false,
           }))
-        : threadGroups.flatMap(({ entry, matches }) => [
-            {
-              key: entry.key,
-              entry,
-              messageId: undefined,
-              title: entry.task.title,
-              child: false,
-              detail: `${entry.projectName} · ${entry.source.name}${entry.task.archivedAt ? ' · Archived' : ''}${matches.length ? ` · ${matches.length} matching subthread${matches.length === 1 ? '' : 's'}` : ''}`,
-              snippet: undefined,
-            },
-            ...(revealSubthreads
-              ? matches.map((child) => ({
-                  key: child.key,
-                  entry: child,
-                  messageId: undefined,
-                  title: child.task.title,
-                  child: true,
-                  detail: `Subthread · ${child.projectName} · ${child.source.name}`,
-                  snippet: undefined,
-                }))
-              : []),
-          ]),
-    [threadGroups, mode, search.hits, revealSubthreads],
+        : threadGroups.flatMap(({ entry, matches }) => {
+            const draftEntry = isLocalDraftEntry(entry, localDraftKeys)
+            const draftPreview = draftEntry ? entry.task.draft?.trim() : ''
+            const displayTitle =
+              draftEntry &&
+              (!entry.task.title.trim() || entry.task.title === 'New thread') &&
+              draftPreview
+                ? draftPreview.split(/\r?\n/)[0]
+                : entry.task.title
+            return [
+              {
+                key: entry.key,
+                entry,
+                messageId: undefined,
+                title: displayTitle,
+                child: false,
+                detail: switcherEntryDetail(entry, {
+                  matchingSubthreads: matches.length,
+                  localDraft: localDraftKeys.has(entry.key),
+                }),
+                snippet: draftPreview && draftPreview !== displayTitle ? draftPreview : undefined,
+              },
+              ...(revealSubthreads
+                ? matches.map((child) => ({
+                    key: child.key,
+                    entry: child,
+                    messageId: undefined,
+                    title: child.task.title,
+                    child: true,
+                    detail: `Subthread · ${switcherEntryDetail(child)}`,
+                    snippet: undefined,
+                  }))
+                : []),
+            ]
+          }),
+    [threadGroups, localDraftKeys, mode, search.hits, revealSubthreads],
   )
   const activeParent = threadGroups.find((group) =>
     group.matches.some((match) => match.key === activeKey),
@@ -237,6 +456,21 @@ export function TaskSearchDialog({
               </ToggleButton>
             ))}
           </div>
+          {mode === 'messages' && (
+            <div role="group" aria-label="Sort messages" className="flex gap-1">
+              {[false, true].map((best) => (
+                <ToggleButton
+                  key={String(best)}
+                  variant="ghost"
+                  size="sm"
+                  pressed={bestMatch === best}
+                  onPressedChange={() => setBestMatch(best)}
+                >
+                  {best ? 'Best match' : 'Recent'}
+                </ToggleButton>
+              ))}
+            </div>
+          )}
           {matchingSubthreads && (
             <ToggleButton
               variant="ghost"

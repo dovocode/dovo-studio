@@ -111,7 +111,6 @@ const built = await bundleBrowser(
      export const ArtifactWebView=({content})=><iframe sandbox="allow-scripts" srcDoc={artifactPreviewHtml(content)}/>`,
     },
     { path: 'react-native', contents: controls },
-    { path: 'expo-router', contents: 'export const router={replace(){},push(){}}' },
     { path: '../../ui/content/text', importer: root + 'apps/mobile/src/', contents: controls },
     { path: '../../ui/theme', importer: root + 'apps/mobile/src/', contents: controls },
     {

@@ -388,6 +388,13 @@ it('exposes live Browser workspace tabs to Studio Tools by tab alias, never priv
       expect.objectContaining({ id: 'workspace:tab-work', agentActiveAt: expect.any(String) }),
     )
     expect(await browsers.studioLogs('workspace:tab-work')).toEqual({ entries: [] })
+    const remembered = JSON.stringify(['studio:browser', 'tab-closed', 'work'])
+    await browsers.open(remembered, 'studio:browser', 'work', url)
+    await browsers.close(remembered)
+    expect(await browsers.openStudioTarget('workspace:tab-closed', 'work')).toMatchObject({
+      resourceId: resource,
+      title: 'Workspace tab',
+    })
     await expect(
       browsers.agentCommand('task-a', { action: 'snapshot' }, authorize, 'workspace:tab-private'),
     ).rejects.toThrow('Private browser tabs')

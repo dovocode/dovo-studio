@@ -237,3 +237,188 @@ export function nativeCodeColors(theme: ReturnType<typeof resolveCodeTheme>) {
     gutter: theme.colors['editorLineNumber.foreground'] ?? token('comment'),
   }
 }
+
+function parseHexRgb(hexColor: string): [number, number, number] | null {
+  const raw = hexColor.trim().replace(/^#/, '')
+  const expanded =
+    raw.length === 3 || raw.length === 4
+      ? Array.from(raw.slice(0, 3), (char) => char + char).join('')
+      : raw.length === 6 || raw.length === 8
+        ? raw.slice(0, 6)
+        : ''
+  if (expanded.length !== 6 || !/^[0-9a-f]{6}$/i.test(expanded)) return null
+  return [
+    Number.parseInt(expanded.slice(0, 2), 16),
+    Number.parseInt(expanded.slice(2, 4), 16),
+    Number.parseInt(expanded.slice(4, 6), 16),
+  ]
+}
+
+function relativeLuminance([r, g, b]: [number, number, number]): number {
+  const toLinear = (channel: number) => {
+    const s = channel / 255
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+  }
+  return 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b)
+}
+
+/** WCAG 2.1 contrast ratio between two hex colors (1 to 21). */
+export function hexContrastRatio(foreground: string, background: string): number {
+  const fg = parseHexRgb(foreground)
+  const bg = parseHexRgb(background)
+  if (!fg || !bg) return 1
+  const l1 = relativeLuminance(fg)
+  const l2 = relativeLuminance(bg)
+  const lighter = Math.max(l1, l2)
+  const darker = Math.min(l1, l2)
+  return Number(((lighter + 0.05) / (darker + 0.05)).toFixed(2))
+}
+
+function ensureReadableForeground(
+  foreground: string,
+  background: string,
+  minRatio: number,
+  mode: StudioThemeMode,
+): string {
+  if (hexContrastRatio(foreground, background) >= minRatio) return foreground
+  const fallback = mode === 'dark' ? '#f4f6fa' : '#111827'
+  return hexContrastRatio(fallback, background) >= hexContrastRatio(foreground, background)
+    ? fallback
+    : foreground
+}
+
+export type ImportedThemeContrastReport = {
+  ok: boolean
+  editorContrast: number
+  sidebarContrast: number
+  terminalContrast: number
+  warnings: string[]
+  ansiPalette: Record<string, string>
+}
+
+const DEFAULT_DARK_ANSI: Record<string, string> = {
+  black: '#1f2328',
+  red: '#f85149',
+  green: '#3fb950',
+  yellow: '#d29922',
+  blue: '#58a6ff',
+  magenta: '#bc8cff',
+  cyan: '#39c5cf',
+  white: '#d0d7de',
+}
+
+const DEFAULT_LIGHT_ANSI: Record<string, string> = {
+  black: '#24292f',
+  red: '#cf222e',
+  green: '#1a7f37',
+  yellow: '#9a6700',
+  blue: '#0969da',
+  magenta: '#8250df',
+  cyan: '#1b7c83',
+  white: '#6e7781',
+}
+
+/** Extract terminal ANSI colors and verify WCAG legibility across editor, sidebar, and terminal. */
+export function validateImportedCodeThemeContrast(
+  theme: ImportedCodeTheme,
+): ImportedThemeContrastReport {
+  const sidebarBg = theme.colors['sideBar.background'] ?? theme.bg
+  const sidebarFg = theme.colors['sideBar.foreground'] ?? theme.fg
+  const terminalBg = theme.colors['terminal.background'] ?? theme.bg
+  const terminalFg = theme.colors['terminal.foreground'] ?? theme.fg
+
+  const editorContrast = hexContrastRatio(theme.fg, theme.bg)
+  const sidebarContrast = hexContrastRatio(sidebarFg, sidebarBg)
+  const terminalContrast = hexContrastRatio(terminalFg, terminalBg)
+
+  const warnings: string[] = []
+  if (editorContrast < 4.5) {
+    warnings.push(`Editor foreground contrast is ${editorContrast}:1 (below WCAG AA 4.5:1).`)
+  }
+  if (sidebarContrast < 4.5) {
+    warnings.push(`Sidebar foreground contrast is ${sidebarContrast}:1 (below WCAG AA 4.5:1).`)
+  }
+  if (terminalContrast < 4.5) {
+    warnings.push(`Terminal foreground contrast is ${terminalContrast}:1 (below WCAG AA 4.5:1).`)
+  }
+
+  const defaults = theme.type === 'dark' ? DEFAULT_DARK_ANSI : DEFAULT_LIGHT_ANSI
+  const ansiKeys = [
+    ['black', 'terminal.ansiBlack'],
+    ['red', 'terminal.ansiRed'],
+    ['green', 'terminal.ansiGreen'],
+    ['yellow', 'terminal.ansiYellow'],
+    ['blue', 'terminal.ansiBlue'],
+    ['magenta', 'terminal.ansiMagenta'],
+    ['cyan', 'terminal.ansiCyan'],
+    ['white', 'terminal.ansiWhite'],
+  ] as const
+
+  const ansiPalette: Record<string, string> = {}
+  for (const [name, key] of ansiKeys) {
+    const raw = theme.colors[key] ?? defaults[name]
+    ansiPalette[name] = ensureReadableForeground(raw, terminalBg, 3.0, theme.type)
+  }
+
+  return {
+    ok: warnings.length === 0,
+    editorContrast,
+    sidebarContrast,
+    terminalContrast,
+    warnings,
+    ansiPalette,
+  }
+}
+
+/** Map an imported VS Code / OpenVSX theme into contrast-safe Studio surface and diff tokens. */
+export function importedThemeToStudioTokens(theme: ImportedCodeTheme) {
+  const fallback = studioSyntaxTheme('vscode', theme.type)
+  const bg = theme.colors['editor.background'] ?? theme.bg
+  const sidebar = theme.colors['sideBar.background'] ?? bg
+  const card = theme.colors['panel.background'] ?? theme.colors['editorWidget.background'] ?? bg
+  const fg = ensureReadableForeground(theme.fg, bg, 4.5, theme.type)
+  const muted = ensureReadableForeground(
+    theme.colors['descriptionForeground'] ??
+      theme.colors['editorLineNumber.foreground'] ??
+      fallback.colors['editorLineNumber.foreground'],
+    bg,
+    3.5,
+    theme.type,
+  )
+  const border =
+    theme.colors['panel.border'] ??
+    theme.colors['sideBar.border'] ??
+    (theme.type === 'dark' ? '#30363d' : '#d0d7de')
+  const accent = ensureReadableForeground(
+    theme.colors['focusBorder'] ??
+      theme.colors['textLink.foreground'] ??
+      theme.colors['button.background'] ??
+      (theme.type === 'dark' ? '#58a6ff' : '#0969da'),
+    bg,
+    3.5,
+    theme.type,
+  )
+  const selection =
+    theme.colors['editor.selectionBackground'] ?? (theme.type === 'dark' ? '#264f78' : '#add6ff')
+  const report = validateImportedCodeThemeContrast(theme)
+  return {
+    type: theme.type,
+    background: bg,
+    sidebar,
+    card,
+    foreground: fg,
+    mutedForeground: muted,
+    border,
+    accent,
+    selection,
+    terminalBackground: theme.colors['terminal.background'] ?? bg,
+    terminalForeground: ensureReadableForeground(
+      theme.colors['terminal.foreground'] ?? fg,
+      theme.colors['terminal.background'] ?? bg,
+      4.5,
+      theme.type,
+    ),
+    ansiPalette: report.ansiPalette,
+    contrast: report,
+  }
+}

@@ -1,4 +1,5 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
+import type { IconName } from '../../../ui/controls/icon'
 import { useApplicationState } from '../../../runtime/state/application-state'
 import { Pressable } from 'react-native'
 import { Text } from '../../../ui/content/text'
@@ -16,7 +17,7 @@ export type PullMenuProps = {
   prBranchAvailable: boolean
   refreshDisabled: boolean
   taskDisabled: boolean
-  computers?: { id: string; name: string; disabled: boolean }[]
+  computers?: { id: string; name: string; icon: IconName; disabled: boolean }[]
   computerId?: string
   onComputerChange?: (id: string) => void
   projects?: { id: string; name: string; path: string }[]

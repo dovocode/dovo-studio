@@ -30,6 +30,7 @@ function record(key: string): {
   id: string
   backup?: string
   retiredAt?: number
+  sent?: boolean
   startup?: StartupRecovery
 } | null {
   const raw = localStorage.getItem(key)
@@ -54,6 +55,7 @@ function record(key: string): {
   return {
     text: value.text,
     id: value.id,
+    sent: 'sent' in value && value.sent === true,
     ...('backup' in value && typeof value.backup === 'string' ? { backup: value.backup } : {}),
     ...(retiredAt !== undefined ? { retiredAt } : {}),
     startup:
@@ -151,10 +153,14 @@ export function createComposerRecovery(key: string, startupRepositoryId?: string
         const now = Date.now()
         localStorage.setItem(
           key,
-          JSON.stringify({ text: null, id: owned, backup: '', retiredAt: now }),
+          JSON.stringify({ text: null, id: owned, backup: '', retiredAt: now, sent: current.sent }),
         )
         pruneEmptyRetiredRecords(key, now)
       }
+    },
+    consumed(this: void) {
+      const current = record(key)
+      return current?.id === owned && current.sent === true
     },
     checkpoint(this: void) {
       return owned
@@ -173,6 +179,7 @@ export function createComposerRecovery(key: string, startupRepositoryId?: string
         JSON.stringify({
           text: null,
           id: checkpoint,
+          ...((submitted !== undefined || current.sent) && { sent: true }),
           backup,
           ...(backup === '' ? { retiredAt: now } : {}),
           startup: current.startup,

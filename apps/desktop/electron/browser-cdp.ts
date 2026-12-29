@@ -1,3 +1,4 @@
+import { inspect } from 'node:util'
 import { createServer, type IncomingHttpHeaders } from 'node:http'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { mkdirSync, writeFileSync, renameSync, rmSync } from 'node:fs'
@@ -533,6 +534,14 @@ export async function createBrowserCdp(
   if (!address || typeof address === 'string') throw new Error('Missing CDP listener')
   port = address.port
 
+  const consoleText = (message: unknown) =>
+    message == null
+      ? ''
+      : typeof message === 'string'
+        ? message
+        : message instanceof Error
+          ? message.message
+          : inspect(message, { depth: 3, customInspect: false })
   const attachTargetListeners = (target: Target) => {
     if (typeof target.contents.on !== 'function') return undefined
     const onConsole = (...args: unknown[]) => {
@@ -547,7 +556,7 @@ export async function createBrowserCdp(
         }
         target.consoleRing.record({
           level: mapElectronConsoleLevel(event.level),
-          text: String(event.message ?? ''),
+          text: consoleText(event.message),
           source: typeof event.sourceId === 'string' ? event.sourceId : undefined,
           line: typeof event.lineNumber === 'number' ? event.lineNumber : undefined,
         })
@@ -555,7 +564,7 @@ export async function createBrowserCdp(
         const [, level, message, line, sourceId] = args
         target.consoleRing.record({
           level: mapElectronConsoleLevel(level),
-          text: String(message ?? ''),
+          text: consoleText(message),
           source: typeof sourceId === 'string' ? sourceId : undefined,
           line: typeof line === 'number' ? line : undefined,
         })
