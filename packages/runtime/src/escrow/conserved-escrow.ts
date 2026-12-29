@@ -6,13 +6,17 @@ import {
   conservedEscrowAccountSchema,
   conservedEscrowAllocationSchema,
   decode,
+  escrowSettlementReceiptSchema,
   evaluateEscrowAllocation,
+  evaluateSettlementReleaseGate,
   type CommonsFundingPool,
   type ConservedEscrowAccount,
   type ConservedEscrowAllocation,
+  type EscrowSettlementRail,
+  type EscrowSettlementReceipt,
 } from '@dovo/protocol'
 import { HttpError } from '../errors.js'
-import { now, type RuntimeRecordStore } from '../storage/runtime-records.js'
+import { now, sha256, type RuntimeRecordStore } from '../storage/runtime-records.js'
 
 /** Coordination-free conserved escrow backed by atomic SQLite BEGIN IMMEDIATE transactions. */
 export class ConservedEscrow {
@@ -41,6 +45,27 @@ export class ConservedEscrow {
         state TEXT NOT NULL,
         created_at TEXT NOT NULL,
         reconciled_at TEXT
+      );
+      CREATE TABLE IF NOT EXISTS conserved_escrow_settlements (
+        id TEXT PRIMARY KEY,
+        request_id TEXT NOT NULL UNIQUE,
+        account_id TEXT NOT NULL,
+        allocation_id TEXT NOT NULL,
+        channel_id TEXT NOT NULL,
+        milestone_key TEXT NOT NULL,
+        amount_cents INTEGER NOT NULL,
+        currency TEXT NOT NULL,
+        rail TEXT NOT NULL,
+        invoice_ref TEXT NOT NULL,
+        status TEXT NOT NULL,
+        oracle_gate_id TEXT,
+        witness_id TEXT,
+        external_reference TEXT,
+        refund_reason TEXT,
+        proof_hash TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        settled_at TEXT,
+        refunded_at TEXT
       );
     `)
     this.pools = records.collection('commons_funding_pool', commonsFundingPoolSchema)
@@ -86,6 +111,276 @@ export class ConservedEscrow {
       createdAt: row.created_at,
       ...(row.reconciled_at ? { reconciledAt: row.reconciled_at } : {}),
     })
+  }
+
+  private mapSettlement(row: {
+    id: string
+    request_id: string
+    account_id: string
+    allocation_id: string
+    channel_id: string
+    milestone_key: string
+    amount_cents: number
+    currency: string
+    rail: string
+    invoice_ref: string
+    status: string
+    oracle_gate_id: string | null
+    witness_id: string | null
+    external_reference: string | null
+    refund_reason: string | null
+    proof_hash: string
+    created_at: string
+    settled_at: string | null
+    refunded_at: string | null
+  }): EscrowSettlementReceipt {
+    return decode(escrowSettlementReceiptSchema, {
+      id: row.id,
+      requestId: row.request_id,
+      accountId: row.account_id,
+      allocationId: row.allocation_id,
+      channelId: row.channel_id,
+      milestoneKey: row.milestone_key,
+      amountCents: row.amount_cents,
+      currency: row.currency,
+      rail: row.rail,
+      invoiceRef: row.invoice_ref,
+      status: row.status,
+      ...(row.oracle_gate_id ? { oracleGateId: row.oracle_gate_id } : {}),
+      ...(row.witness_id ? { witnessId: row.witness_id } : {}),
+      ...(row.external_reference ? { externalReference: row.external_reference } : {}),
+      ...(row.refund_reason ? { refundReason: row.refund_reason } : {}),
+      proofHash: row.proof_hash,
+      createdAt: row.created_at,
+      ...(row.settled_at ? { settledAt: row.settled_at } : {}),
+      ...(row.refunded_at ? { refundedAt: row.refunded_at } : {}),
+    })
+  }
+
+  listSettlements(channelId?: string): EscrowSettlementReceipt[] {
+    const rows = (
+      channelId
+        ? this.db
+            .prepare(
+              'SELECT * FROM conserved_escrow_settlements WHERE channel_id = ? ORDER BY rowid DESC',
+            )
+            .all(channelId)
+        : this.db.prepare('SELECT * FROM conserved_escrow_settlements ORDER BY rowid DESC').all()
+    ) as Array<Parameters<ConservedEscrow['mapSettlement']>[0]>
+    return rows.map((row) => this.mapSettlement(row))
+  }
+
+  private requireSettlement(receiptId: string): EscrowSettlementReceipt {
+    const row = this.db
+      .prepare('SELECT * FROM conserved_escrow_settlements WHERE id = ?')
+      .get(receiptId) as Parameters<ConservedEscrow['mapSettlement']>[0] | undefined
+    if (!row) throw new HttpError(404, `Unknown escrow settlement receipt ${receiptId}.`)
+    return this.mapSettlement(row)
+  }
+
+  /** Atomically reserve conserved quota for a verified milestone settlement (idempotent by requestId). */
+  prepareSettlement(input: {
+    requestId?: string
+    accountId: string
+    channelId: string
+    milestoneKey: string
+    amountCents: number
+    currency?: string
+    rail?: EscrowSettlementRail
+    invoiceRef: string
+    milestoneApproved: boolean
+    oraclePassed: boolean
+    oracleGateId?: string
+    witnessId?: string
+  }): {
+    account: ConservedEscrowAccount
+    allocation: ConservedEscrowAllocation
+    receipt: EscrowSettlementReceipt
+    idempotentReplay: boolean
+  } {
+    const requestId = input.requestId?.trim() || `req-${randomUUID().slice(0, 12)}`
+    const currency = (input.currency?.trim() || 'EUR').toUpperCase()
+    const rail: EscrowSettlementRail = input.rail ?? 'manual_sepa'
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      const existingRow = this.db
+        .prepare('SELECT * FROM conserved_escrow_settlements WHERE request_id = ?')
+        .get(requestId) as Parameters<ConservedEscrow['mapSettlement']>[0] | undefined
+      if (existingRow) {
+        const receipt = this.mapSettlement(existingRow)
+        const account = this.requireAccount(receipt.accountId)
+        const allocation = this.listAllocations(receipt.accountId).find(
+          (a) => a.id === receipt.allocationId,
+        )!
+        this.db.exec('COMMIT')
+        return { account, allocation, receipt, idempotentReplay: true }
+      }
+
+      const account = this.requireAccount(input.accountId)
+      const remainingLocalQuota = Math.max(0, account.localQuota - account.allocated)
+      const gate = evaluateSettlementReleaseGate({
+        milestoneApproved: input.milestoneApproved,
+        oraclePassed: input.oraclePassed,
+        amountCents: input.amountCents,
+        remainingLocalQuota,
+      })
+      if (!gate.allowed) {
+        throw new HttpError(409, gate.reason)
+      }
+      const allocCheck = evaluateEscrowAllocation(account, input.amountCents)
+      if (!allocCheck.allowed) {
+        throw new HttpError(409, allocCheck.reason)
+      }
+
+      const timestamp = now()
+      const allocationId = `alloc-${randomUUID().slice(0, 12)}`
+      const receiptId = `settle-${randomUUID().slice(0, 12)}`
+      const nextAllocated = account.allocated + input.amountCents
+      const proofHash = sha256(
+        JSON.stringify({
+          receiptId,
+          requestId,
+          accountId: account.id,
+          channelId: input.channelId,
+          milestoneKey: input.milestoneKey,
+          amountCents: input.amountCents,
+          currency,
+          rail,
+          invoiceRef: input.invoiceRef.trim(),
+          oracleGateId: input.oracleGateId ?? null,
+          witnessId: input.witnessId ?? null,
+        }),
+      )
+
+      this.db
+        .prepare(
+          `UPDATE conserved_escrow_accounts
+           SET allocated = ?, revision = revision + 1, updated_at = ?
+           WHERE id = ?`,
+        )
+        .run(nextAllocated, timestamp, account.id)
+      this.db
+        .prepare(
+          `INSERT INTO conserved_escrow_allocations
+             (id, account_id, amount, purpose, state, created_at, reconciled_at)
+           VALUES (?, ?, ?, ?, 'committed_local', ?, NULL)`,
+        )
+        .run(
+          allocationId,
+          account.id,
+          input.amountCents,
+          `Settlement ${input.invoiceRef.trim()} (${input.milestoneKey})`,
+          timestamp,
+        )
+      this.db
+        .prepare(
+          `INSERT INTO conserved_escrow_settlements
+             (id, request_id, account_id, allocation_id, channel_id, milestone_key, amount_cents, currency, rail, invoice_ref, status, oracle_gate_id, witness_id, external_reference, refund_reason, proof_hash, created_at, settled_at, refunded_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'prepared', ?, ?, NULL, NULL, ?, ?, NULL, NULL)`,
+        )
+        .run(
+          receiptId,
+          requestId,
+          account.id,
+          allocationId,
+          input.channelId,
+          input.milestoneKey,
+          input.amountCents,
+          currency,
+          rail,
+          input.invoiceRef.trim(),
+          input.oracleGateId ?? null,
+          input.witnessId ?? null,
+          proofHash,
+          timestamp,
+        )
+      this.db.exec('COMMIT')
+      return {
+        account: this.requireAccount(account.id),
+        allocation: this.listAllocations(account.id).find((a) => a.id === allocationId)!,
+        receipt: this.requireSettlement(receiptId),
+        idempotentReplay: false,
+      }
+    } catch (error) {
+      this.db.exec('ROLLBACK')
+      throw error
+    }
+  }
+
+  /** Mark a prepared settlement receipt as settled once the external rail completes. */
+  confirmSettlement(receiptId: string, externalReference?: string): EscrowSettlementReceipt {
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      const receipt = this.requireSettlement(receiptId)
+      if (receipt.status === 'settled') {
+        this.db.exec('COMMIT')
+        return receipt
+      }
+      if (receipt.status === 'refunded') {
+        throw new HttpError(409, 'Cannot confirm a refunded settlement receipt.')
+      }
+      const timestamp = now()
+      this.db
+        .prepare(
+          `UPDATE conserved_escrow_settlements
+           SET status = 'settled', external_reference = ?, settled_at = ?
+           WHERE id = ?`,
+        )
+        .run(externalReference?.trim() || receipt.invoiceRef, timestamp, receipt.id)
+      this.db.exec('COMMIT')
+      return this.requireSettlement(receipt.id)
+    } catch (error) {
+      this.db.exec('ROLLBACK')
+      throw error
+    }
+  }
+
+  /** Reversibly refund a prepared or settled receipt and return its conserved quota atomically. */
+  refundSettlement(
+    receiptId: string,
+    reason?: string,
+  ): { account: ConservedEscrowAccount; receipt: EscrowSettlementReceipt } {
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      const receipt = this.requireSettlement(receiptId)
+      if (receipt.status === 'refunded') {
+        const account = this.requireAccount(receipt.accountId)
+        this.db.exec('COMMIT')
+        return { account, receipt }
+      }
+      const account = this.requireAccount(receipt.accountId)
+      const timestamp = now()
+      const nextAllocated = Math.max(0, account.allocated - receipt.amountCents)
+      this.db
+        .prepare(
+          `UPDATE conserved_escrow_accounts
+           SET allocated = ?, revision = revision + 1, updated_at = ?
+           WHERE id = ?`,
+        )
+        .run(nextAllocated, timestamp, account.id)
+      this.db
+        .prepare(
+          `UPDATE conserved_escrow_allocations
+           SET state = 'rolled_back', reconciled_at = ?
+           WHERE id = ?`,
+        )
+        .run(timestamp, receipt.allocationId)
+      this.db
+        .prepare(
+          `UPDATE conserved_escrow_settlements
+           SET status = 'refunded', refund_reason = ?, refunded_at = ?
+           WHERE id = ?`,
+        )
+        .run(reason?.trim() || 'Refunded by human operator', timestamp, receipt.id)
+      this.db.exec('COMMIT')
+      return {
+        account: this.requireAccount(account.id),
+        receipt: this.requireSettlement(receipt.id),
+      }
+    } catch (error) {
+      this.db.exec('ROLLBACK')
+      throw error
+    }
   }
 
   listAccounts(): ConservedEscrowAccount[] {

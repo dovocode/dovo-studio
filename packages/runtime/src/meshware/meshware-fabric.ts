@@ -1,19 +1,27 @@
 import { randomUUID } from 'node:crypto'
 import type Database from 'better-sqlite3'
+import { Schema } from 'effect'
 import { DurableState, type StateStorage } from '@dovo/durable-connections'
 import {
   applySchemaLensBackward,
   applySchemaLensForward,
   blindedOracleGateSchema,
+  buildMilestoneEscrowProtocol,
   decode,
   evaluateFieldCapability,
+  evaluateMeshwarePeerGrant,
   meshwareChannelSchema,
+  meshwarePeerGrantSchema,
+  mutableStruct,
   protocolKernelSchema,
   semanticOperationSchema,
   validateProtocolKernel,
   type BlindedOracleGate,
+  type ConservedEscrowAccount,
   type FieldCapabilityLattice,
   type MeshwareChannel,
+  type MeshwareExternalRequest,
+  type MeshwarePeerGrant,
   type MeshwareToolInput,
   type ProtocolKernel,
   type SchemaLens,
@@ -21,8 +29,20 @@ import {
 } from '@dovo/protocol'
 import { runToolCode } from '../agent-tools/code-runtime.js'
 import { HttpError } from '../errors.js'
+import type { ConservedEscrow } from '../escrow/conserved-escrow.js'
 import type { RuntimeSigner } from '../scm/proof-ledger.js'
 import { now, required, sha256, type RuntimeRecordStore } from '../storage/runtime-records.js'
+
+const storedPeerGrantSchema = mutableStruct({
+  ...meshwarePeerGrantSchema.fields,
+  tokenHash: Schema.String,
+})
+type StoredPeerGrant = Schema.Schema.Type<typeof storedPeerGrantSchema>
+
+function toPublicGrant(record: StoredPeerGrant): MeshwarePeerGrant {
+  const { tokenHash: _hidden, ...publicGrant } = record
+  return decode(meshwarePeerGrantSchema, publicGrant)
+}
 
 const subtle = globalThis.crypto.subtle
 const encoder = new TextEncoder()
@@ -179,6 +199,7 @@ export class MeshwareFabric {
   private readonly kernels
   private readonly channels
   private readonly oracleGates
+  private readonly peerGrants
   private readonly states = new Map<string, DurableState<Record<string, unknown>>>()
   private readonly rootSecret: Uint8Array
 
@@ -193,11 +214,20 @@ export class MeshwareFabric {
       CREATE TABLE IF NOT EXISTS meshware_channel_state (
         channel_id TEXT PRIMARY KEY,
         snapshot TEXT NOT NULL
-      )
+      );
+      CREATE TABLE IF NOT EXISTS meshware_kernel_history (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        channel_id TEXT NOT NULL,
+        previous_kernel_id TEXT NOT NULL,
+        next_kernel_id TEXT NOT NULL,
+        witness_id TEXT,
+        created_at TEXT NOT NULL
+      );
     `)
     this.kernels = records.collection('meshware_kernel', protocolKernelSchema)
     this.channels = records.collection('meshware_channel', meshwareChannelSchema)
     this.oracleGates = records.collection('meshware_oracle_gate', blindedOracleGateSchema)
+    this.peerGrants = records.collection('meshware_peer_grant', storedPeerGrantSchema)
     this.rootSecret =
       sharedChannelSecret ??
       new Uint8Array(Buffer.from(sha256('dovo-meshware:' + replicaId), 'hex'))
@@ -213,6 +243,11 @@ export class MeshwareFabric {
 
   listOracleGates(): BlindedOracleGate[] {
     return this.oracleGates.list()
+  }
+
+  listPeerGrants(channelId?: string): MeshwarePeerGrant[] {
+    const all = this.peerGrants.list().map(toPublicGrant)
+    return channelId ? all.filter((grant) => grant.channelId === channelId) : all
   }
 
   registerKernel(input: {
@@ -574,6 +609,360 @@ export class MeshwareFabric {
     })
   }
 
+  /** Issue a scoped, expiring, revocable counterparty grant (raw token is returned once and never stored). */
+  issuePeerGrant(input: {
+    channelId: string
+    actorId: string
+    lensId: string
+    label: string
+    allowedTransitions?: string[]
+    durationHours?: number
+    grantedByDeviceId: string
+  }): { grant: MeshwarePeerGrant; grantToken: string } {
+    const channel = this.channels.require(input.channelId)
+    if (!channel.actorIds.includes(input.actorId)) {
+      throw new HttpError(400, `Actor ${input.actorId} is not a member of channel ${channel.id}.`)
+    }
+    if (!channel.lenses.some((lens) => lens.id === input.lensId)) {
+      throw new HttpError(
+        400,
+        `Schema lens ${input.lensId} does not exist on channel ${channel.id}.`,
+      )
+    }
+    const kernel = this.kernels.require(channel.kernelId)
+    const transitions =
+      input.allowedTransitions && input.allowedTransitions.length > 0
+        ? [...new Set(input.allowedTransitions)]
+        : [...kernel.allowedTransitions]
+    for (const tr of transitions) {
+      if (!kernel.allowedTransitions.includes(tr)) {
+        throw new HttpError(400, `Transition ${tr} is not declared by kernel ${kernel.name}.`)
+      }
+    }
+    const id = `mgrant-${randomUUID().slice(0, 12)}`
+    const grantToken = `dovo_mesh_${randomUUID().replaceAll('-', '')}`
+    const durationHours = Math.max(1, Math.min(720, Math.trunc(input.durationHours ?? 72)))
+    const createdAt = now()
+    const expiresAt = new Date(Date.now() + durationHours * 3_600_000).toISOString()
+    const stored = this.peerGrants.put(id, {
+      id,
+      channelId: channel.id,
+      actorId: input.actorId,
+      lensId: input.lensId,
+      label: input.label.trim(),
+      allowedTransitions: transitions,
+      createdAt,
+      expiresAt,
+      grantedByDeviceId: input.grantedByDeviceId,
+      tokenHash: sha256(grantToken),
+    })
+    return { grant: toPublicGrant(stored), grantToken }
+  }
+
+  revokePeerGrant(grantId: string): MeshwarePeerGrant {
+    const existing = this.peerGrants.require(grantId)
+    const updated = this.peerGrants.put(existing.id, {
+      ...existing,
+      revokedAt: existing.revokedAt ?? now(),
+    })
+    return toPublicGrant(updated)
+  }
+
+  authenticatePeerGrant(
+    rawToken: string,
+    request?: { channelId?: string; transition?: string },
+    nowMs = Date.now(),
+  ): MeshwarePeerGrant {
+    const trimmed = rawToken.trim()
+    if (!trimmed) {
+      throw new HttpError(401, 'Valid Meshware counterparty grant token required.')
+    }
+    const tokenHash = sha256(trimmed)
+    const record = this.peerGrants.list().find((entry) => entry.tokenHash === tokenHash)
+    if (!record) {
+      throw new HttpError(401, 'Valid Meshware counterparty grant token required.')
+    }
+    const publicGrant = toPublicGrant(record)
+    const verdict = evaluateMeshwarePeerGrant(publicGrant, request ?? {}, nowMs)
+    if (!verdict.allowed) {
+      throw new HttpError(403, verdict.reason)
+    }
+    return publicGrant
+  }
+
+  /** Read decrypted canonical fields visible to one actor (used by settlement and review gates). */
+  async readCanonicalForActor(
+    channelId: string,
+    actorId: string,
+    recordKey = 'default',
+  ): Promise<Record<string, unknown>> {
+    const channel = this.channels.require(channelId)
+    const state = await this.openChannelState(channel.id)
+    const raw = state.get(recordKey) ?? {}
+    const readable: Record<string, unknown> = {}
+    for (const [fieldPath, value] of Object.entries(raw)) {
+      if (isEncryptedEnvelope(value)) {
+        const cap = evaluateFieldCapability(channel.lattice, actorId, fieldPath, 'read')
+        if (cap.allowed) {
+          readable[fieldPath] = await decryptFieldValue(
+            this.rootSecret,
+            channel.id,
+            fieldPath,
+            value,
+          )
+        }
+      } else {
+        readable[fieldPath] = value
+      }
+    }
+    return readable
+  }
+
+  /** Bootstrap the freelance Milestone Sign-Off and Invoice Escrow Meshware channel. */
+  bootstrapMilestoneEscrow(
+    input: {
+      title: string
+      contractorId?: string
+      clientId?: string
+      currency?: string
+      totalBudgetCents?: number
+      localQuotaCents?: number
+    },
+    escrow?: ConservedEscrow,
+  ): {
+    kernel: ProtocolKernel
+    channel: MeshwareChannel
+    escrowAccount?: ConservedEscrowAccount
+  } {
+    const spec = buildMilestoneEscrowProtocol({
+      title: input.title,
+      contractorId: input.contractorId,
+      clientId: input.clientId,
+      currency: input.currency,
+    })
+    const kernel = this.registerKernel({
+      name: spec.kernelName,
+      sourceCode: spec.sourceCode,
+      allowedTransitions: spec.allowedTransitions,
+    })
+    const channel = this.createChannel({
+      name: spec.channelName,
+      kernelId: kernel.id,
+      actorIds: [spec.contractorId, spec.clientId],
+      lattice: spec.lattice,
+      lenses: spec.lenses,
+    })
+    let escrowAccount: ConservedEscrowAccount | undefined
+    if (escrow && typeof input.totalBudgetCents === 'number' && input.totalBudgetCents > 0) {
+      const currency = (input.currency?.trim() || 'EUR').toUpperCase()
+      escrowAccount = escrow.initAccount({
+        id: `escrow-${channel.id}`,
+        resourceName: `${spec.channelName} (${currency})`,
+        totalQuota: input.totalBudgetCents,
+        localQuota: input.localQuotaCents ?? input.totalBudgetCents,
+      })
+    }
+    return { kernel, channel, ...(escrowAccount ? { escrowAccount } : {}) }
+  }
+
+  /** Compile a 1-bit Counterfactual Witness invariant directly into a versioned channel kernel. */
+  attachWitnessInvariant(input: {
+    channelId: string
+    witnessId: string
+    label: string
+    checkCode: string
+  }): { channel: MeshwareChannel; kernel: ProtocolKernel; previousKernelId: string } {
+    const channel = this.channels.require(input.channelId)
+    const currentKernel = this.kernels.require(channel.kernelId)
+    const checkCode = input.checkCode.trim()
+    if (!checkCode || checkCode.length > 1024) {
+      throw new HttpError(400, 'Witness invariant checkCode must be between 1 and 1024 bytes.')
+    }
+    const wrappedSource = [
+      'const __baseTransition = (() => {',
+      currentKernel.sourceCode,
+      '  return transition;',
+      '})();',
+      'function transition(state, op) {',
+      '  const __res = __baseTransition(state, op);',
+      '  if (!__res || typeof __res !== "object" || __res.accepted === false) return __res;',
+      '  const nextState = __res.nextState && typeof __res.nextState === "object" ? __res.nextState : __res;',
+      `  const __ok = ((state, op, nextState) => Boolean(${checkCode}))(state, op, nextState);`,
+      `  if (!__ok) return { accepted: false, reason: ${JSON.stringify(`Witness invariant failed (${input.witnessId}): ${input.label.trim()}`)} };`,
+      '  return __res;',
+      '}',
+    ].join('\n')
+    const nextKernel = this.registerKernel({
+      name: currentKernel.name,
+      version: currentKernel.version + 1,
+      sourceCode: wrappedSource,
+      allowedTransitions: currentKernel.allowedTransitions,
+    })
+    const timestamp = now()
+    this.db
+      .prepare(
+        `INSERT INTO meshware_kernel_history
+           (channel_id, previous_kernel_id, next_kernel_id, witness_id, created_at)
+         VALUES (?, ?, ?, ?, ?)`,
+      )
+      .run(channel.id, currentKernel.id, nextKernel.id, input.witnessId, timestamp)
+    const updatedChannel = this.channels.put(channel.id, {
+      ...channel,
+      kernelId: nextKernel.id,
+      updatedAt: timestamp,
+    })
+    return { channel: updatedChannel, kernel: nextKernel, previousKernelId: currentKernel.id }
+  }
+
+  /** Reversibly roll a channel back to its previous (or explicitly selected) signed protocol kernel. */
+  rollbackKernel(
+    channelId: string,
+    targetKernelId?: string,
+  ): { channel: MeshwareChannel; kernel: ProtocolKernel } {
+    const channel = this.channels.require(channelId)
+    let resolvedId = targetKernelId?.trim()
+    if (!resolvedId) {
+      const row = this.db
+        .prepare<[string, string], { previous_kernel_id: string }>(
+          `SELECT previous_kernel_id FROM meshware_kernel_history
+           WHERE channel_id = ? AND next_kernel_id = ?
+           ORDER BY id DESC LIMIT 1`,
+        )
+        .get(channel.id, channel.kernelId)
+      const fallbackRow =
+        row ??
+        this.db
+          .prepare<[string], { previous_kernel_id: string }>(
+            `SELECT previous_kernel_id FROM meshware_kernel_history
+             WHERE channel_id = ?
+             ORDER BY id DESC LIMIT 1`,
+          )
+          .get(channel.id)
+      if (!fallbackRow) {
+        throw new HttpError(
+          404,
+          `No previous kernel version is recorded for channel ${channel.id}.`,
+        )
+      }
+      resolvedId = fallbackRow.previous_kernel_id
+    }
+    const targetKernel = this.kernels.require(resolvedId)
+    const updatedChannel = this.channels.put(channel.id, {
+      ...channel,
+      kernelId: targetKernel.id,
+      updatedAt: now(),
+    })
+    return { channel: updatedChannel, kernel: targetKernel }
+  }
+
+  /** Execute an external counterparty command strictly scoped to one Meshware peer grant. */
+  async handleExternalRequest(grant: MeshwarePeerGrant, command: MeshwareExternalRequest) {
+    const channel = this.channels.require(grant.channelId)
+    const kernel = this.kernels.require(channel.kernelId)
+    switch (command.action) {
+      case 'inspect':
+        return {
+          channel: {
+            id: channel.id,
+            name: channel.name,
+            kernelId: channel.kernelId,
+            actorIds: channel.actorIds,
+            operationCount: channel.operationCount,
+          },
+          grant: {
+            id: grant.id,
+            channelId: grant.channelId,
+            actorId: grant.actorId,
+            lensId: grant.lensId,
+            label: grant.label,
+            allowedTransitions: grant.allowedTransitions,
+            expiresAt: grant.expiresAt,
+          },
+          kernel: {
+            id: kernel.id,
+            name: kernel.name,
+            version: kernel.version,
+            codeHash: kernel.codeHash,
+            byteSize: kernel.byteSize,
+            allowedTransitions: kernel.allowedTransitions,
+          },
+          oracleGates: this.listOracleGates().filter((gate) => gate.channelId === channel.id),
+        }
+      case 'read':
+        return this.readWithLens({
+          channelId: grant.channelId,
+          lensId: grant.lensId,
+          actorId: grant.actorId,
+          recordKey: command.recordKey ?? 'default',
+        })
+      case 'write': {
+        const transition = required(command.transition, 'transition')
+        const check = evaluateMeshwarePeerGrant(
+          grant,
+          { channelId: grant.channelId, transition },
+          Date.now(),
+        )
+        if (!check.allowed) {
+          throw new HttpError(403, check.reason)
+        }
+        return this.writeWithLens({
+          channelId: grant.channelId,
+          lensId: grant.lensId,
+          actorId: grant.actorId,
+          transition,
+          recordKey: command.recordKey ?? 'default',
+          externalUpdate: command.externalUpdate ?? {},
+        })
+      }
+      case 'exchange':
+        return this.exchangeBatch(grant.channelId, required(command.request, 'request'))
+      case 'verify_oracle':
+        return {
+          channelId: grant.channelId,
+          oracleGates: this.listOracleGates().filter((gate) => gate.channelId === channel.id),
+        }
+    }
+  }
+
+  /** Resumable DurableState peer sync over HTTP or HTTPS using a scoped counterparty grant token. */
+  async syncWithPeer(input: {
+    channelId: string
+    peerUrl: string
+    peerGrantToken: string
+    peerId?: string
+  }): Promise<{ synced: true; channelId: string; peerUrl: string; accepted: unknown }> {
+    this.channels.require(input.channelId)
+    let endpoint: URL
+    try {
+      const base = new URL(input.peerUrl.trim())
+      if (base.protocol !== 'http:' && base.protocol !== 'https:') {
+        throw new Error('Unsupported peer URL protocol')
+      }
+      endpoint = new URL('/api/meshware/external', base)
+    } catch {
+      throw new HttpError(400, 'Peer URL must be a valid http:// or https:// address.')
+    }
+    const requestPayload = await this.prepareExchange(input.channelId, input.peerId)
+    const response = await fetch(endpoint.toString(), {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${input.peerGrantToken.trim()}`,
+      },
+      body: JSON.stringify({ action: 'exchange', request: requestPayload }),
+    })
+    if (!response.ok) {
+      const detail = await response.text().catch(() => '')
+      throw new HttpError(
+        response.status,
+        `Peer Meshware sync failed (${response.status}): ${detail.slice(0, 240)}`,
+      )
+    }
+    const batch = (await response.json()) as unknown
+    const accepted = await this.acceptExchange(input.channelId, batch, input.peerId)
+    return { synced: true, channelId: input.channelId, peerUrl: input.peerUrl.trim(), accepted }
+  }
+
   async close() {
     for (const state of this.states.values()) {
       await state.close().catch(() => {})
@@ -585,6 +974,7 @@ export class MeshwareFabric {
     cmd: MeshwareToolInput,
     details: Record<string, unknown> | undefined,
     requireHuman: () => string,
+    escrow?: ConservedEscrow,
   ) {
     switch (cmd.action) {
       case 'list_channels':
@@ -592,6 +982,7 @@ export class MeshwareFabric {
           channels: this.listChannels(),
           kernels: this.listKernels(),
           oracleGates: this.listOracleGates(),
+          grants: this.listPeerGrants(cmd.channelId),
         }
       case 'register_kernel': {
         requireHuman()
@@ -628,7 +1019,7 @@ export class MeshwareFabric {
           channelId: required(cmd.channelId, 'channelId'),
           actorId: required(cmd.actorId, 'actorId'),
           transition: required(cmd.transition, 'transition'),
-          recordKey: (details?.recordKey as string | undefined) ?? 'default',
+          recordKey: cmd.recordKey ?? (details?.recordKey as string | undefined) ?? 'default',
           payload: (details?.payload as Record<string, unknown> | undefined) ?? {},
         })
       case 'exchange_batch':
@@ -650,7 +1041,7 @@ export class MeshwareFabric {
           channelId: required(cmd.channelId, 'channelId'),
           lensId: required(cmd.lensId, 'lensId'),
           actorId: required(cmd.actorId, 'actorId'),
-          recordKey: (details?.recordKey as string | undefined) ?? 'default',
+          recordKey: cmd.recordKey ?? (details?.recordKey as string | undefined) ?? 'default',
         })
       case 'verify_oracle_gate':
         return {
@@ -662,6 +1053,68 @@ export class MeshwareFabric {
             oraclePassed: cmd.oraclePassed,
           }),
         }
+      case 'issue_peer_grant': {
+        const grantedByDeviceId = requireHuman()
+        const allowedTransitions = Array.isArray(details?.allowedTransitions)
+          ? (details.allowedTransitions as string[])
+          : undefined
+        return this.issuePeerGrant({
+          channelId: required(cmd.channelId, 'channelId'),
+          actorId: required(cmd.actorId, 'actorId'),
+          lensId: required(cmd.lensId, 'lensId'),
+          label: cmd.label ?? `${cmd.actorId ?? 'peer'} grant`,
+          allowedTransitions,
+          durationHours: cmd.durationHours,
+          grantedByDeviceId,
+        })
+      }
+      case 'list_peer_grants':
+        return { grants: this.listPeerGrants(cmd.channelId) }
+      case 'revoke_peer_grant': {
+        requireHuman()
+        return { grant: this.revokePeerGrant(required(cmd.grantId, 'grantId')) }
+      }
+      case 'bootstrap_milestone_escrow': {
+        requireHuman()
+        return this.bootstrapMilestoneEscrow(
+          {
+            title: required(cmd.name, 'name'),
+            contractorId:
+              typeof details?.contractorId === 'string' ? details.contractorId : undefined,
+            clientId: typeof details?.clientId === 'string' ? details.clientId : undefined,
+            currency: cmd.currency,
+            totalBudgetCents: cmd.totalBudgetCents,
+            localQuotaCents:
+              typeof details?.localQuotaCents === 'number' ? details.localQuotaCents : undefined,
+          },
+          escrow,
+        )
+      }
+      case 'attach_witness_invariant': {
+        requireHuman()
+        return this.attachWitnessInvariant({
+          channelId: required(cmd.channelId, 'channelId'),
+          witnessId: required(cmd.witnessId, 'witnessId'),
+          label: cmd.label ?? 'Counterfactual witness invariant',
+          checkCode: required(
+            cmd.sourceCode ?? (details?.checkCode as string | undefined),
+            'checkCode',
+          ),
+        })
+      }
+      case 'rollback_kernel': {
+        requireHuman()
+        return this.rollbackKernel(required(cmd.channelId, 'channelId'), cmd.kernelId)
+      }
+      case 'sync_with_peer': {
+        requireHuman()
+        return this.syncWithPeer({
+          channelId: required(cmd.channelId, 'channelId'),
+          peerUrl: required(cmd.peerUrl, 'peerUrl'),
+          peerGrantToken: required(details?.peerGrantToken as string | undefined, 'peerGrantToken'),
+          peerId: typeof details?.peerId === 'string' ? details.peerId : undefined,
+        })
+      }
     }
   }
 }

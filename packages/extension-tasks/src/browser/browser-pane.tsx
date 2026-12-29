@@ -4687,6 +4687,7 @@ function BrowserContent({
             />
             <ProtocolCaptureAction
               key={`proto:${activeRuntimeId}:${taskId}:${browserKey}`}
+              taskId={taskId}
               url={history.url || url}
               enabled={!!url && connected}
             />

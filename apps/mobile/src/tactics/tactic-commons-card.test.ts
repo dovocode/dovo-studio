@@ -52,6 +52,18 @@ describe('tactic commons mobile summary', () => {
           createdAt: '2026-12-29T10:02:00.000Z',
         },
       ],
+      trustedPeers: [
+        {
+          peerId: 'peer-1',
+          label: 'Studio Mac',
+          publicKeyBase64: 'A'.repeat(60),
+          trusted: true,
+          maxImportsPerHour: 60,
+          importedInWindow: 1,
+          windowStartedAt: '2026-12-29T10:00:00.000Z',
+          createdAt: '2026-12-29T10:00:00.000Z',
+        },
+      ],
     })
     expect(summary).toEqual({
       capsuleCount: 1,
@@ -59,6 +71,7 @@ describe('tactic commons mobile summary', () => {
       activeForkCount: 1,
       retiredForkCount: 1,
       passedVerdictCount: 1,
+      trustedPeerCount: 1,
     })
   })
 })

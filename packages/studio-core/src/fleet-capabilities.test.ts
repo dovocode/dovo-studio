@@ -20,6 +20,7 @@ const olderRuntime = {
   counterfactualSovereigntySupported: undefined,
   protocolCompilerSupported: undefined,
   meshwareProtocolSupported: undefined,
+  proofCarryingProtocolsSupported: undefined,
 } satisfies Partial<RuntimeSnapshot>
 
 const flags = {
@@ -38,6 +39,7 @@ const flags = {
   'counterfactual-sovereignty': 'counterfactualSovereigntySupported',
   'protocol-compiler': 'protocolCompilerSupported',
   meshware: 'meshwareProtocolSupported',
+  'proof-carrying-protocols': 'proofCarryingProtocolsSupported',
 } satisfies Record<FleetFeature, keyof typeof olderRuntime>
 
 const snapshot = (fields: Partial<RuntimeSnapshot>) => fields as RuntimeSnapshot

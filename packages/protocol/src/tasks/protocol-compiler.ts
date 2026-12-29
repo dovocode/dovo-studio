@@ -165,7 +165,174 @@ export const commonsFundingPoolSchema = mutableStruct({
 })
 export type CommonsFundingPool = Schema.Schema.Type<typeof commonsFundingPoolSchema>
 
+export const escrowSettlementRailSchema = Schema.Literals([
+  'manual_sepa',
+  'stripe_link',
+  'escrow_voucher',
+])
+export type EscrowSettlementRail = Schema.Schema.Type<typeof escrowSettlementRailSchema>
+
+export const escrowSettlementStatusSchema = Schema.Literals(['prepared', 'settled', 'refunded'])
+export type EscrowSettlementStatus = Schema.Schema.Type<typeof escrowSettlementStatusSchema>
+
+export const escrowSettlementReceiptSchema = mutableStruct({
+  id,
+  requestId: id,
+  accountId: id,
+  allocationId: id,
+  channelId: id,
+  milestoneKey: maxValue(minValue(Schema.String, 1), 120),
+  amountCents: Schema.Number.pipe(
+    Schema.check(Schema.isInt()),
+    Schema.check(Schema.isGreaterThanOrEqualTo(1)),
+  ),
+  currency: maxValue(minValue(Schema.String, 3), 8),
+  rail: escrowSettlementRailSchema,
+  invoiceRef: shortText,
+  status: escrowSettlementStatusSchema,
+  oracleGateId: Schema.optional(id),
+  witnessId: Schema.optional(id),
+  externalReference: Schema.optional(shortText),
+  refundReason: Schema.optional(shortText),
+  proofHash: maxValue(minValue(Schema.String, 16), 128),
+  createdAt: isoDateTime(Schema.String),
+  settledAt: Schema.optional(isoDateTime(Schema.String)),
+  refundedAt: Schema.optional(isoDateTime(Schema.String)),
+})
+export type EscrowSettlementReceipt = Schema.Schema.Type<typeof escrowSettlementReceiptSchema>
+
+export const browserObservedRequestSchema = mutableStruct({
+  url: maxValue(minValue(Schema.String, 1), 2048),
+  method: maxValue(minValue(Schema.String, 1), 16),
+  status: Schema.optional(
+    Schema.Number.pipe(
+      Schema.check(Schema.isInt()),
+      Schema.check(Schema.isBetween({ minimum: 100, maximum: 599 })),
+    ),
+  ),
+  responseKeys: Schema.optional(
+    maxValue(mutableArray(maxValue(minValue(Schema.String, 1), 80)), 32),
+  ),
+})
+export type BrowserObservedRequest = Schema.Schema.Type<typeof browserObservedRequestSchema>
+
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
+const SENSITIVE_FIELD_PATTERN =
+  /(?:auth|cookie|token|secret|password|passwd|apikey|api_key|session|bearer|private)/i
+
+function normalizePathTemplate(pathname: string): string {
+  const parts = pathname
+    .split('/')
+    .filter(Boolean)
+    .map((segment) => {
+      if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(segment)) {
+        return ':uuid'
+      }
+      if (/^\d+$/.test(segment)) return ':id'
+      if (/^[0-9a-f]{16,}$/i.test(segment)) return ':hash'
+      return segment.slice(0, 48)
+    })
+  return '/' + parts.join('/')
+}
+
+function stateLabelForPath(method: string, pathTemplate: string): string {
+  const slug = pathTemplate
+    .replace(/^\/+/, '')
+    .replace(/[^a-zA-Z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .toLowerCase()
+    .slice(0, 48)
+  return `${method.toLowerCase()}_${slug || 'root'}`
+}
+
+/** Convert passive browser network logs into redacted, path-normalized wire trace inputs for one host. */
+export function normalizeBrowserNetworkToWireTraces(
+  entries: readonly BrowserObservedRequest[],
+  host: string,
+): Array<{
+  host: string
+  method: string
+  pathTemplate: string
+  fromState: string
+  toState: string
+  statusCode: number
+  requestFields: string[]
+  responseFields: string[]
+}> {
+  const targetHost = host.trim().toLowerCase()
+  if (!targetHost) return []
+  const result: Array<{
+    host: string
+    method: string
+    pathTemplate: string
+    fromState: string
+    toState: string
+    statusCode: number
+    requestFields: string[]
+    responseFields: string[]
+  }> = []
+  let currentState = 'init'
+  for (const entry of entries) {
+    let parsed: URL
+    try {
+      parsed = new URL(entry.url)
+    } catch {
+      continue
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') continue
+    if (parsed.host.toLowerCase() !== targetHost) continue
+    const method = entry.method.trim().toUpperCase()
+    if (!method) continue
+    const pathTemplate = normalizePathTemplate(parsed.pathname)
+    const statusCode =
+      typeof entry.status === 'number' && entry.status >= 100 && entry.status <= 599
+        ? Math.trunc(entry.status)
+        : 200
+    const nextState =
+      statusCode >= 400 ? `${currentState}_err` : stateLabelForPath(method, pathTemplate)
+    const responseFields = (entry.responseKeys ?? [])
+      .map((key) => key.trim())
+      .filter((key) => key.length > 0 && key.length <= 80 && !SENSITIVE_FIELD_PATTERN.test(key))
+      .slice(0, 32)
+    result.push({
+      host: targetHost,
+      method,
+      pathTemplate,
+      fromState: currentState,
+      toState: nextState,
+      statusCode,
+      requestFields: [],
+      responseFields,
+    })
+    if (statusCode < 400) currentState = nextState
+  }
+  return result
+}
+
+/** Fail-closed settlement release gate mirroring Lean 4 ProofCarryingProtocols. */
+export function evaluateSettlementReleaseGate(input: {
+  milestoneApproved: boolean
+  oraclePassed: boolean
+  amountCents: number
+  remainingLocalQuota: number
+}): { allowed: boolean; reason: string } {
+  if (!Number.isInteger(input.amountCents) || input.amountCents <= 0) {
+    return { allowed: false, reason: 'Settlement amount must be a positive integer.' }
+  }
+  if (!input.milestoneApproved) {
+    return { allowed: false, reason: 'Settlement requires an approved milestone state.' }
+  }
+  if (!input.oraclePassed) {
+    return { allowed: false, reason: 'Settlement requires a passing Blinded Oracle Gate verdict.' }
+  }
+  if (input.amountCents > input.remainingLocalQuota) {
+    return { allowed: false, reason: 'Settlement amount exceeds remaining conserved escrow quota.' }
+  }
+  return {
+    allowed: true,
+    reason: 'Settlement satisfies milestone approval, oracle, and escrow gates.',
+  }
+}
 
 /** Fail-closed Safe Probe Lease check: rejects expired, revoked, over-budget, host mismatch, or mutating verbs. */
 export function evaluateSafeProbeLease(
@@ -285,7 +452,9 @@ export const protocolCompilerToolInputSchema = strictStruct({
   action: Schema.Literals([
     'list_servers',
     'capture_trace',
+    'capture_from_browser',
     'compile_server',
+    'lift_to_meshware',
     'issue_probe_lease',
     'revoke_probe_lease',
     'export_sqlite_schema',
@@ -293,6 +462,10 @@ export const protocolCompilerToolInputSchema = strictStruct({
     'escrow_init',
     'escrow_allocate',
     'escrow_reconcile',
+    'prepare_settlement',
+    'confirm_settlement',
+    'refund_settlement',
+    'list_settlements',
     'commons_pledge',
     'commons_settle',
   ]),
@@ -300,6 +473,11 @@ export const protocolCompilerToolInputSchema = strictStruct({
   leaseId: Schema.optional(id),
   accountId: Schema.optional(id),
   poolId: Schema.optional(id),
+  receiptId: Schema.optional(id),
+  requestId: Schema.optional(id),
+  channelId: Schema.optional(id),
+  oracleGateId: Schema.optional(id),
+  witnessId: Schema.optional(id),
   host: Schema.optional(maxValue(minValue(Schema.String, 1), 255)),
   name: Schema.optional(shortText),
   method: Schema.optional(maxValue(minValue(Schema.String, 1), 16)),
@@ -343,6 +521,9 @@ export const protocolCompilerToolInputSchema = strictStruct({
     ),
   ),
   purpose: Schema.optional(shortText),
+  currency: Schema.optional(maxValue(minValue(Schema.String, 3), 8)),
+  rail: Schema.optional(escrowSettlementRailSchema),
+  invoiceRef: Schema.optional(shortText),
   sponsorId: Schema.optional(id),
   sponsorName: Schema.optional(shortText),
   targetCents: Schema.optional(

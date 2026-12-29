@@ -12,6 +12,8 @@ import {
   clientVaultSchema,
   compiledBeliefSchema,
   compiledProtocolServerSchema,
+  conservedEscrowAccountSchema,
+  conservedEscrowAllocationSchema,
   darkCodeReportSchema,
   decisionDeckItemSchema,
   decisionDeckResolutionSchema,
@@ -19,6 +21,7 @@ import {
   egressAuditEntrySchema,
   egressPolicySchema,
   episodicLessonSchema,
+  escrowSettlementReceiptSchema,
   federatedMemorySyncPolicySchema,
   fileCollisionAlertSchema,
   fileOwnershipClaimSchema,
@@ -26,6 +29,7 @@ import {
   knowledgeSearchHitSchema,
   localModelPoolEntrySchema,
   meshwareChannelSchema,
+  meshwarePeerGrantSchema,
   missionProgramSchema,
   morningExecutiveBriefSchema,
   mutableArray,
@@ -38,6 +42,8 @@ import {
   sovereignAppSchema,
   stackedPrSliceSchema,
   tacticCapsuleSchema,
+  tacticCommonsBundleSchema,
+  tacticPeerTrustSchema,
   wireTraceEventSchema,
   type BugCapsuleToolInput,
   type CapabilityLeaseToolInput,
@@ -46,6 +52,7 @@ import {
   type DecisionDeckToolInput,
   type EgressPolicy,
   type EgressProxyToolInput,
+  type EscrowSettlementRail,
   type FrontierOpsToolInput,
   type KnowledgeBrainToolInput,
   type MeshwareToolInput,
@@ -106,7 +113,10 @@ export const fleetRoutes = {
   'counterfactual-sovereignty': '/api/counterfactual-sovereignty',
   'protocol-compiler': '/api/protocol-compiler',
   meshware: '/api/meshware',
-} as const satisfies Record<Exclude<FleetFeature, 'extensions-v2'>, string>
+} as const satisfies Record<
+  Exclude<FleetFeature, 'extensions-v2' | 'proof-carrying-protocols'>,
+  string
+>
 
 /** What a command acts on. The computer rejects a command outside this thread or project. */
 export type FleetTarget = { taskId?: string; repositoryId?: string }
@@ -119,8 +129,9 @@ async function callFleet<F extends FleetRoute, S extends Schema.Codec<unknown, u
   { taskId, repositoryId }: FleetTarget = {},
   /** Extra data that only a paired device can send. Agents cannot use it. */
   details?: Record<string, unknown>,
+  requiredFeature?: FleetFeature,
 ): Promise<FleetResult<S['Type']>> {
-  const access = fleetFeatureAccess(snapshot, feature, uiText)
+  const access = fleetFeatureAccess(snapshot, requiredFeature ?? feature, uiText)
   if (!access.available)
     return { status: 'unavailable', reason: access.reason, message: access.message }
   const body = {
@@ -461,9 +472,68 @@ const tacticCommonsSummary = mutableStruct({
   capsules: mutableArray(tacticCapsuleSchema),
   forks: mutableArray(behavioralForkSchema),
   verdicts: mutableArray(blindProvingVerdictSchema),
+  trustedPeers: Schema.optional(mutableArray(tacticPeerTrustSchema)),
+  publicKeyBase64: Schema.optional(Schema.String),
+})
+const tacticBundleResponse = mutableStruct({ bundle: tacticCommonsBundleSchema })
+const tacticPeerResponse = mutableStruct({ peer: tacticPeerTrustSchema })
+const tacticBundleSyncResponse = mutableStruct({
+  bundleId: Schema.String,
+  publisherPeerId: Schema.String,
+  admitted: mutableArray(tacticCapsuleSchema),
+  rejected: mutableArray(
+    mutableStruct({ capsuleId: Schema.String, code: Schema.String, reason: Schema.String }),
+  ),
 })
 export const listTacticCommons = (client: FleetClient) =>
   callFleet(client, 'tactic-commons', { action: 'list' }, tacticCommonsSummary)
+export const exportTacticCommonsBundle = (client: FleetClient, verifiedOnly = false) =>
+  callFleet(
+    client,
+    'tactic-commons',
+    { action: 'export_bundle' },
+    tacticBundleResponse,
+    {},
+    verifiedOnly ? { verifiedOnly: true } : undefined,
+    'proof-carrying-protocols',
+  )
+export const trustTacticCommonsPeer = (
+  client: FleetClient,
+  input: { peerId: string; name?: string; publicKeyBase64: string; maxImportsPerHour?: number },
+) =>
+  callFleet(
+    client,
+    'tactic-commons',
+    { action: 'trust_peer', ...input },
+    tacticPeerResponse,
+    {},
+    undefined,
+    'proof-carrying-protocols',
+  )
+export const revokeTacticCommonsPeer = (client: FleetClient, peerId: string) =>
+  callFleet(
+    client,
+    'tactic-commons',
+    { action: 'revoke_peer_trust', peerId },
+    tacticPeerResponse,
+    {},
+    undefined,
+    'proof-carrying-protocols',
+  )
+export const syncTacticCommonsPeer = (
+  client: FleetClient,
+  mirrorUrl: string,
+  bearerToken?: string,
+) =>
+  callFleet(
+    client,
+    'tactic-commons',
+    { action: 'sync_peer_bundle', mirrorUrl },
+    tacticBundleSyncResponse,
+    {},
+    bearerToken ? { bearerToken } : undefined,
+    'proof-carrying-protocols',
+  )
 
 const sovereigntyState = mutableStruct({
   beliefs: mutableArray(compiledBeliefSchema),
@@ -570,10 +640,309 @@ export const compileHostProtocol = (client: FleetClient, host: string, name?: st
     compiledServerResponse,
   )
 
+const browserCaptureResponse = mutableStruct({
+  host: Schema.String,
+  capturedCount: Schema.Int,
+  traces: mutableArray(wireTraceEventSchema),
+  server: Schema.optional(compiledProtocolServerSchema),
+})
+const liftedMeshwareResponse = mutableStruct({
+  server: compiledProtocolServerSchema,
+  kernel: protocolKernelSchema,
+  channel: meshwareChannelSchema,
+  escrowAccount: Schema.optional(conservedEscrowAccountSchema),
+})
+const settlementPrepareResponse = mutableStruct({
+  account: conservedEscrowAccountSchema,
+  allocation: conservedEscrowAllocationSchema,
+  receipt: escrowSettlementReceiptSchema,
+  idempotentReplay: Schema.Boolean,
+})
+const settlementConfirmResponse = mutableStruct({ receipt: escrowSettlementReceiptSchema })
+const settlementRefundResponse = mutableStruct({
+  account: conservedEscrowAccountSchema,
+  receipt: escrowSettlementReceiptSchema,
+})
+const settlementListResponse = mutableStruct({
+  settlements: mutableArray(escrowSettlementReceiptSchema),
+})
+
+export const captureBrowserProtocolTraces = (
+  client: FleetClient,
+  host: string,
+  options?: { taskId?: string; leaseId?: string; autoCompile?: boolean },
+) =>
+  callFleet(
+    client,
+    'protocol-compiler',
+    {
+      action: 'capture_from_browser',
+      host,
+      ...(options?.leaseId ? { leaseId: options.leaseId } : {}),
+    },
+    browserCaptureResponse,
+    { taskId: options?.taskId },
+    options?.autoCompile ? { autoCompile: true } : undefined,
+    'proof-carrying-protocols',
+  )
+
+export const liftProtocolToMeshware = (
+  client: FleetClient,
+  serverId: string,
+  options?: {
+    name?: string
+    totalQuota?: number
+    localQuota?: number
+    actorIds?: string[]
+  },
+) =>
+  callFleet(
+    client,
+    'protocol-compiler',
+    {
+      action: 'lift_to_meshware',
+      serverId,
+      ...(options?.name ? { name: options.name } : {}),
+      ...(options?.totalQuota ? { totalQuota: options.totalQuota } : {}),
+      ...(options?.localQuota !== undefined ? { localQuota: options.localQuota } : {}),
+    },
+    liftedMeshwareResponse,
+    {},
+    options?.actorIds ? { actorIds: options.actorIds } : undefined,
+    'proof-carrying-protocols',
+  )
+
+export const listEscrowSettlements = (client: FleetClient, channelId?: string) =>
+  callFleet(
+    client,
+    'protocol-compiler',
+    { action: 'list_settlements', ...(channelId ? { channelId } : {}) },
+    settlementListResponse,
+    {},
+    undefined,
+    'proof-carrying-protocols',
+  )
+
+export const prepareEscrowSettlement = (
+  client: FleetClient,
+  input: {
+    channelId: string
+    accountId?: string
+    amount: number
+    currency?: string
+    rail?: EscrowSettlementRail
+    invoiceRef?: string
+    requestId?: string
+    oracleGateId?: string
+    witnessId?: string
+    milestoneKey?: string
+    actorId?: string
+  },
+) =>
+  callFleet(
+    client,
+    'protocol-compiler',
+    {
+      action: 'prepare_settlement',
+      channelId: input.channelId,
+      amount: input.amount,
+      ...(input.accountId ? { accountId: input.accountId } : {}),
+      ...(input.currency ? { currency: input.currency } : {}),
+      ...(input.rail ? { rail: input.rail } : {}),
+      ...(input.invoiceRef ? { invoiceRef: input.invoiceRef } : {}),
+      ...(input.requestId ? { requestId: input.requestId } : {}),
+      ...(input.oracleGateId ? { oracleGateId: input.oracleGateId } : {}),
+      ...(input.witnessId ? { witnessId: input.witnessId } : {}),
+    },
+    settlementPrepareResponse,
+    {},
+    input.milestoneKey || input.actorId
+      ? {
+          ...(input.milestoneKey ? { milestoneKey: input.milestoneKey } : {}),
+          ...(input.actorId ? { actorId: input.actorId } : {}),
+        }
+      : undefined,
+    'proof-carrying-protocols',
+  )
+
+export const confirmEscrowSettlement = (
+  client: FleetClient,
+  receiptId: string,
+  externalReference?: string,
+) =>
+  callFleet(
+    client,
+    'protocol-compiler',
+    { action: 'confirm_settlement', receiptId },
+    settlementConfirmResponse,
+    {},
+    externalReference ? { externalReference } : undefined,
+    'proof-carrying-protocols',
+  )
+
+export const refundEscrowSettlement = (client: FleetClient, receiptId: string, purpose?: string) =>
+  callFleet(
+    client,
+    'protocol-compiler',
+    { action: 'refund_settlement', receiptId, ...(purpose ? { purpose } : {}) },
+    settlementRefundResponse,
+    {},
+    undefined,
+    'proof-carrying-protocols',
+  )
+
 const meshwareList = mutableStruct({
   channels: mutableArray(meshwareChannelSchema),
   kernels: mutableArray(protocolKernelSchema),
   oracleGates: mutableArray(blindedOracleGateSchema),
+  grants: Schema.optional(mutableArray(meshwarePeerGrantSchema)),
 })
+const milestoneBootstrapResponse = mutableStruct({
+  kernel: protocolKernelSchema,
+  channel: meshwareChannelSchema,
+  escrowAccount: Schema.optional(conservedEscrowAccountSchema),
+})
+const issuedGrantResponse = mutableStruct({
+  grant: meshwarePeerGrantSchema,
+  grantToken: Schema.String,
+})
+const singleGrantResponse = mutableStruct({ grant: meshwarePeerGrantSchema })
+const witnessAttachResponse = mutableStruct({
+  channel: meshwareChannelSchema,
+  kernel: protocolKernelSchema,
+  previousKernelId: Schema.String,
+})
+const rollbackKernelResponse = mutableStruct({
+  channel: meshwareChannelSchema,
+  kernel: protocolKernelSchema,
+})
+const oracleGateResponse = mutableStruct({ gate: blindedOracleGateSchema })
+
 export const listMeshwareChannels = (client: FleetClient) =>
   callFleet(client, 'meshware', { action: 'list_channels' }, meshwareList)
+
+export const bootstrapMilestoneEscrowChannel = (
+  client: FleetClient,
+  input: {
+    name: string
+    totalBudgetCents?: number
+    currency?: string
+    contractorId?: string
+    clientId?: string
+  },
+) =>
+  callFleet(
+    client,
+    'meshware',
+    {
+      action: 'bootstrap_milestone_escrow',
+      name: input.name,
+      ...(input.totalBudgetCents ? { totalBudgetCents: input.totalBudgetCents } : {}),
+      ...(input.currency ? { currency: input.currency } : {}),
+    },
+    milestoneBootstrapResponse,
+    {},
+    input.contractorId || input.clientId
+      ? {
+          ...(input.contractorId ? { contractorId: input.contractorId } : {}),
+          ...(input.clientId ? { clientId: input.clientId } : {}),
+        }
+      : undefined,
+    'proof-carrying-protocols',
+  )
+
+export const issueMeshwarePeerGrant = (
+  client: FleetClient,
+  input: {
+    channelId: string
+    actorId: string
+    lensId: string
+    label: string
+    allowedTransitions?: string[]
+    durationHours?: number
+  },
+) =>
+  callFleet(
+    client,
+    'meshware',
+    {
+      action: 'issue_peer_grant',
+      channelId: input.channelId,
+      actorId: input.actorId,
+      lensId: input.lensId,
+      label: input.label,
+      ...(input.durationHours ? { durationHours: input.durationHours } : {}),
+    },
+    issuedGrantResponse,
+    {},
+    input.allowedTransitions ? { allowedTransitions: input.allowedTransitions } : undefined,
+    'proof-carrying-protocols',
+  )
+
+export const revokeMeshwarePeerGrant = (client: FleetClient, grantId: string) =>
+  callFleet(
+    client,
+    'meshware',
+    { action: 'revoke_peer_grant', grantId },
+    singleGrantResponse,
+    {},
+    undefined,
+    'proof-carrying-protocols',
+  )
+
+export const attachWitnessToMeshwareChannel = (
+  client: FleetClient,
+  input: { channelId: string; witnessId: string; label: string; checkCode: string },
+) =>
+  callFleet(
+    client,
+    'meshware',
+    {
+      action: 'attach_witness_invariant',
+      channelId: input.channelId,
+      witnessId: input.witnessId,
+      label: input.label,
+      sourceCode: input.checkCode,
+    },
+    witnessAttachResponse,
+    {},
+    undefined,
+    'proof-carrying-protocols',
+  )
+
+export const rollbackMeshwareKernel = (client: FleetClient, channelId: string, kernelId?: string) =>
+  callFleet(
+    client,
+    'meshware',
+    { action: 'rollback_kernel', channelId, ...(kernelId ? { kernelId } : {}) },
+    rollbackKernelResponse,
+    {},
+    undefined,
+    'proof-carrying-protocols',
+  )
+
+export const verifyMeshwareOracleGate = (
+  client: FleetClient,
+  input: {
+    channelId: string
+    patchDigest: string
+    testDigest: string
+    oraclePassed?: boolean
+    verificationScript?: string
+  },
+) =>
+  callFleet(
+    client,
+    'meshware',
+    {
+      action: 'verify_oracle_gate',
+      channelId: input.channelId,
+      patchDigest: input.patchDigest,
+      testDigest: input.testDigest,
+      ...(input.oraclePassed !== undefined ? { oraclePassed: input.oraclePassed } : {}),
+    },
+    oracleGateResponse,
+    {},
+    input.verificationScript ? { verificationScript: input.verificationScript } : undefined,
+    'proof-carrying-protocols',
+  )

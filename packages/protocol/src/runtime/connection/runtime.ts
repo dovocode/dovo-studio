@@ -1119,6 +1119,8 @@ export const snapshotSchema = mutableStruct({
   protocolCompilerSupported: Schema.optional(Schema.Literal(true)),
   /** Signed QuickJS-WASM protocol kernels, per-field HKDF capability lattices, bidirectional lenses, and blinded oracle gates. */
   meshwareProtocolSupported: Schema.optional(Schema.Literal(true)),
+  /** Live browser capture to Meshware kernels, scoped cross-party grants, conserved settlement receipts, and Ed25519 tactic bundles. */
+  proofCarryingProtocolsSupported: Schema.optional(Schema.Literal(true)),
   agentWidgets: Schema.optional(mutableArray(agentWidgetSchema)),
   mdxSignals: Schema.optional(mutableArray(mdxSignalEntrySchema)),
   terminalBrowserOpens: Schema.optional(mutableArray(terminalBrowserOpenEventSchema)),

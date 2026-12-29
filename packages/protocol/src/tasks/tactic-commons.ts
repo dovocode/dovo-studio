@@ -60,10 +60,42 @@ export const tacticCapsuleSchema = mutableStruct({
   ),
   privateSuitePassed: Schema.Boolean,
   signedByPeerId: Schema.optional(id),
+  signerPublicKeyBase64: Schema.optional(maxValue(minValue(Schema.String, 16), 256)),
   signature: Schema.optional(maxValue(minValue(Schema.String, 1), 512)),
   createdAt: isoDateTime(Schema.String),
 })
 export type TacticCapsule = Schema.Schema.Type<typeof tacticCapsuleSchema>
+
+export const tacticCommonsBundleSchema = mutableStruct({
+  version: Schema.Literal(1),
+  bundleId: id,
+  publisherPeerId: id,
+  publisherPublicKeyBase64: maxValue(minValue(Schema.String, 16), 256),
+  bundleHash: maxValue(minValue(Schema.String, 16), 128),
+  signature: maxValue(minValue(Schema.String, 1), 512),
+  publishedAt: isoDateTime(Schema.String),
+  capsules: maxValue(mutableArray(tacticCapsuleSchema), 100),
+})
+export type TacticCommonsBundle = Schema.Schema.Type<typeof tacticCommonsBundleSchema>
+
+export const tacticPeerTrustSchema = mutableStruct({
+  peerId: id,
+  label: shortText,
+  publicKeyBase64: maxValue(minValue(Schema.String, 16), 256),
+  trusted: Schema.Boolean,
+  maxImportsPerHour: Schema.Number.pipe(
+    Schema.check(Schema.isInt()),
+    Schema.check(Schema.isBetween({ minimum: 1, maximum: 500 })),
+  ),
+  importedInWindow: Schema.Number.pipe(
+    Schema.check(Schema.isInt()),
+    Schema.check(Schema.isGreaterThanOrEqualTo(0)),
+  ),
+  windowStartedAt: isoDateTime(Schema.String),
+  revokedAt: Schema.optional(isoDateTime(Schema.String)),
+  createdAt: isoDateTime(Schema.String),
+})
+export type TacticPeerTrust = Schema.Schema.Type<typeof tacticPeerTrustSchema>
 
 export const tacticVerificationResultSchema = mutableStruct({
   capsuleId: id,
@@ -239,6 +271,54 @@ export function isScopedProverTokenValid(
   return Number.isFinite(expiresMs) && expiresMs > nowMs
 }
 
+/** Pure signed-capsule bundle admission gate mirroring Lean 4 ProofCarryingProtocols. */
+export function evaluateTacticImportPolicy(input: {
+  signatureValid: boolean
+  contentHashValid: boolean
+  zeroIpValid: boolean
+  trustedPeer: boolean
+  importedInWindow: number
+  maxImportsPerHour: number
+}): {
+  admitted: boolean
+  code: 'ok' | 'untrusted' | 'invalid_signature' | 'invalid_capsule' | 'rate_limited'
+  reason: string
+} {
+  if (!input.trustedPeer) {
+    return {
+      admitted: false,
+      code: 'untrusted',
+      reason: 'Publisher peer public key is not trusted on this runtime.',
+    }
+  }
+  if (!input.signatureValid) {
+    return {
+      admitted: false,
+      code: 'invalid_signature',
+      reason: 'Ed25519 provenance signature verification failed.',
+    }
+  }
+  if (!input.contentHashValid || !input.zeroIpValid) {
+    return {
+      admitted: false,
+      code: 'invalid_capsule',
+      reason: 'Capsule failed content-hash or zero-IP structural validation.',
+    }
+  }
+  if (input.importedInWindow >= input.maxImportsPerHour) {
+    return {
+      admitted: false,
+      code: 'rate_limited',
+      reason: 'Hourly capsule import rate limit exceeded for this peer.',
+    }
+  }
+  return {
+    admitted: true,
+    code: 'ok',
+    reason: 'Capsule admitted for local zero-token QuickJS verification.',
+  }
+}
+
 const toolText = maxValue(minValue(Schema.String, 1), 2048)
 
 export const tacticCommonsToolInputSchema = strictStruct({
@@ -248,6 +328,12 @@ export const tacticCommonsToolInputSchema = strictStruct({
     'verify',
     'import_capsule',
     'export_capsule',
+    'export_bundle',
+    'import_bundle',
+    'sync_peer_bundle',
+    'trust_peer',
+    'revoke_peer_trust',
+    'list_trusted_peers',
     'list_forks',
     'register_fork',
     'check_fork',
@@ -256,6 +342,15 @@ export const tacticCommonsToolInputSchema = strictStruct({
   ]),
   capsuleId: Schema.optional(id),
   forkId: Schema.optional(id),
+  peerId: Schema.optional(id),
+  publicKeyBase64: Schema.optional(maxValue(minValue(Schema.String, 16), 256)),
+  mirrorUrl: Schema.optional(maxValue(minValue(Schema.String, 1), 512)),
+  maxImportsPerHour: Schema.optional(
+    Schema.Number.pipe(
+      Schema.check(Schema.isInt()),
+      Schema.check(Schema.isBetween({ minimum: 1, maximum: 500 })),
+    ),
+  ),
   language: Schema.optional(tacticLanguageSchema),
   errorClass: Schema.optional(maxValue(minValue(Schema.String, 1), 64)),
   preconditionKind: Schema.optional(tacticPreconditionKindSchema),

@@ -74,3 +74,4 @@ check_cases TacticCommons.lean tactic-commons-cases.jsonl
 check_cases CounterfactualSovereignty.lean counterfactual-sovereignty-cases.jsonl
 check_cases ConservedEscrow.lean conserved-escrow-cases.jsonl
 check_cases MeshwareLenses.lean meshware-lenses-cases.jsonl
+check_cases ProofCarryingProtocols.lean proof-carrying-protocols-cases.jsonl

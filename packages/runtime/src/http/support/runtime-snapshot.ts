@@ -1070,6 +1070,7 @@ export function runtimeSnapshot(
       counterfactualSovereigntySupported: true,
       protocolCompilerSupported: true,
       meshwareProtocolSupported: true,
+      proofCarryingProtocolsSupported: true,
       extensionsV2Supported: true,
       projectOrganizationSupported: true,
       organizationSettingsSupported: true,

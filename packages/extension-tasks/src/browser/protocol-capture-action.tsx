@@ -1,10 +1,18 @@
 import { useMemo, useState } from 'react'
 import { Network } from 'lucide-react'
-import type { CompiledProtocolServer, SafeProbeLease, WireTraceEvent } from '@dovo/protocol'
+import type {
+  CompiledProtocolServer,
+  MeshwareChannel,
+  ProtocolKernel,
+  SafeProbeLease,
+  WireTraceEvent,
+} from '@dovo/protocol'
 import { useWorkspace } from '@dovo/studio-core'
 import {
+  captureBrowserProtocolTraces,
   compileHostProtocol,
   issueSafeProbeLease,
+  liftProtocolToMeshware,
   listCompiledProtocols,
   revokeSafeProbeLease,
 } from '@dovo/studio-core/fleet-client'
@@ -26,8 +34,23 @@ export function extractProtocolHost(url: string): string {
   }
 }
 
-/** Browser toolbar action to inspect captured wire traces, manage read-only probe leases, and compile local MCP + SQLite DDL. */
-export function ProtocolCaptureAction({ url, enabled }: { url: string; enabled: boolean }) {
+export function formatLiftedProtocolSummary(input: {
+  channel: MeshwareChannel
+  kernel: ProtocolKernel
+}): string {
+  return `${input.channel.name} (${input.channel.id}) using signed kernel ${input.kernel.id} (${input.kernel.byteSize} bytes)`
+}
+
+/** Browser toolbar action to capture live tab wire traces, manage read-only probe leases, compile local MCP + SQLite DDL, and lift protocols to Meshware. */
+export function ProtocolCaptureAction({
+  taskId,
+  url,
+  enabled,
+}: {
+  taskId?: string
+  url: string
+  enabled: boolean
+}) {
   const uiText = useInterfaceText()
   const { request, snapshot, connected } = useWorkspace()
   const client = useMemo(
@@ -37,11 +60,14 @@ export function ProtocolCaptureAction({ url, enabled }: { url: string; enabled: 
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
+  const [statusNote, setStatusNote] = useState('')
   const [servers, setServers] = useState<CompiledProtocolServer[]>([])
   const [leases, setLeases] = useState<SafeProbeLease[]>([])
   const [traces, setTraces] = useState<WireTraceEvent[]>([])
+  const [liftedSummary, setLiftedSummary] = useState('')
 
   const host = extractProtocolHost(url)
+  const canLift = snapshot?.proofCarryingProtocolsSupported === true
 
   const refresh = async () => {
     setBusy(true)
@@ -65,6 +91,35 @@ export function ProtocolCaptureAction({ url, enabled }: { url: string; enabled: 
   const handleOpen = () => {
     setOpen(true)
     void refresh()
+  }
+
+  const handleCaptureLiveTab = async () => {
+    if (!host) return
+    setBusy(true)
+    setMessage('')
+    setStatusNote('')
+    try {
+      const result = await captureBrowserProtocolTraces(client, host, {
+        taskId,
+        autoCompile: true,
+      })
+      if (result.status === 'ready') {
+        setStatusNote(
+          result.data.capturedCount > 0
+            ? uiText('Captured {value0} live requests from this tab.', {
+                value0: String(result.data.capturedCount),
+              })
+            : uiText('No live requests recorded for this host yet. Interact with the page first.'),
+        )
+        await refresh()
+      } else {
+        setMessage(result.message)
+      }
+    } catch (cause) {
+      setMessage(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setBusy(false)
+    }
   }
 
   const handleIssueLease = async () => {
@@ -114,6 +169,29 @@ export function ProtocolCaptureAction({ url, enabled }: { url: string; enabled: 
     }
   }
 
+  const handleLiftToMeshware = async (serverId: string) => {
+    setBusy(true)
+    setMessage('')
+    setLiftedSummary('')
+    try {
+      const result = await liftProtocolToMeshware(client, serverId)
+      if (result.status === 'ready') {
+        setLiftedSummary(
+          formatLiftedProtocolSummary({
+            channel: result.data.channel,
+            kernel: result.data.kernel,
+          }),
+        )
+      } else {
+        setMessage(result.message)
+      }
+    } catch (cause) {
+      setMessage(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const activeLeases = leases.filter((lease) => !lease.revokedAt)
   const hostServers = servers.filter((server) => !host || server.host === host)
 
@@ -132,13 +210,25 @@ export function ProtocolCaptureAction({ url, enabled }: { url: string; enabled: 
           <DialogTitle>{uiText('Protocol compiler')}</DialogTitle>
           <DialogDescription>
             {uiText(
-              'Compile observed browser traces into local MCP tools and a SQLite schema. Active probes stay read-only and reversible.',
+              'Compile observed browser traces into local MCP tools, SQLite schemas, and signed Meshware protocol channels. Active probes stay read-only and reversible.',
             )}
           </DialogDescription>
 
           {message && (
             <p role="alert" className="break-words text-sm text-destructive">
               {message}
+            </p>
+          )}
+
+          {statusNote && (
+            <p className="rounded-md border border-border-hairline bg-surface-inset/70 p-2 text-xs text-ink-primary">
+              {statusNote}
+            </p>
+          )}
+
+          {liftedSummary && (
+            <p className="rounded-md border border-border-hairline bg-surface-inset/70 p-2 text-xs text-ink-primary">
+              {uiText('Lifted to Meshware')}: {liftedSummary}
             </p>
           )}
 
@@ -151,6 +241,16 @@ export function ProtocolCaptureAction({ url, enabled }: { url: string; enabled: 
                 </div>
               </div>
               <div className="flex flex-wrap gap-2">
+                {canLift && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy || !host}
+                    onClick={() => void handleCaptureLiveTab()}
+                  >
+                    {uiText('Capture live tab')}
+                  </Button>
+                )}
                 <Button
                   size="sm"
                   variant="outline"
@@ -200,9 +300,21 @@ export function ProtocolCaptureAction({ url, enabled }: { url: string; enabled: 
                 key={server.id}
                 className="grid gap-1.5 rounded-md border border-border-hairline p-2.5"
               >
-                <div className="font-semibold text-ink-primary">
-                  {server.name} ({server.states.length} states, {server.transitions.length}{' '}
-                  transitions)
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-semibold text-ink-primary">
+                    {server.name} ({server.states.length} states, {server.transitions.length}{' '}
+                    transitions)
+                  </div>
+                  {canLift && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => void handleLiftToMeshware(server.id)}
+                    >
+                      {uiText('Lift to Meshware')}
+                    </Button>
+                  )}
                 </div>
                 <div className="text-muted-foreground">{server.generatedMcpTools.join(', ')}</div>
                 <pre className="overflow-x-auto rounded bg-surface-inset/70 p-2 text-micro">

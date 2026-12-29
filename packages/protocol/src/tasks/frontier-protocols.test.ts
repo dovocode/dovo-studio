@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vite-plus/test'
 import { decode } from '../shared/schema.js'
 import {
   canAcceptTacticVerification,
+  evaluateTacticImportPolicy,
   isScopedProverTokenValid,
   shouldAutoRetireFork,
   TACTIC_CAPSULE_MAX_BYTES,
@@ -17,12 +18,16 @@ import {
   computeCappedEqualShares,
   evaluateEscrowAllocation,
   evaluateSafeProbeLease,
+  evaluateSettlementReleaseGate,
+  normalizeBrowserNetworkToWireTraces,
   safeProbeLeaseSchema,
 } from './protocol-compiler.js'
 import {
   applySchemaLensBackward,
   applySchemaLensForward,
+  buildMilestoneEscrowProtocol,
   evaluateFieldCapability,
+  evaluateMeshwarePeerGrant,
   MESHWARE_KERNEL_MAX_BYTES,
   validateProtocolKernel,
 } from './meshware.js'
@@ -338,5 +343,122 @@ describe('meshware kernels, capability lattices, and bidirectional lenses', () =
       internalAuditHash: 'sha256:999',
       privateMarginPct: 42,
     })
+  })
+})
+
+describe('proof-carrying protocols pure rules', () => {
+  it('normalizes browser network observations and strips sensitive response keys', () => {
+    const traces = normalizeBrowserNetworkToWireTraces(
+      [
+        {
+          url: 'http://100.64.0.10:3000/api/milestones/550e8400-e29b-41d4-a716-446655440000',
+          method: 'GET',
+          status: 200,
+          responseKeys: ['id', 'status', 'sessionToken', 'secretKey', 'totalCents'],
+        },
+        {
+          url: 'https://other.example/ignored',
+          method: 'GET',
+          status: 200,
+          responseKeys: ['ignored'],
+        },
+      ],
+      '100.64.0.10:3000',
+    )
+    expect(traces).toHaveLength(1)
+    expect(traces[0]).toMatchObject({
+      host: '100.64.0.10:3000',
+      method: 'GET',
+      pathTemplate: '/api/milestones/:uuid',
+      fromState: 'init',
+      responseFields: ['id', 'status', 'totalCents'],
+    })
+  })
+
+  it('builds a milestone escrow protocol separating contractor-private and client-private fields', () => {
+    const spec = buildMilestoneEscrowProtocol({
+      title: 'Q1 Platform Delivery',
+      contractorId: 'dominic',
+      clientId: 'acme',
+      currency: 'EUR',
+    })
+    expect(spec.allowedTransitions).toContain('approve_milestone')
+    expect(spec.allowedTransitions).toContain('release_invoice')
+    expect(evaluateFieldCapability(spec.lattice, 'acme', 'internalHours', 'read').allowed).toBe(
+      false,
+    )
+    expect(evaluateFieldCapability(spec.lattice, 'dominic', 'clientPoNumber', 'read').allowed).toBe(
+      false,
+    )
+    expect(
+      evaluateFieldCapability(spec.lattice, 'acme', 'invoiceAmountCents', 'read').allowed,
+    ).toBe(true)
+  })
+
+  it('enforces fail-closed peer grants, settlement gates, and signed tactic import policy', () => {
+    const nowMs = Date.parse('2026-12-29T10:00:00.000Z')
+    const grant = {
+      id: 'mgrant-1',
+      channelId: 'ch-1',
+      actorId: 'client',
+      lensId: 'client-lens',
+      label: 'Client review',
+      allowedTransitions: ['approve_milestone'],
+      createdAt: '2026-12-29T09:00:00.000Z',
+      expiresAt: '2026-12-29T12:00:00.000Z',
+      grantedByDeviceId: 'dev-1',
+    }
+    expect(
+      evaluateMeshwarePeerGrant(
+        grant,
+        { channelId: 'ch-1', transition: 'approve_milestone' },
+        nowMs,
+      ).allowed,
+    ).toBe(true)
+    expect(
+      evaluateMeshwarePeerGrant(
+        { ...grant, revokedAt: '2026-12-29T09:30:00.000Z' },
+        { channelId: 'ch-1', transition: 'approve_milestone' },
+        nowMs,
+      ).allowed,
+    ).toBe(false)
+
+    expect(
+      evaluateSettlementReleaseGate({
+        milestoneApproved: true,
+        oraclePassed: true,
+        amountCents: 50_000,
+        remainingLocalQuota: 100_000,
+      }).allowed,
+    ).toBe(true)
+    expect(
+      evaluateSettlementReleaseGate({
+        milestoneApproved: false,
+        oraclePassed: true,
+        amountCents: 50_000,
+        remainingLocalQuota: 100_000,
+      }).allowed,
+    ).toBe(false)
+
+    expect(
+      evaluateTacticImportPolicy({
+        trustedPeer: true,
+        signatureValid: true,
+        contentHashValid: true,
+        zeroIpValid: true,
+        importedInWindow: 1,
+        maxImportsPerHour: 5,
+      }).admitted,
+    ).toBe(true)
+    expect(
+      evaluateTacticImportPolicy({
+        trustedPeer: false,
+        signatureValid: true,
+        contentHashValid: true,
+        zeroIpValid: true,
+        importedInWindow: 0,
+        maxImportsPerHour: 5,
+      }).code,
+    ).toBe('untrusted')
   })
 })

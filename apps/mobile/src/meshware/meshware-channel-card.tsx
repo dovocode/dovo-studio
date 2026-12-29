@@ -1,5 +1,11 @@
 import { View } from 'react-native'
-import type { BlindedOracleGate, MeshwareChannel, ProtocolKernel } from '@dovo/protocol'
+import type {
+  BlindedOracleGate,
+  EscrowSettlementReceipt,
+  MeshwareChannel,
+  MeshwarePeerGrant,
+  ProtocolKernel,
+} from '@dovo/protocol'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Text } from '../ui/content/text'
 import { Action } from '../ui/controls/action'
@@ -13,6 +19,8 @@ export function MobileMeshwareChannelCard({
   channels,
   kernels,
   oracleGates,
+  grants = [],
+  settlements = [],
   busy = false,
   onRefresh,
 }: {
@@ -20,6 +28,8 @@ export function MobileMeshwareChannelCard({
   channels: readonly MeshwareChannel[]
   kernels: readonly ProtocolKernel[]
   oracleGates: readonly BlindedOracleGate[]
+  grants?: readonly MeshwarePeerGrant[]
+  settlements?: readonly EscrowSettlementReceipt[]
   busy?: boolean
   onRefresh: () => void | Promise<void>
 }) {
@@ -35,7 +45,7 @@ export function MobileMeshwareChannelCard({
     )
   }
 
-  const summary = summarizeMeshwareChannels({ channels, kernels, oracleGates })
+  const summary = summarizeMeshwareChannels({ channels, kernels, oracleGates, grants, settlements })
 
   return (
     <View style={[styles.card, { gap: 10 }]}>
@@ -66,6 +76,14 @@ export function MobileMeshwareChannelCard({
           },
         )}
       </Text>
+      {(summary.activeGrantCount > 0 || summary.settledReceiptCount > 0) && (
+        <Text style={[styles.muted, { fontSize: 12 }]}>
+          {uiText('{value0} active counterparty grants · {value1} settled escrow receipts', {
+            value0: String(summary.activeGrantCount),
+            value1: String(summary.settledReceiptCount),
+          })}
+        </Text>
+      )}
       {summary.channelCount === 0 && (
         <Text style={[styles.muted, { fontSize: 12 }]}>
           {uiText('No Meshware channels registered on this computer yet.')}

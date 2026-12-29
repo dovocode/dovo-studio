@@ -1,6 +1,7 @@
 import { Schema } from 'effect'
 import { z } from 'zod'
 import {
+  browserObservedRequestSchema,
   bugCapsuleSchema,
   decode,
   egressPolicySchema,
@@ -8,6 +9,8 @@ import {
   missionCharterSchema,
   sovereignAppSchema,
   visualLayoutAuditReportSchema,
+  type FieldCapabilityLattice,
+  type SchemaLens,
 } from '@dovo/protocol'
 import type { Services } from '../../services.js'
 import { HttpError } from '../../errors.js'
@@ -470,6 +473,32 @@ export async function dispatchDomainTool(
               { leaseId: cmd.leaseId },
             ),
           }
+        case 'capture_from_browser': {
+          const host = required(cmd.host, 'host')
+          const rawEntries = Array.isArray(rawDetails?.entries)
+            ? rawDetails.entries.map((entry) => decode(browserObservedRequestSchema, entry))
+            : (await s.browsers.recordedNetworkForHost(host, taskId)).map((entry) => ({
+                url: entry.url,
+                method: entry.method,
+                ...(entry.status !== undefined ? { status: entry.status } : {}),
+                ...(entry.responseKeys?.length ? { responseKeys: [...entry.responseKeys] } : {}),
+              }))
+          const traces = s.protocolCompiler.captureFromBrowserObservations({
+            host,
+            entries: rawEntries,
+            leaseId: cmd.leaseId,
+          })
+          const server =
+            rawDetails?.autoCompile === true && traces.length > 0
+              ? s.protocolCompiler.compileServer({ host, name: cmd.name })
+              : undefined
+          return {
+            host: host.trim().toLowerCase(),
+            capturedCount: traces.length,
+            traces,
+            ...(server ? { server } : {}),
+          }
+        }
         case 'compile_server':
           return {
             server: s.protocolCompiler.compileServer({
@@ -477,6 +506,82 @@ export async function dispatchDomainTool(
               name: cmd.name,
             }),
           }
+        case 'lift_to_meshware': {
+          human()
+          const invariants = Array.isArray(rawDetails?.invariants)
+            ? (rawDetails.invariants as Array<{ id: string; label: string; checkCode: string }>)
+            : undefined
+          const requireOracleGateFor = Array.isArray(rawDetails?.requireOracleGateFor)
+            ? (rawDetails.requireOracleGateFor as string[])
+            : undefined
+          const lifted = s.protocolCompiler.compileToMeshwareKernelSource(
+            required(cmd.serverId, 'serverId'),
+            { invariants, requireOracleGateFor },
+          )
+          const kernel = s.meshwareFabric.registerKernel({
+            name: cmd.name ?? lifted.name,
+            sourceCode: lifted.sourceCode,
+            allowedTransitions: lifted.allowedTransitions,
+          })
+          const actorIds =
+            Array.isArray(rawDetails?.actorIds) && rawDetails.actorIds.length > 0
+              ? (rawDetails.actorIds as string[])
+              : ['owner', 'counterparty']
+          const observedFields = [
+            ...new Set([
+              'state',
+              'oraclePassed',
+              ...lifted.server.transitions.flatMap((tr) => tr.outputFields),
+            ]),
+          ].slice(0, 60)
+          const lattice: FieldCapabilityLattice = (rawDetails?.lattice as
+            | FieldCapabilityLattice
+            | undefined) ?? {
+            channelId: 'pending',
+            defaultDeny: true,
+            rules: observedFields.map((fieldPath) => ({
+              fieldPath,
+              scopeKeyId: 'protocol-shared',
+              readerActorIds: actorIds,
+              writerActorIds: actorIds,
+            })),
+          }
+          const lenses: SchemaLens[] = Array.isArray(rawDetails?.lenses)
+            ? (rawDetails.lenses as SchemaLens[])
+            : [
+                {
+                  id: 'protocol-lens',
+                  appName: `${lifted.server.host} Lens`,
+                  version: 1,
+                  mappings: observedFields.map((field) => ({
+                    externalField: field,
+                    canonicalField: field,
+                  })),
+                },
+              ]
+          const channel = s.meshwareFabric.createChannel({
+            name: cmd.name ?? `${lifted.server.name} Channel`,
+            kernelId: kernel.id,
+            actorIds,
+            lattice,
+            lenses,
+          })
+          const escrowAccount =
+            typeof cmd.totalQuota === 'number' && cmd.totalQuota > 0
+              ? s.conservedEscrow.initAccount({
+                  id: cmd.accountId ?? `escrow-${channel.id}`,
+                  resourceName: `${lifted.server.name} Escrow`,
+                  totalQuota: cmd.totalQuota,
+                  localQuota: cmd.localQuota ?? cmd.totalQuota,
+                })
+              : undefined
+          return {
+            server: lifted.server,
+            kernel,
+            channel,
+            ...(escrowAccount ? { escrowAccount } : {}),
+          }
+        }
         case 'export_sqlite_schema':
           return s.protocolCompiler.exportSqliteSchema(required(cmd.serverId, 'serverId'))
         case 'escrow_status':
@@ -484,6 +589,7 @@ export async function dispatchDomainTool(
             accounts: s.conservedEscrow.listAccounts(),
             allocations: s.conservedEscrow.listAllocations(cmd.accountId),
             pools: s.conservedEscrow.listPools(),
+            settlements: s.conservedEscrow.listSettlements(cmd.channelId),
           }
         case 'escrow_init':
           human()
@@ -508,6 +614,68 @@ export async function dispatchDomainTool(
             required(cmd.accountId, 'accountId'),
             typeof rawDetails?.peerAllocated === 'number' ? rawDetails.peerAllocated : 0,
           )
+        case 'prepare_settlement': {
+          human()
+          const channelId = required(cmd.channelId, 'channelId')
+          const channel = s.meshwareFabric.listChannels().find((c) => c.id === channelId)
+          if (!channel) throw new HttpError(404, `Unknown Meshware channel ${channelId}.`)
+          const milestoneKey =
+            typeof rawDetails?.milestoneKey === 'string' && rawDetails.milestoneKey.trim()
+              ? rawDetails.milestoneKey.trim()
+              : 'milestone-1'
+          const actorId =
+            typeof rawDetails?.actorId === 'string' && rawDetails.actorId.trim()
+              ? rawDetails.actorId.trim()
+              : (channel.actorIds[0] ?? 'contractor')
+          const record = await s.meshwareFabric.readCanonicalForActor(
+            channelId,
+            actorId,
+            milestoneKey,
+          )
+          const milestoneApproved =
+            typeof record.status === 'string'
+              ? record.status === 'approved' || record.status === 'released'
+              : rawDetails?.milestoneApproved === true
+          const channelGates = s.meshwareFabric
+            .listOracleGates()
+            .filter((gate) => gate.channelId === channelId)
+          const matchedGate = cmd.oracleGateId
+            ? channelGates.find((gate) => gate.id === cmd.oracleGateId)
+            : channelGates.find((gate) => gate.passed)
+          const oraclePassed = Boolean(matchedGate?.passed || record.oraclePassed === true)
+          return s.conservedEscrow.prepareSettlement({
+            requestId: cmd.requestId,
+            accountId: cmd.accountId ?? `escrow-${channelId}`,
+            channelId,
+            milestoneKey,
+            amountCents: required(cmd.amount, 'amount'),
+            currency: cmd.currency,
+            rail: cmd.rail,
+            invoiceRef: cmd.invoiceRef ?? `INV-${milestoneKey}`,
+            milestoneApproved,
+            oraclePassed,
+            oracleGateId: matchedGate?.id ?? cmd.oracleGateId,
+            witnessId: cmd.witnessId,
+          })
+        }
+        case 'confirm_settlement':
+          human()
+          return {
+            receipt: s.conservedEscrow.confirmSettlement(
+              required(cmd.receiptId, 'receiptId'),
+              typeof rawDetails?.externalReference === 'string'
+                ? rawDetails.externalReference
+                : undefined,
+            ),
+          }
+        case 'refund_settlement':
+          human()
+          return s.conservedEscrow.refundSettlement(
+            required(cmd.receiptId, 'receiptId'),
+            cmd.purpose,
+          )
+        case 'list_settlements':
+          return { settlements: s.conservedEscrow.listSettlements(cmd.channelId) }
         case 'commons_pledge':
           human()
           return {
@@ -528,7 +696,12 @@ export async function dispatchDomainTool(
       break
     }
     case 'meshware':
-      return s.meshwareFabric.run(decode(toolDef.schema, input), wrapperInput.details, human)
+      return s.meshwareFabric.run(
+        decode(toolDef.schema, input),
+        wrapperInput.details,
+        human,
+        s.conservedEscrow,
+      )
   }
   throw new HttpError(400, 'Unknown operation')
 }

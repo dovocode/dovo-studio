@@ -2,8 +2,10 @@ import { randomUUID } from 'node:crypto'
 import {
   compiledProtocolServerSchema,
   evaluateSafeProbeLease,
+  normalizeBrowserNetworkToWireTraces,
   safeProbeLeaseSchema,
   wireTraceEventSchema,
+  type BrowserObservedRequest,
   type CompiledProtocolServer,
   type MealyTransition,
   type SafeProbeLease,
@@ -164,6 +166,27 @@ export class ProtocolCompiler {
     })
   }
 
+  /** Capture redacted wire traces directly from live Browser CDP network observations for one host. */
+  captureFromBrowserObservations(input: {
+    host: string
+    entries: readonly BrowserObservedRequest[]
+    leaseId?: string
+    nowMs?: number
+  }): WireTraceEvent[] {
+    const normalized = normalizeBrowserNetworkToWireTraces(input.entries, input.host)
+    if (!normalized.length) return []
+    const captured: WireTraceEvent[] = []
+    for (const item of normalized) {
+      captured.push(
+        this.captureTrace(item, {
+          leaseId: input.leaseId,
+          nowMs: input.nowMs,
+        }),
+      )
+    }
+    return captured
+  }
+
   /** Learn a typed Mealy state machine, local MCP tool manifest, and SQLite DDL from traces. */
   compileServer(input: { host: string; name?: string }): CompiledProtocolServer {
     const host = input.host.trim().toLowerCase()
@@ -246,10 +269,17 @@ export class ProtocolCompiler {
   }
 
   /** Lift an inverse-compiled Mealy state machine directly into a runnable Meshware QuickJS kernel. */
-  compileToMeshwareKernelSource(serverId: string): {
+  compileToMeshwareKernelSource(
+    serverId: string,
+    options?: {
+      invariants?: readonly { id: string; label: string; checkCode: string }[]
+      requireOracleGateFor?: readonly string[]
+    },
+  ): {
     name: string
     allowedTransitions: string[]
     sourceCode: string
+    server: CompiledProtocolServer
   } {
     const server = this.servers.require(serverId)
     const table = server.transitions.map((t) => ({
@@ -258,16 +288,25 @@ export class ProtocolCompiler {
       to: t.toState,
     }))
     const allowedTransitions = [...new Set(server.transitions.map((t) => t.inputSymbol))]
+    const oracleRequired = [...new Set(options?.requireOracleGateFor ?? [])]
+    const invariantLines = (options?.invariants ?? []).map(
+      (inv) =>
+        `  if (!((state, op, nextState) => Boolean(${inv.checkCode}))(state, op, nextState)) return { accepted: false, reason: ${JSON.stringify(`Witness invariant failed (${inv.id}): ${inv.label}`)} };`,
+    )
     const sourceCode = [
       `const INITIAL_STATE = ${JSON.stringify(server.initialState)};`,
       `const TRANSITIONS = ${JSON.stringify(table)};`,
+      `const ORACLE_REQUIRED = ${JSON.stringify(oracleRequired)};`,
       'function transition(state, op) {',
       '  const current = typeof state.state === "string" ? state.state : INITIAL_STATE;',
       '  const edge = TRANSITIONS.find((e) => e.from === current && e.symbol === op.transition);',
       '  if (!edge) return { accepted: false, reason: "Illegal state transition " + current + " -> " + op.transition };',
-      '  return { accepted: true, nextState: Object.assign({}, state, op.payload || {}, { state: edge.to }) };',
+      '  if (ORACLE_REQUIRED.includes(op.transition) && state.oraclePassed !== true) return { accepted: false, reason: "Blinded Oracle Gate required before " + op.transition };',
+      '  const nextState = Object.assign({}, state, op.payload || {}, { state: edge.to });',
+      ...invariantLines,
+      '  return { accepted: true, nextState };',
       '}',
     ].join('\n')
-    return { name: `${server.name} Kernel`, allowedTransitions, sourceCode }
+    return { name: `${server.name} Kernel`, allowedTransitions, sourceCode, server }
   }
 }

@@ -1,5 +1,10 @@
 import { View } from 'react-native'
-import type { BehavioralFork, BlindProvingVerdict, TacticCapsule } from '@dovo/protocol'
+import type {
+  BehavioralFork,
+  BlindProvingVerdict,
+  TacticCapsule,
+  TacticPeerTrust,
+} from '@dovo/protocol'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Text } from '../ui/content/text'
 import { Action } from '../ui/controls/action'
@@ -13,6 +18,7 @@ export function MobileTacticCommonsCard({
   capsules,
   forks,
   verdicts,
+  trustedPeers = [],
   busy = false,
   onRefresh,
 }: {
@@ -20,6 +26,7 @@ export function MobileTacticCommonsCard({
   capsules: readonly TacticCapsule[]
   forks: readonly BehavioralFork[]
   verdicts: readonly BlindProvingVerdict[]
+  trustedPeers?: readonly TacticPeerTrust[]
   busy?: boolean
   onRefresh: () => void | Promise<void>
 }) {
@@ -37,7 +44,7 @@ export function MobileTacticCommonsCard({
     )
   }
 
-  const summary = summarizeTacticCommons({ capsules, forks, verdicts })
+  const summary = summarizeTacticCommons({ capsules, forks, verdicts, trustedPeers })
 
   return (
     <View style={[styles.card, { gap: 10 }]}>
@@ -64,6 +71,13 @@ export function MobileTacticCommonsCard({
           value2: String(summary.retiredForkCount),
         })}
       </Text>
+      {summary.trustedPeerCount > 0 && (
+        <Text style={[styles.muted, { fontSize: 12 }]}>
+          {uiText('{value0} trusted signed capsule peers', {
+            value0: String(summary.trustedPeerCount),
+          })}
+        </Text>
+      )}
       {summary.capsuleCount === 0 && summary.activeForkCount === 0 && (
         <Text style={[styles.muted, { fontSize: 12 }]}>
           {uiText('No tactic capsules or behavioral forks recorded on this computer yet.')}

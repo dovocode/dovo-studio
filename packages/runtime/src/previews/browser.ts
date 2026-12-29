@@ -1244,10 +1244,34 @@ export class RemoteBrowsers {
         }
       })
 
+      const SENSITIVE_KEY_PATTERN =
+        /(?:auth|cookie|token|secret|password|passwd|apikey|api_key|session|bearer|private)/i
+      const extractJsonTopLevelKeys = async (
+        response: import('playwright').Response | null,
+      ): Promise<string[] | undefined> => {
+        if (!response) return undefined
+        const contentType = response.headers()['content-type'] ?? ''
+        if (!contentType.toLowerCase().includes('json')) return undefined
+        try {
+          const text = await response.text()
+          if (!text || text.length > 64 * 1024) return undefined
+          const parsed: unknown = JSON.parse(text)
+          const sample = Array.isArray(parsed) ? parsed[0] : parsed
+          if (!sample || typeof sample !== 'object' || Array.isArray(sample)) return undefined
+          const keys = Object.keys(sample as Record<string, unknown>)
+            .map((key) => key.trim())
+            .filter((key) => key.length > 0 && key.length <= 80 && !SENSITIVE_KEY_PATTERN.test(key))
+            .slice(0, 32)
+          return keys.length ? keys : undefined
+        } catch {
+          return undefined
+        }
+      }
       const recordNetwork = (
         request: import('playwright').Request,
         status?: number,
         error?: string,
+        responseKeys?: string[],
       ) => {
         const address = new URL(request.url())
         if (address.protocol !== 'https:' && address.protocol !== 'http:') return
@@ -1259,13 +1283,17 @@ export class RemoteBrowsers {
           ...(status !== undefined ? { status } : {}),
           ...(duration >= 0 ? { elapsedMs: Math.round(duration) } : {}),
           ...(error ? { error: error.slice(0, 100) } : {}),
+          ...(responseKeys?.length ? { responseKeys } : {}),
         })
         if (entries.length > 50) entries.shift()
       }
       page.on('requestfinished', (request) => {
         void request
           .response()
-          .then((response) => recordNetwork(request, response?.status()))
+          .then(async (response) => {
+            const responseKeys = await extractJsonTopLevelKeys(response)
+            recordNetwork(request, response?.status(), undefined, responseKeys)
+          })
           .catch(() => {})
       })
       page.on('requestfailed', (request) =>
@@ -2840,6 +2868,36 @@ export class RemoteBrowsers {
         this.scheduleSharpFrame(session)
       })
     return operation
+  }
+  async recordedNetworkForHost(host: string, taskId?: string): Promise<BrowserNetworkEntry[]> {
+    const targetHost = host.trim().toLowerCase()
+    if (!targetHost) return []
+    const preferred: BrowserNetworkEntry[] = []
+    const fallback: BrowserNetworkEntry[] = []
+    for (const [id, pending] of this.sessions) {
+      const owner = this.owners.get(id)
+      const identity = studioSessionIdentity(id, owner)
+      if (identity.private) continue
+      const session = await pending.catch(() => undefined)
+      if (!session?.network?.length) continue
+      const matched = session.network.filter((entry) => {
+        try {
+          return new URL(entry.url).host.toLowerCase() === targetHost
+        } catch {
+          return false
+        }
+      })
+      if (!matched.length) continue
+      const belongsToTask =
+        !!taskId &&
+        (id === taskId ||
+          owner === taskId ||
+          identity.tabId === taskId ||
+          id.startsWith(`["${taskId}"`))
+      if (belongsToTask) preferred.push(...matched)
+      else fallback.push(...matched)
+    }
+    return (preferred.length ? preferred : fallback).slice(-100)
   }
   async studioList() {
     const entries = [...this.sessions]

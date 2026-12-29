@@ -135,7 +135,15 @@ export const domainTools = [
       'Distill and verify zero-IP structural tactic capsules locally, manage behavioral forks and record blind prover verdicts.',
     endpoint: '/api/agent/tactic-commons',
     devicePath: '/api/tactic-commons',
-    readOnlyActions: ['list', 'verify', 'export_capsule', 'list_forks', 'check_fork'],
+    readOnlyActions: [
+      'list',
+      'verify',
+      'export_capsule',
+      'export_bundle',
+      'list_trusted_peers',
+      'list_forks',
+      'check_fork',
+    ],
     capabilityFlag: 'tacticCommonsSupported',
   },
   {
@@ -161,7 +169,7 @@ export const domainTools = [
       'Compile closed-box wire traces into local MCP tools and SQLite DDL, check probe leases, escrow quotas and commons pools.',
     endpoint: '/api/agent/protocol-compiler',
     devicePath: '/api/protocol-compiler',
-    readOnlyActions: ['list_servers', 'export_sqlite_schema', 'escrow_status'],
+    readOnlyActions: ['list_servers', 'export_sqlite_schema', 'escrow_status', 'list_settlements'],
     capabilityFlag: 'protocolCompilerSupported',
   },
   {
@@ -171,7 +179,13 @@ export const domainTools = [
       'Manage signed QuickJS protocol kernels, per-field encrypted channels, bidirectional schema lenses and blinded oracle gates.',
     endpoint: '/api/agent/meshware',
     devicePath: '/api/meshware',
-    readOnlyActions: ['list_channels', 'check_field_access', 'apply_lens', 'verify_oracle_gate'],
+    readOnlyActions: [
+      'list_channels',
+      'list_peer_grants',
+      'check_field_access',
+      'apply_lens',
+      'verify_oracle_gate',
+    ],
     capabilityFlag: 'meshwareProtocolSupported',
   },
 ] as const

@@ -7,6 +7,7 @@ import {
   allowedExternalSenderSchema,
   externalExecutionModeSchema,
   localConnectorKindSchema,
+  meshwareExternalRequestSchema,
   resolveScopedSettings,
   resolveTaskAgent,
   studioExtensionCommandSchema,
@@ -598,6 +599,14 @@ export function route(
           actorLabel: `external:${grant.label}`,
         })
       }
+      if (method === 'POST' && path === '/api/meshware/external') {
+        const grant = s.meshwareFabric.authenticatePeerGrant(token)
+        const input = decode(
+          meshwareExternalRequestSchema,
+          yield* serviceResult(body(request, 256 * 1024)),
+        )
+        return yield* serviceResult(s.meshwareFabric.handleExternalRequest(grant, input))
+      }
       const device = run ? { id: `run:${run.runId}`, owner: false } : s.devices.authenticate(token)
       if (
         s.peers.internet.contains(device.id) &&
@@ -932,12 +941,22 @@ export function route(
           capsules: s.tacticCommons.listCapsules(),
           forks: s.tacticCommons.listForks(),
           verdicts: s.tacticCommons.listVerdicts(),
+          trustedPeers: s.tacticCommons.listTrustedPeers(),
+          publicKeyBase64: s.proofSigner.publicKeyBase64(),
+        }
+      if (method === 'GET' && path === '/api/tactic-commons/bundle')
+        return {
+          bundle: s.tacticCommons.exportBundle({
+            verifiedOnly: url.searchParams.get('verifiedOnly') === '1',
+          }),
         }
       if (method === 'GET' && path === '/api/meshware/channels')
         return {
           channels: s.meshwareFabric.listChannels(),
           kernels: s.meshwareFabric.listKernels(),
           oracleGates: s.meshwareFabric.listOracleGates(),
+          grants: s.meshwareFabric.listPeerGrants(),
+          settlements: s.conservedEscrow.listSettlements(),
         }
       const domainTool =
         method === 'POST' ? domainTools.find((tool) => tool.devicePath === path) : undefined

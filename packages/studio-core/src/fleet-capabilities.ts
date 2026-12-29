@@ -17,6 +17,7 @@ export const fleetFeatures = [
   'counterfactual-sovereignty',
   'protocol-compiler',
   'meshware',
+  'proof-carrying-protocols',
 ] as const
 export type FleetFeature = (typeof fleetFeatures)[number]
 
@@ -106,6 +107,12 @@ export function fleetFeatureAccess(
     case 'meshware':
       if (!snapshot.meshwareProtocolSupported)
         return update(uiText('Update this computer to use Meshware channels.'))
+      return available
+    case 'proof-carrying-protocols':
+      if (!snapshot.proofCarryingProtocolsSupported)
+        return update(
+          uiText('Update this computer to use proof-carrying protocols and escrow settlement.'),
+        )
       return available
   }
 }

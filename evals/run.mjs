@@ -22,13 +22,19 @@ export function loadEvaluators() {
   const { planSovereignAppRollback } = protocol('tasks/sovereign-app')
   const { evaluateMissionProgramGate } = protocol('tasks/mission-program')
   const { evaluateClientVaultBoundary } = protocol('tasks/client-vaults')
-  const { validateTacticCapsule } = protocol('tasks/tactic-commons')
+  const { validateTacticCapsule, evaluateTacticImportPolicy } = protocol('tasks/tactic-commons')
   const { evaluateCompiledBeliefs, summarizeDarkCode } = protocol(
     'tasks/counterfactual-sovereignty',
   )
-  const { evaluateSafeProbeLease, evaluateEscrowAllocation, computeCappedEqualShares } =
-    protocol('tasks/protocol-compiler')
-  const { applySchemaLensBackward, evaluateFieldCapability } = protocol('tasks/meshware')
+  const {
+    evaluateSafeProbeLease,
+    evaluateEscrowAllocation,
+    computeCappedEqualShares,
+    evaluateSettlementReleaseGate,
+    normalizeBrowserNetworkToWireTraces,
+  } = protocol('tasks/protocol-compiler')
+  const { applySchemaLensBackward, evaluateFieldCapability, evaluateMeshwarePeerGrant } =
+    protocol('tasks/meshware')
   const { normalizeGeneratedTitle } = load(
     '../packages/runtime/src/agents/tasks/title-generation.ts',
     import.meta.url,
@@ -73,6 +79,15 @@ export function loadEvaluators() {
     commonsShares: (...args) => computeCappedEqualShares(...args).shares.map((s) => s.shareCents),
     meshwareLensBackward: (...args) => applySchemaLensBackward(...args),
     meshwareFieldAccess: (...args) => evaluateFieldCapability(...args).allowed,
+    meshwarePeerGrant: (...args) => evaluateMeshwarePeerGrant(...args).allowed,
+    settlementGate: (...args) => evaluateSettlementReleaseGate(...args).allowed,
+    tacticImportPolicy: (...args) => evaluateTacticImportPolicy(...args).admitted,
+    browserWireNormalize: (...args) =>
+      normalizeBrowserNetworkToWireTraces(...args).map((trace) => ({
+        method: trace.method,
+        pathTemplate: trace.pathTemplate,
+        responseFields: trace.responseFields,
+      })),
   }
 }
 

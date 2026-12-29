@@ -5,23 +5,28 @@ import {
   blindProvingVerdictSchema,
   canAcceptTacticVerification,
   decode,
+  evaluateTacticImportPolicy,
   isScopedProverTokenValid,
   mutableStruct,
   shouldAutoRetireFork,
   tacticCapsuleSchema,
+  tacticCommonsBundleSchema,
+  tacticPeerTrustSchema,
   tacticVerificationResultSchema,
   validateTacticCapsule,
   type BehavioralFork,
   type BlindProvingVerdict,
   type ChangeCapsuleObligation,
   type TacticCapsule,
+  type TacticCommonsBundle,
   type TacticCommonsToolInput,
+  type TacticPeerTrust,
   type TacticTypedHole,
   type TacticVerificationResult,
 } from '@dovo/protocol'
 import { runToolCode } from '../agent-tools/code-runtime.js'
 import { HttpError } from '../errors.js'
-import type { RuntimeSigner } from '../scm/proof-ledger.js'
+import { verifyEd25519Signature, type RuntimeSigner } from '../scm/proof-ledger.js'
 import { now, required, sha256, type RuntimeRecordStore } from '../storage/runtime-records.js'
 
 const proverTokenRecordSchema = mutableStruct({
@@ -136,6 +141,7 @@ export class TacticCommons {
   private readonly forks
   private readonly verdicts
   private readonly proverTokens
+  private readonly peerTrusts
 
   constructor(
     records: RuntimeRecordStore,
@@ -147,6 +153,7 @@ export class TacticCommons {
     this.forks = records.collection('behavioral_fork', behavioralForkSchema)
     this.verdicts = records.collection('blind_proving_verdict', blindProvingVerdictSchema)
     this.proverTokens = records.collection('blind_prover_token', proverTokenRecordSchema)
+    this.peerTrusts = records.collection('tactic_peer_trust', tacticPeerTrustSchema)
   }
 
   listCapsules(): TacticCapsule[] {
@@ -159,6 +166,10 @@ export class TacticCommons {
 
   listVerdicts(): BlindProvingVerdict[] {
     return this.verdicts.list()
+  }
+
+  listTrustedPeers(): TacticPeerTrust[] {
+    return this.peerTrusts.list()
   }
 
   distill(input: {
@@ -207,9 +218,227 @@ export class TacticCommons {
       verifiedGreenCount: 0,
       privateSuitePassed: false,
       signedByPeerId: this.peerId,
+      signerPublicKeyBase64: signed.publicKeyBase64,
       signature: signed.signatureBase64,
       createdAt: now(),
     })
+  }
+
+  trustPeer(input: {
+    peerId: string
+    label?: string
+    publicKeyBase64: string
+    maxImportsPerHour?: number
+  }): TacticPeerTrust {
+    const peerId = input.peerId.trim()
+    const existing = this.peerTrusts.get(peerId)
+    const timestamp = now()
+    return this.peerTrusts.put(peerId, {
+      peerId,
+      label: input.label?.trim() || existing?.label || peerId,
+      publicKeyBase64: input.publicKeyBase64.trim(),
+      trusted: true,
+      maxImportsPerHour: Math.max(
+        1,
+        Math.min(500, Math.trunc(input.maxImportsPerHour ?? existing?.maxImportsPerHour ?? 60)),
+      ),
+      importedInWindow: existing?.importedInWindow ?? 0,
+      windowStartedAt: existing?.windowStartedAt ?? timestamp,
+      createdAt: existing?.createdAt ?? timestamp,
+    })
+  }
+
+  revokePeerTrust(peerId: string): TacticPeerTrust {
+    const existing = this.peerTrusts.require(peerId.trim())
+    return this.peerTrusts.put(existing.peerId, {
+      ...existing,
+      trusted: false,
+      revokedAt: now(),
+    })
+  }
+
+  /** Export an Ed25519-signed zero-IP capsule bundle for peer or static-mirror distribution. */
+  exportBundle(options?: { verifiedOnly?: boolean }): TacticCommonsBundle {
+    const all = this.listCapsules()
+    const selected = (
+      options?.verifiedOnly
+        ? all.filter(
+            (c) => c.verifiedRedOnBase && c.verifiedGreenCount >= 2 && c.privateSuitePassed,
+          )
+        : all
+    ).slice(0, 100)
+    const publisherPublicKeyBase64 = this.signer.publicKeyBase64()
+    const capsules = selected.map((capsule) => {
+      if (capsule.signerPublicKeyBase64 && capsule.signature) return capsule
+      const signed = this.signer.sign(capsule.contentHash)
+      return {
+        ...capsule,
+        signedByPeerId: capsule.signedByPeerId ?? this.peerId,
+        signerPublicKeyBase64: signed.publicKeyBase64,
+        signature: signed.signatureBase64,
+      }
+    })
+    const bundleHash = sha256(
+      JSON.stringify({
+        version: 1,
+        publisherPeerId: this.peerId,
+        capsules,
+      }),
+    )
+    const signedBundle = this.signer.sign(bundleHash)
+    return decode(tacticCommonsBundleSchema, {
+      version: 1,
+      bundleId: `bundle-${bundleHash.slice(0, 16)}`,
+      publisherPeerId: this.peerId,
+      publisherPublicKeyBase64,
+      bundleHash,
+      signature: signedBundle.signatureBase64,
+      publishedAt: now(),
+      capsules,
+    })
+  }
+
+  /** Verify Ed25519 provenance, peer trust, zero-IP limits, and hourly rate limits on an incoming bundle. */
+  importBundle(
+    rawBundle: unknown,
+    options?: { nowMs?: number },
+  ): {
+    bundleId: string
+    publisherPeerId: string
+    admitted: TacticCapsule[]
+    rejected: Array<{ capsuleId: string; code: string; reason: string }>
+  } {
+    const bundle = decode(tacticCommonsBundleSchema, rawBundle)
+    const nowMs = options?.nowMs ?? Date.now()
+    const peer = this.peerTrusts.get(bundle.publisherPeerId)
+    const trustedPeer = Boolean(
+      peer &&
+      peer.trusted &&
+      !peer.revokedAt &&
+      peer.publicKeyBase64 === bundle.publisherPublicKeyBase64,
+    )
+    if (!trustedPeer || !peer) {
+      throw new HttpError(403, 'Publisher peer public key is not trusted on this runtime.')
+    }
+    const expectedBundleHash = sha256(
+      JSON.stringify({
+        version: 1,
+        publisherPeerId: bundle.publisherPeerId,
+        capsules: bundle.capsules,
+      }),
+    )
+    if (
+      bundle.bundleHash !== expectedBundleHash ||
+      !verifyEd25519Signature(bundle.publisherPublicKeyBase64, bundle.bundleHash, bundle.signature)
+    ) {
+      throw new HttpError(403, 'Tactic Commons bundle Ed25519 signature or hash check failed.')
+    }
+
+    const windowMs = Date.parse(peer.windowStartedAt)
+    const windowExpired = !Number.isFinite(windowMs) || nowMs - windowMs >= 3_600_000
+    let importedInWindow = windowExpired ? 0 : peer.importedInWindow
+    const windowStartedAt = windowExpired ? new Date(nowMs).toISOString() : peer.windowStartedAt
+
+    const admitted: TacticCapsule[] = []
+    const rejected: Array<{ capsuleId: string; code: string; reason: string }> = []
+
+    for (const incoming of bundle.capsules) {
+      const validation = validateTacticCapsule({
+        errorClass: incoming.errorClass,
+        astPattern: incoming.astPattern,
+        astRewrite: incoming.astRewrite,
+        typedHoles: incoming.typedHoles,
+      })
+      const expectedHash = sha256(
+        JSON.stringify({
+          language: incoming.language,
+          errorClass: incoming.errorClass.trim(),
+          preconditionKind: incoming.preconditionKind,
+          astPattern: incoming.astPattern.trim(),
+          astRewrite: incoming.astRewrite.trim(),
+          typedHoles: incoming.typedHoles,
+        }),
+      )
+      const contentHashValid = incoming.contentHash === expectedHash
+      const capsulePubKey = incoming.signerPublicKeyBase64 ?? bundle.publisherPublicKeyBase64
+      const signatureValid = Boolean(
+        incoming.signature &&
+        verifyEd25519Signature(capsulePubKey, incoming.contentHash, incoming.signature),
+      )
+      const policy = evaluateTacticImportPolicy({
+        signatureValid,
+        contentHashValid,
+        zeroIpValid: validation.valid,
+        trustedPeer,
+        importedInWindow,
+        maxImportsPerHour: peer.maxImportsPerHour,
+      })
+      if (!policy.admitted) {
+        rejected.push({ capsuleId: incoming.id, code: policy.code, reason: policy.reason })
+        continue
+      }
+      // Always reset remote verification counts so local QuickJS-WASM must prove the rewrite.
+      const saved = this.capsules.put(incoming.id, {
+        ...incoming,
+        byteSize: validation.valid ? validation.byteSize : incoming.byteSize,
+        signerPublicKeyBase64: capsulePubKey,
+        verifiedRedOnBase: false,
+        verifiedGreenCount: 0,
+        privateSuitePassed: false,
+      })
+      importedInWindow += 1
+      admitted.push(saved)
+    }
+
+    this.peerTrusts.put(peer.peerId, {
+      ...peer,
+      importedInWindow,
+      windowStartedAt,
+    })
+
+    if (
+      bundle.capsules.length > 0 &&
+      admitted.length === 0 &&
+      rejected.every((entry) => entry.code === 'rate_limited')
+    ) {
+      throw new HttpError(429, 'Hourly capsule import rate limit exceeded for this peer.')
+    }
+
+    return {
+      bundleId: bundle.bundleId,
+      publisherPeerId: bundle.publisherPeerId,
+      admitted,
+      rejected,
+    }
+  }
+
+  /** Pull and verify a signed capsule bundle over HTTP (LAN/VPN) or HTTPS from a peer or static mirror. */
+  async syncPeerBundle(mirrorUrl: string, options?: { bearerToken?: string; nowMs?: number }) {
+    let parsedUrl: URL
+    try {
+      parsedUrl = new URL(mirrorUrl.trim())
+      if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+        throw new Error('Unsupported URL protocol')
+      }
+    } catch {
+      throw new HttpError(400, 'Mirror URL must be a valid http:// or https:// address.')
+    }
+    const headers: Record<string, string> = { accept: 'application/json' }
+    if (options?.bearerToken?.trim()) {
+      headers.authorization = `Bearer ${options.bearerToken.trim()}`
+    }
+    const response = await fetch(parsedUrl.toString(), { method: 'GET', headers })
+    if (!response.ok) {
+      const detail = await response.text().catch(() => '')
+      throw new HttpError(
+        response.status,
+        `Peer Tactic Commons sync failed (${response.status}): ${detail.slice(0, 240)}`,
+      )
+    }
+    const raw = (await response.json()) as unknown
+    const bundle =
+      raw && typeof raw === 'object' && 'bundle' in raw ? (raw as { bundle: unknown }).bundle : raw
+    return this.importBundle(bundle, { nowMs: options?.nowMs })
   }
 
   exportCapsule(capsuleId: string): TacticCapsule {
@@ -429,6 +658,8 @@ export class TacticCommons {
           capsules: this.listCapsules(),
           forks: this.listForks(),
           verdicts: this.listVerdicts(),
+          trustedPeers: this.listTrustedPeers(),
+          publicKeyBase64: this.signer.publicKeyBase64(),
         }
       case 'distill': {
         requireHuman()
@@ -459,6 +690,42 @@ export class TacticCommons {
         requireHuman()
         return { capsule: this.importCapsule(required(details?.capsule, 'capsule')) }
       }
+      case 'export_bundle':
+        return {
+          bundle: this.exportBundle({
+            verifiedOnly: details?.verifiedOnly === true,
+          }),
+        }
+      case 'import_bundle': {
+        requireHuman()
+        return this.importBundle(required(details?.bundle, 'bundle'))
+      }
+      case 'sync_peer_bundle': {
+        requireHuman()
+        return this.syncPeerBundle(required(cmd.mirrorUrl, 'mirrorUrl'), {
+          bearerToken: typeof details?.bearerToken === 'string' ? details.bearerToken : undefined,
+        })
+      }
+      case 'trust_peer': {
+        requireHuman()
+        return {
+          peer: this.trustPeer({
+            peerId: required(cmd.peerId, 'peerId'),
+            label: cmd.name,
+            publicKeyBase64: required(cmd.publicKeyBase64, 'publicKeyBase64'),
+            maxImportsPerHour: cmd.maxImportsPerHour,
+          }),
+        }
+      }
+      case 'revoke_peer_trust': {
+        requireHuman()
+        return { peer: this.revokePeerTrust(required(cmd.peerId, 'peerId')) }
+      }
+      case 'list_trusted_peers':
+        return {
+          trustedPeers: this.listTrustedPeers(),
+          publicKeyBase64: this.signer.publicKeyBase64(),
+        }
       case 'list_forks':
         return { forks: this.listForks() }
       case 'register_fork': {

@@ -6,7 +6,9 @@ import {
   behavioralForkSchema,
   blindedOracleGateSchema,
   blindProvingVerdictSchema,
+  escrowSettlementReceiptSchema,
   meshwareChannelSchema,
+  meshwarePeerGrantSchema,
   missionProgramSchema,
   mutableArray,
   mutableStruct,
@@ -14,14 +16,18 @@ import {
   responses,
   sovereignAppSchema,
   tacticCapsuleSchema,
+  tacticPeerTrustSchema,
   type BehavioralFork,
   type BlindedOracleGate,
   type BlindProvingVerdict,
+  type EscrowSettlementReceipt,
   type MeshwareChannel,
+  type MeshwarePeerGrant,
   type MissionProgram,
   type ProtocolKernel,
   type SovereignApp,
   type TacticCapsule,
+  type TacticPeerTrust,
 } from '@dovo/protocol'
 import {
   modelScorecardResponseSchema as scorecardResponseSchema,
@@ -55,12 +61,15 @@ const tacticCommonsResponseSchema = mutableStruct({
   capsules: mutableArray(tacticCapsuleSchema),
   forks: mutableArray(behavioralForkSchema),
   verdicts: mutableArray(blindProvingVerdictSchema),
+  trustedPeers: Schema.optional(mutableArray(tacticPeerTrustSchema)),
 })
 
 const meshwareChannelsResponseSchema = mutableStruct({
   channels: mutableArray(meshwareChannelSchema),
   kernels: mutableArray(protocolKernelSchema),
   oracleGates: mutableArray(blindedOracleGateSchema),
+  grants: Schema.optional(mutableArray(meshwarePeerGrantSchema)),
+  settlements: Schema.optional(mutableArray(escrowSettlementReceiptSchema)),
 })
 
 export default function FrontierLabsScreen() {
@@ -75,9 +84,12 @@ export default function FrontierLabsScreen() {
   const [tacticCapsules, setTacticCapsules] = useState<TacticCapsule[]>([])
   const [tacticForks, setTacticForks] = useState<BehavioralFork[]>([])
   const [tacticVerdicts, setTacticVerdicts] = useState<BlindProvingVerdict[]>([])
+  const [tacticTrustedPeers, setTacticTrustedPeers] = useState<TacticPeerTrust[]>([])
   const [meshwareChannels, setMeshwareChannels] = useState<MeshwareChannel[]>([])
   const [meshwareKernels, setMeshwareKernels] = useState<ProtocolKernel[]>([])
   const [meshwareOracleGates, setMeshwareOracleGates] = useState<BlindedOracleGate[]>([])
+  const [meshwareGrants, setMeshwareGrants] = useState<MeshwarePeerGrant[]>([])
+  const [meshwareSettlements, setMeshwareSettlements] = useState<EscrowSettlementReceipt[]>([])
   const [surfaceBusy, setSurfaceBusy] = useState(false)
   const [selectedRepositoryId, setSelectedRepositoryId] = useState<string | undefined>(undefined)
   const requestSeq = useRef(0)
@@ -168,6 +180,7 @@ export default function FrontierLabsScreen() {
       setTacticCapsules([])
       setTacticForks([])
       setTacticVerdicts([])
+      setTacticTrustedPeers([])
       return
     }
     try {
@@ -175,6 +188,7 @@ export default function FrontierLabsScreen() {
       setTacticCapsules(res.capsules)
       setTacticForks(res.forks)
       setTacticVerdicts(res.verdicts)
+      setTacticTrustedPeers(res.trustedPeers ?? [])
     } catch {
       // Keep previous summary if offline.
     }
@@ -185,6 +199,8 @@ export default function FrontierLabsScreen() {
       setMeshwareChannels([])
       setMeshwareKernels([])
       setMeshwareOracleGates([])
+      setMeshwareGrants([])
+      setMeshwareSettlements([])
       return
     }
     try {
@@ -197,6 +213,8 @@ export default function FrontierLabsScreen() {
       setMeshwareChannels(res.channels)
       setMeshwareKernels(res.kernels)
       setMeshwareOracleGates(res.oracleGates)
+      setMeshwareGrants(res.grants ?? [])
+      setMeshwareSettlements(res.settlements ?? [])
     } catch {
       // Keep previous summary if offline.
     }
@@ -483,6 +501,7 @@ export default function FrontierLabsScreen() {
               capsules={tacticCapsules}
               forks={tacticForks}
               verdicts={tacticVerdicts}
+              trustedPeers={tacticTrustedPeers}
               busy={surfaceBusy}
               onRefresh={loadTacticCommons}
             />
@@ -492,6 +511,8 @@ export default function FrontierLabsScreen() {
               channels={meshwareChannels}
               kernels={meshwareKernels}
               oracleGates={meshwareOracleGates}
+              grants={meshwareGrants}
+              settlements={meshwareSettlements}
               busy={surfaceBusy}
               onRefresh={loadMeshwareChannels}
             />

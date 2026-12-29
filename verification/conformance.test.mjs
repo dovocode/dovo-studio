@@ -301,3 +301,48 @@ it('replays meshware bidirectional schema lenses and default-deny field capabili
     }
   }
 })
+
+it('replays proof-carrying protocol peer grants, settlement gates, and signed tactic import policy', () => {
+  const { evaluateMeshwarePeerGrant } = protocol('tasks/meshware')
+  const { evaluateSettlementReleaseGate } = protocol('tasks/protocol-compiler')
+  const { evaluateTacticImportPolicy } = protocol('tasks/tactic-commons')
+  for (const row of cases('proof-carrying-protocols')) {
+    if (row.kind === 'peer_grant') {
+      const res = evaluateMeshwarePeerGrant(
+        {
+          id: 'mgrant-1',
+          channelId: 'ch-1',
+          actorId: 'client',
+          lensId: 'client-lens',
+          label: 'Client',
+          allowedTransitions: ['approve_milestone', 'request_clarification'],
+          createdAt: new Date(0).toISOString(),
+          expiresAt: new Date(row.expiresAt).toISOString(),
+          revokedAt: row.revoked ? new Date(50).toISOString() : undefined,
+          grantedByDeviceId: 'dev-1',
+        },
+        { channelId: row.channelId, transition: row.transition },
+        row.now,
+      )
+      assert.equal(res.allowed, row.allowed, JSON.stringify(row))
+    } else if (row.kind === 'settlement') {
+      const res = evaluateSettlementReleaseGate({
+        milestoneApproved: row.milestoneApproved,
+        oraclePassed: row.oraclePassed,
+        amountCents: row.amount,
+        remainingLocalQuota: row.remainingQuota,
+      })
+      assert.equal(res.allowed, row.allowed, JSON.stringify(row))
+    } else if (row.kind === 'tactic_import') {
+      const res = evaluateTacticImportPolicy({
+        trustedPeer: row.trustedPeer,
+        signatureValid: row.signatureValid,
+        contentHashValid: row.contentHashValid,
+        zeroIpValid: row.zeroIpValid,
+        importedInWindow: row.importedInWindow,
+        maxImportsPerHour: row.maxImportsPerHour,
+      })
+      assert.equal(res.admitted, row.admitted, JSON.stringify(row))
+    }
+  }
+})

@@ -20,22 +20,30 @@ import {
 } from '@dovo/protocol'
 import {
   addCompiledBelief,
+  attachWitnessToMeshwareChannel,
+  bootstrapMilestoneEscrowChannel,
   captureBugCapsule,
+  captureBrowserProtocolTraces,
   closePairRoom,
   compileHostProtocol,
   compileWitnessChoice,
+  confirmEscrowSettlement,
   createClientVault,
   createLease,
   createMissionProgram,
   createSovereignApp,
+  exportTacticCommonsBundle,
   fleetRoutes,
+  issueMeshwarePeerGrant,
   issueSafeProbeLease,
   joinPairRoom,
+  liftProtocolToMeshware,
   listBenchmarks,
   listBugCapsules,
   listClientVaults,
   listCompiledProtocols,
   listDecisions,
+  listEscrowSettlements,
   listLeases,
   listLessons,
   listLocalModels,
@@ -47,6 +55,7 @@ import {
   listTacticCommons,
   openPairRoom,
   pinSovereignApp,
+  prepareEscrowSettlement,
   previewStackPlan,
   readArchitecture,
   readAutopilotBudget,
@@ -59,10 +68,14 @@ import {
   readIntentDiff,
   readKnowledgeSync,
   readMorningBrief,
+  refundEscrowSettlement,
   removeCompiledBelief,
   resolveDecision,
   revokeLease,
+  revokeMeshwarePeerGrant,
   revokeSafeProbeLease,
+  revokeTacticCommonsPeer,
+  rollbackMeshwareKernel,
   rollbackSovereignApp,
   runRedTeamReview,
   saveBenchmark,
@@ -73,7 +86,10 @@ import {
   setLessonStatus,
   setLocalModelLoaded,
   setMissionPaused,
+  syncTacticCommonsPeer,
   toggleCompiledBelief,
+  trustTacticCommonsPeer,
+  verifyMeshwareOracleGate,
   verifyProof,
   type FleetClient,
 } from './fleet-client'
@@ -94,6 +110,7 @@ const current = {
   counterfactualSovereigntySupported: true,
   protocolCompilerSupported: true,
   meshwareProtocolSupported: true,
+  proofCarryingProtocolsSupported: true,
 } as RuntimeSnapshot
 
 const calls: Record<string, (client: FleetClient) => Promise<unknown>> = {
@@ -193,7 +210,65 @@ const calls: Record<string, (client: FleetClient) => Promise<unknown>> = {
   issueSafeProbeLease: (client) => issueSafeProbeLease(client, 'portal.local', { maxRequests: 10 }),
   revokeSafeProbeLease: (client) => revokeSafeProbeLease(client, 'lease-1'),
   compileHostProtocol: (client) => compileHostProtocol(client, 'portal.local'),
+  captureBrowserProtocolTraces: (client) =>
+    captureBrowserProtocolTraces(client, 'portal.local', { taskId: 'task' }),
+  liftProtocolToMeshware: (client) =>
+    liftProtocolToMeshware(client, 'proto-1', { totalQuota: 1000 }),
+  listEscrowSettlements: (client) => listEscrowSettlements(client, 'ch-1'),
+  prepareEscrowSettlement: (client) =>
+    prepareEscrowSettlement(client, {
+      channelId: 'ch-1',
+      amount: 500,
+      currency: 'EUR',
+      rail: 'manual_sepa',
+      invoiceRef: 'INV-1',
+      milestoneKey: 'milestone-1',
+    }),
+  confirmEscrowSettlement: (client) => confirmEscrowSettlement(client, 'settle-1', 'SEPA-001'),
+  refundEscrowSettlement: (client) => refundEscrowSettlement(client, 'settle-1', 'Client dispute'),
   listMeshwareChannels,
+  bootstrapMilestoneEscrowChannel: (client) =>
+    bootstrapMilestoneEscrowChannel(client, {
+      name: 'Client Portal Delivery',
+      totalBudgetCents: 250000,
+      currency: 'EUR',
+    }),
+  issueMeshwarePeerGrant: (client) =>
+    issueMeshwarePeerGrant(client, {
+      channelId: 'ch-1',
+      actorId: 'client',
+      lensId: 'client-lens',
+      label: 'Client portal review',
+      allowedTransitions: ['approve_milestone'],
+      durationHours: 48,
+    }),
+  revokeMeshwarePeerGrant: (client) => revokeMeshwarePeerGrant(client, 'mgrant-1'),
+  attachWitnessToMeshwareChannel: (client) =>
+    attachWitnessToMeshwareChannel(client, {
+      channelId: 'ch-1',
+      witnessId: 'w-1',
+      label: 'Positive invoice amount',
+      checkCode: '(nextState.invoiceAmountCents || 1) > 0',
+    }),
+  rollbackMeshwareKernel: (client) => rollbackMeshwareKernel(client, 'ch-1'),
+  verifyMeshwareOracleGate: (client) =>
+    verifyMeshwareOracleGate(client, {
+      channelId: 'ch-1',
+      patchDigest: 'a'.repeat(64),
+      testDigest: 'b'.repeat(64),
+      oraclePassed: true,
+    }),
+  exportTacticCommonsBundle: (client) => exportTacticCommonsBundle(client, true),
+  trustTacticCommonsPeer: (client) =>
+    trustTacticCommonsPeer(client, {
+      peerId: 'peer-a',
+      name: 'Peer A',
+      publicKeyBase64: 'A'.repeat(60),
+      maxImportsPerHour: 20,
+    }),
+  revokeTacticCommonsPeer: (client) => revokeTacticCommonsPeer(client, 'peer-a'),
+  syncTacticCommonsPeer: (client) =>
+    syncTacticCommonsPeer(client, 'http://100.64.0.10:3000/api/tactic-commons/bundle'),
 }
 
 const inputSchemas = {

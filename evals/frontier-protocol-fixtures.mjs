@@ -168,4 +168,107 @@ export const frontierProtocolFixtures = [
     ],
     expected: false,
   },
+  {
+    id: 'meshware/peer-grant-allows-scoped-transition',
+    task: 'meshwarePeerGrant',
+    input: [
+      {
+        id: 'mgrant-1',
+        channelId: 'ch-1',
+        actorId: 'client',
+        lensId: 'client-lens',
+        label: 'Client review',
+        allowedTransitions: ['approve_milestone'],
+        createdAt: '2026-12-29T09:00:00.000Z',
+        expiresAt: '2026-12-30T09:00:00.000Z',
+        grantedByDeviceId: 'dev-1',
+      },
+      { channelId: 'ch-1', transition: 'approve_milestone' },
+      Date.parse('2026-12-29T10:00:00.000Z'),
+    ],
+    expected: true,
+  },
+  {
+    id: 'meshware/peer-grant-blocks-out-of-scope-transition',
+    task: 'meshwarePeerGrant',
+    input: [
+      {
+        id: 'mgrant-1',
+        channelId: 'ch-1',
+        actorId: 'client',
+        lensId: 'client-lens',
+        label: 'Client review',
+        allowedTransitions: ['approve_milestone'],
+        createdAt: '2026-12-29T09:00:00.000Z',
+        expiresAt: '2026-12-30T09:00:00.000Z',
+        grantedByDeviceId: 'dev-1',
+      },
+      { channelId: 'ch-1', transition: 'release_invoice' },
+      Date.parse('2026-12-29T10:00:00.000Z'),
+    ],
+    expected: false,
+  },
+  {
+    id: 'escrow/settlement-requires-oracle-and-approval',
+    task: 'settlementGate',
+    input: [
+      {
+        milestoneApproved: true,
+        oraclePassed: false,
+        amountCents: 50000,
+        remainingLocalQuota: 100000,
+      },
+    ],
+    expected: false,
+  },
+  {
+    id: 'escrow/settlement-allows-verified-milestone',
+    task: 'settlementGate',
+    input: [
+      {
+        milestoneApproved: true,
+        oraclePassed: true,
+        amountCents: 50000,
+        remainingLocalQuota: 100000,
+      },
+    ],
+    expected: true,
+  },
+  {
+    id: 'tactic/import-policy-blocks-rate-limit-overflow',
+    task: 'tacticImportPolicy',
+    input: [
+      {
+        trustedPeer: true,
+        signatureValid: true,
+        contentHashValid: true,
+        zeroIpValid: true,
+        importedInWindow: 10,
+        maxImportsPerHour: 10,
+      },
+    ],
+    expected: false,
+  },
+  {
+    id: 'protocol-compiler/browser-wire-normalizer-strips-secrets-and-templates-ids',
+    task: 'browserWireNormalize',
+    input: [
+      [
+        {
+          url: 'http://100.64.0.10:3000/api/invoices/42',
+          method: 'GET',
+          status: 200,
+          responseKeys: ['id', 'status', 'authToken', 'cookieHeader', 'amountCents'],
+        },
+      ],
+      '100.64.0.10:3000',
+    ],
+    expected: [
+      {
+        method: 'GET',
+        pathTemplate: '/api/invoices/:id',
+        responseFields: ['id', 'status', 'amountCents'],
+      },
+    ],
+  },
 ]

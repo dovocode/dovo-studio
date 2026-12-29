@@ -60,6 +60,9 @@ export class RuntimeSigner {
     if (this.key.asymmetricKeyType !== 'ed25519') throw new Error('Invalid runtime signing key')
     return this.key
   }
+  publicKeyBase64() {
+    return createPublicKey(this.load()).export({ format: 'der', type: 'spki' }).toString('base64')
+  }
   sign(content: string) {
     const key = this.load()
     return {
@@ -77,6 +80,24 @@ export class RuntimeSigner {
       createPublicKey(this.load()),
       Buffer.from(signature, 'base64'),
     )
+  }
+}
+
+export function verifyEd25519Signature(
+  publicKeyBase64: string,
+  content: string,
+  signatureBase64: string,
+): boolean {
+  try {
+    const key = createPublicKey({
+      key: Buffer.from(publicKeyBase64, 'base64'),
+      format: 'der',
+      type: 'spki',
+    })
+    if (key.asymmetricKeyType !== 'ed25519') return false
+    return verify(null, Buffer.from(content), key, Buffer.from(signatureBase64, 'base64'))
+  } catch {
+    return false
   }
 }
 

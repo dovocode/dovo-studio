@@ -37,6 +37,7 @@ const networkEntry = mutableStruct({
   status: Schema.optional(Schema.Int),
   elapsedMs: Schema.optional(Schema.Number),
   error: Schema.optional(Schema.String),
+  responseKeys: Schema.optional(Schema.Array(Schema.String)),
 })
 export const agentBrowserCommandSchema = Schema.Union([
   mutableStruct({ action: Schema.Literal('evaluate'), script: text }),
