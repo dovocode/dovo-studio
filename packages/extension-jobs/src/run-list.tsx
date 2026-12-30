@@ -17,7 +17,7 @@ export function RunList({
   return (
     <nav
       aria-label="Automation runs"
-      className="max-h-40 shrink-0 overflow-y-auto border-b p-2 @2xl/automation-runs:max-h-none @2xl/automation-runs:w-60 @2xl/automation-runs:border-b-0 @2xl/automation-runs:border-r"
+      className="max-h-40 shrink-0 overflow-y-auto border-b border-border-hairline p-1.5 @2xl/automation-runs:max-h-none @2xl/automation-runs:w-60 @2xl/automation-runs:border-b-0 @2xl/automation-runs:border-r @2xl/automation-runs:border-border-hairline"
     >
       <ul className="space-y-0.5">
         {runs.map((run) => {
@@ -34,8 +34,8 @@ export function RunList({
                 aria-current={selected || undefined}
                 onClick={() => onSelect(run.id)}
                 className={cn(
-                  'grid w-full gap-0.5 rounded-lg px-3 py-2 text-left text-xs hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
-                  selected && 'bg-accent',
+                  'grid w-full gap-0.5 rounded-[var(--radius-control)] border border-transparent px-2.5 py-1.5 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
+                  selected ? 'studio-nav-selected' : 'hover:bg-control-hover',
                 )}
               >
                 <span
@@ -48,7 +48,7 @@ export function RunList({
                 >
                   {runLabel(run)}
                 </span>
-                <span className="text-muted-foreground">
+                <span className="text-micro tabular-nums text-muted-foreground">
                   {formatDateTime(run.createdAt)}
                   {duration && ` · ${duration}`}
                 </span>

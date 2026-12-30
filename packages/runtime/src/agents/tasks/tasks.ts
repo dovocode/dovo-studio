@@ -463,7 +463,7 @@ export class Tasks {
     return this.runner.onCommandCompleted(listener)
   }
   setServerEnvironment(
-    environment: (taskId: string) => Record<string, string>,
+    environment: TaskTurnRunner['serverEnvironment'],
     trackProcess?: (taskId: string, child: import('node:child_process').ChildProcess) => void,
   ) {
     this.runner.serverEnvironment = environment

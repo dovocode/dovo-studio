@@ -194,7 +194,7 @@ export function McpEditor({
                   })
                 }
               >
-                <SelectTrigger aria-label={uiText('Transport')} className="h-9 text-xs">
+                <SelectTrigger aria-label={uiText('Transport')} className="text-xs">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -290,7 +290,7 @@ export function McpEditor({
               </>
             )}
             {shared ? (
-              <p className="rounded-md border border-border/50 bg-muted/20 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
+              <p className="rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset px-3 py-2 text-xs leading-relaxed text-muted-foreground">
                 {uiText(
                   'Shared MCP servers reference environment variables on each computer. Save literal secret values at Computer or Project on computer.',
                 )}

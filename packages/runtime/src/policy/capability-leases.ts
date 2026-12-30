@@ -10,7 +10,10 @@ import { HttpError } from '../errors.js'
 
 export class CapabilityLeases {
   private records
-  constructor(private store: RuntimeRecordStore) {
+  constructor(
+    private store: RuntimeRecordStore,
+    private onChange?: () => void,
+  ) {
     this.records = store.collection('lease', capabilityLeaseSchema)
   }
   list(taskId?: string, repositoryId?: string) {
@@ -25,7 +28,7 @@ export class CapabilityLeases {
   grant(cmd: CapabilityLeaseToolInput, deviceId: string, toolNames?: string[]) {
     if (!cmd.repositoryId && !cmd.taskId) throw new HttpError(400, 'Choose a task or repository')
     const id = randomUUID()
-    return this.records.put(id, {
+    const lease = this.records.put(id, {
       id,
       label: required(cmd.label, 'label'),
       taskId: cmd.taskId,
@@ -42,10 +45,15 @@ export class CapabilityLeases {
       expiresAt: new Date(Date.now() + (cmd.durationMinutes ?? 60) * 60000).toISOString(),
       usageCount: 0,
     })
+    this.onChange?.()
+    return lease
   }
   revoke(id: string) {
     const lease = this.records.require(id)
-    return this.records.put(id, { ...lease, revokedAt: lease.revokedAt ?? now() })
+    if (lease.revokedAt) return lease
+    const revoked = this.records.put(id, { ...lease, revokedAt: now() })
+    this.onChange?.()
+    return revoked
   }
   evaluate(request: CapabilityActionRequest, consume = false) {
     return this.store.db.transaction(() => {

@@ -45,9 +45,9 @@ window.root=createRoot(document.getElementById('app'));window.render=()=>window.
         'export const BotCreateForm=({onCancel,onCreated})=><div data-create-bot-form><button onClick={onCancel}>Cancel Bot creation</button><button onClick={()=>onCreated("new-bot",window.createBotProfile??window.computers[0].profile)}>Complete Bot creation</button></div>;',
     },
     {
-      path: '@dovo/studio-ui/runtime-icon',
+      path: '../unified/workspace-type-badge',
       importer: root + '/packages/extension-tasks/src/list/task-row.tsx',
-      contents: `import {RuntimeIcon as Actual} from '${root}/packages/studio-ui/src/runtime-icon';export const RuntimeIcon=props=>{window.threadRowRenders=(window.threadRowRenders??0)+1;return <Actual {...props}/>};`,
+      contents: `import {WorkspaceTypeBadge as Actual} from '${root}/packages/extension-tasks/src/unified/workspace-type-badge';export const WorkspaceTypeBadge=props=>{window.threadRowRenders=(window.threadRowRenders??0)+1;return <Actual {...props}/>};`,
     },
     {
       path: '@dovo/studio-core',
@@ -61,6 +61,7 @@ export {createTask,updateTask} from '${root}/packages/studio-core/src/workspace/
 export {acpHarnessName,resolveTaskAgent,hasUnviewedTaskCompletion,isSnoozed,compareTaskActivity} from '@dovo/protocol';
 export {providers} from '${root}/packages/studio-core/src/providers';
 export {formatDateTime} from '${root}/packages/studio-core/src/preferences';
+export * from '${root}/packages/studio-core/src/shortcuts';
 export const useRemoteBrowserProfiles=profile=>({profiles:[{id:'default',name:profile?.id==='remote'?'Remote Default':'Local Default'}],loading:false});
 export const resolveTaskDefaults=()=>({});
 const Store=createContext(null),Host=createContext(null);
@@ -68,7 +69,7 @@ const fixtureHost={navigate:target=>window.navigation.push(target)};
 const quietToast={notify:()=>'',dismiss:()=>{}};export const useToast=()=>quietToast;
 export const useWorkspace=()=>useContext(Store);
 export const useStudioHost=()=>useContext(Host);
-export const useAppPreferences=()=>({unifiedWorkspaceEnabled:true,sendWith:'enter',minimalComposer:true,threadDensity:'compact',taskSnoozeMinutes:[60,240,1440],taskSnoozeSchedule:{timeZone:'local',morningTime:'09:00',eveningTime:'18:00',weekStartsOn:1,presets:['later-today','tomorrow-morning','tomorrow-evening','next-week']},...window.composerPreferences});
+export const useAppPreferences=()=>({unifiedWorkspaceEnabled:true,workingSection:true,sendWith:'enter',minimalComposer:true,threadDensity:'compact',taskSnoozeMinutes:[60,240,1440],taskSnoozeSchedule:{timeZone:'local',morningTime:'09:00',eveningTime:'18:00',weekStartsOn:1,presets:['later-today','tomorrow-morning','tomorrow-evening','next-week']},...window.composerPreferences});
 export const updateAppPreferences=patch=>{window.composerPreferences={...(window.composerPreferences??{}),...patch};window.refresh?.()};
 export const readAppPreferences=()=>({confirmUnpin:false});
 export const sameWorkspaceFields=()=>false;export const useWorkspaceSelector=selector=>selector(useWorkspace());
@@ -81,7 +82,7 @@ const read=useCallback(async(profile,path,input)=>{
  const owner=window.computers.find(entry=>entry.profile.id===profile.id);
  if(path.startsWith('/api/snapshot'))return owner.snapshot;
  if(path==='/api/tasks/message'){if(window.messageError)throw Error(window.messageError);return {ok:true}}
- if(path==='/api/tasks/workspace/route'){if(window.routeError)throw Error(window.routeError);if(window.delayRoute)await new Promise(resolve=>window.finishRoute=resolve);return {mode:window.routeMode,reason:'Fixture decision'}}
+ if(path==='/api/briefs/list')return {briefs:[]};
  if(path==='/api/previews/browser/profiles/read')return {profiles:[{id:'default',name:'Default'},{id:'work',name:'Work'}]};
  if(path==='/api/agents/models/cached')return null;
  if(path==='/api/terminals/shells'){if(window.shellError)throw Error(window.shellError);if(window.delayShellOwner===profile.id)await new Promise(resolve=>window.finishShells=resolve);return {shells:[{id:'default',label:'Default ('+profile.id+')',path:'/bin/bash',args:['-l']},{id:profile.id==='local'?'bash':'fish',label:profile.id==='local'?'Bash':'Fish',path:profile.id==='local'?'/bin/bash':'/usr/bin/fish',args:['-l']}]}}
@@ -118,6 +119,11 @@ return <Host.Provider value={fixtureHost}><Store.Provider value={store}>{childre
 import {Button} from '${root}/packages/studio-ui/src/components/ui/button';
 export {Button};
 export * as DropdownMenu from '${root}/packages/studio-ui/src/components/ui/dropdown-menu';export * as ContextMenu from '${root}/packages/studio-ui/src/components/ui/context-menu';
+export {MenuContent,MenuItem,MenuSeparator} from '${root}/packages/studio-ui/src/components/ui/menu';
+export {EmptyState} from '${root}/packages/studio-ui/src/components/empty-state';
+export * as Popover from '${root}/packages/studio-ui/src/components/ui/popover';
+export {SearchField} from '${root}/packages/studio-ui/src/search-field';
+export {useSidebarKeyboard} from '${root}/packages/studio-ui/src/use-sidebar-keyboard';
 export {Input} from '${root}/packages/studio-ui/src/components/ui/input';
 export {Checkbox} from '${root}/packages/studio-ui/src/components/ui/checkbox';
 export {Select,SelectContent,SelectItem,SelectTrigger,SelectValue} from '${root}/packages/studio-ui/src/components/ui/select';
@@ -133,6 +139,7 @@ export {BotAvatar} from '${root}/packages/studio-ui/src/bot-avatar';
 export {pullRequestIconTone,PullRequestIcon} from '${root}/packages/studio-ui/src/pull-request-icon';
 export {Tooltip,TooltipTrigger,TooltipContent,TooltipProvider} from '${root}/packages/studio-ui/src/components/ui/tooltip';
 export const useModelLabel=()=>undefined;
+export {SegmentedControl} from '${root}/packages/web-ui/src/primitives';
 export {cn} from '${root}/packages/studio-ui/src/lib/utils';
 export {Dialog,DialogContent,DialogTitle,DialogDescription} from '${root}/packages/studio-ui/src/components/ui/dialog';
 export const HeaderContent=({children})=><>{children}</>;
@@ -145,7 +152,19 @@ export const ChoicePicker=({onValueChange,icons,...props})=><select {...props} o
       path: '@dovo/extension-scm/project-transfer',
       contents: 'export const ProjectTransferDialog=()=>null;',
     },
-    { path: '@dovo/extension-scm/projects', contents: 'export const ProjectSettings=()=>null;' },
+    {
+      path: '@dovo/extension-scm/projects',
+      contents: `import React,{useState} from 'react';import {useWorkspace} from '@dovo/studio-core';export const ProjectSettings=()=>null;export function ProjectsMenu({triggerLabel,onChange}){const [open,setOpen]=useState(false);const store=useWorkspace();const repos=(store.runtimes??[]).flatMap(entry=>(entry.snapshot?.workspace.repositories??[]).map(repo=>({runtimeId:entry.profile.id,repo})));return <div><button type="button" aria-label={triggerLabel||'Projects'} aria-expanded={open} onClick={()=>setOpen(v=>!v)}>Projects</button>{open&&<div role="menu"><button role="menuitem" onClick={()=>{onChange('');setOpen(false)}}>All projects</button>{repos.map(({runtimeId,repo})=><button key={runtimeId+':'+repo.id} role="menuitem" onClick={()=>{onChange(JSON.stringify([runtimeId,repo.id]));setOpen(false)}}>{repo.name} ({runtimeId})</button>)}</div>}</div>;}`,
+    },
+    {
+      path: '@dovo/studio-ui/workspace-row-layout',
+      contents: 'export const WorkspaceRowLayoutSettings=()=>null;',
+    },
+    {
+      path: './section-order-dialog',
+      importer: root + '/packages/extension-tasks/src/list/thread-display-options.tsx',
+      contents: 'export const SectionOrderDialog=()=>null;',
+    },
     {
       path: '../dialogs/continue-elsewhere-dialog',
       importer: root + '/packages/extension-tasks/src/detail/',
@@ -154,12 +173,12 @@ export const ChoicePicker=({onValueChange,icons,...props})=><select {...props} o
     {
       path: '../detail/resizable-sidebar',
       importer: root + '/packages/extension-tasks/src/',
-      contents: `export const ResizableSidebar=({children,className,label})=><aside aria-label={label} className={className} style={{width:280,flexShrink:0}}>{children}</aside>;`,
+      contents: `export const ResizableSidebar=({children,className,label})=><aside aria-label={label} className={className} style={{width:288,flexShrink:0}}>{children}</aside>;`,
     },
     {
       path: './resizable-sidebar',
       importer: root + '/packages/extension-tasks/src/',
-      contents: `export const ResizableSidebar=({children,className,label})=><aside aria-label={label} className={className} style={{width:280,flexShrink:0}}>{children}</aside>;`,
+      contents: `export const ResizableSidebar=({children,className,label})=><aside aria-label={label} className={className} style={{width:288,flexShrink:0}}>{children}</aside>;`,
     },
     {
       path: '../files/saved-file-diff',
@@ -175,12 +194,12 @@ export const ChoicePicker=({onValueChange,icons,...props})=><select {...props} o
     {
       path: '../view',
       importer: root + '/packages/extension-tasks/src/unified/',
-      contents: `import {useState,useEffect} from 'react';import {useWorkspace,useStudioHost} from '@dovo/studio-core';export default function Thread({entityId}){const [draft,setDraft]=useState('');const store=useWorkspace();const host=useStudioHost();if(window.threadHosts){window.threadHosts.add(host);window.threadPaneRenders++};useEffect(()=>{window.effects.push('show-thread:'+entityId);return()=>window.effects.push('hide-thread:'+entityId)},[entityId]);return <div data-thread={entityId} data-owner={store.activeRuntimeId}><input aria-label="Thread draft" value={draft} onChange={event=>setDraft(event.target.value)}/></div>}`,
+      contents: `import {useState,useEffect} from 'react';import {useWorkspace,useStudioHost} from '@dovo/studio-core';export default function Thread({entityId,threadSurface,navigationKey}){const [draft,setDraft]=useState('');const store=useWorkspace();const host=useStudioHost();if(window.threadHosts){window.threadHosts.add(host);window.threadPaneRenders++};useEffect(()=>{window.effects.push('show-thread:'+entityId);return()=>window.effects.push('hide-thread:'+entityId)},[entityId]);return <div data-thread={entityId} data-owner={store.activeRuntimeId} data-surface={threadSurface} data-navigation={navigationKey}><input aria-label="Thread draft" value={draft} onChange={event=>setDraft(event.target.value)}/></div>}`,
     },
     {
       path: './terminal-pane',
       importer: root + '/packages/extension-tasks/src/terminal/',
-      contents: `import {useEffect} from 'react';import {useWorkspace} from '@dovo/studio-core';export function TerminalPane({focusId,onClose}){const store=useWorkspace();useEffect(()=>{window.effects.push('show-terminal:'+focusId);return()=>window.effects.push('hide-terminal:'+focusId)},[focusId]);return <div data-terminal={focusId} data-owner={store.activeRuntimeId}><button onClick={onClose}>Hide terminal pane</button></div>}`,
+      contents: `import {useEffect} from 'react';import {useWorkspace} from '@dovo/studio-core';export function TerminalPane({focusId,onClose}){const store=useWorkspace();useEffect(()=>{window.effects.push('show-terminal:'+focusId);return()=>window.effects.push('hide-terminal:'+focusId)},[focusId]);return <div data-terminal={focusId} data-owner={store.activeRuntimeId}>Terminal pane{onClose&&<button onClick={onClose}>Hide terminal pane</button>}</div>}`,
     },
     {
       path: '../browser/browser-thread-panel',
@@ -212,7 +231,7 @@ useEffect(()=>{control.onTabsChange(tabs,tabs.at(-1)?.id);saveSharedBrowserWorks
 useEffect(()=>{const req=control.lifecycleRequest;if(!req)return;setTabs(previous=>previous.map(tab=>tab.id!==req.tabId?tab:req.action==='pin'||req.action==='unpin'?{...wakeBrowserTab(tab),pinned:req.action==='pin'}:req.action==='settle'?settleBrowserTab(tab):req.action==='snooze'?snoozeBrowserTab(tab,req.until):wakeBrowserTab(tab)));control.onLifecycleHandled?.(req.requestId)},[control.lifecycleRequest?.requestId]);
 useEffect(()=>{if(!control.newTabRequest||opened.current===control.newTabRequest)return;opened.current=control.newTabRequest;const id='page-'+control.newTabRequest;setTabs(previous=>[...previous,{id,url:'',title:'New page',kind:'remote',profileId:'default'}]);control.onSelect(id)},[control.newTabRequest]);
 useEffect(()=>{if(!openLink)return;const id='link-'+openLink.id;setTabs(previous=>[...previous,{id,url:openLink.url,title:openLink.url,kind:'remote',profileId:'default'}]);window.openedUrls.push(openLink.url);control.onSelect(id);openLink.onResult?.({tabId:id});onLinkOpened?.()},[openLink?.id]);
-return <>{snoozing&&<SnoozeDialog name={snoozing.title} onClose={()=>setSnoozing(null)} onSnooze={until=>setTabs(previous=>previous.map(item=>item.id===snoozing.id?snoozeBrowserTab(item,until):item))}/>}<div data-browser={control.focusTabId}>Browser surface</div>{control.tabTargets?.map(target=>{const tab=tabs.find(tab=>tab.id===target.tabId);if(!tab)return null;return createPortal(<BrowserTabRow tab={tab} workspaceType pinnedTile={target.pinnedTile} active={target.active} disabled={target.disabled} busy={target.disabled||!!tab.detached} state={activity[tab.id]} onMute={tab.kind==='web'?()=>{}:undefined} onError={()=>{}} onMenuOpen={()=>{}} onSelect={()=>{setTabs(previous=>previous.map(item=>item.id===tab.id?wakeBrowserTab(item):item));control.onSelect(tab.id)}} onPin={()=>setTabs(previous=>previous.map(item=>item.id===tab.id?{...wakeBrowserTab(item),pinned:!item.pinned}:item))} onSettle={()=>setTabs(previous=>previous.map(item=>item.id===tab.id?settleBrowserTab(item):item))} onSnooze={()=>setTabs(previous=>previous.map(item=>item.id===tab.id?snoozeBrowserTab(item,Date.now()+3600000):item))} onCustomSnooze={()=>window.openBrowserSnooze(tab)} onClose={()=>setTabs(previous=>previous.filter(item=>item.id!==tab.id))} onHome={tab.pinned?()=>{}:undefined} onEditHome={tab.pinned?()=>{}:undefined} onKeepAwake={()=>{}} onMove={()=>{}} windows={[{id:2,title:'Other window'}]} studioId={'studio:local:browser:workspace:'+tab.id} />,target.element,target.key)})}</>}`,
+return <>{snoozing&&<SnoozeDialog name={snoozing.title} onClose={()=>setSnoozing(null)} onSnooze={until=>setTabs(previous=>previous.map(item=>item.id===snoozing.id?snoozeBrowserTab(item,until):item))}/>}<div data-browser={control.focusTabId}>Browser surface</div>{control.tabTargets?.map(target=>{const tab=tabs.find(tab=>tab.id===target.tabId);if(!tab)return null;return createPortal(<BrowserTabRow tab={tab} workspaceType singleLine={target.singleLine} active={target.active} disabled={target.disabled} busy={target.disabled||!!tab.detached} state={activity[tab.id]} onMute={tab.kind==='web'?()=>{}:undefined} onError={()=>{}} onMenuOpen={()=>{}} onSelect={()=>{setTabs(previous=>previous.map(item=>item.id===tab.id?wakeBrowserTab(item):item));control.onSelect(tab.id)}} onPin={()=>setTabs(previous=>previous.map(item=>item.id===tab.id?{...wakeBrowserTab(item),pinned:!item.pinned}:item))} onSettle={()=>setTabs(previous=>previous.map(item=>item.id===tab.id?settleBrowserTab(item):item))} onSnooze={()=>setTabs(previous=>previous.map(item=>item.id===tab.id?snoozeBrowserTab(item,Date.now()+3600000):item))} onCustomSnooze={()=>window.openBrowserSnooze(tab)} onClose={()=>setTabs(previous=>previous.filter(item=>item.id!==tab.id))} onHome={tab.pinned?()=>{}:undefined} onEditHome={tab.pinned?()=>{}:undefined} onKeepAwake={()=>{}} onMove={()=>{}} windows={[{id:2,title:'Other window'}]} studioId={'studio:local:browser:workspace:'+tab.id} />,target.element,target.key)})}</>}`,
     },
   ],
 )
@@ -264,7 +283,6 @@ try {
         ],
       }),
     )
-    window.routeMode = 'terminal'
     window.activeRuntimeId = 'local'
     const workspace = (id) => ({
       agents: [],
@@ -374,6 +392,11 @@ try {
   await page.waitForFunction(
     () => document.querySelectorAll('[data-workspace-kind="thread"]').length === 99,
   )
+  assert.equal(
+    await page.getByLabel('Workspace computer filter').count(),
+    0,
+    'One computer needs no computer switcher',
+  )
   await page.evaluate(() => {
     window.threadRowRenders = 0
   })
@@ -450,7 +473,6 @@ try {
   for (let index = 0; index < 10; index++)
     await openProbe(index % 2 ? 'Updated render probe' : 'Render probe 2')
   const selectionRenders = await page.evaluate(() => window.threadRowRenders)
-  // Home keeps a second copy of open rows mounted to preserve its draft. Count both surfaces.
   const selectionCopies = await page
     .locator('[data-workspace-kind="thread"]')
     .evaluateAll(
@@ -461,7 +483,7 @@ try {
           ),
         ).length,
     )
-  assert.equal(selectionCopies, 4)
+  assert.equal(selectionCopies, 2, 'Each thread has one row, in the sidebar')
   assert.ok(
     selectionRenders <= selectionCopies * 10,
     `Thread selection should update only mounted copies of the previous and next root: ${selectionRenders} renders`,
@@ -497,10 +519,6 @@ try {
     window.sortSetTabs(window.savedProbeTabs)
     delete window.savedProbeTabs
   })
-  for (const title of ['Updated render probe', 'Render probe 2']) {
-    await openProbe(title)
-    await page.getByRole('button', { name: 'Hide ' + title, exact: true }).click()
-  }
   await page.getByRole('button', { name: 'Workspace home', exact: true }).click()
   await page.evaluate(() => {
     window.computers = window.savedComputers
@@ -525,6 +543,24 @@ try {
       () => document.activeElement?.getAttribute('aria-label') === 'Workspace request',
     )
   }
+  // Warm threads keep their own editors mounted. Only the open one is visible.
+  const visibleDraft = page.locator('input[aria-label="Thread draft"]:visible')
+  const homeMode = (name) =>
+    page
+      .getByRole('radiogroup', { name: 'Workspace mode', exact: true })
+      .getByRole('radio', { name, exact: true })
+  const openHomeOptions = async () => {
+    const options = page.getByRole('button', { name: 'Options', exact: true })
+    if ((await options.getAttribute('aria-expanded')) !== 'true') await options.click()
+  }
+  const createItem = async (name) => {
+    await page.getByRole('button', { name: 'New item', exact: true }).click()
+    await page.getByRole('menuitem', { name, exact: true }).click()
+  }
+  const typePill = (name) =>
+    page
+      .getByRole('group', { name: 'Workspace type filter', exact: true })
+      .getByRole('button', { name: new RegExp(`^${name} \\d+$`) })
   const assertComposerHidden = async (kind) => {
     await workspaceInput.waitFor({ state: 'hidden' })
     assert.equal(await workspaceInput.count(), 1, 'Home input remains mounted')
@@ -576,9 +612,9 @@ try {
     assert.equal(design.submitWidth, design.submitHeight, 'Submit keeps the thread icon size')
     assert.ok(design.submitRadius >= design.submitWidth / 2, 'Submit uses the circular design')
     assert.equal(design.inputBackground, 'rgba(0, 0, 0, 0)')
-    assert.equal(
+    assert.doesNotMatch(
       design.inputShadow,
-      'none',
+      /[1-9][\d.]*px/,
       'Dialog field styling cannot cover the composer surface',
     )
     assert.equal(design.workspaceBorder, '0px', 'Workspace controls have no attached panel border')
@@ -595,6 +631,7 @@ try {
       form.evaluate((surface) => {
         for (const animation of surface.getAnimations({ subtree: true })) animation.finish()
       })
+    await input.focus()
     await input.evaluate((element) => element.blur())
     await idle.waitFor()
     await finishLayout()
@@ -704,23 +741,12 @@ try {
     true,
     'The fresh starter focuses the editor like Start Thread',
   )
-  const browseWorkspace = page.locator('[data-workspace-browse] > summary')
-  assert.equal(
-    await page.locator('[data-workspace-browse]').evaluate((element) => element.open),
-    false,
-  )
-  await page
-    .getByRole('region', { name: 'Continue working', exact: true })
-    .waitFor({ state: 'hidden' })
-  const starterEditor = await workspaceInput.elementHandle()
-  await browseWorkspace.click()
-  await page.getByRole('region', { name: 'Continue working', exact: true }).waitFor()
-  await browseWorkspace.click()
-  assert.equal(
-    await workspaceInput.evaluate((element, original) => element === original, starterEditor),
-    true,
-    'Browsing recent work preserves the starter editor',
-  )
+  for (const removed of ['Browse workspace', 'Continue working'])
+    assert.equal(
+      await page.getByText(removed, { exact: true }).count(),
+      0,
+      `Home has no ${removed}`,
+    )
   const workspaceRows = page.getByRole('complementary').locator('[data-workspace-kind]')
   // Mix page visits with real thread input. Output and title changes must not move rows.
   await page.evaluate(() => {
@@ -823,7 +849,12 @@ try {
     ],
     'Actual thread rows sit directly below pinned pages, followed by standalone terminal rows',
   )
-  assert.equal(await pinnedPages.locator('.studio-browser-tab-title').count(), 0)
+  assert.equal(await pinnedPages.locator('.studio-browser-tab-title').count(), 5)
+  assert.deepEqual(
+    await pinnedPages.locator('.studio-browser-tab-title').allInnerTexts(),
+    ['Docs', 'Issues', 'Metrics', 'Notes', 'Preview'],
+    'Pinned browser pages show readable single-line labels',
+  )
   assert.equal(await pinnedPages.locator('.studio-browser-tab-favicon img').count(), 5)
   assert.equal(await pinnedPages.locator('.studio-browser-tab-profile').count(), 0)
   assert.ok(
@@ -882,12 +913,56 @@ try {
             bottom: badge.bottom - leading.bottom,
           }
         })
-        assert.equal(geometry.width, 13)
+        assert.equal(geometry.width, 14)
         assert.ok(geometry.right >= 1 && geometry.right <= 4)
         assert.ok(geometry.bottom >= 1 && geometry.bottom <= 3)
       }
     }
     await checkTypeIconAlignment()
+    const sidebarPanel = page.getByRole('complementary', { name: 'Workspace sidebar', exact: true })
+    for (const width of [240, 260, 275, 288, 340]) {
+      await sidebarPanel.evaluate((panel, width) => {
+        panel.style.width = width + 'px'
+      }, width)
+      const pillRows = await sidebarPanel
+        .getByRole('group', { name: 'Workspace type filter', exact: true })
+        .getByRole('button')
+        .evaluateAll((buttons) =>
+          buttons.map((button) => ({
+            y: Math.round(button.getBoundingClientRect().y),
+            right: Math.round(button.getBoundingClientRect().right),
+          })),
+        )
+      assert.equal(
+        new Set(pillRows.map((entry) => entry.y)).size,
+        1,
+        `Type filter pills stay on one line in a ${width}px sidebar`,
+      )
+      assert.deepEqual(
+        await sidebarPanel
+          .locator('.studio-sidebar-controls button span')
+          .evaluateAll((labels) =>
+            labels
+              .filter((label) => label.clientWidth > 0 && label.scrollWidth > label.clientWidth)
+              .map((label) => label.textContent),
+          ),
+        [],
+        `Header buttons and type pills are readable in a ${width}px sidebar`,
+      )
+      assert.ok(
+        await sidebarPanel.evaluate((panel) => panel.scrollWidth <= panel.clientWidth),
+        `Nothing in the header is cut off in a ${width}px sidebar`,
+      )
+      if (width === 260 || width === 288 || width === 340)
+        await page.screenshot({
+          path: `/tmp/dovo-unified-sidebar-${width}.png`,
+          animations: 'disabled',
+          clip: { x: 0, y: 0, width: 360, height: 420 },
+        })
+    }
+    await sidebarPanel.evaluate((panel) => {
+      panel.style.width = '288px'
+    })
     const unifiedPinGeometry = () =>
       pinnedPages.evaluateAll((rows) =>
         rows.map((row) => {
@@ -895,13 +970,12 @@ try {
           return { x, y, width, height }
         }),
       )
-    const assertCenteredFavicons = async () => {
-      const offsets = await pinnedPages.locator('.studio-browser-tab').evaluateAll((tiles) =>
-        tiles.map((tile) => {
-          const icon = tile.querySelector('.studio-browser-tab-favicon').getBoundingClientRect()
-          const card = tile.getBoundingClientRect()
+    const assertPinnedRowIcons = async () => {
+      const offsets = await pinnedPages.locator('.studio-browser-tab').evaluateAll((rows) =>
+        rows.map((row) => {
+          const icon = row.querySelector('.studio-browser-tab-favicon').getBoundingClientRect()
+          const card = row.getBoundingClientRect()
           return {
-            x: icon.x + icon.width / 2 - card.x - card.width / 2,
             y: icon.y + icon.height / 2 - card.y - card.height / 2,
             width: icon.width,
             height: icon.height,
@@ -909,19 +983,19 @@ try {
         }),
       )
       assert.ok(
-        offsets.every(({ x, y }) => Math.abs(x) < 1 && Math.abs(y) < 1),
+        offsets.every(({ y }) => Math.abs(y) < 1.5),
         JSON.stringify(offsets),
       )
       assert.ok(
         offsets.every(({ width, height }) => width === 24 && height === 24),
-        'Pinned icons use the Browser workspace’s 24px size',
+        'Pinned single-line page rows match the 24px compact row icon slot',
       )
     }
-    await assertCenteredFavicons()
+    await assertPinnedRowIcons()
     const idleUnifiedPins = await unifiedPinGeometry()
     assert.ok(
-      idleUnifiedPins.every((tile) => tile.height === 40),
-      'Unified pins match browser density',
+      idleUnifiedPins.every((row) => row.height === 34),
+      'Unified pinned pages use compact 34px single-line rows',
     )
     await page.evaluate(() =>
       window.setBrowserActivity({
@@ -946,7 +1020,7 @@ try {
       idleUnifiedPins,
       'Unified pins keep their geometry when all media indicators appear',
     )
-    await assertCenteredFavicons()
+    await assertPinnedRowIcons()
     const microphonePosition = await pinnedPages
       .first()
       .getByRole('img', { name: 'Microphone on in Docs', exact: true })
@@ -977,10 +1051,10 @@ try {
         microphoneOnly.x + microphoneOnly.width <= microphoneTile.x + microphoneTile.width &&
         microphoneOnly.y >= microphoneTile.y &&
         microphoneOnly.y + microphoneOnly.height <= microphoneTile.y + microphoneTile.height,
-      'Wrapping media indicators stay inside their tile without reserving empty slots',
+      'Media indicators stay inside their pinned page row',
     )
     assert.deepEqual(await unifiedPinGeometry(), idleUnifiedPins)
-    await assertCenteredFavicons()
+    await assertPinnedRowIcons()
     await page.evaluate(() => window.setBrowserActivity({}))
     await pinnedPages
       .first()
@@ -1019,11 +1093,6 @@ try {
       ) < 2,
       'Heading and composer share the thread start column',
     )
-    assert.equal(
-      await page.getByRole('region', { name: 'Continue working', exact: true }).isVisible(),
-      false,
-      'Recent work does not crowd the initial composer',
-    )
     await page.evaluate(() => {
       document.documentElement.classList.remove('dark')
       document.documentElement.dataset.theme = 'light'
@@ -1047,9 +1116,8 @@ try {
       const headingBounds = await page
         .getByRole('heading', { name: 'What would you like to work on?' })
         .boundingBox()
-      const browseBounds = await browseWorkspace.boundingBox()
       assert.ok(
-        headingBounds.y >= 0 && browseBounds.y + browseBounds.height <= size.height,
+        headingBounds.y >= 0 && formBounds.y + formBounds.height <= size.height,
         'The complete starter fits in a short window',
       )
       assert.ok(
@@ -1091,8 +1159,10 @@ try {
     )
     assert.equal(await actionOpacity(), '1', 'Hover reveals row actions')
     await page.getByRole('heading', { name: 'What would you like to work on?' }).hover()
+    // Only keyboard focus reveals the actions, so the last input must be a key.
+    await page.keyboard.press('Tab')
     await action.focus()
-    assert.equal(await action.evaluate((button) => button.matches(':focus')), true)
+    assert.equal(await action.evaluate((button) => button.matches(':focus-visible')), true)
     await page.waitForFunction(
       () =>
         getComputedStyle(
@@ -1134,17 +1204,17 @@ try {
       .locator('[data-workspace-kind="thread"]')
       .first()
       .boundingBox()
-    assert.ok(tileBounds.width >= 56 && tileBounds.width < 100, 'Uses Browser workspace card width')
+    assert.ok(tileBounds.width >= 120, 'Pinned pages use labeled grid row width')
     assert.equal(
       await tile
         .locator('[data-browser-tab-select]')
         .evaluate((button) => button.getBoundingClientRect().height),
-      38,
+      32,
     )
-    assert.ok(nextGridRow.y > tileBounds.y, 'Five fixture pages wrap in the compact grid')
+    assert.ok(nextGridRow.y > tileBounds.y, 'Pinned pages stack vertically')
     assert.ok(
       firstThread.y >= nextGridRow.y + nextGridRow.height,
-      'Threads follow the entire pinned grid',
+      'Threads follow the pinned page rows',
     )
     await tile.hover()
     assert.equal(
@@ -1325,7 +1395,7 @@ try {
     .waitFor()
   assert.equal(
     await groupParent.evaluate((element) => element.closest('section').getAttribute('aria-label')),
-    'Needs input workspace items',
+    'Needs you workspace items',
     'Remote descendant attention reaches the parent section',
   )
   for (const title of ['Grouping local child', 'Grouping remote child', 'Grouping grandchild']) {
@@ -1342,7 +1412,6 @@ try {
   assert.equal(await groupParent.getByRole('button', { name: /^Open child thread/ }).count(), 0)
   await page.keyboard.up('Alt')
   await page.getByLabel('Search workspace').fill('')
-  await page.getByRole('button', { name: 'Filter workspace', exact: true }).click()
   await page.getByLabel('Workspace computer filter').selectOption('remote')
   await groupParent.waitFor()
   assert.equal(
@@ -1355,7 +1424,6 @@ try {
     0,
   )
   await page.getByLabel('Workspace computer filter').selectOption('')
-  await page.getByRole('button', { name: 'Filter workspace', exact: true }).click()
   await page.evaluate(() => {
     const owner = window.computers[0]
     owner.snapshot.workspace.tasks = owner.snapshot.workspace.tasks.map((task) =>
@@ -1467,25 +1535,28 @@ try {
     window.computers[0].snapshot = { ...snapshot }
     window.refresh()
   })
+  const sectionDetails = (name) =>
+    page
+      .getByRole('region', { name: `${name} workspace items`, exact: true })
+      .locator(':scope > details')
   for (const [name, count, initiallyOpen] of [
     ['Pinned', 8, true],
-    ['Needs input', 2, true],
-    ['Active', 6, true],
+    ['Needs you', 3, true],
+    ['Open', 6, true],
     ['Working', 2, false],
-    ['Waiting', 1, false],
-    ['Snoozed', 1, false],
-    ['Settled', 1, false],
+    ['Later', 2, false],
+    ['Snoozed', 1, true],
+    ['Settled', 1, true],
   ]) {
-    const disclosure = page
-      .getByRole('region', { name: `${name} workspace items`, exact: true })
-      .locator('details')
+    if (name === 'Snoozed') await sectionDetails('Later').locator(':scope > summary').click()
+    const disclosure = sectionDetails(name)
     const header = disclosure.locator(':scope > summary')
     await header.waitFor()
     assert.equal(await header.getAttribute('class'), 'studio-list-section-header')
     assert.equal(await header.locator('span').last().textContent(), String(count))
     assert.equal(
       await header.locator('.studio-thread-section-dot').count(),
-      ['Needs input', 'Working', 'Waiting', 'Snoozed', 'Settled'].includes(name) ? 1 : 0,
+      ['Needs you', 'Working', 'Snoozed', 'Settled'].includes(name) ? 1 : 0,
     )
     assert.equal(await disclosure.evaluate((element) => element.open), initiallyOpen)
     if (!initiallyOpen) await header.click()
@@ -1493,9 +1564,13 @@ try {
       .locator('[data-workspace-kind]')
       .evaluateAll((rows) => rows.map((row) => row.getAttribute('aria-label')))
     const expectedRows = {
-      'Needs input': ['Thread: Section fixture approval', 'Thread: Section fixture input'],
+      'Needs you': [
+        'Thread: Section fixture approval',
+        'Thread: Section fixture input',
+        'Thread: Section fixture waiting',
+      ],
       Working: ['Thread: Section fixture pending', 'Thread: Section fixture working'],
-      Waiting: ['Thread: Section fixture waiting'],
+      Later: ['Thread: Section fixture snoozed', 'Thread: Section fixture settled'],
       Snoozed: ['Thread: Section fixture snoozed'],
       Settled: ['Thread: Section fixture settled'],
     }[name]
@@ -1505,16 +1580,16 @@ try {
         expectedRows,
         `${name} follows the TaskList classifier and priority`,
       )
-    if (name === 'Active') {
+    if (name === 'Open') {
       assert.ok(actualRows.includes('Page: LAN browser'))
       assert.ok(
         actualRows.includes('Terminal: local shell') &&
           actualRows.includes('Terminal: remote shell'),
-        'Running standalone shells stay Active',
+        'Running standalone shells stay Open',
       )
       assert.ok(
         actualRows.includes('Thread: Section fixture review'),
-        'Review alone is not Waiting without feedback',
+        'Review alone does not need you',
       )
     }
     if (name === 'Pinned')
@@ -1559,7 +1634,7 @@ try {
     }
   }
   if (process.env.DOVO_WORKSPACE_SCREENSHOTS) {
-    for (const id of ['active', 'working', 'waiting'])
+    for (const id of ['active', 'working'])
       await page.getByRole('complementary').locator(`[data-section="${id}"] > summary`).click()
     await page.setViewportSize({ width: 1280, height: 1280 })
     await pinnedSection.evaluate((section) => {
@@ -1568,21 +1643,79 @@ try {
     await page.getByRole('heading', { name: 'What would you like to work on?' }).hover()
     await page.screenshot({ path: '/tmp/dovo-unified-section-headers.png', animations: 'disabled' })
     await page.screenshot({ path: '/tmp/dovo-unified-working-waiting.png', animations: 'disabled' })
-    for (const id of ['active', 'working', 'waiting'])
+    for (const id of ['active', 'working'])
       await page.getByRole('complementary').locator(`[data-section="${id}"] > summary`).click()
     await page.setViewportSize({ width: 1280, height: 900 })
   }
+  // Review on Home opens Changes even though this thread has never been shown.
+  await page.evaluate(() => {
+    const tasks = window.computers[0].snapshot.workspace.tasks
+    Object.assign(
+      tasks.find((task) => task.id === 'unified-section-fixture-review'),
+      { files: [{ path: 'src/review.ts', status: 'modified', additions: 2, deletions: 1 }] },
+    )
+    window.computers[0].snapshot = { ...window.computers[0].snapshot }
+    window.refresh()
+  })
+  const desk = page.locator('[data-work-home]')
+  const expandDesk = desk.getByRole('button', { name: 'Expand', exact: true })
+  const collapseDesk = desk.getByRole('button', { name: 'Collapse', exact: true })
+  await expandDesk.waitFor()
+  assert.equal(await desk.locator('[data-work-home-section]').count(), 0)
+  const homeRequest = page.getByLabel('Workspace request')
+  const originalDraft = await homeRequest.inputValue()
+  await homeRequest.fill('Keep this draft')
+  await desk.getByRole('button', { name: /^\d+ ready$/ }).click()
+  await desk.locator('[data-work-home-section="ready"]').waitFor()
+  assert.equal(await homeRequest.inputValue(), 'Keep this draft')
+  for (const mode of ['Browser', 'Terminal']) {
+    await homeMode(mode).click()
+    assert.equal(await desk.count(), 0)
+  }
+  await homeMode('Thread').click()
+  await collapseDesk.click()
+  await homeMode('Browser').click()
+  await homeMode('Thread').click()
+  await expandDesk.click()
+  await homeRequest.fill(originalDraft)
+  const reviewPane = page.locator('[data-thread="unified-section-fixture-review"]')
+  const reviewFromHome = async () => {
+    await page
+      .locator('[data-work-home]')
+      .getByRole('button', { name: 'Review', exact: true })
+      .click()
+    await reviewPane.waitFor({ state: 'visible' })
+    return {
+      surface: await reviewPane.getAttribute('data-surface'),
+      navigation: await reviewPane.getAttribute('data-navigation'),
+    }
+  }
+  const firstReview = await reviewFromHome()
+  assert.equal(firstReview.surface, 'changes', 'Review opens Changes on a cold thread')
+  await returnHome()
+  const secondReview = await reviewFromHome()
+  assert.equal(secondReview.surface, 'changes')
+  assert.notEqual(
+    secondReview.navigation,
+    firstReview.navigation,
+    'A repeated Review is a new request, so it works after the user picked another tool',
+  )
+  await returnHome()
+  // Later is closed again here, so search must open both levels.
+  await sectionDetails('Later').locator(':scope > summary').click()
   await page.getByLabel('Search workspace').fill('Section fixture')
-  const searchingDisclosure = page
-    .getByRole('region', { name: 'Snoozed workspace items', exact: true })
-    .locator('details')
+  const searchingDisclosure = sectionDetails('Later')
+  await page.getByRole('group', { name: 'Thread: Section fixture snoozed', exact: true }).waitFor()
   assert.equal(
     await searchingDisclosure.evaluate((element) => element.open),
     true,
     'Search reveals matching collapsed sections',
   )
-  assert.equal(await searchingDisclosure.locator('summary').getAttribute('aria-disabled'), 'true')
-  await searchingDisclosure.locator('summary').focus()
+  assert.equal(
+    await searchingDisclosure.locator(':scope > summary').getAttribute('aria-disabled'),
+    'true',
+  )
+  await searchingDisclosure.locator(':scope > summary').focus()
   await page.keyboard.press('Enter')
   assert.equal(
     await searchingDisclosure.evaluate((element) => element.open),
@@ -1635,44 +1768,44 @@ try {
       animations: 'disabled',
     })
   }
-  const beforeCollapsedHome = (await savedWorkspace()).tabs
   await page.evaluate(() => {
     window.sidebarCollapsed = true
     window.refresh()
   })
   await page.getByRole('complementary').waitFor({ state: 'hidden' })
+  for (const name of ['Workspace home', 'New thread', 'New item'])
+    assert.equal(
+      await page.getByRole('button', { name, exact: true }).count(),
+      1,
+      `${name} stays available when the sidebar is collapsed`,
+    )
   await returnHome()
   assert.deepEqual(
-    (await savedWorkspace()).tabs,
-    beforeCollapsedHome,
-    'Collapsed Home retains open views',
+    await savedWorkspace(),
+    { tabs: [], active: '' },
+    'Home saves no selection, so a reload opens no pane',
   )
   await page.evaluate(() => {
     window.sidebarCollapsed = false
     window.refresh()
   })
-  await selectSidebarItem('Page', 'Docs')
-  await page.evaluate(() => {
-    window.sidebarCollapsed = true
-    window.refresh()
-  })
-  await page.getByRole('complementary').waitFor({ state: 'hidden' })
-  await page.getByRole('button', { name: 'Hide Docs', exact: true }).click()
-  await workspaceInput.waitFor({ state: 'visible' })
-  await page.waitForFunction(
-    () => document.activeElement?.getAttribute('aria-label') === 'Workspace request',
-  )
-  assert.deepEqual((await savedWorkspace()).tabs, [], 'Hiding the last item returns focus to Home')
   await page.evaluate(() => {
     window.sidebarCollapsed = false
     window.refresh()
   })
   await page.getByRole('complementary').waitFor()
-  assert.equal(await pinnedPages.count(), 5, 'Hiding an open page keeps its pinned sidebar tile')
+  assert.equal(await pinnedPages.count(), 5, 'Leaving a page keeps its pinned sidebar tile')
   await selectSidebarItem('Page', 'Docs')
   await assertComposerHidden('browser')
   await returnHome()
-  await assertComposerInteractions('Workspace input', 'Workspace request', 'Workspace destination')
+  // Thread mode formats Markdown. A command must stay literal.
+  await homeMode('Terminal').click()
+  await assertComposerInteractions(
+    'Workspace input',
+    'Workspace request',
+    'Workspace input computer',
+  )
+  await homeMode('Thread').click()
   assert.deepEqual(
     await workspaceRows.evaluateAll((rows) => rows.map((row) => row.getAttribute('aria-label'))),
     [
@@ -1705,8 +1838,20 @@ try {
   )
   await page.getByLabel('Search workspace').fill('not-a-session')
   await page.getByText('No matching workspace items.').waitFor()
-  await page.getByLabel('Search workspace').fill('')
-  await page.getByRole('button', { name: 'Filter workspace', exact: true }).click()
+  await page.getByLabel('Workspace computer filter').selectOption('local')
+  await typePill('Pages').click()
+  await page.getByRole('button', { name: 'Clear filters', exact: true }).click()
+  assert.equal(await page.getByLabel('Search workspace').inputValue(), '')
+  assert.equal(await page.getByLabel('Workspace computer filter').inputValue(), '')
+  assert.equal(await typePill('All').getAttribute('aria-pressed'), 'true')
+  assert.equal(await workspaceRows.count(), 13, 'Clear filters brings every item back')
+  assert.deepEqual(
+    await page
+      .getByRole('group', { name: 'Workspace type filter', exact: true })
+      .getByRole('button')
+      .evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label'))),
+    ['All 13', 'Threads 4', 'Pages 6', 'Terminals 3'],
+  )
   await page.getByLabel('Workspace computer filter').selectOption('local')
   assert.deepEqual(
     await pinnedPages.evaluateAll((rows) => rows.map((row) => row.getAttribute('aria-label'))),
@@ -1722,12 +1867,65 @@ try {
     0,
   )
   await page.getByLabel('Workspace computer filter').selectOption('')
-  await page.getByRole('button', { name: 'Browsers', exact: true }).click()
+  await typePill('Pages').click()
   assert.equal(await workspaceRows.locator('.studio-thread-card').count(), 0)
   assert.equal(await pinnedPages.count(), 5)
-  await page.getByRole('button', { name: 'All', exact: true }).click()
-  await page.getByRole('button', { name: 'Filter workspace', exact: true }).click()
-  await page.getByRole('button', { name: 'New terminal', exact: true }).first().click()
+  await typePill('All').click()
+  // New work starts on the filtered computer. A removed computer stops filtering.
+  await page.getByLabel('Workspace computer filter').selectOption('remote')
+  await page.getByRole('button', { name: 'New thread', exact: true }).click()
+  await page.waitForFunction(() => window.activeRuntimeId === 'remote')
+  await page.getByRole('region', { name: 'Thread: New thread', exact: true }).waitFor()
+  await page.evaluate(() => {
+    window.removedComputer = window.computers[1]
+    window.computers = [window.computers[0]]
+    window.activeRuntimeId = 'local'
+    window.refresh()
+  })
+  await page.getByLabel('Workspace computer filter').waitFor({ state: 'detached' })
+  await page
+    .getByRole('complementary')
+    .getByRole('group', { name: 'Terminal: local shell', exact: true })
+    .waitFor()
+  await returnHome()
+  await page.evaluate(() => {
+    window.computers = [window.computers[0], window.removedComputer]
+    delete window.removedComputer
+    window.refresh()
+  })
+  await page.getByLabel('Workspace computer filter').selectOption('')
+  // A Brief is offered only where it is supported, and its region is named as a Brief.
+  await page.getByRole('button', { name: 'New item', exact: true }).click()
+  assert.deepEqual(await page.getByRole('menuitem').allInnerTexts(), ['Browser page', 'Terminal'])
+  await page.keyboard.press('Escape')
+  await page.waitForFunction(
+    () => document.activeElement?.getAttribute('aria-label') === 'New item',
+  )
+  await page.evaluate(() => {
+    window.computers[0].snapshot = { ...window.computers[0].snapshot, briefsSupported: true }
+    window.refresh()
+  })
+  await createItem('Brief')
+  await page.getByRole('region', { name: 'Brief: All Briefs', exact: true }).waitFor()
+  await page.waitForFunction(() => document.activeElement?.id === 'workspace-content')
+  // The new terminal form is its own surface: neither Home nor the open item is highlighted.
+  await selectSidebarItem('Thread', 'local thread')
+  const currentItems = () =>
+    page.getByRole('complementary').locator('[aria-current]:not([aria-current="false"])').count()
+  assert.equal(await currentItems(), 1, 'Only the open item is current')
+  await createItem('Terminal')
+  await page.locator('[data-terminal-starter]:visible').waitFor()
+  assert.equal(await currentItems(), 0, 'Nothing is current while a new terminal is being set up')
+  await page.getByRole('button', { name: 'Return to work', exact: true }).click()
+  assert.equal(await currentItems(), 1)
+  await returnHome()
+  assert.equal(
+    await page
+      .getByRole('button', { name: 'Workspace home', exact: true })
+      .getAttribute('aria-current'),
+    'page',
+  )
+  await createItem('Terminal')
   await page.locator('[data-terminal-starter]:visible').waitFor()
   assert.equal(await page.getByRole('dialog').count(), 0, 'Terminal creation stays inline')
   await assertComposerInteractions('New workspace terminal', 'Startup command', 'Terminal shell')
@@ -1738,7 +1936,7 @@ try {
     '',
     'The workspace draft stays separate from the terminal draft',
   )
-  await page.getByRole('button', { name: 'New terminal', exact: true }).first().click()
+  await createItem('Terminal')
   assert.equal(
     await page.getByLabel('Startup command', { exact: true }).inputValue(),
     'printf retained-inline-draft',
@@ -1777,49 +1975,40 @@ try {
   }
   await workspaceInput.fill('Keep the shared draft')
   await page.getByLabel('Workspace input computer').selectOption('local')
-  await page.getByLabel('Workspace destination').selectOption('thread')
+  await homeMode('Browser').click()
   await page
     .getByRole('complementary')
     .locator('.studio-thread-card')
     .filter({ hasText: 'local thread' })
     .click()
-  await page.getByLabel('Thread draft').fill('Keep this draft')
+  await visibleDraft.fill('Keep this draft')
   await assertComposerHidden('thread')
-  const openItems = (await savedWorkspace()).tabs
-  const threadDraft = await page.getByLabel('Thread draft').elementHandle()
+  assert.equal((await savedWorkspace()).tabs.length, 1, 'A reload restores only the open item')
+  const threadDraft = await visibleDraft.elementHandle()
   await returnHome()
-  await browseWorkspace.click()
-  await page.getByRole('region', { name: 'Continue working', exact: true }).waitFor()
-  await browseWorkspace.click()
-  assert.deepEqual(
-    (await savedWorkspace()).tabs,
-    openItems,
-    'Home retains open items without a visible tab strip',
-  )
   assert.equal(await page.getByLabel('Workspace request').inputValue(), 'Keep the shared draft')
-  assert.equal(await page.getByLabel('Workspace destination').inputValue(), 'thread')
+  assert.equal(await homeMode('Browser').getAttribute('aria-checked'), 'true')
   await workspaceRows.getByRole('button', { name: /^LAN browser Remote ·/ }).click()
   await page.waitForSelector('[data-browser="page"]:visible')
   await assertComposerHidden('browser')
   await returnHome()
   assert.equal(await workspaceInput.inputValue(), 'Keep the shared draft')
-  assert.equal(await page.getByLabel('Workspace destination').inputValue(), 'thread')
+  assert.equal(await homeMode('Browser').getAttribute('aria-checked'), 'true')
   await selectSidebarItem('Thread', 'local thread')
   await assertComposerHidden('thread')
-  assert.equal(await page.getByLabel('Thread draft').inputValue(), 'Keep this draft')
+  assert.equal(await visibleDraft.inputValue(), 'Keep this draft')
   assert.equal(
-    await page
-      .getByLabel('Thread draft')
-      .evaluate((input, original) => input === original, threadDraft),
+    await visibleDraft.evaluate((input, original) => input === original, threadDraft),
     true,
     'Sidebar navigation retains the thread editor mount',
   )
   const expandSection = async (name) => {
-    const disclosure = page
-      .getByRole('region', { name: name + ' workspace items' })
-      .locator('details')
-    if (!(await disclosure.evaluate((element) => element.open)))
-      await disclosure.locator('summary').click()
+    for (const section of ['Snoozed', 'Settled'].includes(name) ? ['Later', name] : [name]) {
+      const disclosure = sectionDetails(section)
+      if ((await disclosure.count()) === 0) continue
+      if (!(await disclosure.evaluate((element) => element.open)))
+        await disclosure.locator(':scope > summary').click()
+    }
   }
   const openRowMenu = async (title) => {
     const sidebar = page.getByRole('complementary')
@@ -1872,9 +2061,7 @@ try {
     assert.equal(call.input.changes.title.after, next)
     assert.equal(await page.evaluate(() => window.activeRuntimeId), menuRuntime)
     assert.equal(
-      await page
-        .getByLabel('Thread draft')
-        .evaluate((input, original) => input === original, threadDraft),
+      await visibleDraft.evaluate((input, original) => input === original, threadDraft),
       true,
     )
   }
@@ -1904,8 +2091,7 @@ try {
       .getByRole('menuitem', { name: 'Copy Studio ID (for agents)', exact: true })
       .count()
     const label = browser
-      ? ({ Pin: 'Pin tab', Unpin: 'Unpin tab', Settle: 'Settle tab', Reopen: 'Wake tab' }[action] ??
-        action)
+      ? ({ Pin: 'Pin tab', Unpin: 'Unpin tab', Settle: 'Settle tab' }[action] ?? action)
       : action
     await page.getByRole('menuitem', { name: label, exact: true }).click()
   }
@@ -1916,7 +2102,7 @@ try {
     ) {
       const label =
         duration === 'Unsnooze'
-          ? 'Wake tab'
+          ? 'Unsnooze'
           : duration === 'Choose date and time…'
             ? duration
             : 'Snooze until tomorrow'
@@ -1990,13 +2176,13 @@ try {
   await page.getByLabel('Search workspace').fill('Program ')
   for (const [section, title, label, tone] of [
     ['Working', 'Program build', 'Working 40%', 'text-primary'],
-    ['Needs input', 'Program approval', 'Needs input', 'text-status-warning'],
-    ['Active', 'Program done', 'Done', 'text-status-success'],
-    ['Needs input', 'Program children', 'Idle', 'text-muted-foreground'],
-    ['Needs input', 'Program error', 'Failed', 'text-destructive'],
-    ['Active', 'Program idle', 'Idle', 'text-muted-foreground'],
-    ['Active', 'Program unknown', 'Live session', 'text-muted-foreground'],
-    ['Active', 'Program exited', 'Exited 7', 'text-destructive'],
+    ['Needs you', 'Program approval', 'Needs input', 'text-status-warning'],
+    ['Open', 'Program done', 'Done', 'text-status-success'],
+    ['Needs you', 'Program children', 'Idle', 'text-muted-foreground'],
+    ['Needs you', 'Program error', 'Failed', 'text-destructive'],
+    ['Open', 'Program idle', 'Idle', 'text-muted-foreground'],
+    ['Open', 'Program unknown', 'Live session', 'text-muted-foreground'],
+    ['Open', 'Program exited', 'Exited 7', 'text-destructive'],
     ['Snoozed', 'Program snoozed', 'Working', 'text-primary'],
     ['Settled', 'Program settled', 'Needs input', 'text-status-warning'],
     ['Pinned', 'Program pinned', 'Needs input', 'text-status-warning'],
@@ -2012,18 +2198,15 @@ try {
   }
   for (const [section, count] of [
     ['Pinned', 1],
-    ['Needs input', 3],
-    ['Active', 4],
+    ['Needs you', 3],
+    ['Open', 4],
     ['Working', 1],
+    ['Later', 2],
     ['Snoozed', 1],
     ['Settled', 1],
   ]) {
     assert.equal(
-      await page
-        .getByRole('region', { name: section + ' workspace items', exact: true })
-        .locator('summary > span')
-        .last()
-        .textContent(),
+      await sectionDetails(section).locator(':scope > summary > span').last().textContent(),
       String(count),
     )
   }
@@ -2046,7 +2229,7 @@ try {
     window.refresh()
   })
   const offlineBuild = page
-    .getByRole('region', { name: 'Active workspace items', exact: true })
+    .getByRole('region', { name: 'Open workspace items', exact: true })
     .getByRole('group', { name: 'Terminal: Program build', exact: true })
   await offlineBuild.getByText('Offline', { exact: true }).waitFor()
   assert.equal(
@@ -2160,10 +2343,7 @@ try {
     })
     await page.setViewportSize({ width: 1280, height: 900 })
   }
-  await page
-    .getByRole('complementary')
-    .getByRole('button', { name: 'Hide Program custom name', exact: true })
-    .click()
+  await returnHome()
   const workspaceSearch = page.getByLabel('Search workspace')
   await workspaceSearch.selectText()
   await workspaceSearch.press('Backspace')
@@ -2172,7 +2352,7 @@ try {
   if (!(await activeThreads.evaluate((section) => section.open)))
     await activeThreads.locator(':scope > summary').click()
   await selectSidebarItem('Thread', 'local thread')
-  assert.equal(await page.getByLabel('Thread draft').inputValue(), 'Keep this draft')
+  assert.equal(await visibleDraft.inputValue(), 'Keep this draft')
   await page.evaluate(() => {
     const snapshot = window.computers[1].snapshot
     snapshot.terminals = snapshot.terminals.filter((session) => !session.id.startsWith('program-'))
@@ -2197,7 +2377,7 @@ try {
     'Hidden browser metadata persists immediately',
   )
   assert.equal(
-    await page.getByLabel('Thread draft').inputValue(),
+    await visibleDraft.inputValue(),
     'Keep this draft',
     'Browser menu does not steal focus from a thread',
   )
@@ -2228,7 +2408,9 @@ try {
     ),
   )
   await snoozeRow('LAN browser', 'Unsnooze')
-  assert.equal(await page.getByLabel('Thread draft').inputValue(), 'Keep this draft')
+  await page.waitForSelector('[data-browser="page"]:visible')
+  await selectSidebarItem('Thread', 'local thread')
+  assert.equal(await visibleDraft.inputValue(), 'Keep this draft')
   await snoozeRow('local thread')
   await expandSection('Snoozed')
   await snoozeRow('local thread', 'Unsnooze')
@@ -2322,7 +2504,7 @@ try {
   await page.waitForSelector('[data-terminal="shell"][data-owner="remote"]')
   await assertComposerHidden('terminal')
   if (process.env.DOVO_WORKSPACE_SCREENSHOTS) {
-    const terminal = await page.locator('[data-terminal-primary]').boundingBox()
+    const terminal = await page.locator('[data-terminal-primary]:visible').boundingBox()
     const panel = await page
       .getByRole('region', { name: 'Terminal: remote shell', exact: true })
       .boundingBox()
@@ -2347,18 +2529,90 @@ try {
     'opening remote terminals must not switch the active computer',
   )
   assert.ok((await page.evaluate(() => window.effects)).includes('hide-thread:thread'))
-  await page
-    .getByRole('complementary')
-    .getByRole('button', { name: 'Hide remote shell', exact: true })
-    .click()
-  await page.waitForFunction(() => document.activeElement?.id === 'workspace-content')
+  // Later previews five settled items. Its count includes threads the runtime left out.
+  const savedLocalSnapshot = await page.evaluateHandle(() => window.computers[0].snapshot)
+  await page.evaluate(() => {
+    const snapshot = window.computers[0].snapshot
+    const settled = Array.from({ length: 7 }, (_, index) => ({
+      id: 'settled-' + index,
+      title: 'Settled thread ' + index,
+      repositoryId: 'project',
+      status: 'done',
+      archived: true,
+      createdAt: '2026-11-03T10:00:00Z',
+      messages: [],
+    }))
+    window.computers[0].snapshot = {
+      ...snapshot,
+      olderSettled: { omitted: 3, limit: 7 },
+      workspace: { ...snapshot.workspace, tasks: [...snapshot.workspace.tasks, ...settled] },
+    }
+    window.refresh()
+  })
+  await expandSection('Settled')
   assert.equal(
-    (await savedWorkspace()).tabs.some(
-      (item) => item.kind === 'terminal' && item.runtimeId === 'remote' && item.id === 'shell',
-    ),
-    false,
-    'The direct sidebar Hide action releases the retained item without closing its session',
+    await sectionDetails('Settled').count(),
+    0,
+    'Later flattens to a single list when only Settled has items',
   )
+  const settledRows = page
+    .getByRole('region', { name: 'Settled workspace items', exact: true })
+    .locator('[data-workspace-kind]')
+  assert.equal(await settledRows.count(), 5)
+  await page.getByRole('button', { name: 'Show all 10', exact: true }).click()
+  assert.equal(await settledRows.count(), 7, 'Show all lists every settled thread it has')
+  await page.getByRole('button', { name: 'Show fewer', exact: true }).click()
+  assert.equal(await settledRows.count(), 5)
+  await page.evaluate((snapshot) => {
+    window.computers[0].snapshot = snapshot
+    window.refresh()
+  }, savedLocalSnapshot)
+  // Six panes stay warm. Opening more releases the least recent one without ending its shell.
+  await page.evaluate(() => {
+    const snapshot = window.computers[1].snapshot
+    snapshot.terminals.push(
+      ...Array.from({ length: 6 }, (_, index) => ({
+        id: 'warm-' + index,
+        title: 'Warm shell ' + index,
+        taskId: 'studio:terminals',
+        exited: false,
+      })),
+    )
+    window.computers[1].snapshot = { ...snapshot }
+    window.refresh()
+  })
+  const mountedShells = () =>
+    page
+      .locator('[data-terminal]')
+      .evaluateAll((panes) => panes.map((pane) => pane.getAttribute('data-terminal')))
+  for (let index = 0; index < 5; index++) await selectSidebarItem('Terminal', 'Warm shell ' + index)
+  assert.ok((await mountedShells()).includes('shell'), 'The sixth most recent pane stays mounted')
+  await page.locator('[data-terminal="warm-0"]').evaluate((pane) => (pane.dataset.probe = 'kept'))
+  await selectSidebarItem('Terminal', 'Warm shell 5')
+  await page.waitForSelector('[data-terminal="warm-5"]:visible')
+  assert.deepEqual(
+    new Set(await mountedShells()),
+    new Set(['warm-0', 'warm-1', 'warm-2', 'warm-3', 'warm-4', 'warm-5']),
+    'The seventh pane releases the least recent one',
+  )
+  await selectSidebarItem('Terminal', 'Warm shell 0')
+  assert.equal(
+    await page.locator('[data-terminal="warm-0"]').getAttribute('data-probe'),
+    'kept',
+    'Returning to a warm pane reuses it',
+  )
+  assert.equal(
+    await page.getByRole('button', { name: 'Hide terminal pane', exact: true }).count(),
+    0,
+    'An embedded terminal has no second way to leave it',
+  )
+  await returnHome()
+  await page.evaluate(() => {
+    const snapshot = window.computers[1].snapshot
+    snapshot.terminals = snapshot.terminals.filter((session) => !session.id.startsWith('warm-'))
+    window.computers[1].snapshot = { ...snapshot }
+    window.refresh()
+  })
   assert.equal(
     await page.evaluate(
       () => window.calls.filter((call) => call.path === '/api/terminals/close').length,
@@ -2366,9 +2620,8 @@ try {
     0,
   )
   await selectSidebarItem('Terminal', 'remote shell')
-  await page.waitForSelector('[data-terminal="shell"][data-owner="remote"]')
+  await page.waitForSelector('[data-terminal="shell"][data-owner="remote"]:visible')
   await selectSidebarItem('Thread', 'local thread')
-  assert.equal(await page.getByLabel('Thread draft').inputValue(), 'Keep this draft')
   if (process.env.DOVO_WORKSPACE_SCREENSHOTS) {
     await page.setViewportSize({ width: 1280, height: 1050 })
     await pinnedSection.evaluate((section) => {
@@ -2388,7 +2641,7 @@ try {
   await assertComposerHidden('thread')
   await returnHome()
   assert.equal(await workspaceInput.inputValue(), 'Keep the shared draft')
-  assert.equal(await page.getByLabel('Workspace destination').inputValue(), 'thread')
+  assert.equal(await homeMode('Browser').getAttribute('aria-checked'), 'true')
   assert.equal(
     await page.getByLabel('Workspace input computer').inputValue(),
     'local',
@@ -2402,20 +2655,8 @@ try {
     'Sidebar and Home navigation never reclassifies the draft',
   )
   await page.getByLabel('Workspace input computer').selectOption('remote')
-  await page.getByLabel('Workspace destination').selectOption('auto')
-  await page.getByLabel('Workspace request').fill('printf original-input')
-  await workspaceInput.press('Enter')
-  await page.getByRole('button', { name: 'Run command' }).waitFor()
-  assert.equal(
-    await page.evaluate(
-      () => window.calls.filter((call) => call.path === '/api/terminals/workspace').length,
-    ),
-    0,
-    'classification must not execute',
-  )
-  await page.getByLabel('Workspace destination').selectOption('browser')
+  await homeMode('Browser').click()
   await page.getByLabel('Workspace request').fill('http://lan.local:3000/plain-http')
-  await page.getByLabel('Workspace destination').selectOption('browser')
   await page.getByRole('button', { name: 'Open browser', exact: true }).click()
   await page.waitForFunction(() => window.openedUrls.length === 1)
   assert.deepEqual(await page.evaluate(() => window.openedUrls), [
@@ -2429,7 +2670,8 @@ try {
   await assertComposerHidden('browser')
   await returnHome()
   await page.getByLabel('Workspace request').fill('printf original-input')
-  await page.getByRole('button', { name: 'Choose destination' }).click()
+  await homeMode('Terminal').click()
+  await openHomeOptions()
   await page.getByLabel('Workspace terminal shell').selectOption('fish')
   await page.evaluate(() => {
     window.computers = window.computers.map((owner) =>
@@ -2504,7 +2746,8 @@ try {
       window.calls.filter((call) => call.path === '/api/terminals/workspace').at(-1),
     )
   await returnHome()
-  await page.getByLabel('Workspace destination').selectOption('terminal')
+  await homeMode('Terminal').click()
+  await openHomeOptions()
   const unifiedRecovery = page.getByRole('button', { name: 'Remember session', exact: true })
   assert.match(await unifiedRecovery.getAttribute('aria-description'), /running commands alive/)
   await page.getByLabel('Workspace input project').selectOption('project')
@@ -2538,7 +2781,8 @@ try {
     },
   })
   await returnHome()
-  await page.getByLabel('Workspace destination').selectOption('terminal')
+  await homeMode('Terminal').click()
+  await openHomeOptions()
   await page.getByLabel('Terminal checkout', { exact: true }).selectOption('worktree')
   await page.getByLabel('Terminal base branch').selectOption('refs/heads/feature')
   await page.getByRole('button', { name: 'Open terminal', exact: true }).click()
@@ -2555,8 +2799,8 @@ try {
     'Explicit Terminal mode can open an empty shell in a new worktree',
   )
   await returnHome()
+  await homeMode('Thread').click()
   await page.getByLabel('Workspace request').fill('Continue this work')
-  await page.getByLabel('Workspace destination').selectOption('thread')
   await page.getByRole('button', { name: 'Start thread', exact: true }).click()
   await page.waitForFunction(() => window.calls.some((call) => call.path === '/api/tasks/message'))
   assert.equal(
@@ -2565,7 +2809,7 @@ try {
     ),
     'Continue this work',
   )
-  await page.getByRole('button', { name: 'New terminal', exact: true }).first().click()
+  await createItem('Terminal')
   await page.locator('[data-terminal-starter]:visible').waitFor()
   await page.getByLabel('Terminal computer', { exact: true }).selectOption('local')
   await page.getByLabel('Terminal working directory').selectOption('project')
@@ -2588,7 +2832,7 @@ try {
       execution: 'main',
     },
   )
-  await page.getByRole('button', { name: 'Hide terminal pane', exact: true }).click()
+  await returnHome()
   assert.equal(
     await page.evaluate(
       () => window.calls.filter((call) => call.path === '/api/terminals/close').length,
@@ -2596,7 +2840,7 @@ try {
     0,
   )
   const openStarter = async () => {
-    await page.getByRole('button', { name: 'New terminal', exact: true }).first().click()
+    await createItem('Terminal')
     await page.locator('[data-terminal-starter]:visible').waitFor()
   }
   const launchStarter = async () => {
@@ -2710,27 +2954,7 @@ try {
     'Blank startup input opens a home shell without project or worktree settings',
   )
   await returnHome()
-  await page.evaluate(() => {
-    window.delayRoute = true
-  })
-  await page.getByLabel('Workspace destination').selectOption('auto')
-  await page.getByLabel('Workspace request').fill('Old classification input')
-  await page.getByRole('button', { name: 'Choose destination', exact: true }).click()
-  await page.waitForFunction(() => !!window.finishRoute)
-  await page.getByLabel('Workspace request').fill('New browser draft')
-  await page.getByLabel('Workspace destination').selectOption('browser')
-  await page.evaluate(() => {
-    window.delayRoute = false
-    window.finishRoute()
-  })
-  assert.equal(
-    await page.getByLabel('Workspace destination').inputValue(),
-    'browser',
-    'Late AI suggestions cannot override a manual destination',
-  )
-  assert.equal(await page.getByLabel('Workspace request').inputValue(), 'New browser draft')
-  await page.getByLabel('Workspace destination').selectOption('terminal')
-  await page.getByLabel('Workspace terminal shell').selectOption('fish')
+  await homeMode('Terminal').click()
   await page.getByLabel('Workspace request').fill('printf delayed-snapshot')
   await page.evaluate(() => {
     window.delayTerminalSnapshot = true
@@ -2750,7 +2974,7 @@ try {
   })
   await page.waitForSelector('[data-terminal^="remote-created-"][data-owner="remote"]:visible')
   await returnHome()
-  await page.getByLabel('Workspace destination').selectOption('thread')
+  await homeMode('Thread').click()
   await page.getByLabel('Workspace request').fill('Retry this captured request')
   await page.evaluate(() => {
     window.messageError = 'Computer disconnected'
@@ -2785,20 +3009,7 @@ try {
   await assertComposerHidden('thread')
   await returnHome()
   await page.evaluate(() => {
-    window.routeError = 'No utility model configured'
-  })
-  await page.getByLabel('Workspace request').fill('Investigate the bug')
-  await page.getByRole('button', { name: 'Choose destination' }).click()
-  await page.getByRole('alert').filter({ hasText: 'No utility model configured' }).waitFor()
-  await page.getByLabel('Workspace destination').selectOption('thread')
-  assert.equal(
-    await page.getByLabel('Workspace request').inputValue(),
-    'Investigate the bug',
-    'failed classification retains input for manual override',
-  )
-  await page.evaluate(() => {
     window.delayCreate = true
-    window.routeError = undefined
   })
   await page.getByLabel('Workspace request').fill('Complete the captured submission')
   await page.getByRole('button', { name: 'Start thread', exact: true }).click()
@@ -2829,7 +3040,7 @@ try {
     'Unmounting input cannot leave an authorized saved thread without its message',
   )
   if (process.env.DOVO_WORKSPACE_SCREENSHOTS) {
-    await page.getByRole('heading', { name: 'What would you like to work on?' }).waitFor()
+    await page.getByRole('heading', { name: 'Start a terminal' }).waitFor()
     await assertComposerDesign('New workspace terminal')
     await page.screenshot({ path: '/tmp/dovo-terminal-starter.png', animations: 'disabled' })
     for (const width of [1000, 760]) {
@@ -3141,36 +3352,26 @@ try {
   await page.locator('[data-thread="attention-bot"][data-owner="local"]').waitFor()
 
   await returnHome()
-  const pendingRoute = page.getByLabel('Workspace request', { exact: true })
-  await page.getByLabel('Workspace destination').selectOption('auto')
+  await homeMode('Terminal').click()
   await page.evaluate(() => {
-    window.delayRoute = true
-    window.routeMode = 'terminal'
-    window.finishRoute = undefined
+    window.delayTerminalResponse = true
+    window.finishTerminalResponse = undefined
   })
-  await pendingRoute.fill('echo cancelled-workspace-route')
-  await pendingRoute.press('Control+Enter')
-  await page.waitForFunction(() => !!window.finishRoute)
+  await workspaceInput.fill('echo late-terminal')
+  await page.getByRole('button', { name: 'Run command', exact: true }).click()
+  await page.waitForFunction(() => !!window.finishTerminalResponse)
   await attentionBot.click()
-  await pendingRoute.waitFor({ state: 'hidden' })
-  await returnHome()
+  await workspaceInput.waitFor({ state: 'hidden' })
+  await page.getByRole('button', { name: 'Workspace home', exact: true }).click()
   await page.evaluate(() => {
-    window.delayRoute = false
-    window.finishRoute()
+    window.delayTerminalResponse = false
+    window.finishTerminalResponse()
   })
   await page.clock.runFor(1000)
-  assert.equal(await pendingRoute.inputValue(), 'echo cancelled-workspace-route')
-  assert.equal(await page.getByLabel('Workspace destination').inputValue(), 'auto')
   assert.equal(
-    await page.evaluate(() =>
-      window.calls.some(
-        (call) =>
-          call.path === '/api/terminals/workspace' &&
-          call.input.command === 'echo cancelled-workspace-route',
-      ),
-    ),
-    false,
-    'Leaving and returning to Home cancels the old automatic start',
+    (await savedWorkspace()).active,
+    '',
+    'A terminal that starts late does not pull the user away from Home',
   )
 
   assert.deepEqual(errors, [])

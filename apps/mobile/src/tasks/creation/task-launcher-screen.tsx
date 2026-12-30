@@ -1,4 +1,6 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
+import { runtimeIconName } from '../../runtime/connection/runtime-icon-name'
+import { buildWorkHomeStarters, type WorkHomeStarter } from '@dovo/studio-core/work-home'
 import { permissionPolicyUIIssue } from '../../agents/permission-policy'
 import {
   suggestedBuildTools,
@@ -6,9 +8,15 @@ import {
   recheckSelectedComputerBeforeSend,
 } from './computer-eligibility'
 import { FolderPicker } from './folder-picker'
+import {
+  SetupRow,
+  SetupSheet,
+  ThreadContextRow,
+  ThreadScopeMark,
+} from './start-thread-details-drawer'
 import { TaskLauncherPicker } from './task-launcher-controls'
 import { useEffect, useRef } from 'react'
-import Animated, { LinearTransition, ReduceMotion } from 'react-native-reanimated'
+import { designTokens } from '@dovo/design'
 import { IconButton } from '../../ui/controls/icon-button'
 import { router, useLocalSearchParams } from 'expo-router'
 import {
@@ -16,7 +24,8 @@ import {
   Keyboard,
   KeyboardAvoidingView,
   Platform,
-  ScrollView,
+  Pressable,
+  StyleSheet,
   View,
 } from 'react-native'
 import { randomUUID } from 'expo-crypto'
@@ -25,6 +34,7 @@ import {
   dispatchLauncherTask,
   launcherDefaultAgent,
   type LauncherAgent,
+  runtimeComputerName,
   snapshotSchema,
   runtimeSnapshotPath,
   type LauncherAttempt,
@@ -34,22 +44,19 @@ import { useRuntime, RuntimeScope } from '../../runtime/connection/provider'
 import { useApplicationState } from '../../runtime/state/application-state'
 import { Action } from '../../ui/controls/action'
 import { Field } from '../../ui/controls/field'
+import { Icon, type IconName } from '../../ui/controls/icon'
 import { Text } from '../../ui/content/text'
 import { ScreenHeader } from '../../ui/layout/screen-header'
-import { useChromeInsets, visibleFill } from '../../ui/layout/chrome-insets'
+import { AppScrollView as ScrollView } from '../../ui/layout/scroll'
 import { useTheme } from '../../ui/theme'
 import { taskHref } from '../../shell/task-route'
 
 export function TaskLauncherScreen() {
   const uiText = useInterfaceText()
 
-  const { colors, styles, reduceMotion } = useTheme()
-  const chrome = useChromeInsets()
+  const { colors, styles, highContrast } = useTheme()
   const [focused, setFocused] = useApplicationState(false)
-  const [modelOpen, setModelOpen] = useApplicationState(false)
-  const transition = LinearTransition.duration(220).reduceMotion(
-    reduceMotion ? ReduceMotion.Always : ReduceMotion.System,
-  )
+  const [setupOpen, setSetupOpen] = useApplicationState(false)
 
   const { ready, profiles, overviews, activeId, readRuntime, refreshRuntime } = useRuntime()
   const cachedOverviews = useRef(overviews)
@@ -145,6 +152,31 @@ export function TaskLauncherScreen() {
   const selectedRepository = snapshot?.workspace.repositories.find(
     (entry) => entry.id === repositoryId,
   )
+  const hasGitRepositories = Boolean(
+    snapshot?.workspace.repositories.some(
+      (repo) => repo.kind !== 'scratch' && repo.kind !== 'folder' && !repo.archived,
+    ),
+  )
+  const starters = buildWorkHomeStarters({
+    hasGitRepositories,
+    selectedRepositoryKind: selectedRepository?.kind,
+  })
+  const starterIcon = (kind: WorkHomeStarter['icon']): IconName => {
+    switch (kind) {
+      case 'compass':
+        return 'scope'
+      case 'diff':
+        return 'changes'
+      case 'zap':
+        return 'fast'
+      case 'search':
+        return 'search'
+      case 'pen':
+        return 'edit'
+      case 'list':
+        return 'checklist'
+    }
+  }
   const selectionIssue = selection?.harness
     ? permissionPolicyUIIssue(selection.harness, snapshot?.permissionPolicySupported === true)
     : undefined
@@ -223,7 +255,14 @@ export function TaskLauncherScreen() {
     else router.replace('/')
   }
   const locked = busy || !!attempt.current
-  const expanded = focused || !!text || modelOpen
+  const computer = overviews.find((entry) => entry.profile.id === runtimeId)
+  const computerName = computer ? runtimeComputerName(computer) : undefined
+  const scratchSelected = selectedRepository?.kind === 'scratch'
+  const scopeTitle = autoProject
+    ? uiText('Auto')
+    : scratchSelected
+      ? uiText('No project')
+      : (selectedRepository?.name ?? uiText('Choose project'))
   const sendDisabled =
     busy ||
     !!selectionIssue ||
@@ -241,7 +280,6 @@ export function TaskLauncherScreen() {
       <RuntimeScope runtimeId={runtimeId}>
         <TaskLauncherPicker
           compact
-          onOpenChange={setModelOpen}
           selection={selection}
           onChange={setSelection}
           snapshot={snapshot}
@@ -253,7 +291,7 @@ export function TaskLauncherScreen() {
   return (
     <View style={styles.screen}>
       <ScreenHeader
-        title={uiText('Start a task')}
+        title={uiText('Start a thread')}
         onBack={back}
         gestureEnabled={!busy}
         scrollUnder
@@ -265,32 +303,13 @@ export function TaskLauncherScreen() {
         <ScrollView
           keyboardShouldPersistTaps="handled"
           contentInsetAdjustmentBehavior="automatic"
-          contentContainerStyle={[
-            styles.content,
-            {
-              ...visibleFill({ top: chrome.top, bottom: 0 }),
-              justifyContent: 'center',
-              gap: 12,
-              paddingBottom: 24,
-            },
-          ]}
+          contentContainerStyle={[styles.content, { gap: 8, paddingBottom: 24 }]}
         >
-          <Text
-            style={{
-              color: colors.text,
-              fontSize: 20,
-              lineHeight: 26,
-              fontWeight: '500',
-              textAlign: 'center',
-            }}
-          >
-            <InterfaceText>{'What would you like to work on?'}</InterfaceText>
-          </Text>
           {!ready ? (
             <ActivityIndicator color={colors.accent} />
           ) : !profiles.length ? (
             <>
-              <Text style={styles.title}>
+              <Text style={styles.sectionTitle}>
                 <InterfaceText>{'Connect a computer'}</InterfaceText>
               </Text>
               <Action
@@ -309,11 +328,49 @@ export function TaskLauncherScreen() {
                       !!selection?.harness && selection.harness.permission !== 'read-only',
                     requiredTools: suggestedBuildTools(text),
                   }}
-                  renderControls={(_project, server, scope) => (
-                    <View style={{ gap: 8 }}>
-                      {scope}
-                      {server}
-                    </View>
+                  present="in-sheet"
+                  renderControls={(_project, _server, picker) => (
+                    <>
+                      <ThreadContextRow
+                        label={uiText('Thread setup details')}
+                        mark={
+                          <ThreadScopeMark auto={autoProject} repository={selectedRepository} />
+                        }
+                        title={scopeTitle}
+                        details={[computerName]}
+                        expanded={setupOpen}
+                        disabled={locked}
+                        onPress={() => {
+                          Keyboard.dismiss()
+                          setSetupOpen(true)
+                        }}
+                      />
+                      {setupOpen && !picker.away && (
+                        <SetupSheet
+                          title={uiText('Setup')}
+                          page={picker.page}
+                          onClose={() => {
+                            picker.page?.close()
+                            setSetupOpen(false)
+                          }}
+                        >
+                          <SetupRow
+                            icon={autoProject ? 'scope' : scratchSelected ? 'noProject' : 'folder'}
+                            label={uiText('Project')}
+                            value={scopeTitle}
+                            disabled={locked}
+                            onPress={() => picker.show('projects')}
+                          />
+                          <SetupRow
+                            icon={runtimeIconName(computer?.snapshot?.runtimeIcon)}
+                            label={uiText('Computer')}
+                            value={computerName}
+                            disabled={locked}
+                            onPress={() => picker.show('servers')}
+                          />
+                        </SetupSheet>
+                      )}
+                    </>
                   )}
                   value={repositoryId}
                   autoProject={autoProject}
@@ -367,91 +424,66 @@ export function TaskLauncherScreen() {
               {snapshot && !snapshot.workspace.repositories.length && (
                 <Text style={styles.muted}>
                   <InterfaceText>
-                    {'Add a project on this computer before starting a task.'}
+                    {'Add a project on this computer before starting a thread.'}
                   </InterfaceText>
                 </Text>
               )}
-              <Animated.View
-                layout={transition}
+              <View
+                testID="Start thread composer"
                 style={{
-                  borderRadius: 26,
+                  borderRadius: designTokens.radius.composer,
                   padding: 3,
-                  borderWidth: 1,
-                  borderColor: focused ? colors.accent : colors.border,
+                  borderWidth: highContrast ? 1 : StyleSheet.hairlineWidth,
+                  borderColor: focused ? colors.muted : colors.border,
                   backgroundColor: colors.surface,
                 }}
               >
-                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <Field
-                      label={uiText('Task prompt')}
-                      hideLabel
-                      placeholder={
-                        expanded
-                          ? uiText('What would you like to work on?')
-                          : uiText('Send a message…')
-                      }
-                      multiline
-                      value={text}
-                      onChangeText={setText}
-                      onFocus={() => setFocused(true)}
-                      onBlur={() => setFocused(false)}
-                      editable={!locked}
-                      maxLength={120000}
-                      autoCapitalize="sentences"
-                      style={{
-                        minHeight: expanded ? 64 : 44,
-                        maxHeight: 144,
-                        lineHeight: 22,
-                        padding: 11,
-                        borderWidth: 0,
-                        backgroundColor: 'transparent',
-                        textAlignVertical: 'top',
-                      }}
-                    />
-                  </View>
-                  {!expanded && (
-                    <IconButton
-                      variant="filled"
-                      icon="send"
-                      label={
-                        busy
-                          ? uiText('Dispatching…')
-                          : attempt.current
-                            ? uiText('Retry dispatch')
-                            : uiText('Start task')
-                      }
-                      disabled={sendDisabled}
-                      onPress={() => void dispatch()}
-                    />
-                  )}
+                <Field
+                  label={uiText('Message')}
+                  hideLabel
+                  placeholder={uiText('What would you like to work on?')}
+                  multiline
+                  value={text}
+                  onChangeText={setText}
+                  onFocus={() => setFocused(true)}
+                  onBlur={() => setFocused(false)}
+                  editable={!locked}
+                  maxLength={120000}
+                  autoCapitalize="sentences"
+                  style={{
+                    minHeight: 64,
+                    maxHeight: 144,
+                    lineHeight: 22,
+                    padding: 11,
+                    borderWidth: 0,
+                    backgroundColor: 'transparent',
+                    textAlignVertical: 'top',
+                  }}
+                />
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    minHeight: 44,
+                    paddingLeft: 8,
+                  }}
+                >
+                  <View style={{ flex: 1, minWidth: 0 }}>{agentPicker}</View>
+                  <IconButton
+                    variant="filled"
+                    icon="send"
+                    label={
+                      busy
+                        ? uiText('Starting…')
+                        : attempt.current
+                          ? uiText('Retry start')
+                          : uiText('Start thread')
+                    }
+                    disabled={sendDisabled}
+                    onPress={() => void dispatch()}
+                  />
                 </View>
-                {expanded && (
-                  <View
-                    style={{
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      minHeight: 44,
-                      paddingLeft: 8,
-                    }}
-                  >
-                    <View style={{ flex: 1, minWidth: 0 }}>{agentPicker}</View>
-                    <IconButton
-                      variant="filled"
-                      icon="send"
-                      label={
-                        busy
-                          ? uiText('Dispatching…')
-                          : attempt.current
-                            ? uiText('Retry dispatch')
-                            : uiText('Start task')
-                      }
-                      disabled={sendDisabled}
-                      onPress={() => void dispatch()}
-                    />
-                  </View>
-                )}
-              </Animated.View>
+              </View>
               {!!error && (
                 <Text accessibilityRole="alert" style={styles.error}>
                   {error}
@@ -459,20 +491,54 @@ export function TaskLauncherScreen() {
               )}
               {error && !attempt.current && !loading && (
                 <Action
-                  label={uiText('Retry server connection')}
+                  label={uiText('Retry')}
                   secondary
                   onPress={() => setRetry((value) => value + 1)}
                 />
               )}
               {!!attempt.current && (
                 <Text style={styles.muted}>
-                  <InterfaceText>{'Retry keeps the same task and message.'}</InterfaceText>
+                  <InterfaceText>{'Retry keeps the same thread and message.'}</InterfaceText>
                 </Text>
               )}
               {selectionIssue && (
                 <Text accessibilityRole="alert" style={styles.error}>
                   {selectionIssue}
                 </Text>
+              )}
+              {/* Under the composer, so the composer stays in place when the suggestions leave. */}
+              {!text.trim() && snapshot && selectedRepository && !loading && !locked && (
+                <View accessibilityLabel={uiText('Suggestions')} style={{ paddingHorizontal: 12 }}>
+                  {starters.map((starter, index) => (
+                    <View key={starter.id}>
+                      {index > 0 && <View style={styles.separator} />}
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={uiText(starter.title)}
+                        accessibilityHint={uiText(starter.subtitle)}
+                        onPress={() => setText(starter.text)}
+                        style={({ pressed }) => ({
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 10,
+                          minHeight: 48,
+                          paddingVertical: 8,
+                          backgroundColor: pressed ? colors.selection : 'transparent',
+                        })}
+                      >
+                        <Icon name={starterIcon(starter.icon)} size={15} color={colors.muted} />
+                        <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+                          <Text numberOfLines={1} style={{ fontSize: 13, color: colors.text }}>
+                            {uiText(starter.title)}
+                          </Text>
+                          <Text numberOfLines={1} style={{ fontSize: 12, color: colors.muted }}>
+                            {uiText(starter.subtitle)}
+                          </Text>
+                        </View>
+                      </Pressable>
+                    </View>
+                  ))}
+                </View>
               )}
             </>
           )}

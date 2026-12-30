@@ -15,10 +15,11 @@ import {
 } from '@dovo/protocol'
 import {
   useLeftSidebar,
+  useNavigationSidebar,
+  useSidebarKeyboard,
   SidebarHeader,
   Button,
   Popover,
-  Input,
   Select,
   SelectContent,
   SelectGroup,
@@ -27,6 +28,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@dovo/studio-ui'
+import { SearchField } from '@dovo/studio-ui/search-field'
 import {
   Archive,
   Activity,
@@ -63,7 +65,6 @@ import {
   Puzzle,
   WandSparkles,
   Wrench,
-  X,
 } from 'lucide-react'
 
 const icons: Record<string, typeof Search> = {
@@ -173,7 +174,6 @@ export function SettingsNav({
 }) {
   const uiText = useInterfaceText()
 
-  const input = useRef<HTMLInputElement>(null)
   const navigation = useRef<HTMLElement>(null)
   const links = useRef<HTMLDivElement>(null)
   const linksId = useId()
@@ -311,14 +311,11 @@ export function SettingsNav({
   )[0]
   const resultCount =
     matches.length + [...fieldMatches.values()].reduce((count, fields) => count + fields.length, 0)
-  const moveResult = (current: HTMLElement | null, direction: number) => {
-    const results = [
-      ...(navigation.current?.querySelectorAll<HTMLButtonElement>('[data-search-result]') ?? []),
-    ]
-    if (!results.length) return
-    const index = results.findIndex((element) => element === current)
-    results[(index + direction + results.length) % results.length]?.focus()
-  }
+  const { searchRef: input, onKeyDown } = useSidebarKeyboard({
+    rows: '[data-search-result]',
+    clearSearch,
+    focusSearchOnFind,
+  })
   const project = projectDisplayName(
     repository,
     target.projectId ? 'Unavailable project' : 'All projects',
@@ -327,6 +324,10 @@ export function SettingsNav({
   const activeView = views.find((view) => view.id === activeId)
   const scopeLabel = pageStorage(activeView)?.label ?? 'History on paired computers'
   const [sidebarVisible] = useLeftSidebar()
+  const headerContext = useNavigationSidebar()
+  const hasSidebarBrand = Boolean(
+    headerContext?.brand && !headerContext.compact && !headerContext.collapsed,
+  )
   useEffect(() => {
     const nav = navigation.current
     const region = links.current
@@ -364,57 +365,16 @@ export function SettingsNav({
       region.removeEventListener('scroll', updateEdges)
     }
   }, [query, sidebarVisible, views])
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      const isSlash = event.key === '/' && !event.metaKey && !event.ctrlKey && !event.altKey
-      const isFind =
-        focusSearchOnFind &&
-        event.key.toLowerCase() === 'f' &&
-        (event.metaKey || event.ctrlKey) &&
-        !event.altKey &&
-        !event.shiftKey
-      if (!isSlash && !isFind) return
-      const target = event.target as HTMLElement | null
-      if (
-        isSlash &&
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable)
-      )
-        return
-      if (!input.current) return
-      event.preventDefault()
-      input.current.focus()
-      input.current.select()
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [focusSearchOnFind])
   return (
     <nav
       ref={navigation}
-      onKeyDown={(event) => {
-        if (!needle || event.target === input.current) return
-        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-          event.preventDefault()
-          moveResult(
-            document.activeElement instanceof HTMLElement ? document.activeElement : null,
-            event.key === 'ArrowDown' ? 1 : -1,
-          )
-        }
-        if (event.key === 'Escape') {
-          clearSearch()
-          input.current?.focus()
-        }
-      }}
+      onKeyDown={onKeyDown}
       style={sidebarVisible ? undefined : { display: 'none' }}
       aria-label="Settings sections"
-      className="studio-navigation-sidebar studio-side-panel flex min-h-0 shrink-0 flex-col md:w-52 md:overflow-hidden lg:w-[280px]"
+      className="studio-navigation-sidebar studio-side-panel flex min-h-0 shrink-0 flex-col md:w-60 md:overflow-hidden lg:w-64"
     >
       <SidebarHeader />
-      <div className="studio-overview-pane flex min-h-0 flex-1 flex-col gap-3 overflow-hidden bg-sidebar px-4 py-3 md:px-1.5">
+      <div className="studio-overview-pane flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden bg-sidebar px-3 py-2.5 md:px-1.5">
         <div className="md:hidden">
           <Select value={activeId} onValueChange={select}>
             <SelectTrigger aria-label="Settings section">
@@ -442,55 +402,42 @@ export function SettingsNav({
           <p className="mt-2 text-xs text-muted-foreground">{scopeLabel}</p>
         </div>
         <div className="shrink-0 px-1 md:px-1.5">
-          {showHeading && (
-            <h1 className="mb-2 hidden px-1 text-base font-semibold tracking-tight md:block">
+          {showHeading && !hasSidebarBrand && (
+            <h1 className="mb-1.5 hidden px-1.5 text-sm font-semibold tracking-tight md:block">
               {uiText('Settings')}
             </h1>
           )}
-          {/* Buttons and inputs inherit their font size (see studio-ui styles). */}
           <div className="relative text-control">
-            <Search
-              aria-hidden="true"
-              className="absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
-            />
-            <Input
-              ref={input}
+            <SearchField
+              inputRef={input}
               aria-label={uiText('Search settings')}
               placeholder={uiText('Search settings')}
+              clearLabel="Clear settings search"
               value={query}
-              onChange={(event) => {
+              onValueChange={(nextValue) => {
+                if (!nextValue) {
+                  clearSearch()
+                  return
+                }
                 selectionAttempt.current++
-                setQuery(event.target.value)
+                setQuery(nextValue)
                 setJump(null)
                 setSearchStatus('')
               }}
               onKeyDown={(event) => {
-                if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-                  event.preventDefault()
-                  moveResult(null, event.key === 'ArrowDown' ? 1 : 0)
-                }
+                if (event.nativeEvent.isComposing) return
                 if (event.key === 'Enter') {
                   event.preventDefault()
                   if (firstField) void openSetting(firstField.viewId, firstField.label)
                   else if (matches[0]) void select(matches[0].id)
                 }
-                if (event.key === 'Escape') clearSearch()
               }}
-              className="pl-8 pr-8"
+              className="h-7.5 rounded-[var(--radius-control)] pr-8 text-control"
             />
-            {query ? (
-              <button
-                type="button"
-                aria-label="Clear settings search"
-                onClick={clearSearch}
-                className="absolute right-1 top-1/2 -translate-y-1/2 rounded p-1.5 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <X className="size-3.5" />
-              </button>
-            ) : (
+            {!query && (
               <kbd
                 aria-hidden="true"
-                className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 rounded border border-border/60 bg-muted/50 px-1.5 py-0.5 font-mono text-micro text-muted-foreground md:inline-block"
+                className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 rounded border border-border-hairline bg-muted/50 px-1.5 py-0.5 font-mono text-micro text-muted-foreground md:inline-block"
               >
                 /
               </kbd>
@@ -534,10 +481,10 @@ export function SettingsNav({
                     return (
                       <div key={view.id}>
                         <div
-                          className={`group flex min-h-8 w-full items-center gap-1 rounded-xl border border-transparent pr-1 text-control transition-colors ${
+                          className={`group flex min-h-8 w-full items-center gap-1 rounded-[var(--radius-control)] border border-transparent pr-1 text-control transition-colors ${
                             active
                               ? 'studio-nav-selected font-medium'
-                              : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground'
+                              : 'text-muted-foreground hover:bg-control-hover hover:text-foreground'
                           }`}
                         >
                           <button
@@ -546,7 +493,7 @@ export function SettingsNav({
                             aria-current={active ? 'page' : undefined}
                             aria-label={uiText(view.title)}
                             onClick={() => select(view.id)}
-                            className="flex min-h-8 min-w-0 flex-1 scroll-my-6 items-center gap-2 rounded-xl py-1 pl-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                            className="flex min-h-8 min-w-0 flex-1 scroll-my-6 items-center gap-2 rounded-[var(--radius-control)] py-1 pl-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                           >
                             <Icon
                               size={16}

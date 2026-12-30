@@ -21,7 +21,8 @@ import { resolveScopedAgents, decode, harnessDisplayName, harnessShortName } fro
 import { Effect } from 'effect'
 import { useEffect, useRef, useState } from 'react'
 import { Action } from '../../ui/controls/action'
-import { ScrollView, View } from 'react-native'
+import { View } from 'react-native'
+import { AppScrollView as ScrollView } from '../../ui/layout/scroll'
 import { Text } from '../../ui/content/text'
 import {
   defaultTaskHarness,
@@ -417,7 +418,7 @@ export function HarnessSettings({
         <View style={{ gap: 4 }}>
           <ScrollView
             horizontal
-            showsHorizontalScrollIndicator={false}
+            persistentScrollbar={false}
             accessibilityLabel={uiText('Model selection')}
             style={[chipRow, { flexGrow: 0 }]}
             contentContainerStyle={{ flexDirection: 'row', gap: 6 }}

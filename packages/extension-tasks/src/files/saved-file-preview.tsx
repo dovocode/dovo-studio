@@ -84,6 +84,7 @@ export function SavedFilePreview({
   branchComparison,
   workspaceCheckout,
   renderCheckpointDiff,
+  split,
 }: {
   file: ChangedFile
   taskId?: string
@@ -95,6 +96,7 @@ export function SavedFilePreview({
   working?: boolean
   sideThreadSnapshot?: { before: string; after: string }
   renderCheckpointDiff?: (file: ChangedFile) => ReactNode
+  split?: boolean
 }) {
   const uiText = useInterfaceText()
 
@@ -557,6 +559,7 @@ export function SavedFilePreview({
         afterSize={current.preview.after?.size ?? file.preview?.after?.size}
         loadFullFiles={hasPatchDiff && !hasFullText ? loadFullFiles : undefined}
         headerActions={headerActions}
+        split={split}
       />
     )
   }

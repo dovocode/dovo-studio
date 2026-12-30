@@ -30,12 +30,12 @@ function App(){const[shown,show]=useState(true);const[scope,setScope]=useState('
   [
     {
       path: '@dovo/studio-core',
-      contents: `export {useWorkspace} from '${root}packages/studio-core/src/workspace/context';export {updateTask} from '${root}packages/studio-core/src/workspace/actions';`,
+      contents: `export {useWorkspace} from '${root}packages/studio-core/src/workspace/context';export {updateTask} from '${root}packages/studio-core/src/workspace/actions';export const useStudioHost=()=>({navigate(){}});`,
     },
     {
       path: '@dovo/studio-ui',
       contents:
-        'export const Button=({children,size,variant,...props})=><button {...props}>{children}</button>;export const Textarea=props=><textarea {...props}/>;export const Checkbox=({checked,onCheckedChange,...props})=><input type="checkbox" checked={Boolean(checked)} onChange={e=>onCheckedChange?.(e.target.checked)} {...props}/>;',
+        'export const Button=({children,size,variant,...props})=><button {...props}>{children}</button>;export const Badge=({children,...props})=><span {...props}>{children}</span>;export const FormField=({children})=><div>{children}</div>;export const Input=props=><input {...props}/>;export const Textarea=props=><textarea {...props}/>;export const Checkbox=({checked,onCheckedChange,...props})=><input type="checkbox" checked={Boolean(checked)} onChange={e=>onCheckedChange?.(e.target.checked)} {...props}/>;export const Drawer=({children})=><div>{children}</div>;export const DrawerContent=Drawer,DrawerHeader=Drawer,DrawerTitle=Drawer,DrawerDescription=Drawer,Select=Drawer,SelectTrigger=Drawer,SelectContent=Drawer,SelectItem=Drawer,SelectValue=()=>null;',
     },
     {
       path: 'react-native',

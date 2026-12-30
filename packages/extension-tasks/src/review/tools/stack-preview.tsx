@@ -60,7 +60,7 @@ export function StackSlices({
               slice.files.join(', '),
             ].join(' · '),
           })),
-          { title: uiText('Pull request stack') },
+          { title: uiText('Stacked PRs') },
         )}
       />
       {onReference && ordered.length > 0 && (

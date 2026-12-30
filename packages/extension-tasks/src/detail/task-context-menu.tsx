@@ -1,6 +1,7 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 import {
+  formatRightPanelReference,
   promoteSubthreadResultSchema,
   studioReference,
   taskHasParentLink,
@@ -59,6 +60,8 @@ import {
   AlarmClock,
   Copy,
   Filter,
+  FolderTree,
+  LayoutGrid,
   Mail,
   MailOpen,
   Pencil,
@@ -75,6 +78,7 @@ import { threadArchiveExportSchema, threadArchiveName } from '../list/thread-arc
 import { downloadFile } from '../file-transfer'
 import { useWorkspaceLiveRef } from '../workspace-selector'
 import { openThreadRename } from './rename-thread'
+import type { ThreadWorkspaceActions } from './thread-workspace-actions'
 import {
   taskActionClient,
   taskRowValues,
@@ -103,6 +107,7 @@ export function TaskContextMenu({
   onActiveChange,
   selectionMenu,
   toolsMenu,
+  workspaceActions,
   dropdown = false,
   palette = false,
 }: {
@@ -111,6 +116,8 @@ export function TaskContextMenu({
   selectionMenu?: ReactNode
   /** Tool shortcuts supplied by the thread header, shown in the first menu. */
   toolsMenu?: ReactNode
+  /** Actions of the open conversation. Thread lists have none. */
+  workspaceActions?: ThreadWorkspaceActions
   task: Task
   owner: TaskOwner
   selected: boolean
@@ -571,7 +578,10 @@ export function TaskContextMenu({
               </Menu.SubContent>
             </Menu.Sub>
           )}
-          {(!selected || (host.popOutThread && source.runtimeId && local) || onSplit) && (
+          {(!selected ||
+            (host.popOutThread && source.runtimeId && local) ||
+            onSplit ||
+            workspaceActions?.onToggleSplitGrid) && (
             <>
               <Menu.Separator className={separatorClass} />
               <Menu.Label className="px-2.5 py-1.5 text-micro font-medium text-muted-foreground">
@@ -613,6 +623,17 @@ export function TaskContextMenu({
                   Open side by side
                 </Menu.Item>
               )}
+              {workspaceActions?.onToggleSplitGrid && (
+                <Menu.Item className={itemClass} onSelect={workspaceActions.onToggleSplitGrid}>
+                  <LayoutGrid />
+                  {workspaceActions.splitGridMode
+                    ? uiText('Exit Command Center')
+                    : uiText('Command Center')}
+                  {workspaceActions.splitGridMode && (
+                    <Check aria-hidden="true" className="ml-auto" />
+                  )}
+                </Menu.Item>
+              )}
             </>
           )}
           <Menu.Separator className={separatorClass} />
@@ -641,6 +662,16 @@ export function TaskContextMenu({
             >
               <ArrowUpRight />
               Promote to normal thread
+            </Menu.Item>
+          )}
+          {workspaceActions?.onGroupUnderThread && (
+            <Menu.Item
+              className={itemClass}
+              disabled={!canEdit}
+              onSelect={workspaceActions.onGroupUnderThread}
+            >
+              <FolderTree />
+              {uiText('Group under another thread…')}
             </Menu.Item>
           )}
           {!task.bot && (
@@ -673,7 +704,7 @@ export function TaskContextMenu({
                   <Plus /> {uiText('New thread')} <ChevronRight className="ml-auto" />
                 </Menu.SubTrigger>
                 <Menu.SubContent className={menuClass} collisionPadding={8}>
-                  {task.checkoutBranch && task.execution === 'worktree' && (
+                  {task.checkoutBranch && task.execution === 'worktree' ? (
                     <Menu.Item
                       className={itemClass}
                       disabled={!canEdit || task.status === 'running'}
@@ -690,6 +721,16 @@ export function TaskContextMenu({
                     >
                       <Plus /> New thread on {branch}
                     </Menu.Item>
+                  ) : (
+                    workspaceActions?.onSpawnSharedWorktree && (
+                      <Menu.Item
+                        className={itemClass}
+                        disabled={!canEdit || task.status === 'running'}
+                        onSelect={workspaceActions.onSpawnSharedWorktree}
+                      >
+                        <Plus /> {uiText('New thread in worktree')}
+                      </Menu.Item>
+                    )
                   )}
                   <Menu.Item
                     className={itemClass}
@@ -808,6 +849,14 @@ export function TaskContextMenu({
                         return ''
                       }
                     })(),
+                  ],
+                  [
+                    uiText('Panel link'),
+                    formatRightPanelReference({
+                      kind: 'diff',
+                      taskId: task.id,
+                      runtimeId: source.runtimeIdentity,
+                    }),
                   ],
                 ] as const
               ).map(([label, text]) => (

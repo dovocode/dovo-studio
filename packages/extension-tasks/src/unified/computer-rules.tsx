@@ -5,24 +5,34 @@ import {
   precedentRuleSchema,
   responses,
   threadTreatySchema,
+  type CapabilityLease,
   type PrecedentRule,
   type ThreadTreaty,
 } from '@dovo/protocol'
+import { listLeases, revokeLease } from '@dovo/studio-core/fleet-client'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Button } from '@dovo/studio-ui'
+import { CapabilityLeaseBadge } from '@dovo/studio-ui/lease-badge'
 import type { TaskSource } from '../list/task-collection'
 import { useTaskActionStore } from '../list/task-row-actions'
 
-/** Agreements between threads and deny-only rules learned on one computer. */
+export function activeLeases(leases: readonly CapabilityLease[], nowMs: number) {
+  return leases.filter((lease) => !lease.revokedAt && Date.parse(lease.expiresAt) > nowMs)
+}
+
+/** Agreements between threads, deny-only rules and timed permissions on one computer. */
 export function ComputerRules({ source }: { source: TaskSource }) {
   const uiText = useInterfaceText()
   const { request } = useTaskActionStore()
   const [precedents, setPrecedents] = useState<PrecedentRule[]>([])
   const [treaties, setTreaties] = useState<ThreadTreaty[]>([])
+  const [leases, setLeases] = useState<CapabilityLease[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const showPrecedents = source.snapshot?.precedentsSupported === true
   const showTreaties = source.snapshot?.treatiesSupported === true
+  const showLeases = source.snapshot?.capabilityLeasesSupported === true
+  const revision = source.snapshot?.revision
   useEffect(() => {
     let current = true
     function report(cause: unknown) {
@@ -54,6 +64,20 @@ export function ComputerRules({ source }: { source: TaskSource }) {
       current = false
     }
   }, [request, showPrecedents, showTreaties])
+  useEffect(() => {
+    if (!showLeases) return
+    let current = true
+    listLeases({ request, snapshot: source.snapshot, uiText })
+      .then((result) => {
+        if (current && result.status === 'ready') setLeases(result.data.leases)
+      })
+      .catch((cause: unknown) => {
+        if (current) setError(cause instanceof Error ? cause.message : String(cause))
+      })
+    return () => {
+      current = false
+    }
+  }, [request, showLeases, revision])
 
   async function update(action: () => Promise<void>) {
     if (busy) return
@@ -79,6 +103,12 @@ export function ComputerRules({ source }: { source: TaskSource }) {
     await request('/api/trust-ledger/precedents/revoke', { id }, responses.ok)
     setPrecedents((prev) => prev.filter((p) => p.id !== id))
   }
+  async function endLease(id: string) {
+    const result = await revokeLease({ request, snapshot: source.snapshot, uiText }, id)
+    if (result.status === 'unavailable') throw new Error(result.message)
+    setLeases((prev) => prev.filter((lease) => lease.id !== id))
+  }
+  const shownLeases = activeLeases(leases, Date.now())
   const title = (label: string, count: number) => (
     <h2 className="text-xs font-medium text-ink-tertiary">
       {label} ({count}) · {source.name}
@@ -90,6 +120,21 @@ export function ComputerRules({ source }: { source: TaskSource }) {
         <p role="alert" className="text-xs text-status-error">
           {error}
         </p>
+      )}
+      {showLeases && shownLeases.length > 0 && (
+        <div className="flex flex-col gap-1">
+          {title(uiText('Timed permissions'), shownLeases.length)}
+          <div className="flex flex-wrap gap-1.5">
+            {shownLeases.map((lease) => (
+              <CapabilityLeaseBadge
+                key={lease.id}
+                lease={lease}
+                busy={busy}
+                onRevoke={() => void update(() => endLease(lease.id))}
+              />
+            ))}
+          </div>
+        </div>
       )}
       {showTreaties && treaties.length > 0 && (
         <div className="flex flex-col gap-1">

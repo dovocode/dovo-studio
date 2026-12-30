@@ -1,5 +1,6 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { Alert, ScrollView, View } from 'react-native'
+import { Alert, View } from 'react-native'
+import { AppScrollView as ScrollView } from '../../ui/layout/scroll'
 import { Action } from '../../ui/controls/action'
 import { Text } from '../../ui/content/text'
 import { useTheme } from '../../ui/theme'

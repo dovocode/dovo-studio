@@ -5,6 +5,7 @@ import {
   clientVaultSchema,
   evaluateClientVaultBoundary,
   type ClientVaultToolInput,
+  type Repository,
 } from '@dovo/protocol'
 import type { Services } from '../services.js'
 import { HttpError } from '../errors.js'
@@ -78,17 +79,28 @@ export class ClientVaults {
     }
     return root
   }
+  private shellEnv(vaultId: string, root: string) {
+    return {
+      TMPDIR: join(root, 'tmp'),
+      XDG_CACHE_HOME: join(root, 'cache'),
+      DOVO_CLIENT_VAULT_ID: vaultId,
+      DOVO_CLIENT_VAULT_ROOT: root,
+    }
+  }
   isolatedEnv(vaultId: string): Record<string, string> {
     const vault = this.records.require(vaultId)
     const root = vault.isolationRoot ?? this.ensureIsolationRoot(vault.id)
     return {
+      ...this.shellEnv(vault.id, root),
       HOME: join(root, 'home'),
-      TMPDIR: join(root, 'tmp'),
       XDG_CONFIG_HOME: join(root, 'config'),
-      XDG_CACHE_HOME: join(root, 'cache'),
-      DOVO_CLIENT_VAULT_ID: vault.id,
-      DOVO_CLIENT_VAULT_ROOT: root,
     }
+  }
+  shellEnvForRepository(repositoryId?: string): Record<string, string> | undefined {
+    if (!repositoryId) return
+    const vault = this.forRepository(repositoryId)
+    if (!vault?.strictIsolation) return
+    return this.shellEnv(vault.id, this.ensureIsolationRoot(vault.id))
   }
   assertPathInVault(
     vaultId: string,
@@ -122,6 +134,16 @@ export class ClientVaults {
     if (!boundary.allowed || target?.id !== source?.id)
       throw new HttpError(403, 'Outside the project memory namespace')
     return { repositoryId, vaultId: source?.id }
+  }
+  globalSearchScopes(repositories: readonly Repository[]) {
+    const vaults = new Map(
+      this.records.list().flatMap((vault) => vault.repositoryIds.map((id) => [id, vault] as const)),
+    )
+    return repositories.flatMap(({ id, path, archived, kind }) => {
+      const vault = vaults.get(id)
+      if (archived || kind === 'scratch' || vault?.strictIsolation) return []
+      return [{ scope: { repositoryId: id, vaultId: vault?.id }, root: path }]
+    })
   }
   create(name: string, repositoryIds: string[], strictIsolation = true) {
     if (!repositoryIds.length || repositoryIds.some((repo) => this.forRepository(repo)))

@@ -1,6 +1,7 @@
 import { orderNavItems } from '@dovo/protocol'
 import { companionCopy } from './companion-copy'
 import { openExtensionPage } from './extension-page-route'
+import { openSovereignApp } from '../sovereign-apps/sovereign-app-route'
 import type { NavDestinationId } from './nav-destinations'
 import { openQuickOpen } from './quick-open'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
@@ -20,15 +21,23 @@ const selectMoreActionsRuntime = (runtime: RuntimeValue) => ({
   artifactsEnabled: runtime.overviews.some((entry) => entry.snapshot?.artifactsEnabled),
   dashboardsSupported: runtime.overviews.some((entry) => entry.snapshot?.dashboardsSupported),
   pinnedPages: runtime.snapshot?.studioExtensionPinnedPages,
+  pinnedSovereignApps: runtime.snapshot?.pinnedSovereignApps,
 })
 
 export function useMoreActions(navigate: StudioNavigation['navigate']): HeaderAction[] {
   const uiText = useInterfaceText()
 
-  const { activeId, botsSupported, artifactsEnabled, dashboardsSupported, pinnedPages } =
-    useRuntimeSelector(selectMoreActionsRuntime, sameRuntimeFields)
+  const {
+    activeId,
+    botsSupported,
+    artifactsEnabled,
+    dashboardsSupported,
+    pinnedPages,
+    pinnedSovereignApps,
+  } = useRuntimeSelector(selectMoreActionsRuntime, sameRuntimeFields)
   const car = useCarMode()
-  const { botsOverviewEnabled, hiddenNavSections, navSectionOrder } = useMobilePreferences()
+  const { botsOverviewEnabled, hiddenNavSections, navSectionOrder, unifiedWorkspaceEnabled } =
+    useMobilePreferences()
   const hidden = new Set(hiddenNavSections)
   const orderedDestinations = orderNavItems(
     [
@@ -84,13 +93,34 @@ export function useMoreActions(navigate: StudioNavigation['navigate']): HeaderAc
   const destinations: HeaderAction[] = [
     { label: uiText('Search'), icon: 'search', onPress: () => openQuickOpen('search') },
     { label: companionCopy.quickAi, icon: 'magic', onPress: () => openQuickOpen('ai') },
-    ...orderedDestinations.map(({ id: _id, ...action }) => action),
+    // Unified keeps its place directly after Threads, wherever Threads is ordered.
+    ...orderedDestinations.flatMap(({ id, ...action }) =>
+      id === 'tasks' && !car && unifiedWorkspaceEnabled
+        ? [
+            action,
+            {
+              label: uiText('Workspace'),
+              icon: 'stack' as const,
+              onPress: () => navigate('workspace'),
+            },
+          ]
+        : [action],
+    ),
     ...(!car && activeId
       ? (pinnedPages ?? []).map((page) => ({
           label: page.title,
           icon: 'artifact' as const,
           onPress: () => openExtensionPage(activeId, page.extensionId, page.pageId),
         }))
+      : []),
+    ...(!car && activeId
+      ? (pinnedSovereignApps ?? [])
+          .filter((app) => app.pinnedMobile)
+          .map((app) => ({
+            label: app.name,
+            icon: 'artifact' as const,
+            onPress: () => openSovereignApp(app.id, activeId),
+          }))
       : []),
     { label: uiText('Settings'), icon: 'settings', onPress: () => navigate('settings') },
   ]

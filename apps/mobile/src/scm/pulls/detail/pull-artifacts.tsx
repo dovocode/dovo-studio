@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Pressable, View } from 'react-native'
+import { Pressable, StyleSheet, View } from 'react-native'
+import { designTokens } from '@dovo/design'
 import {
   pullArtifactCommitStatus,
   pullArtifactFormatLabel,
@@ -17,6 +18,9 @@ import { Markdown } from '../../../ui/content/markdown'
 import { ArtifactWebView } from '../../../ui/content/artifact-web-view'
 import { formatDateTime } from '../../../ui/content/format-date'
 import { Action } from '../../../ui/controls/action'
+import { Choice, SegmentedChoice } from '../../../ui/controls/choice'
+import { Icon } from '../../../ui/controls/icon'
+import { IconButton } from '../../../ui/controls/icon-button'
 import { useTheme } from '../../../ui/theme'
 
 export type MobilePullArtifactsApi = {
@@ -44,7 +48,7 @@ export function MobilePullArtifacts({
   onOpen: (url: string) => void
 }) {
   const uiText = useInterfaceText()
-  const { colors, styles } = useTheme()
+  const { colors, styles, highContrast } = useTheme()
   const [commitScope, setCommitScope] = useState<PullArtifactCommitScope>('current')
   const [items, setItems] = useState<PullArtifact[]>([])
   const [loaded, setLoaded] = useState(false)
@@ -122,34 +126,33 @@ export function MobilePullArtifacts({
     ? activeVersion.actor?.login
     : (selected?.updatedBy?.login ?? selected?.creator?.login)
 
-  const commitStatus = pullArtifactCommitStatus(
-    { commitOid: displayCommitOid },
-    detail.pull.headSha,
-  )
-  const commitLabel =
-    commitStatus === 'unassociated'
+  const commitText = (commitOid: string | undefined) => {
+    const status = pullArtifactCommitStatus({ commitOid }, detail.pull.headSha)
+    return status === 'unassociated'
       ? uiText('No commit')
-      : commitStatus === 'outdated'
-        ? `Outdated · ${displayCommitOid?.slice(0, 7) ?? ''}`
-        : `Current${displayCommitOid ? ` · ${displayCommitOid.slice(0, 7)}` : ''}`
+      : status === 'outdated'
+        ? `Outdated · ${commitOid?.slice(0, 7) ?? ''}`
+        : `Current${commitOid ? ` · ${commitOid.slice(0, 7)}` : ''}`
+  }
+  const hairline = highContrast ? 1 : StyleSheet.hairlineWidth
 
   return (
     <View style={{ gap: 10 }}>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-        <Action
-          secondary
-          label={uiText('Current commit')}
-          disabled={commitScope === 'current'}
-          onPress={() => setCommitScope('current')}
-        />
-        <Action
-          secondary
-          label={uiText('All commits')}
-          disabled={commitScope === 'all'}
-          onPress={() => setCommitScope('all')}
-        />
-        <Action
-          secondary
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <SegmentedChoice
+            role="radio"
+            label={uiText('Commit')}
+            value={commitScope}
+            items={[
+              { id: 'current', name: uiText('Current commit') },
+              { id: 'all', name: uiText('All commits') },
+            ]}
+            onChange={setCommitScope}
+          />
+        </View>
+        <IconButton
+          icon="refresh"
           label={loading ? uiText('Refreshing…') : uiText('Refresh')}
           disabled={!readConnected || loading}
           onPress={() => void loadList(commitScope)}
@@ -157,7 +160,7 @@ export function MobilePullArtifacts({
       </View>
 
       {error ? (
-        <View style={[styles.card, { gap: 8 }]}>
+        <View style={{ gap: 8 }}>
           <Text accessibilityRole="alert" style={styles.error}>
             {error}
           </Text>
@@ -170,8 +173,8 @@ export function MobilePullArtifacts({
       {loading && !loaded ? <Text style={styles.muted}>{uiText('Loading artifacts…')}</Text> : null}
 
       {loaded && !items.length && !error ? (
-        <View style={[styles.card, { gap: 8 }]}>
-          <Text style={styles.title}>
+        <View style={{ gap: 4, paddingVertical: 8 }}>
+          <Text style={styles.sectionTitle}>
             {commitScope === 'current'
               ? uiText('No artifacts for the current commit')
               : uiText('No pull request artifacts yet')}
@@ -181,52 +184,48 @@ export function MobilePullArtifacts({
               ? uiText('Switch to All commits to inspect artifacts from earlier revisions.')
               : uiText('Artifacts published by people, workflows, or agents appear here.')}
           </Text>
-          {commitScope === 'current' && (
-            <Action
-              secondary
-              label={uiText('Show all commits')}
-              onPress={() => setCommitScope('all')}
-            />
-          )}
         </View>
       ) : null}
 
       {items.length > 0 && (
-        <View style={{ gap: 8 }}>
-          {items.map((item) => {
+        <View accessibilityRole="radiogroup" accessibilityLabel={uiText('Artifacts')}>
+          {items.map((item, index) => {
             const isSelected = item.number === selected?.number
-            const status = pullArtifactCommitStatus(item, detail.pull.headSha)
             return (
               <Pressable
                 key={item.number}
-                accessibilityRole="button"
-                accessibilityState={{ selected: isSelected }}
+                accessibilityRole="radio"
+                accessibilityLabel={item.name}
+                accessibilityState={{ selected: isSelected, checked: isSelected }}
                 onPress={() => setSelectedNumber(item.number)}
-                style={[
-                  styles.card,
-                  {
-                    borderColor: isSelected ? colors.accent : colors.border,
-                    backgroundColor: isSelected ? colors.elevated : colors.surface,
-                    gap: 4,
-                  },
-                ]}
+                style={({ pressed }) => ({
+                  minHeight: designTokens.touchTarget,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 10,
+                  paddingVertical: 8,
+                  paddingHorizontal: 8,
+                  borderRadius: 8,
+                  borderTopWidth: index ? hairline : 0,
+                  borderTopColor: colors.border,
+                  backgroundColor: pressed || isSelected ? colors.selection : 'transparent',
+                })}
               >
-                <View style={[styles.row, { justifyContent: 'space-between' }]}>
-                  <Text style={styles.title}>{item.name}</Text>
-                  <Text style={styles.muted}>{pullArtifactFormatLabel(item.type)}</Text>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text numberOfLines={1} style={styles.sectionTitle}>
+                    {item.name}
+                  </Text>
+                  <Text numberOfLines={1} style={[styles.muted, { fontSize: 13, lineHeight: 18 }]}>
+                    {[
+                      pullArtifactFormatLabel(item.type),
+                      commitText(item.commitOid),
+                      item.creator?.login,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </Text>
                 </View>
-                <Text style={styles.muted}>
-                  {[
-                    status === 'unassociated'
-                      ? 'No commit'
-                      : status === 'outdated'
-                        ? `Outdated · ${item.commitOid?.slice(0, 7)}`
-                        : `Current${item.commitOid ? ` · ${item.commitOid.slice(0, 7)}` : ''}`,
-                    item.creator?.login,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </Text>
+                {isSelected && <Icon name="check" size={16} color={colors.accent} />}
               </Pressable>
             )
           })}
@@ -234,46 +233,48 @@ export function MobilePullArtifacts({
       )}
 
       {selected && (
-        <View style={[styles.card, { gap: 10 }]}>
-          <View style={{ gap: 4 }}>
-            <Text style={styles.title}>{selected.name}</Text>
-            <Text style={styles.muted}>
-              {[
-                pullArtifactFormatLabel(selected.type),
-                commitLabel,
-                displayActor,
-                displayUpdatedAt ? formatDateTime(displayUpdatedAt) : undefined,
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-            </Text>
+        <View style={{ gap: 10 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+              <Text accessibilityRole="header" style={styles.sectionTitle}>
+                {selected.name}
+              </Text>
+              <Text style={[styles.muted, { fontSize: 13, lineHeight: 18 }]}>
+                {[
+                  pullArtifactFormatLabel(selected.type),
+                  commitText(displayCommitOid),
+                  displayActor,
+                  displayUpdatedAt ? formatDateTime(displayUpdatedAt) : undefined,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </Text>
+            </View>
+            <IconButton
+              icon="external"
+              label={uiText('Open on GitHub')}
+              onPress={() =>
+                onOpen(selected.url ?? pullArtifactUrl(detail.pull.url, selected.number))
+              }
+            />
           </View>
 
           {versions.length > 1 && (
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-              {versions.slice(0, 6).map((ver, index) => {
-                const value = index === 0 ? 'latest' : ver.version
-                const activeVer = selectedVersion === value
-                return (
-                  <Action
-                    key={ver.version}
-                    secondary
-                    label={`v${ver.version}`}
-                    disabled={activeVer}
-                    onPress={() => setSelectedVersion(value)}
-                  />
-                )
-              })}
-            </View>
+            <Choice
+              quiet
+              row
+              alignValue="trailing"
+              label={uiText('Version')}
+              value={String(selectedVersion)}
+              items={versions.map((version, index) => ({
+                id: index === 0 ? 'latest' : String(version.version),
+                name: `v${version.version}`,
+              }))}
+              onChange={(value) =>
+                setSelectedVersion(value === 'latest' ? 'latest' : Number(value))
+              }
+            />
           )}
-
-          <Action
-            secondary
-            label={uiText('Open on GitHub')}
-            onPress={() =>
-              onOpen(selected.url ?? pullArtifactUrl(detail.pull.url, selected.number))
-            }
-          />
 
           {selected.type === 'embedded_html' ? (
             webError ? (
@@ -283,9 +284,7 @@ export function MobilePullArtifacts({
                 style={{
                   height: 460,
                   overflow: 'hidden',
-                  borderRadius: 10,
-                  borderWidth: 1,
-                  borderColor: colors.border,
+                  borderRadius: designTokens.radius.card,
                 }}
               >
                 <ArtifactWebView content={displayBody} onError={() => setWebError(true)} />

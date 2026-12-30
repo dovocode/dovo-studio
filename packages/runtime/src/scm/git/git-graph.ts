@@ -32,7 +32,7 @@ export async function readGitGraph(
   if (options?.branch && !options.branch.startsWith('-')) {
     args.push(options.branch)
   } else {
-    args.push('--all')
+    args.push('HEAD', '--all')
   }
 
   let out: { stdout: string; stderr: string }

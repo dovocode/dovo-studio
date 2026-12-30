@@ -1,7 +1,8 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { RuntimeIcon } from '../../ui/content/runtime-icon'
 import { useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { Pressable, ScrollView, View } from 'react-native'
+import { Pressable, View } from 'react-native'
+import { AppScrollView as ScrollView } from '../../ui/layout/scroll'
 import { Effect, Schema } from 'effect'
 import { randomUUID } from 'expo-crypto'
 import {
@@ -44,6 +45,7 @@ import { ThreadInfoCustomization } from './thread-info-customization'
 import { ThreadInfoUsage } from './thread-info-usage'
 import { MobileTerminalHandoffBanner } from '../../workspace/usage-roster-and-handoff'
 import { ThreadSandboxBadge } from './thread-sandbox'
+import { ProjectMemoryVault } from './project-memory-vault'
 import { HarnessSettings } from './harness-settings'
 import { useMobilePreferences } from '../../runtime/preferences/app-preferences'
 import { taskHarnessLabel } from '../creation/harness-choices'
@@ -412,6 +414,9 @@ export function TaskProjectSheet({
               ))}
             </View>
           </>
+        )}
+        {show('project') && repository && (
+          <ProjectMemoryVault repositoryId={repository.id} showWhenQuiet={details} />
         )}
         {show('project') && repository && (
           <View style={{ display: details ? 'flex' : 'none' }}>

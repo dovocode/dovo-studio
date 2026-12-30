@@ -41,6 +41,7 @@ import { BotResources } from './bot-resources'
 import { BotMemory } from './bot-memory'
 import { BotWakeupsSection } from './bot-wakeups'
 import { BotIntelligenceCard } from './bot-intelligence-card'
+import { MobileBotEgressSection } from './bot-egress-section'
 import { BotUbuntuApps } from './bot-ubuntu-apps'
 import { useAction } from '../ui/controls/use-action'
 import { useTheme } from '../ui/theme'
@@ -545,6 +546,7 @@ function BotSettingsEditor({
               </>
             )}
             <BotIntelligenceCard botId={task.id} />
+            <MobileBotEgressSection botId={task.id} />
             <Action
               destructive
               label={uiText('Delete Bot…')}

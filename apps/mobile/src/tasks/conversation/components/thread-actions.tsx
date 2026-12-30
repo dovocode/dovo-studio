@@ -1,6 +1,5 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useState } from 'react'
-import { View } from 'react-native'
 import { randomUUID } from 'expo-crypto'
 import { runClientEffect } from '@dovo/client-runtime'
 import {
@@ -29,12 +28,9 @@ import {
   detailDraftKey,
 } from '../../../runtime/state/detail-drafts'
 import { useNavigation } from '../../../shell/navigation'
-import { Action } from '../../../ui/controls/action'
-import { Text } from '../../../ui/content/text'
-import { useTheme } from '../../../ui/theme'
 import { useAction } from '../../../ui/controls/use-action'
 import { McpThreadEditor } from '../../../ui/content/mcp-thread-editor'
-import { ResponseActionCard } from './response-action-card'
+import { ActionNotice, ResponseActionCard } from './response-action-card'
 import { AutomationActionCard } from './automation-action-card'
 
 // Send receipts for unknown outcomes. They stay in memory only and never enter device storage.
@@ -142,7 +138,6 @@ export function ThreadActionCard({ task, action }: { task: Task; action: ThreadA
   )
   const runtimeRef = useRuntimeLiveRef(runtimeProvider)
   const { navigate } = useNavigation()
-  const { styles, colors } = useTheme()
   const { act, busy, error } = useAction()
   const [editing, setEditing] = useState(false)
   const [receipt, setReceipt] = useState<ThreadAction>()
@@ -150,56 +145,56 @@ export function ThreadActionCard({ task, action }: { task: Task; action: ThreadA
   const key = computerDraftKey(profile, 'thread-action', task.id, action.id)
   if (!threadActionsSupported || current.state === 'dismissed') return null
   const snapshot = editing ? runtimeRef.current.snapshot : undefined
+  const sent = current.sent
   return (
-    <View
-      style={{ padding: 12, borderWidth: 1, borderColor: colors.border, borderRadius: 12, gap: 8 }}
-    >
-      <Text style={styles.title}>{current.title}</Text>
-      <Text numberOfLines={4}>{current.prompt}</Text>
-      <Text style={styles.muted}>
-        {current.state === 'sent'
+    <ActionNotice
+      icon="newChat"
+      title={current.title}
+      body={current.prompt}
+      note={
+        current.state === 'sent'
           ? uiText('Sent')
-          : uiText('Review and edit before starting a new thread.')}
-      </Text>
-      {!!error && (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {error}
-        </Text>
-      )}
-      {current.sent ? (
-        <Action
-          label={uiText('Open sent thread')}
-          secondary
-          onPress={() => {
-            if (profile && current.sent) navigate('tasks', current.sent.taskId, profile.id)
-          }}
-        />
-      ) : (
-        <>
-          <Action
-            label={uiText('Review new thread')}
-            disabled={!connected || !repository || busy}
-            onPress={() => setEditing(true)}
-          />
-          <Action
-            label={uiText('Dismiss thread action')}
-            secondary
-            disabled={!connected || busy}
-            onPress={() =>
-              act(async () => {
-                const result = await runClientEffect(
-                  callEffect(
-                    '/api/thread-actions/dismiss',
-                    { sourceTaskId: task.id, actionId: action.id },
-                    threadActionResultSchema,
-                  ),
-                )
-                setReceipt(result.action)
-              })
-            }
-          />
-        </>
-      )}
+          : uiText('Review and edit before starting a new thread.')
+      }
+      error={error}
+      actions={
+        sent
+          ? [
+              {
+                label: uiText('Open'),
+                accessibilityLabel: uiText('Open sent thread'),
+                onPress: () => {
+                  if (profile) navigate('tasks', sent.taskId, profile.id)
+                },
+              },
+            ]
+          : [
+              {
+                label: uiText('Review'),
+                accessibilityLabel: uiText('Review new thread'),
+                disabled: !connected || !repository || busy,
+                onPress: () => setEditing(true),
+              },
+              {
+                label: uiText('Dismiss'),
+                accessibilityLabel: uiText('Dismiss thread action'),
+                quiet: true,
+                disabled: !connected || busy,
+                onPress: () =>
+                  act(async () => {
+                    const result = await runClientEffect(
+                      callEffect(
+                        '/api/thread-actions/dismiss',
+                        { sourceTaskId: task.id, actionId: action.id },
+                        threadActionResultSchema,
+                      ),
+                    )
+                    setReceipt(result.action)
+                  }),
+              },
+            ]
+      }
+    >
       {editing && current.state === 'prepared' && repository && snapshot && (
         <McpThreadEditor
           key={key}
@@ -252,6 +247,6 @@ export function ThreadActionCard({ task, action }: { task: Task; action: ThreadA
           }}
         />
       )}
-    </View>
+    </ActionNotice>
   )
 }

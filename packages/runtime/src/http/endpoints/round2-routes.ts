@@ -43,6 +43,30 @@ import { moveConversationToBot } from '../../agents/tasks/move-bot-conversation.
 import { discoverLocalSpeechModels } from '../../speech/speech-models.js'
 import { fetchCustomHttpQuotas } from '../../usage/custom-http-quota.js'
 
+async function resolveGitInsightsDirectory(
+  s: Services,
+  input: { repositoryId?: string; taskId?: string; checkoutId?: string },
+): Promise<string> {
+  if (input.taskId) {
+    const task = s.store.task(input.taskId)
+    if (!task) throw new HttpError(404, 'Thread not found.')
+    if (input.checkoutId) {
+      const hasLinked = (task.linkedCheckouts ?? []).some((link) => link.id === input.checkoutId)
+      if (!hasLinked) throw new HttpError(404, 'Linked checkout not found.')
+      const linkedDir = await s.checkouts.reviewDirectory(input.taskId, input.checkoutId)
+      if (!linkedDir) throw new HttpError(404, 'Linked checkout directory not available.')
+      return linkedDir
+    }
+    const reviewDir = await s.checkouts.reviewDirectory(input.taskId)
+    if (reviewDir) return reviewDir
+  }
+  const repoId =
+    input.repositoryId ?? (input.taskId ? s.store.task(input.taskId)?.repositoryId : undefined)
+  const repo = s.store.get().repositories.find((r) => r.id === repoId)
+  if (!repo) throw new HttpError(404, 'Repository not found.')
+  return repo.path
+}
+
 const ROUND2_PREFIXES = [
   '/api/approvals/session-grants/',
   '/api/approvals/describe',
@@ -214,27 +238,25 @@ export function createRound2Route(s: Services) {
       // 7. Visual Git Graph, Inline Git Blame, PR Stack Auto-Merge, ghq Clone Layout
       if (path === '/api/scm/git-graph') {
         const input = (yield* serviceResult(body(request, 16 * 1024))) as {
-          repositoryId: string
+          repositoryId?: string
+          taskId?: string
+          checkoutId?: string
           limit?: number
           branch?: string
         }
-        const repo = s.store.get().repositories.find((r) => r.id === input.repositoryId)
-        if (!repo) throw new HttpError(404, 'Repository not found.')
-        return yield* serviceResult(
-          readGitGraph(repo.path, { limit: input.limit, branch: input.branch }),
-        )
+        const cwd = yield* serviceResult(resolveGitInsightsDirectory(s, input))
+        return yield* serviceResult(readGitGraph(cwd, { limit: input.limit, branch: input.branch }))
       }
       if (path === '/api/scm/git-blame') {
         const input = (yield* serviceResult(body(request, 16 * 1024))) as {
-          repositoryId: string
+          repositoryId?: string
+          taskId?: string
+          checkoutId?: string
           path: string
           maxLines?: number
         }
-        const repo = s.store.get().repositories.find((r) => r.id === input.repositoryId)
-        if (!repo) throw new HttpError(404, 'Repository not found.')
-        return yield* serviceResult(
-          readGitBlame(repo.path, input.path, { maxLines: input.maxLines }),
-        )
+        const cwd = yield* serviceResult(resolveGitInsightsDirectory(s, input))
+        return yield* serviceResult(readGitBlame(cwd, input.path, { maxLines: input.maxLines }))
       }
       if (path === '/api/scm/pulls/auto-merge-stack') {
         const input = decode(

@@ -41,11 +41,11 @@ describe('mobile workbench route context', () => {
 it('opens Dashboards and every other destination, and Threads for one it does not know', () => {
   expect(collectionPath('dashboards')).toBe('/dashboards')
   expect(collectionPath('bots')).toBe('/bots')
-  expect(collectionPath('workspace')).toBe('/')
+  expect(collectionPath('workspace')).toBe('/workspace')
   expect(collectionPath('toString')).toBe('/')
 })
 
-it('leaves old workspace links to their own redirects when Browser and Terminal are off', () => {
+it('leaves workspace links to their own redirects when Browser and Terminal are off', () => {
   const off = { browserWorkspaceEnabled: false, terminalWorkspaceEnabled: false, car: false }
   expect(hiddenWorkbenchTab('workspace', off)).toBe(false)
   expect(hiddenWorkbenchTab('browser', off)).toBe(true)

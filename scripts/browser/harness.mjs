@@ -1,5 +1,6 @@
 import { build } from 'esbuild'
 import { readdir, readFile } from 'node:fs/promises'
+import { dirname, resolve } from 'node:path'
 export { chromium } from 'playwright'
 
 /** Fixed overlays need the application's sizing and scroll constraints. */
@@ -51,6 +52,38 @@ function withSelectorStubExports(contents, stubPath) {
         "\nexport const AppState = { currentState: 'active', addEventListener: () => ({ remove() {} }) };\n"
     }
     if (
+      !/\bexport\s+(?:const|let|var|function|class)\s+ScrollView\b|\bexport\s*\{[^}]*\bScrollView\b/.test(
+        out,
+      )
+    ) {
+      out +=
+        "\nimport * as __HarnessReactScroll from 'react';\nexport const ScrollView = ({ children, style, contentContainerStyle }) => __HarnessReactScroll.createElement('div', { style: { overflow: 'auto', ...(Array.isArray(style) ? Object.assign({}, ...style.flat(Infinity).filter(Boolean)) : style) } }, __HarnessReactScroll.createElement('div', { style: { ...(Array.isArray(contentContainerStyle) ? Object.assign({}, ...contentContainerStyle.flat(Infinity).filter(Boolean)) : contentContainerStyle) } }, children));\n"
+    }
+    if (
+      !/\bexport\s+(?:const|let|var|function|class)\s+StyleSheet\b|\bexport\s*\{[^}]*\bStyleSheet\b/.test(
+        out,
+      )
+    ) {
+      out +=
+        "\nexport const StyleSheet = { hairlineWidth: 1, create: (styles) => styles, flatten: (style) => (Array.isArray(style) ? Object.assign({}, ...style.flat(Infinity).filter(Boolean)) : style ?? {}), absoluteFillObject: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 } };\n"
+    }
+    if (
+      !/\bexport\s+(?:const|let|var|function|class)\s+FlatList\b|\bexport\s*\{[^}]*\bFlatList\b/.test(
+        out,
+      )
+    ) {
+      out +=
+        "\nexport const FlatList = ({ data = [], renderItem, keyExtractor, ListHeaderComponent, ListFooterComponent, ListEmptyComponent, style, contentContainerStyle }) => { const Header = typeof ListHeaderComponent === 'function' ? <ListHeaderComponent /> : ListHeaderComponent; const Footer = typeof ListFooterComponent === 'function' ? <ListFooterComponent /> : ListFooterComponent; const Empty = typeof ListEmptyComponent === 'function' ? <ListEmptyComponent /> : ListEmptyComponent; return <div style={{ overflow: 'auto', ...(Array.isArray(style) ? Object.assign({}, ...style.flat(Infinity).filter(Boolean)) : style) }}><div style={{ display: 'flex', flexDirection: 'column', ...(Array.isArray(contentContainerStyle) ? Object.assign({}, ...contentContainerStyle.flat(Infinity).filter(Boolean)) : contentContainerStyle) }}>{Header}{data.length ? data.map((item, index) => <div key={keyExtractor ? keyExtractor(item, index) : index}>{renderItem({ item, index })}</div>) : Empty}{Footer}</div></div>; };\n"
+    }
+    if (
+      !/\bexport\s+(?:const|let|var|function|class)\s+SectionList\b|\bexport\s*\{[^}]*\bSectionList\b/.test(
+        out,
+      )
+    ) {
+      out +=
+        "\nimport * as __HarnessReactSection from 'react';\nexport const SectionList = ({ sections = [], renderItem, renderSectionHeader, keyExtractor, ListHeaderComponent, ListFooterComponent, ListEmptyComponent, style, contentContainerStyle }) => { const Header = typeof ListHeaderComponent === 'function' ? __HarnessReactSection.createElement(ListHeaderComponent) : ListHeaderComponent; const Footer = typeof ListFooterComponent === 'function' ? __HarnessReactSection.createElement(ListFooterComponent) : ListFooterComponent; const Empty = typeof ListEmptyComponent === 'function' ? __HarnessReactSection.createElement(ListEmptyComponent) : ListEmptyComponent; const hasItems = sections.some((section) => section.data?.length); return __HarnessReactSection.createElement('div', { style: { overflow: 'auto', ...(Array.isArray(style) ? Object.assign({}, ...style.flat(Infinity).filter(Boolean)) : style) } }, __HarnessReactSection.createElement('div', { style: { display: 'flex', flexDirection: 'column', ...(Array.isArray(contentContainerStyle) ? Object.assign({}, ...contentContainerStyle.flat(Infinity).filter(Boolean)) : contentContainerStyle) } }, Header, hasItems ? sections.map((section, sIndex) => __HarnessReactSection.createElement('div', { key: section.key ?? section.title ?? sIndex }, renderSectionHeader?.({ section }), section.data.map((item, index) => __HarnessReactSection.createElement('div', { key: keyExtractor ? keyExtractor(item, index) : `${sIndex}:${index}` }, renderItem({ item, index, section }))))) : Empty, Footer)); };\n"
+    }
+    if (
       !/\bexport\s+(?:const|let|var|function|class)\s+Animated\b|\bexport\s*\{[^}]*\bAnimated\b/.test(
         out,
       )
@@ -83,16 +116,70 @@ export async function bundleBrowser(options, stubs) {
           if (hasReactNativeStub && !hasExpoStub && path === 'expo') {
             return { path: 'default-expo', namespace: 'browser-fixture-default' }
           }
+          if (
+            hasReactNativeStub &&
+            importer.includes('/apps/mobile/src/') &&
+            path.startsWith('.') &&
+            /\/apps\/mobile\/src\/ui\/layout\/scroll(?:\.tsx?)?$/.test(
+              resolve(dirname(importer), path),
+            )
+          ) {
+            return { path: 'default-mobile-scroll', namespace: 'browser-fixture-default' }
+          }
           return
         }
         used.add(stub)
         return { path: String(stubs.indexOf(stub)), namespace: 'browser-fixture' }
       })
-      builder.onLoad({ filter: /.*/, namespace: 'browser-fixture-default' }, () => ({
-        contents: 'export const requireOptionalNativeModule = () => null;',
-        loader: 'js',
-        resolveDir: options.stdin?.resolveDir ?? options.absWorkingDir,
-      }))
+      builder.onLoad({ filter: /.*/, namespace: 'browser-fixture-default' }, ({ path }) => {
+        if (path === 'default-mobile-scroll') {
+          return {
+            contents: `
+import * as React from 'react';
+import * as RN from 'react-native';
+export const HORIZONTAL_SCROLL_BASE_STYLE = { flexGrow: 0, maxWidth: '100%' };
+export const AppScrollView = React.forwardRef(({ directionalLockEnabled = true, nestedScrollEnabled = true, surfaceColor: _surfaceColor, ...props }, ref) =>
+  React.createElement(RN.ScrollView, { ref, directionalLockEnabled, nestedScrollEnabled, ...props }),
+);
+export const AppFlatList = React.forwardRef(({ directionalLockEnabled = true, nestedScrollEnabled = true, surfaceColor: _surfaceColor, ...props }, ref) =>
+  React.createElement(RN.FlatList, { ref, directionalLockEnabled, nestedScrollEnabled, ...props }),
+);
+const RNSectionList = RN.SectionList ?? RN.FlatList ?? RN.ScrollView;
+export const AppSectionList = React.forwardRef(({ directionalLockEnabled = true, nestedScrollEnabled = true, surfaceColor: _surfaceColor, ...props }, ref) =>
+  React.createElement(RNSectionList, { ref, directionalLockEnabled, nestedScrollEnabled, ...props }),
+);
+export const parseHexLuminance = () => undefined;
+export const scrollIndicatorStyle = (mode) => (mode === 'dark' ? 'white' : 'black');
+export const computeScrollThumb = () => ({ visible: false, length: 0, offset: 0 });
+export const computeScrollOffsetFromTrack = () => 0;
+export const horizontalScrollProps = () => ({ horizontal: true, directionalLockEnabled: true, nestedScrollEnabled: true, showsHorizontalScrollIndicator: true });
+export const verticalScrollProps = () => ({ directionalLockEnabled: true, nestedScrollEnabled: true, showsVerticalScrollIndicator: true });
+export const useHorizontalScrollProps = horizontalScrollProps;
+export const useVerticalScrollProps = verticalScrollProps;
+export const useViewportScrollbars = () => ({
+  metrics: { viewportWidth: 0, viewportHeight: 0, contentWidth: 0, contentHeight: 0, scrollX: 0, scrollY: 0 },
+  active: false,
+  onViewportLayout: () => {},
+  onHorizontalLayout: () => {},
+  onVerticalLayout: () => {},
+  onHorizontalScroll: () => {},
+  onHorizontalContentSizeChange: () => {},
+  onVerticalScroll: () => {},
+  onVerticalContentSizeChange: () => {},
+  syncScrollOffset: () => {},
+});
+export const ViewportScrollbarOverlay = () => null;
+`,
+            loader: 'tsx',
+            resolveDir: options.stdin?.resolveDir ?? options.absWorkingDir,
+          }
+        }
+        return {
+          contents: 'export const requireOptionalNativeModule = () => null;',
+          loader: 'js',
+          resolveDir: options.stdin?.resolveDir ?? options.absWorkingDir,
+        }
+      })
       builder.onLoad({ filter: /.*/, namespace: 'browser-fixture' }, ({ path }) => {
         const stub = stubs[Number(path)]
         return {

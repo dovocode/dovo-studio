@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
-import { CircleCheck, CircleX } from 'lucide-react'
+import { ChevronDown, CircleCheck, CircleX } from 'lucide-react'
 import type { WorkspaceContextValue } from '@dovo/studio-core'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import type { LockedUseEnrolledDevice } from '@dovo/protocol'
-import { Button } from '@dovo/studio-ui'
+import { Button, SettingRow, SettingsGroup } from '@dovo/studio-ui'
 import { useSelectedWorkspace } from '../workspace-selector'
 import {
   describeLockedUseEvent,
@@ -84,17 +84,13 @@ export function LockedUsePanel({
     })
   const failed = test && firstFailedCheck(test)
   return (
-    <section
-      aria-label={uiText('Locked computer use checks')}
-      className="space-y-3 rounded-md border p-3 text-sm"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0">
-          <p className="font-medium">{uiText('Test before you step away')}</p>
-          <p className="text-xs text-muted-foreground">
-            {uiText('Checks each stage of locked computer use. It does not unlock this computer.')}
-          </p>
-        </div>
+    <SettingsGroup title={uiText('Locked computer use checks')}>
+      <SettingRow
+        label={uiText('Test before you step away')}
+        description={uiText(
+          'Checks each stage of locked computer use. It does not unlock this computer.',
+        )}
+      >
         <div className="flex flex-wrap gap-2">
           <Button
             type="button"
@@ -108,29 +104,30 @@ export function LockedUsePanel({
           <Button
             type="button"
             size="sm"
-            variant="destructive"
+            variant="outline"
+            className="text-destructive hover:bg-status-danger-soft hover:text-destructive"
             disabled={!connected || !!busy}
             onClick={() => void relock()}
           >
             {busy === 'relock' ? uiText('Relocking…') : uiText('Relock & revoke now')}
           </Button>
         </div>
-      </div>
+      </SettingRow>
       {test && (
-        <div className="space-y-2" aria-live="polite">
+        <div className="space-y-2 px-4 py-3 text-xs" aria-live="polite">
           <p className={test.ok ? tones.success : tones.danger}>
             {test.ok
               ? uiText('All checks passed.')
               : uiText('Repair "{value0}" first, then test again.', {
                   value0: uiText(failed?.label ?? ''),
                 })}{' '}
-            <time dateTime={test.testedAt} className="text-xs text-muted-foreground">
+            <time dateTime={test.testedAt} className="text-muted-foreground">
               {new Date(test.testedAt).toLocaleTimeString()}
             </time>
           </p>
           <ul className="space-y-1.5">
             {test.checks.map((check) => (
-              <li key={check.id} className="flex items-start gap-2 text-xs">
+              <li key={check.id} className="flex items-start gap-2">
                 {check.status === 'pass' ? (
                   <CircleCheck
                     size={14}
@@ -158,29 +155,32 @@ export function LockedUsePanel({
         </div>
       )}
       {notice && (
-        <p role="status" className="text-xs">
+        <p role="status" className="px-4 py-2.5 text-xs">
           {notice}
         </p>
       )}
       {error && (
-        <p role="alert" className="text-xs text-destructive">
+        <p role="alert" className="px-4 py-2.5 text-xs text-destructive">
           {error}
         </p>
       )}
-      <details>
-        <summary className="cursor-pointer text-xs font-medium">
-          {uiText('Unlock and relock history')}
-          {events && ` · ${events.length}`}
+      <details className="studio-disclosure px-4 py-2.5 text-xs">
+        <summary className="rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <ChevronDown aria-hidden="true" />
+          <span>
+            {uiText('Unlock and relock history')}
+            {events && ` (${events.length})`}
+          </span>
         </summary>
         {events?.length ? (
-          <ol className="mt-2 max-h-56 space-y-1.5 overflow-y-auto text-xs">
+          <ol className="max-h-56 divide-y divide-border-hairline overflow-y-auto">
             {events.map((event) => {
               const { label, tone, actor, subject } = describeLockedUseEvent(event, {
                 devices,
                 tasks,
               })
               return (
-                <li key={event.id} className="flex flex-wrap gap-x-2">
+                <li key={event.id} className="flex flex-wrap gap-x-2 py-1.5">
                   <span className={tones[tone]}>{uiText(label)}</span>
                   {subject && <span className="min-w-0 truncate">{subject}</span>}
                   <span className="ml-auto text-muted-foreground">
@@ -194,11 +194,11 @@ export function LockedUsePanel({
             })}
           </ol>
         ) : (
-          <p className="mt-2 text-xs text-muted-foreground">
+          <p className="text-muted-foreground">
             {uiText('No agent has unlocked this computer yet.')}
           </p>
         )}
       </details>
-    </section>
+    </SettingsGroup>
   )
 }

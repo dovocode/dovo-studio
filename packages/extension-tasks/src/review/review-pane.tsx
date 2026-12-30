@@ -1,6 +1,10 @@
 import { useTaskReview } from './use-task-review'
-import { LocalCommitPicker } from './local-commit-picker'
-import { CodeReviewReport, type ReviewTab } from './code-review-report'
+import { LocalCommitDialog } from './local-commit-picker'
+import { CodeReviewReport } from './code-review-report'
+import { reviewFeatures, type ReviewTab } from './review-tabs-model'
+import { ChangesMenu, type DiffSource } from './changes-menu'
+import { ViewMenu } from './view-menu'
+import { FileBlame, GitHistory, ScopedPatch } from './file-insights'
 import type { CodeFinding } from '@dovo/protocol'
 import {
   changedFileFingerprint,
@@ -15,7 +19,7 @@ import { OrganizeReview, FileReviewControls } from '@dovo/studio-ui'
 import { updateAppPreferences, useAppPreferences, whitespaceOnlyFile } from '@dovo/studio-core'
 import { LinkedReview } from './linked-review'
 import { IntentDiffPanel } from './tools/intent-diff'
-import { FileCollision, ReviewToolsMenu } from './tools/review-tools'
+import { FileCollision } from './tools/review-tools'
 import { ExtensionPlacement } from '../studio-extensions/placement'
 import { ChoicePicker } from '@dovo/studio-ui'
 import { SavedFilePreview } from '../files/saved-file-preview'
@@ -24,20 +28,10 @@ import { randomUUID, checkpointFiles } from '@dovo/protocol'
 import { fileStats } from '../files/presentation'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { useCallback, useMemo, useRef, useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useLiveRefresh } from '../detail/live-refresh'
 import { DiskActions } from './disk-actions'
-import {
-  FileDiff,
-  FlaskConical,
-  Check,
-  ChevronDown,
-  ChevronRight,
-  FolderTree,
-  ListTree,
-  PanelRightClose,
-  RefreshCw,
-  SlidersHorizontal,
-} from 'lucide-react'
+import { FileDiff, FlaskConical, PanelRightClose } from 'lucide-react'
 import { pendingReviewComments, reviewFindings } from '@dovo/protocol'
 import { ReviewFindings } from '../chat/thread/review-findings'
 import { CommitBar } from './commit-bar'
@@ -51,7 +45,6 @@ import {
 import { useSelectedWorkspace } from '../workspace-selector'
 import {
   Button,
-  DropdownMenu,
   EmptyState,
   IconButton,
   ErrorBoundary,
@@ -65,25 +58,16 @@ import { Schema } from 'effect'
 import { ReviewFeedback } from './review-feedback'
 import { ReviewCommentsTray } from '../chat/thread/review-comments-tray'
 import { ReviewAnnotationTray } from './review-annotation-tray'
-import { GitBlameView, GitGraphView } from '../files/git-graph-view'
-import type {
-  GitBlameResponse,
-  GitGraphResponse,
-  LineAttributionSpan,
-  ReviewAnnotation,
-  SingleFileDiffMode,
-} from '@dovo/protocol'
-type DiffSource =
-  | { kind: 'working' | 'branch' | 'latest' }
-  | { kind: 'turn' | 'review'; id: string }
-  | { kind: 'commit'; id: string; subject: string }
+import { useDiffOptions } from '@dovo/studio-ui/code-themes'
+import type { LineAttributionSpan, ReviewAnnotation, SingleFileDiffMode } from '@dovo/protocol'
 const selectPrimaryReviewWorkspace = (store: WorkspaceContextValue) => ({
   setWorkspace: store.setWorkspace,
   request: store.request,
   connected: store.connected,
   activeRuntimeId: store.activeRuntimeId,
   connection: store.connection,
-  codeReviewsEnabled: Boolean(store.snapshot?.codeReviewsEnabled),
+  reviewTabs: reviewFeatures(store.snapshot).tabs.join(),
+  frontierWorkflowsSupported: store.snapshot?.frontierWorkflowsSupported === true,
   selectedWorkingChangeSupported: Boolean(store.snapshot?.selectedWorkingChangeSupported),
   selectedCheckoutDiffSupported: store.snapshot?.selectedCheckoutDiffSupported === true,
   gitGraphSupported: Boolean(store.snapshot?.gitGraphSupported),
@@ -94,6 +78,7 @@ function PrimaryReviewPane({
   task,
   onClose,
   onReference,
+  onCompareWorktrees,
   onEditingChange,
   initialFinding,
   initialTab = 'diff',
@@ -104,18 +89,22 @@ function PrimaryReviewPane({
   onEditingChange?: (editing: boolean) => void
   onClose?: () => void
   onReference?: (text: string) => void
+  onCompareWorktrees?: () => void
 }) {
   const { hideWhitespaceChanges } = useAppPreferences()
   const uiText = useInterfaceText()
   const [hideTests, setHideTests] = useApplicationState(false)
-  const [byIntent, setByIntent] = useApplicationState(false)
+  const [byPurpose, setByPurpose] = useApplicationState(false)
+  const [split, setSplit] = useApplicationState(useDiffOptions().defaultSplit)
+  const [commitsOpen, setCommitsOpen] = useState(false)
   const {
     setWorkspace,
     request,
     connected,
     activeRuntimeId,
     connection,
-    codeReviewsEnabled,
+    reviewTabs,
+    frontierWorkflowsSupported,
     selectedWorkingChangeSupported,
     selectedCheckoutDiffSupported,
     gitGraphSupported,
@@ -126,7 +115,10 @@ function PrimaryReviewPane({
   const [focusedFinding, setFocusedFinding] = useApplicationState(initialFinding)
   const [requestedTab, setTab] = useApplicationState<ReviewTab>(initialTab)
   const [fileBarActions, setFileBarActions] = useState<HTMLDivElement | null>(null)
-  const tab = codeReviewsEnabled ? requestedTab : 'diff'
+  const [reviewerId, setReviewerId] = useState('')
+  const reviewer = { agentId: reviewerId, onAgent: setReviewerId }
+  const hasFindingsTab = reviewTabs.split(',').includes('findings')
+  const tab = reviewTabs.split(',').includes(requestedTab) ? requestedTab : 'diff'
   const codeReviewVersion = useMemo(
     () =>
       JSON.stringify([
@@ -161,22 +153,15 @@ function PrimaryReviewPane({
   const [attributionSpans, setAttributionSpans] = useApplicationState<LineAttributionSpan[]>([])
   const [annLine, setAnnLine] = useApplicationState('1')
   const [annNote, setAnnNote] = useApplicationState('')
+  const [noteFormToggled, setNoteFormToggled] = useApplicationState<boolean | undefined>(undefined)
+  const noteFormOpen = noteFormToggled ?? batchedAnnotations.length > 0
   const [singleDiffMode, setSingleDiffMode] = useApplicationState<SingleFileDiffMode>('all')
-  const [scopedDiffPatch, setScopedDiffPatch] = useApplicationState<{
-    mode: 'staged' | 'unstaged'
-    path: string
-    patch: string
-    empty: boolean
-  } | null>(null)
-  const [gitInsightsOpen, setGitInsightsOpen] = useApplicationState(false)
-  const [gitGraphData, setGitGraphData] = useApplicationState<GitGraphResponse | undefined>(
-    undefined,
-  )
-  const [gitBlameData, setGitBlameData] = useApplicationState<GitBlameResponse | undefined>(
-    undefined,
-  )
+  const [blameOpen, setBlameOpen] = useApplicationState(false)
+  const [historyOpen, setHistoryOpen] = useApplicationState(false)
   const [actionsOpen, setActionsOpen] = useApplicationState(
-    () => reviewFindings(task).length > 0 || pendingReviewComments(task).length > 0,
+    () =>
+      pendingReviewComments(task).length > 0 ||
+      (!hasFindingsTab && reviewFindings(task).length > 0),
   )
   const [filesOpen, setFilesOpen] = useApplicationState(false)
   const [refreshBusy, setRefreshBusy] = useApplicationState(false)
@@ -364,16 +349,18 @@ function PrimaryReviewPane({
   }
   const sourceLabel =
     source.kind === 'commit'
-      ? `Commit ${source.id.slice(0, 8)}`
+      ? uiText('Commit {sha}', { sha: source.id.slice(0, 8) })
       : source.kind === 'review'
-        ? 'Since last review'
+        ? uiText('Since last review')
         : source.kind === 'working'
-          ? 'Working tree'
+          ? uiText('Working changes')
           : source.kind === 'branch'
-            ? 'Branch + local edits'
+            ? uiText('Branch diff')
             : source.kind === 'latest'
-              ? 'Latest turn'
-              : `Turn ${turns.findIndex((turn) => turn.id === (source.kind === 'turn' ? source.id : '')) + 1}`
+              ? uiText('Latest turn')
+              : uiText('Turn {number}', {
+                  number: turns.findIndex((turn) => turn.id === selectedTurn?.id) + 1,
+                })
   // Kept out of sourceLabel, which also keys the file rows.
   const baseLabel =
     source.kind === 'branch' && branchDiff?.base
@@ -463,8 +450,56 @@ function PrimaryReviewPane({
   const stats = useMemo(() => visibleFiles.map(fileStats), [visibleFiles])
   const additions = stats.reduce((total, item) => total + item.additions, 0)
   const deletions = stats.reduce((total, item) => total + item.deletions, 0)
+  const reload = () => {
+    if (source.kind === 'branch') {
+      setBranchRefresh((value) => value + 1)
+      return
+    }
+    setRefreshBusy(true)
+    void request(
+      '/api/scm/changes',
+      { repositoryId: task.repositoryId, taskId: task.id, includeFiles: false },
+      responses.changesRefresh,
+    )
+      .catch((cause: unknown) =>
+        setReviewError(cause instanceof Error ? cause.message : String(cause)),
+      )
+      .finally(() => setRefreshBusy(false))
+  }
+  const chooseCommit = ({ sha, subject }: { sha: string; subject: string }) => {
+    chooseSource({ kind: 'commit', id: sha, subject })
+    setTab('diff')
+  }
+  // The computer has no checkout for an example thread.
+  const reviewToolContext = task.example
+    ? undefined
+    : {
+        revision: codeReviewVersion,
+        paths: files.map((entry) => entry.path),
+        selected: file?.path ?? '',
+        onOpenFile: chooseFile,
+        onReference,
+      }
+  const latestReview = codeReview.report?.reviews[0]
+  const reviewScope =
+    source.kind === 'branch' || (source.kind === 'review' && latestReview?.scope === 'branch')
+      ? 'branch'
+      : 'working'
+  const agentFindings = (className: string) => (
+    <ReviewFindings
+      task={task}
+      className={className}
+      onOpen={(finding) => {
+        if (task.files.some((item) => item.path === finding.path)) chooseFile(finding.path)
+      }}
+    />
+  )
+  const canReload = source.kind === 'working' || source.kind === 'branch'
+  const scopedMode = source.kind === 'working' && file ? singleDiffMode : 'all'
+  const showsBlame = gitGraphSupported && blameOpen && !!file && !task.example
   const renderDiff = (file: ChangedFile) => (
     <PierreEditor
+      split={split}
       key={`${task.id}:${sourceLabel}:${file.path}`}
       task={task}
       headerActionsTarget={fileBarActions}
@@ -636,192 +671,110 @@ function PrimaryReviewPane({
         }
       }}
     >
-      <header className="flex min-h-10 shrink-0 flex-wrap items-center gap-1.5 border-b border-border-hairline bg-surface-l2/20 px-3 py-1.5">
-        <DropdownMenu.Root>
-          <DropdownMenu.Trigger asChild>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-7 gap-1.5 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2 px-2.5 text-xs font-medium text-ink-primary hover:border-border-default hover:bg-control-hover"
-              disabled={editing}
-              aria-label={`Diff source: ${sourceLabel}${baseLabel ? ` since ${baseLabel}` : ''}`}
-            >
-              {sourceLabel}
-              {baseLabel && (
-                <span className="max-w-40 truncate text-ink-tertiary">since {baseLabel}</span>
-              )}{' '}
-              <ChevronDown className="size-3.5 text-ink-tertiary" />
-            </Button>
-          </DropdownMenu.Trigger>
-          <DropdownMenu.Content
-            align="start"
-            sideOffset={6}
-            className="studio-menu-surface z-50 min-w-52 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1.5 text-xs"
-          >
-            <DropdownMenu.Item
-              className="flex cursor-default items-center rounded-[var(--radius-sm)] px-2.5 py-2 outline-none focus:bg-control-hover"
-              onSelect={() => chooseSource({ kind: 'working' })}
-            >
-              Working tree {source.kind === 'working' && <Check className="ml-auto size-3.5" />}
-            </DropdownMenu.Item>
-            <DropdownMenu.Item
-              className="flex cursor-default items-center rounded-[var(--radius-sm)] px-2.5 py-2 outline-none focus:bg-control-hover data-[disabled]:opacity-50"
-              disabled={!connected}
-              title="All changes since this thread's base branch, including local edits"
-              onSelect={() => chooseSource({ kind: 'branch' })}
-            >
-              Branch + local edits{' '}
-              {source.kind === 'branch' && <Check className="ml-auto size-3.5" />}
-            </DropdownMenu.Item>
-            <DropdownMenu.Item
-              className="flex cursor-default items-center rounded-[var(--radius-sm)] px-2.5 py-2 outline-none focus:bg-control-hover data-[disabled]:opacity-50"
-              disabled={!turns.length}
-              onSelect={() => chooseSource({ kind: 'latest' })}
-            >
-              Latest turn {source.kind === 'latest' && <Check className="ml-auto size-3.5" />}
-            </DropdownMenu.Item>
-            <DropdownMenu.Sub>
-              <DropdownMenu.SubTrigger
-                className="flex cursor-default items-center rounded-[var(--radius-sm)] px-2.5 py-2 outline-none focus:bg-control-hover data-[disabled]:opacity-50"
-                disabled={!turns.length}
-              >
-                Turn <ChevronRight className="ml-auto size-3.5" />
-              </DropdownMenu.SubTrigger>
-              <DropdownMenu.SubContent
-                sideOffset={4}
-                className="studio-menu-surface z-50 max-h-72 min-w-40 overflow-y-auto rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1.5 text-xs"
-              >
-                {[...turns].reverse().map((turn) => (
-                  <DropdownMenu.Item
-                    key={turn.id}
-                    className="flex cursor-default items-center gap-3 rounded-[var(--radius-sm)] px-2.5 py-2 outline-none focus:bg-control-hover"
-                    onSelect={() => chooseSource({ kind: 'turn', id: turn.id })}
-                  >
-                    Turn {turns.indexOf(turn) + 1}
-                    <span className="ml-auto text-ink-tertiary">
-                      {new Date(turn.finishedAt ?? turn.startedAt).toLocaleTimeString([], {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
-                    </span>
-                    {source.kind === 'turn' && source.id === turn.id && (
-                      <Check className="size-3.5" />
-                    )}
-                  </DropdownMenu.Item>
-                ))}
-              </DropdownMenu.SubContent>
-            </DropdownMenu.Sub>
-          </DropdownMenu.Content>
-        </DropdownMenu.Root>
-        <LocalCommitPicker
+      <header className="flex min-h-10 shrink-0 flex-wrap items-center gap-x-1.5 gap-y-1 border-b border-border-hairline px-3 py-1">
+        <ChangesMenu
+          source={source}
+          label={sourceLabel}
+          base={baseLabel}
+          turns={turns}
+          connected={connected}
+          disabled={editing}
+          onChoose={chooseSource}
+          onOpenCommits={task.example ? undefined : () => setCommitsOpen(true)}
+          onCompareWorktrees={onCompareWorktrees}
+          onSinceReview={latestReview && (() => void sinceReview(latestReview.id))}
+          onReload={canReload && !refreshBusy ? reload : undefined}
+        />
+        <LocalCommitDialog
           taskId={task.id}
-          disabled={editing || !!task.example}
-          onSelect={(commit) => {
-            chooseSource({ kind: 'commit', id: commit.sha, subject: commit.subject })
-            setTab('diff')
-          }}
+          open={commitsOpen}
+          onOpenChange={setCommitsOpen}
+          onSelect={chooseCommit}
         />
         <span className="px-1 text-xs tabular-nums text-ink-tertiary">
-          {files.length} {files.length === 1 ? 'file' : 'files'}
-        </span>
-        {!files.some(
-          (file) => file.preview?.kind === 'deferred' && !file.preview.savedCheckpoint,
-        ) && (
-          <span className="hidden text-xs tabular-nums sm:inline">
-            <span className="text-status-success">+{additions}</span>{' '}
-            <span className="text-status-error">−{deletions}</span>
-          </span>
-        )}
-        {hasTests && (!hideTests || !!visibleFiles.length) && (
-          <IconButton
-            label={uiText(hideTests ? 'Show test files' : 'Hide test files')}
-            className={`size-7 ${hideTests ? 'bg-surface-selection text-ink-primary' : 'text-ink-secondary hover:text-ink-primary'}`}
-            aria-pressed={hideTests}
-            disabled={editing}
-            onClick={() => setHideTests((value) => !value)}
-          >
-            <FlaskConical size={14} />
-          </IconButton>
-        )}
-        <div className="ml-auto flex shrink-0 items-center gap-1">
-          <IconButton
-            label="Reload disk changes"
-            className="size-7 text-ink-secondary hover:text-ink-primary"
-            disabled={
-              !connected ||
-              editing ||
-              refreshBusy ||
-              (source.kind !== 'working' && source.kind !== 'branch')
-            }
-            onClick={() => {
-              if (source.kind === 'branch') {
-                setBranchRefresh((value) => value + 1)
-                return
-              }
-              setRefreshBusy(true)
-              void request(
-                '/api/scm/changes',
-                { repositoryId: task.repositoryId, taskId: task.id, includeFiles: false },
-                responses.changesRefresh,
-              )
-                .catch((cause: unknown) =>
-                  setReviewError(cause instanceof Error ? cause.message : String(cause)),
-                )
-                .finally(() => setRefreshBusy(false))
-            }}
-          >
-            <RefreshCw size={14} className={refreshBusy ? 'animate-spin' : undefined} />
-          </IconButton>
-          {file && onReference && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="h-7 px-2 text-xs text-ink-secondary hover:text-ink-primary"
-              title="Ask the agent to update this file"
-              onClick={() => onReference(`Please update \`${file.path}\`: `)}
-            >
-              {uiText('Ask agent')}
-            </Button>
-          )}
-          <span aria-hidden="true" className="mx-0.5 h-3.5 w-px bg-border-hairline" />
-          {!task.example && (
+          {uiText(files.length === 1 ? '{count} file' : '{count} files', { count: files.length })}
+          {!files.some(
+            (file) => file.preview?.kind === 'deferred' && !file.preview.savedCheckpoint,
+          ) && (
             <>
-              <IconButton
-                label={uiText(byIntent ? 'Hide changes by intent' : 'Show changes by intent')}
-                className={`size-7 ${byIntent ? 'bg-surface-selection text-ink-primary' : 'text-ink-secondary hover:text-ink-primary'}`}
-                aria-pressed={byIntent}
-                onClick={() => setByIntent((open) => !open)}
-              >
-                <ListTree size={14} />
-              </IconButton>
-              <ReviewToolsMenu
-                taskId={task.id}
-                revision={codeReviewVersion}
-                paths={files.map((entry) => entry.path)}
-                selected={file?.path ?? ''}
-                disabled={editing}
-                onOpenFile={chooseFile}
-                onReference={onReference}
-              />
+              {' '}
+              <span className="text-status-success">+{additions}</span>{' '}
+              <span className="text-status-error">−{deletions}</span>
             </>
           )}
-          <IconButton
-            label={actionsOpen ? 'Hide diff actions' : 'Show diff actions'}
-            className={`size-7 ${actionsOpen ? 'bg-surface-selection text-ink-primary' : 'text-ink-secondary hover:text-ink-primary'}`}
-            aria-pressed={actionsOpen}
-            onClick={() => setActionsOpen((open) => !open)}
-          >
-            <SlidersHorizontal size={14} />
-          </IconButton>
-          <IconButton
-            label={filesOpen ? 'Hide change map' : 'Show change map'}
-            className={`size-7 ${filesOpen ? 'bg-surface-selection text-ink-primary' : 'text-ink-secondary hover:text-ink-primary'}`}
+        </span>
+        {refreshBusy && (
+          <span role="status" className="text-micro text-ink-tertiary">
+            {uiText('Loading…')}
+          </span>
+        )}
+        <CodeReviewReport
+          presentation="controls"
+          scope={reviewScope}
+          reviewer={reviewer}
+          task={task}
+          review={codeReview}
+          tab={tab}
+          onTab={(next) => {
+            if (!editing) setTab(next)
+          }}
+          onOpen={openFinding}
+          onSince={(id) => void sinceReview(id)}
+          tools={reviewToolContext}
+        />
+        <div className="ml-auto flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            className="studio-tool-row inline-flex h-7 items-center px-2 text-xs font-medium text-ink-secondary transition-colors focus-visible:outline-2 focus-visible:outline-ring aria-pressed:text-ink-primary"
             aria-pressed={filesOpen}
             onClick={() => setFilesOpen((open) => !open)}
           >
-            <FolderTree size={14} />
-          </IconButton>
+            {uiText('Files')}
+          </button>
+          <ViewMenu
+            options={[
+              { label: uiText('Split diff'), checked: split, onChange: setSplit },
+              ...(source.kind === 'working'
+                ? [
+                    {
+                      label: uiText('Commit & comments'),
+                      checked: actionsOpen,
+                      onChange: setActionsOpen,
+                    },
+                  ]
+                : []),
+              ...(hasTests && !editing
+                ? [
+                    {
+                      label: uiText('Hide test files'),
+                      checked: hideTests,
+                      onChange: setHideTests,
+                    },
+                  ]
+                : []),
+              ...(gitGraphSupported && !task.example
+                ? [
+                    {
+                      label: uiText('Git history'),
+                      checked: historyOpen,
+                      onChange: setHistoryOpen,
+                    },
+                  ]
+                : []),
+            ]}
+            fileOptions={[
+              ...(gitGraphSupported && file && !task.example
+                ? [{ label: uiText('Blame'), checked: blameOpen, onChange: setBlameOpen }]
+                : []),
+              ...(selectedWorkingChangeSupported && source.kind === 'working' && file
+                ? (['staged', 'unstaged'] as const).map((mode) => ({
+                    label: uiText(mode === 'staged' ? 'Staged changes' : 'Unstaged changes'),
+                    checked: singleDiffMode === mode,
+                    onChange: (checked: boolean) => setSingleDiffMode(checked ? mode : 'all'),
+                  }))
+                : []),
+            ]}
+          />
           {onClose && (
             <IconButton
               label="Close review pane"
@@ -835,23 +788,6 @@ function PrimaryReviewPane({
           )}
         </div>
       </header>
-      <CodeReviewReport
-        presentation="controls"
-        scope={
-          source.kind === 'branch' ||
-          (source.kind === 'review' && codeReview.report?.reviews[0]?.scope === 'branch')
-            ? 'branch'
-            : 'working'
-        }
-        task={task}
-        review={codeReview}
-        tab={tab}
-        onTab={(next) => {
-          if (!editing) setTab(next)
-        }}
-        onOpen={openFinding}
-        onSince={(id) => void sinceReview(id)}
-      />
       <div
         className={
           tab === 'findings'
@@ -860,15 +796,6 @@ function PrimaryReviewPane({
         }
       >
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          {byIntent && !task.example && (
-            <IntentDiffPanel
-              taskId={task.id}
-              revision={codeReviewVersion}
-              paths={files.map((entry) => entry.path)}
-              selected={file?.path ?? ''}
-              onOpenFile={chooseFile}
-            />
-          )}
           {file && !task.example && (
             <FileCollision
               taskId={task.id}
@@ -904,126 +831,49 @@ function PrimaryReviewPane({
             onRetry={review.reload}
             actionsRef={setFileBarActions}
           />
-          {source.kind === 'working' &&
+          {fileBarActions &&
             file &&
-            (selectedWorkingChangeSupported || gitGraphSupported) && (
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/15 px-3 py-1 text-micro">
-                {selectedWorkingChangeSupported && (
-                  <div
-                    role="group"
-                    aria-label="Single-file diff scope"
-                    className="inline-flex gap-1"
-                  >
-                    {(['all', 'unstaged', 'staged'] as const).map((mode) => (
-                      <Button
-                        key={mode}
-                        type="button"
-                        size="sm"
-                        variant={singleDiffMode === mode ? 'secondary' : 'ghost'}
-                        className="h-6 px-2 text-micro capitalize"
-                        onClick={() => {
-                          setSingleDiffMode(mode)
-                          if (mode === 'all') {
-                            setScopedDiffPatch(null)
-                            return
-                          }
-                          if (connected) {
-                            void request(
-                              '/api/scm/file-preview',
-                              {
-                                taskId: task.id,
-                                path: file.path,
-                                comparison: mode,
-                                patchOnly: true,
-                              },
-                              Schema.Unknown,
-                            )
-                              .then((res) => {
-                                const data = res as { patch?: string }
-                                const patch = typeof data?.patch === 'string' ? data.patch : ''
-                                setScopedDiffPatch({
-                                  mode,
-                                  path: file.path,
-                                  patch,
-                                  empty: patch.trim().length === 0,
-                                })
-                              })
-                              .catch(() =>
-                                setScopedDiffPatch({
-                                  mode,
-                                  path: file.path,
-                                  patch: '',
-                                  empty: true,
-                                }),
-                              )
-                          }
-                        }}
-                      >
-                        {mode === 'all' ? 'Uncommitted' : mode}
-                      </Button>
-                    ))}
-                  </div>
-                )}
-                {gitGraphSupported && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={gitInsightsOpen ? 'secondary' : 'ghost'}
-                    className="h-6 px-2 text-micro"
-                    onClick={() => {
-                      const next = !gitInsightsOpen
-                      setGitInsightsOpen(next)
-                      if (next && connected && task.repositoryId) {
-                        void request(
-                          '/api/scm/git-graph',
-                          {
-                            repositoryId: task.repositoryId,
-                            limit: 25,
-                          },
-                          Schema.Unknown,
-                        )
-                          .then((res) => setGitGraphData(res as GitGraphResponse))
-                          .catch(() => {})
-                        void request(
-                          '/api/scm/git-blame',
-                          {
-                            repositoryId: task.repositoryId,
-                            path: file.path,
-                          },
-                          Schema.Unknown,
-                        )
-                          .then((res) => setGitBlameData(res as GitBlameResponse))
-                          .catch(() => {})
-                      }
-                    }}
-                  >
-                    Graph &amp; Blame
-                  </Button>
-                )}
-              </div>
-            )}
-          {singleDiffMode !== 'all' &&
-            scopedDiffPatch &&
-            file &&
-            scopedDiffPatch.path === file.path && (
-              <div
-                aria-label={`${scopedDiffPatch.mode} diff preview`}
-                className="max-h-72 shrink-0 overflow-auto border-b bg-muted/10 p-2 font-mono text-micro"
+            !task.example &&
+            onReference &&
+            createPortal(
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 px-2 text-xs text-ink-secondary hover:text-ink-primary"
+                title={uiText('Ask the agent to update this file')}
+                onClick={() => onReference(`Please update \`${file.path}\`: `)}
               >
-                {scopedDiffPatch.empty ? (
-                  <p className="font-sans text-xs text-muted-foreground">
-                    No {scopedDiffPatch.mode} changes in {file.path}.
-                  </p>
-                ) : (
-                  <pre className="whitespace-pre-wrap break-all">{scopedDiffPatch.patch}</pre>
-                )}
-              </div>
+                {uiText('Ask agent')}
+              </Button>,
+              fileBarActions,
             )}
-          {gitInsightsOpen && gitGraphSupported && (
-            <div className="max-h-64 shrink-0 space-y-2 overflow-y-auto border-b p-2">
-              <GitGraphView graph={gitGraphData} />
-              <GitBlameView blame={gitBlameData} />
-            </div>
+          {historyOpen && gitGraphSupported && !task.example && (
+            <GitHistory
+              repositoryId={task.repositoryId}
+              taskId={task.id}
+              onOpenCommit={(commit) => {
+                if (editing) return
+                chooseCommit(commit)
+              }}
+            />
+          )}
+          {showsBlame && (
+            <FileBlame
+              repositoryId={task.repositoryId}
+              taskId={task.id}
+              path={file.path}
+              revision={codeReviewVersion}
+              inWorktree={task.execution === 'worktree'}
+            />
+          )}
+          {scopedMode !== 'all' && file && (
+            <ScopedPatch
+              taskId={task.id}
+              path={file.path}
+              mode={scopedMode}
+              revision={codeReviewVersion}
+            />
           )}
           {pendingDraft && file && (
             <div className="shrink-0 border-b">
@@ -1054,18 +904,29 @@ function PrimaryReviewPane({
             </p>
           )}
           {actionsOpen && source.kind === 'working' && (
-            <div className="max-h-[34%] shrink-0 overflow-y-auto border-b bg-muted/10">
-              <ReviewCommentsTray task={task} className="p-1.5" />
+            <div className="max-h-[34%] shrink-0 divide-y divide-border-hairline overflow-y-auto border-b border-border-hairline">
+              <ReviewCommentsTray task={task} className="px-3 py-1.5" />
               {batchedReviewAnnotationsSupported && (
-                <div className="space-y-1.5 p-1.5">
+                <div className="space-y-1 px-3 py-1.5 empty:hidden">
                   {file && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="-ml-2 h-7 px-2 text-xs text-ink-secondary hover:text-ink-primary"
+                      aria-expanded={noteFormOpen}
+                      onClick={() => setNoteFormToggled(!noteFormOpen)}
+                    >
+                      {uiText('+ Add batched note')}
+                    </Button>
+                  )}
+                  {file && noteFormOpen && (
                     <div className="flex flex-wrap items-center gap-1.5 text-xs">
                       <input
                         aria-label="Annotation line"
                         value={annLine}
                         onChange={(e) => setAnnLine(e.target.value)}
                         placeholder="L1-5"
-                        className="h-7 w-16 rounded border border-input bg-background px-1.5 font-mono text-xs"
+                        className="h-7.5 w-16 rounded-[var(--radius-control)] border border-border-hairline bg-transparent px-2 font-mono text-xs focus-visible:outline-2 focus-visible:outline-ring"
                       />
                       <input
                         aria-label="Annotation note"
@@ -1076,11 +937,12 @@ function PrimaryReviewPane({
                             ? 'Add Markdown spec annotation…'
                             : 'Add batched diff annotation…'
                         }
-                        className="h-7 min-w-36 flex-1 rounded border border-input bg-background px-2 text-xs"
+                        className="h-7.5 min-w-36 flex-1 rounded-[var(--radius-control)] border border-border-hairline bg-transparent px-2 text-xs focus-visible:outline-2 focus-visible:outline-ring"
                       />
                       <Button
                         size="sm"
                         variant="outline"
+                        className="h-7.5 px-2.5 text-xs"
                         disabled={!annNote.trim()}
                         onClick={() => {
                           const m = annLine.trim().match(/^L?(\d+)(?:\s*-\s*L?(\d+))?$/i)
@@ -1157,15 +1019,8 @@ function PrimaryReviewPane({
                   )}
                 </div>
               )}
-              <ReviewFindings
-                task={task}
-                className="p-1.5"
-                onOpen={(finding) => {
-                  if (task.files.some((item) => item.path === finding.path))
-                    chooseFile(finding.path)
-                }}
-              />
-              <CommitBar task={task} />
+              {!hasFindingsTab && agentFindings('px-3 py-1.5')}
+              <CommitBar task={task} revision={codeReviewVersion} onReference={onReference} />
               {file && !pendingDraft && <DiskActions task={task} file={file} />}
               {file && <ReviewFeedback key={file.path} task={task} file={file} />}
             </div>
@@ -1198,6 +1053,7 @@ function PrimaryReviewPane({
                       }
                       renderCheckpointDiff={renderDiff}
                       working={source.kind === 'working'}
+                      split={split}
                     />
                   ) : (
                     renderDiff(file)
@@ -1215,6 +1071,19 @@ function PrimaryReviewPane({
                   related={related}
                   onRelatedChange={setRelated}
                   disabled={editing}
+                  byPurpose={byPurpose}
+                  onByPurposeChange={
+                    frontierWorkflowsSupported && !task.example ? setByPurpose : undefined
+                  }
+                  purposes={
+                    <IntentDiffPanel
+                      taskId={task.id}
+                      revision={codeReviewVersion}
+                      paths={files.map((entry) => entry.path)}
+                      selected={file.path}
+                      onOpenFile={chooseFile}
+                    />
+                  }
                 />
               )}
             </div>
@@ -1252,21 +1121,25 @@ function PrimaryReviewPane({
         </div>
         {tab !== 'diff' && (
           <aside
-            aria-label={tab === 'findings' ? 'Findings beside diff' : 'Verification beside diff'}
+            aria-label={tab === 'findings' ? 'Findings beside diff' : 'Checks beside diff'}
             className={
               tab === 'findings'
-                ? 'flex max-h-[45%] min-h-0 shrink-0 flex-col border-t @[700px]:max-h-none @[700px]:w-80 @[700px]:max-w-[40%] @[700px]:border-l @[700px]:border-t-0'
-                : 'flex max-h-[40%] min-h-0 shrink-0 flex-col border-t'
+                ? 'flex max-h-[45%] min-h-0 shrink-0 flex-col border-t border-border-hairline @[700px]:max-h-none @[700px]:w-80 @[700px]:max-w-[40%] @[700px]:border-l @[700px]:border-t-0'
+                : 'flex max-h-[40%] min-h-0 shrink-0 flex-col border-t border-border-hairline'
             }
           >
+            {tab === 'findings' && agentFindings('shrink-0 px-3 pt-3')}
             <CodeReviewReport
               presentation="panel"
+              scope={reviewScope}
+              reviewer={reviewer}
               task={task}
               review={codeReview}
               tab={tab}
               onTab={setTab}
               onOpen={openFinding}
               onSince={(id) => void sinceReview(id)}
+              tools={reviewToolContext}
             />
           </aside>
         )}

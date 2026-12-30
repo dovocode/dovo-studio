@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
+import { Children, isValidElement, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Schema } from 'effect'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { Pressable, ScrollView, TextInput, View } from 'react-native'
+import { Pressable, StyleSheet, View } from 'react-native'
+import { designTokens } from '@dovo/design'
 import {
   botResultSchema,
   responses,
@@ -28,8 +29,13 @@ import {
   createDetailDrafts,
   useDetailDraft,
 } from '../runtime/state/detail-drafts'
+import { ListSectionHeader, NeedsInputMarker } from '../tasks/list/list-section'
 import { Text } from '../ui/content/text'
 import { Action } from '../ui/controls/action'
+import { SegmentedChoice } from '../ui/controls/choice'
+import { Field } from '../ui/controls/field'
+import { Icon } from '../ui/controls/icon'
+import { AppScrollView as ScrollView } from '../ui/layout/scroll'
 import { useTheme } from '../ui/theme'
 import { MobileBotItemDecision } from './bot-item-decision'
 import { MobileBotRoomsPanel } from './bot-rooms-and-trust'
@@ -45,6 +51,76 @@ const newItemDrafts = createDetailDrafts({
   },
 })
 
+type HomeSection = 'suggestions' | 'needs-input' | 'working' | 'waiting' | 'planned' | 'settled'
+
+/** Rows of one section, divided by a hairline. */
+function HairlineRows({ children }: { children: ReactNode }) {
+  const { colors, highContrast } = useTheme()
+  return (
+    <View>
+      {Children.toArray(children).map((row, index) => (
+        <View
+          key={isValidElement(row) ? row.key : index}
+          style={{
+            borderTopWidth: !index ? 0 : highContrast ? 1 : StyleSheet.hairlineWidth,
+            borderTopColor: colors.border,
+          }}
+        >
+          {row}
+        </View>
+      ))}
+    </View>
+  )
+}
+
+/** A compact action at the end of a row. A way out reads in muted ink. */
+function RowAction({
+  label,
+  quiet = false,
+  disabled = false,
+  onPress,
+}: {
+  label: string
+  quiet?: boolean
+  disabled?: boolean
+  onPress: () => void
+}) {
+  const { colors } = useTheme()
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        minHeight: designTokens.touchTarget,
+        minWidth: designTokens.touchTarget,
+        paddingHorizontal: 10,
+        alignItems: 'center',
+        justifyContent: 'center',
+        borderRadius: 8,
+        opacity: disabled ? 0.4 : 1,
+        backgroundColor: pressed ? colors.selection : 'transparent',
+      })}
+    >
+      <Text
+        style={{
+          color: quiet ? colors.muted : colors.accent,
+          fontSize: 13,
+          lineHeight: 18,
+          fontWeight: '600',
+        }}
+      >
+        {label}
+      </Text>
+    </Pressable>
+  )
+}
+
+const rowLayout = { paddingHorizontal: 10, paddingVertical: 8, gap: 6 } as const
+const rowDetail = { fontSize: 13, lineHeight: 18 } as const
+
 export function MobileBotHome({
   task,
   onOpenTask,
@@ -54,7 +130,7 @@ export function MobileBotHome({
 }) {
   const uiText = useInterfaceText()
   const { profile, snapshot, connected, call } = useRuntime()
-  const { colors, styles, highContrast } = useTheme()
+  const { colors, styles } = useTheme()
   const newItem = useDetailDraft(
     newItemDrafts,
     computerDraftKey(profile, 'bot-item-new', task.id),
@@ -64,7 +140,8 @@ export function MobileBotHome({
   const [threadFilter, setThreadFilter] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [showClosed, setShowClosed] = useState(false)
+  const [addOpen, setAddOpen] = useState(false)
+  const [collapsed, setCollapsed] = useState<ReadonlySet<HomeSection>>(() => new Set(['settled']))
   const pendingAccess =
     snapshot?.botAccessRequests?.filter(
       (request) => request.botId === task.id && request.status === 'pending',
@@ -208,6 +285,7 @@ export function MobileBotHome({
         Schema.Unknown,
       )
       newItem.clear()
+      setAddOpen(false)
     })
 
   const setStatus = (item: BotItem, status: BotItemStatus) =>
@@ -241,30 +319,44 @@ export function MobileBotHome({
   const renderItem = (item: BotItem) => {
     const isClosed = item.status === 'done' || item.status === 'canceled'
     return (
-      <View
-        key={item.id}
-        style={{
-          padding: 12,
-          borderRadius: 12,
-          borderWidth: highContrast ? 1 : 0,
-          borderColor: colors.border,
-          backgroundColor: colors.surface,
-          gap: 8,
-        }}
-      >
-        <Text style={{ fontWeight: '600', fontSize: 16, lineHeight: 22 }}>
-          {`#${item.number} ${item.title}`}
-        </Text>
-        {!!item.doneMeans && (
-          <Text style={[styles.muted, { fontSize: 14, lineHeight: 19 }]}>
-            {`${uiText('Done means')}: ${item.doneMeans}`}
-          </Text>
-        )}
-        {!!item.waitState && (
-          <Text style={{ color: colors.accent, fontSize: 14, lineHeight: 18, fontWeight: '600' }}>
-            {item.waitState.label}
-          </Text>
-        )}
+      <View key={item.id} style={rowLayout}>
+        {item.status === 'needs-you' && <NeedsInputMarker />}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+            <Text style={styles.sectionTitle}>{`#${item.number} ${item.title}`}</Text>
+            {!!item.doneMeans && (
+              <Text style={[styles.muted, rowDetail]}>
+                {`${uiText('Done means')}: ${item.doneMeans}`}
+              </Text>
+            )}
+            {!!item.waitState && (
+              <Text style={{ ...rowDetail, color: colors.accent, fontWeight: '600' }}>
+                {item.waitState.label}
+              </Text>
+            )}
+          </View>
+          {item.status === 'planned' && (
+            <RowAction
+              label={uiText('Start')}
+              disabled={!connected || busy}
+              onPress={() => void setStatus(item, 'in-progress')}
+            />
+          )}
+          {!isClosed && (
+            <RowAction
+              label={uiText('Done')}
+              disabled={!connected || busy}
+              onPress={() => void setStatus(item, 'done')}
+            />
+          )}
+          {isClosed && (
+            <RowAction
+              label={uiText('Reopen')}
+              disabled={!connected || busy}
+              onPress={() => void setStatus(item, 'in-progress')}
+            />
+          )}
+        </View>
         {item.status === 'needs-you' && (
           <MobileBotItemDecision
             item={item}
@@ -272,29 +364,30 @@ export function MobileBotHome({
             onSend={(selectedValues, comment) => resolveItem(item, selectedValues, comment)}
           />
         )}
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-          {item.status === 'planned' && (
-            <Action
-              label={uiText('Start')}
-              disabled={!connected || busy}
-              onPress={() => void setStatus(item, 'in-progress')}
-            />
-          )}
-          {!isClosed && (
-            <Action
-              label={uiText('Done')}
-              disabled={!connected || busy}
-              onPress={() => void setStatus(item, 'done')}
-            />
-          )}
-          {isClosed && (
-            <Action
-              label={uiText('Reopen')}
-              disabled={!connected || busy}
-              onPress={() => void setStatus(item, 'in-progress')}
-            />
-          )}
-        </View>
+      </View>
+    )
+  }
+
+  const section = (id: HomeSection, title: string, count: number, rows: () => ReactNode) => {
+    const expanded = !collapsed.has(id)
+    return (
+      <View>
+        <ListSectionHeader
+          section={id}
+          title={title}
+          count={count}
+          expanded={expanded}
+          accessibilityLabel={uiText('{value0}, {value1} items', { value0: title, value1: count })}
+          spaced
+          onPress={() =>
+            setCollapsed((current) => {
+              const next = new Set(current)
+              if (!next.delete(id)) next.add(id)
+              return next
+            })
+          }
+        />
+        {expanded && <HairlineRows>{rows()}</HairlineRows>}
       </View>
     )
   }
@@ -309,7 +402,10 @@ export function MobileBotHome({
       ),
     )
   return (
-    <ScrollView contentContainerStyle={{ padding: 16, gap: 12 }}>
+    <ScrollView
+      keyboardShouldPersistTaps="handled"
+      contentContainerStyle={{ padding: 16, gap: 12 }}
+    >
       {snapshot?.botOrchestratorSupported && task.bot && (
         <>
           <Action
@@ -384,8 +480,9 @@ export function MobileBotHome({
                   </View>
                 )
               })}
-              <TextInput
-                style={styles.text}
+              <Field
+                hideLabel
+                label={uiText('Find a thread to follow')}
                 placeholder={uiText('Find a thread to follow')}
                 value={threadFilter}
                 onChangeText={setThreadFilter}
@@ -418,38 +515,36 @@ export function MobileBotHome({
       {(snapshot?.botRoomsSupported ||
         snapshot?.botExternalTrustSupported ||
         snapshot?.usageRosterSupported) && (
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-          <Action
-            secondary={tab !== 'items'}
-            label={uiText('Home')}
-            onPress={() => setTab('items')}
-          />
-          {snapshot?.botRoomsSupported && (
-            <Action
-              secondary={tab !== 'rooms'}
-              label={uiText('Bot Rooms')}
-              onPress={() => setTab('rooms')}
-            />
-          )}
-          {snapshot?.botExternalTrustSupported && (
-            <Action
-              secondary={tab !== 'trust'}
-              label={
-                pendingAccess
-                  ? uiText('Security and boundaries ({value0})', { value0: pendingAccess })
-                  : uiText('Security and boundaries')
-              }
-              onPress={() => setTab('trust')}
-            />
-          )}
-          {snapshot?.usageRosterSupported && (
-            <Action
-              secondary={tab !== 'usage'}
-              label={uiText('Usage Roster')}
-              onPress={() => setTab('usage')}
-            />
-          )}
-        </View>
+        <SegmentedChoice
+          label={uiText('Bot Home')}
+          value={tab}
+          items={[
+            { id: 'items' as const, name: uiText('Home') },
+            ...(snapshot?.botRoomsSupported
+              ? [{ id: 'rooms' as const, name: uiText('Bot Rooms') }]
+              : []),
+            ...(snapshot?.botExternalTrustSupported
+              ? [
+                  {
+                    id: 'trust' as const,
+                    name: uiText('Security'),
+                    accessibilityLabel: uiText('Security and boundaries'),
+                    count: pendingAccess || undefined,
+                  },
+                ]
+              : []),
+            ...(snapshot?.usageRosterSupported
+              ? [
+                  {
+                    id: 'usage' as const,
+                    name: uiText('Usage'),
+                    accessibilityLabel: uiText('Usage Roster'),
+                  },
+                ]
+              : []),
+          ]}
+          onChange={setTab}
+        />
       )}
       {tab === 'rooms' && <MobileBotRoomsPanel botId={task.id} section="rooms" />}
       {tab === 'trust' && (
@@ -475,68 +570,51 @@ export function MobileBotHome({
             </Text>
           )}
           <View style={{ gap: 8 }}>
-            <TextInput
+            <Field
+              hideLabel
+              label={uiText('Add a work item for this Bot…')}
+              placeholder={uiText('Add a work item for this Bot…')}
+              autoCapitalize="sentences"
+              returnKeyType="done"
               value={title}
               onChangeText={(value) => newItem.setField('title', value)}
-              accessibilityLabel={uiText('Add a work item for this Bot…')}
-              placeholder={uiText('Add a work item for this Bot…')}
-              placeholderTextColor={colors.muted}
-              style={{
-                borderWidth: 1,
-                borderColor: colors.border,
-                borderRadius: 8,
-                paddingHorizontal: 10,
-                paddingVertical: 8,
-                color: colors.text,
+              onFocus={() => setAddOpen(true)}
+              onSubmitEditing={() => {
+                if (connected && !busy && title.trim()) void createItem()
               }}
             />
-            <TextInput
-              value={doneMeans}
-              onChangeText={(value) => newItem.setField('doneMeans', value)}
-              accessibilityLabel={uiText('Done means (optional completion bar)…')}
-              placeholder={uiText('Done means (optional completion bar)…')}
-              placeholderTextColor={colors.muted}
-              style={{
-                borderWidth: 1,
-                borderColor: colors.border,
-                borderRadius: 8,
-                paddingHorizontal: 10,
-                paddingVertical: 8,
-                color: colors.text,
-              }}
-            />
-            <Action
-              label={uiText('Add')}
-              disabled={!connected || busy || !title.trim()}
-              onPress={() => void createItem()}
-            />
+            {(addOpen || !!title || !!doneMeans) && (
+              <>
+                <Field
+                  hideLabel
+                  label={uiText('Done means (optional completion bar)…')}
+                  placeholder={uiText('Done means (optional completion bar)…')}
+                  autoCapitalize="sentences"
+                  value={doneMeans}
+                  onChangeText={(value) => newItem.setField('doneMeans', value)}
+                />
+                <View style={[styles.row, { flexWrap: 'wrap' }]}>
+                  <Action
+                    label={uiText('Add')}
+                    disabled={!connected || busy || !title.trim()}
+                    onPress={() => void createItem()}
+                  />
+                </View>
+              </>
+            )}
           </View>
 
-          {snapshot?.botLookAroundSupported && suggestions.length > 0 && (
-            <View style={{ gap: 8 }}>
-              <Text style={{ fontWeight: '700', fontSize: 17 }}>
-                {`${uiText('Suggestions')} (${suggestions.length})`}
-              </Text>
-              {suggestions.map((suggestion) => (
-                <View
-                  key={suggestion.id}
-                  style={{
-                    padding: 12,
-                    borderRadius: 12,
-                    borderWidth: highContrast ? 1 : 0,
-                    borderColor: colors.border,
-                    backgroundColor: colors.surface,
-                    gap: 6,
-                  }}
-                >
-                  <Text style={{ fontWeight: '600', fontSize: 16, lineHeight: 22 }}>
-                    {suggestion.title}
-                  </Text>
-                  <Text style={[styles.muted, { fontSize: 14, lineHeight: 19 }]}>
-                    {suggestion.why}
-                  </Text>
-                  <View style={{ flexDirection: 'row', gap: 8 }}>
-                    <Action
+          {snapshot?.botLookAroundSupported &&
+            suggestions.length > 0 &&
+            section('suggestions', uiText('Suggestions'), suggestions.length, () =>
+              suggestions.map((suggestion) => (
+                <View key={suggestion.id} style={rowLayout}>
+                  <View style={{ gap: 2 }}>
+                    <Text style={styles.sectionTitle}>{suggestion.title}</Text>
+                    <Text style={[styles.muted, rowDetail]}>{suggestion.why}</Text>
+                  </View>
+                  <View style={{ flexDirection: 'row', marginStart: -10 }}>
+                    <RowAction
                       label={uiText('Track as item')}
                       disabled={!connected || busy}
                       onPress={() =>
@@ -549,8 +627,8 @@ export function MobileBotHome({
                         )
                       }
                     />
-                    <Action
-                      secondary
+                    <RowAction
+                      quiet
                       label={uiText('Dismiss')}
                       disabled={!connected || busy}
                       onPress={() =>
@@ -565,87 +643,68 @@ export function MobileBotHome({
                     />
                   </View>
                 </View>
-              ))}
-            </View>
-          )}
+              )),
+            )}
 
-          {(attention.length > 0 || grouped.needsYou.length > 0) && (
-            <View style={{ gap: 8 }}>
-              <Text style={{ fontWeight: '700', fontSize: 17 }}>
-                {`${uiText('Needs you')} (${Math.max(attention.length, grouped.needsYou.length)})`}
-              </Text>
-              {attention
-                .filter((entry) => entry.kind !== 'bot-item-decision')
-                .map((entry) => (
-                  <Pressable
-                    key={entry.key}
-                    accessibilityRole="button"
-                    accessibilityState={{ disabled: !entry.taskId }}
-                    disabled={!entry.taskId}
-                    onPress={() => entry.taskId && onOpenTask?.(entry.taskId)}
-                    style={({ pressed }) => ({
-                      padding: 12,
-                      borderRadius: 12,
-                      borderWidth: 1,
-                      borderColor: colors.accent,
-                      backgroundColor: pressed ? colors.selection : colors.surface,
-                      gap: 4,
-                    })}
-                  >
-                    <Text style={{ fontWeight: '600' }}>{entry.title}</Text>
-                    <Text style={styles.muted}>{entry.subtitle}</Text>
-                  </Pressable>
-                ))}
-              {grouped.needsYou.map(renderItem)}
-            </View>
-          )}
+          {(attention.length > 0 || grouped.needsYou.length > 0) &&
+            section(
+              'needs-input',
+              uiText('Needs you'),
+              Math.max(attention.length, grouped.needsYou.length),
+              () => [
+                ...attention
+                  .filter((entry) => entry.kind !== 'bot-item-decision')
+                  .map((entry) => (
+                    <Pressable
+                      key={entry.key}
+                      accessibilityRole="button"
+                      accessibilityState={{ disabled: !entry.taskId }}
+                      disabled={!entry.taskId}
+                      onPress={() => entry.taskId && onOpenTask?.(entry.taskId)}
+                      style={({ pressed }) => ({
+                        ...rowLayout,
+                        minHeight: designTokens.touchTarget,
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        borderRadius: 8,
+                        backgroundColor: pressed ? colors.selection : 'transparent',
+                      })}
+                    >
+                      <NeedsInputMarker />
+                      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                        <Text style={styles.sectionTitle}>{entry.title}</Text>
+                        <Text style={[styles.muted, rowDetail]}>{entry.subtitle}</Text>
+                      </View>
+                      {!!entry.taskId && <Icon name="next" size={14} color={colors.muted} />}
+                    </Pressable>
+                  )),
+                ...grouped.needsYou.map(renderItem),
+              ],
+            )}
 
-          {grouped.inProgress.length > 0 && (
-            <View style={{ gap: 8 }}>
-              <Text style={{ fontWeight: '700', fontSize: 17 }}>
-                {`${uiText('In progress')} (${grouped.inProgress.length})`}
-              </Text>
-              {grouped.inProgress.map(renderItem)}
-            </View>
-          )}
+          {grouped.inProgress.length > 0 &&
+            section('working', uiText('In progress'), grouped.inProgress.length, () =>
+              grouped.inProgress.map(renderItem),
+            )}
 
-          {grouped.waiting.length > 0 && (
-            <View style={{ gap: 8 }}>
-              <Text style={{ fontWeight: '700', fontSize: 17 }}>
-                {`${uiText('Waiting')} (${grouped.waiting.length})`}
-              </Text>
-              {grouped.waiting.map(renderItem)}
-            </View>
-          )}
+          {grouped.waiting.length > 0 &&
+            section('waiting', uiText('Waiting'), grouped.waiting.length, () =>
+              grouped.waiting.map(renderItem),
+            )}
 
-          {grouped.planned.length > 0 && (
-            <View style={{ gap: 8 }}>
-              <Text style={{ fontWeight: '700', fontSize: 17 }}>
-                {`${uiText('Planned')} (${grouped.planned.length})`}
-              </Text>
-              {grouped.planned.map(renderItem)}
-            </View>
-          )}
+          {grouped.planned.length > 0 &&
+            section('planned', uiText('Planned'), grouped.planned.length, () =>
+              grouped.planned.map(renderItem),
+            )}
 
           {snapshot?.botAsksLedgerSupported && botAsks.length > 0 && (
             <MobileBotAsksLedger asks={botAsks} />
           )}
 
-          {grouped.closed.length > 0 && (
-            <View style={{ gap: 8 }}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityState={{ expanded: showClosed }}
-                onPress={() => setShowClosed((prev) => !prev)}
-                style={{ minHeight: 44, justifyContent: 'center' }}
-              >
-                <Text style={styles.muted}>
-                  {`${showClosed ? uiText('Hide closed') : uiText('Closed')} (${grouped.closed.length})`}
-                </Text>
-              </Pressable>
-              {showClosed && grouped.closed.map(renderItem)}
-            </View>
-          )}
+          {grouped.closed.length > 0 &&
+            section('settled', uiText('Closed'), grouped.closed.length, () =>
+              grouped.closed.map(renderItem),
+            )}
         </>
       )}
     </ScrollView>

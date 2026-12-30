@@ -2,7 +2,7 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useState } from 'react'
 import { Schema } from 'effect'
 import type { McpGatewayServer, McpImportCandidate } from '@dovo/protocol'
-import { Button } from '@dovo/studio-ui'
+import { Button, Input } from '@dovo/studio-ui'
 
 type PruningPolicy = {
   enabled?: boolean
@@ -102,12 +102,12 @@ export function McpGatewayPanel({
   return (
     <section
       aria-label="MCP gateway"
-      className="space-y-3 rounded-lg border border-border p-3 text-xs"
+      className="divide-y divide-border-hairline overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2 text-xs"
     >
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
         <div>
           <div className="font-medium text-foreground">Credential-isolating MCP gateway</div>
-          <p className="text-muted-foreground">
+          <p className="mt-0.5 text-muted-foreground">
             Proxy HTTP MCP servers through this runtime so harnesses never receive raw upstream
             keys.
           </p>
@@ -122,24 +122,21 @@ export function McpGatewayPanel({
         </div>
       </div>
 
-      {status && <p className="text-muted-foreground">{status}</p>}
+      {status && <p className="px-3.5 py-2 text-muted-foreground">{status}</p>}
 
       {servers.length > 0 && (
-        <div className="space-y-1.5">
+        <div className="divide-y divide-border-hairline">
           {servers.map((srv) => {
             const policy = policies[srv.id]
             const pruningActive = policy?.enabled !== false
             const isEditing = editingPruningId === srv.id
             return (
-              <div
-                key={srv.id}
-                className="space-y-2 rounded-md border border-border/70 px-2.5 py-1.5"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="min-w-0">
+              <div key={srv.id}>
+                <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2">
+                  <div className="min-w-0 flex-1">
                     <div className="truncate font-medium text-foreground">{srv.name}</div>
                     <div className="truncate text-muted-foreground">
-                      /api/mcp/up/{srv.id} → {srv.upstreamUrl} ({srv.authSource})
+                      /api/mcp/up/{srv.id} to {srv.upstreamUrl} ({srv.authSource})
                       {pruningSupported && (
                         <span> · Pruning: {pruningActive ? uiText('On') : uiText('Off')}</span>
                       )}
@@ -172,6 +169,7 @@ export function McpGatewayPanel({
                       type="button"
                       size="sm"
                       variant="ghost"
+                      className="text-muted-foreground hover:text-destructive"
                       disabled={busy}
                       onClick={async () => {
                         setBusy(true)
@@ -188,43 +186,43 @@ export function McpGatewayPanel({
                   </div>
                 </div>
                 {pruningSupported && isEditing && (
-                  <div className="space-y-1.5 border-t border-border/60 pt-2">
-                    <div className="grid gap-1.5 sm:grid-cols-3">
-                      <label className="space-y-0.5">
+                  <div className="space-y-2 border-t border-border-hairline bg-surface-l3/40 px-3.5 py-2.5">
+                    <div className="grid gap-2 sm:grid-cols-3">
+                      <label className="space-y-1">
                         <span className="text-micro text-muted-foreground">
                           Allow tools (comma-separated)
                         </span>
-                        <input
+                        <Input
                           type="text"
                           value={allowText}
                           onChange={(e) => setAllowText(e.target.value)}
                           placeholder="list_issues, get_issue"
-                          className="w-full rounded border border-border bg-background px-2 py-1 text-xs"
+                          className="h-8 text-xs"
                         />
                       </label>
-                      <label className="space-y-0.5">
+                      <label className="space-y-1">
                         <span className="text-micro text-muted-foreground">
                           Hide tools (comma-separated)
                         </span>
-                        <input
+                        <Input
                           type="text"
                           value={denyText}
                           onChange={(e) => setDenyText(e.target.value)}
                           placeholder="delete_org"
-                          className="w-full rounded border border-border bg-background px-2 py-1 text-xs"
+                          className="h-8 text-xs"
                         />
                       </label>
-                      <label className="space-y-0.5">
+                      <label className="space-y-1">
                         <span className="text-micro text-muted-foreground">
                           Max inline response (KB)
                         </span>
-                        <input
+                        <Input
                           type="number"
                           min={4}
                           max={512}
                           value={maxKbText}
                           onChange={(e) => setMaxKbText(e.target.value)}
-                          className="w-full rounded border border-border bg-background px-2 py-1 text-xs"
+                          className="h-8 text-xs"
                         />
                       </label>
                     </div>
@@ -271,12 +269,14 @@ export function McpGatewayPanel({
       )}
 
       {candidates.length > 0 && (
-        <div className="space-y-1.5 border-t border-border pt-2">
-          <div className="font-medium text-foreground">Discovered configs (env key names only)</div>
+        <div className="divide-y divide-border-hairline">
+          <div className="px-3.5 py-2 font-medium text-foreground">
+            Discovered configs (env key names only)
+          </div>
           {candidates.map((cand) => (
             <div
               key={`${cand.source}:${cand.name}`}
-              className="flex items-center justify-between gap-2 rounded-md border border-border/60 px-2.5 py-1.5"
+              className="flex items-center justify-between gap-2 px-3.5 py-2"
             >
               <div className="min-w-0">
                 <div className="truncate font-medium text-foreground">

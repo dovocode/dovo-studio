@@ -1002,6 +1002,31 @@ export function route(
       }
       if (method === 'GET' && path === '/api/knowledge-brain/status')
         return s.knowledgeBrain.embeddingStatus()
+      if (method === 'GET' && path === '/api/knowledge-brain/search') {
+        if (agentDeviceAccess) throw new HttpError(403, 'Paired human client required')
+        const query = url.searchParams.get('q')?.trim()
+        if (!query || query.length > 400)
+          throw new HttpError(400, 'Enter a query of 1 to 400 characters')
+        const requested = Number(url.searchParams.get('limit') ?? 10)
+        if (!Number.isFinite(requested)) throw new HttpError(400, 'Invalid search limit')
+        const limit = Math.max(1, Math.min(20, Math.trunc(requested)))
+        const repositoryId = url.searchParams.get('repositoryId')
+        const { repositories } = s.store.get()
+        if (repositoryId !== null) {
+          const repo = repositories.find((entry) => entry.id === repositoryId)
+          if (!repo) throw new HttpError(404, 'Repository not found')
+          const scope = s.clientVaults.scope(repositoryId)
+          return {
+            hits: yield* serviceResult(
+              s.knowledgeBrain.searchAsync(scope, query, repo.path, limit),
+            ),
+          }
+        }
+        const projects = s.clientVaults.globalSearchScopes(repositories)
+        return {
+          hits: yield* serviceResult(s.knowledgeBrain.searchProjects(projects, query, limit)),
+        }
+      }
       if (method === 'GET' && path === '/api/client-vaults')
         return s.clientVaults.run({ action: 'list' })
       if (method === 'GET' && path === '/api/capability-leases')

@@ -3,7 +3,8 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useScreenActive } from '../../runtime/state/app-active'
 import { Schema } from 'effect'
 import { useState, type ReactNode } from 'react'
-import { AccessibilityInfo, Alert, Pressable, ScrollView, View } from 'react-native'
+import { AccessibilityInfo, Alert, Pressable, View } from 'react-native'
+import { AppScrollView as ScrollView } from '../layout/scroll'
 import { useEncryptedSharing, useSharingPeople, type SharingRuntime } from '@dovo/studio-core'
 import {
   artifactAccessSchema,

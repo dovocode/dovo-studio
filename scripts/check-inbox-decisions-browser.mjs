@@ -49,7 +49,7 @@ const built = await bundleBrowser(
     },
     {
       path: '@dovo/studio-ui',
-      contents: `export * from './packages/web-ui/src/dialog';export * from './packages/web-ui/src/button';export const Input=props=><input {...props}/>,PageHeader=({children})=><header>{children}</header>,Checkbox=()=>null,ChoicePicker=()=>null,cn=(...x)=>x.filter(Boolean).join(' ')`,
+      contents: `export * from './packages/web-ui/src/dialog';export * from './packages/web-ui/src/button';export * from './packages/web-ui/src/badge';export const Input=props=><input {...props}/>,PageHeader=({children})=><header>{children}</header>,Checkbox=()=>null,ChoicePicker=()=>null,cn=(...x)=>x.filter(Boolean).join(' ')`,
     },
     { path: '@dovo/studio-ui/search-field', contents: 'export const SearchField=()=>null' },
     {

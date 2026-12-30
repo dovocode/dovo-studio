@@ -22,8 +22,8 @@ export const SettingsSaveScope = createContext<{ label: string; online: boolean 
 
 export function SettingsStorageInfo({ children }: { children: ReactNode }) {
   return (
-    <span className="studio-settings-storage-line inline-flex items-start gap-1.5 text-control leading-normal text-foreground/80">
-      <Check className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
+    <span className="studio-settings-storage-line inline-flex items-center gap-1.5 text-xs leading-normal text-muted-foreground">
+      <Check className="size-3 shrink-0" aria-hidden="true" />
       <span>{children}</span>
     </span>
   )
@@ -54,76 +54,6 @@ export function SettingsPage({
   const content = useRef<HTMLDivElement>(null)
   const toolbarElement = useRef<HTMLDivElement>(null)
   const hasToolbar = !!toolbar
-  const [sections, setSections] = useState<string[]>([])
-  const [activeSection, setActiveSection] = useState('')
-  const [ownsNavigation, setOwnsNavigation] = useState(false)
-  useEffect(() => {
-    const frame = content.current
-    if (!frame) return
-    const collect = () => {
-      const seen = new Set<string>()
-      const next: string[] = []
-      setOwnsNavigation(frame.querySelector(':scope > [role="tablist"]') !== null)
-      for (const node of frame.querySelectorAll<HTMLElement>(
-        '.studio-settings-group[data-setting-label]',
-      )) {
-        if (node.parentElement?.closest('.studio-settings-group')) continue
-        const label = node.dataset.settingLabel?.trim()
-        if (!label || seen.has(label)) continue
-        seen.add(label)
-        next.push(label)
-      }
-      setSections((prev) =>
-        prev.length === next.length && prev.every((item, index) => item === next[index])
-          ? prev
-          : next,
-      )
-      setActiveSection((prev) => (prev && next.includes(prev) ? prev : (next[0] ?? '')))
-    }
-    collect()
-    const observer = new MutationObserver(collect)
-    observer.observe(frame, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ['data-setting-label'],
-    })
-    return () => observer.disconnect()
-  }, [])
-  useEffect(() => {
-    const frame = content.current
-    const scroll = frame?.parentElement
-    if (!frame || !scroll || sections.length < 3) return
-    const updateActive = () => {
-      const topOffset = scroll.getBoundingClientRect().top + 96
-      let current = sections[0] ?? ''
-      for (const label of sections) {
-        const node = [...frame.querySelectorAll<HTMLElement>('.studio-settings-group')].find(
-          (candidate) =>
-            !candidate.parentElement?.closest('.studio-settings-group') &&
-            candidate.dataset.settingLabel === label,
-        )
-        if (!node) continue
-        if (node.getBoundingClientRect().top <= topOffset) current = label
-      }
-      setActiveSection(current)
-    }
-    scroll.addEventListener('scroll', updateActive, { passive: true })
-    return () => scroll.removeEventListener('scroll', updateActive)
-  }, [sections])
-  const jumpToSection = (label: string) => {
-    const frame = content.current
-    if (!frame) return
-    const node = [...frame.querySelectorAll<HTMLElement>('.studio-settings-group')].find(
-      (candidate) =>
-        !candidate.parentElement?.closest('.studio-settings-group') &&
-        candidate.dataset.settingLabel === label,
-    )
-    if (!node) return
-    if (node instanceof HTMLDetailsElement) node.open = true
-    setActiveSection(label)
-    node.scrollIntoView({ block: 'start', behavior: 'smooth' })
-  }
   useLayoutEffect(() => {
     const frame = content.current
     const bar = toolbarElement.current
@@ -151,22 +81,21 @@ export function SettingsPage({
   return (
     <section className="studio-settings-page flex min-h-0 min-w-0 flex-1 flex-col">
       <PageHeader
-        title={
-          <span className="flex min-w-0 items-center gap-2">
-            <span className="shrink-0 text-muted-foreground">{uiText('Settings')}</span>
-            <span aria-hidden="true" className="shrink-0 text-muted-foreground/50">
+        leading={
+          <span className="flex shrink-0 items-center gap-1.5 text-control text-muted-foreground">
+            <span>{uiText('Settings')}</span>
+            <span aria-hidden="true" className="text-muted-foreground/50">
               /
             </span>
-            <span className="truncate">{title}</span>
           </span>
         }
-        heading={false}
+        title={title}
       />
       <div
         role="region"
         aria-label={`${title} settings`}
         tabIndex={0}
-        className="studio-settings-scroll min-h-0 flex-1 scroll-pt-[calc(var(--studio-settings-toolbar-height,0px)+var(--studio-settings-profile-height,0px)+0.75rem)] overflow-y-auto px-4 py-[var(--studio-settings-scroll-padding)] outline-none [--studio-settings-scroll-padding:1.25rem] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-8"
+        className="studio-settings-scroll min-h-0 flex-1 scroll-pt-[calc(var(--studio-settings-toolbar-height,0px)+var(--studio-settings-profile-height,0px)+0.75rem)] overflow-y-auto px-4 py-[var(--studio-settings-scroll-padding)] outline-none [--studio-settings-scroll-padding:1rem] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-8"
         onFocusCapture={(event) => {
           const target = event.target
           if (!(target instanceof HTMLElement) || target === event.currentTarget) return
@@ -208,57 +137,36 @@ export function SettingsPage({
       >
         <div
           ref={content}
-          className={`studio-settings-content ${wide ? 'max-w-6xl' : 'max-w-3xl'} space-y-5 pb-20`}
+          className={`studio-settings-content ${wide ? 'max-w-6xl' : 'max-w-3xl'} space-y-4 pb-20`}
         >
-          <div className="studio-settings-intro space-y-1.5">
-            <h1 className="text-xl leading-7 font-semibold tracking-tight">{title}</h1>
-            {description && (
-              <p className="max-w-[68ch] text-control leading-relaxed text-muted-foreground">
-                {description}
-              </p>
-            )}
-            {(local || storageInfo) && (
-              <div className="studio-settings-storage flex flex-wrap items-center gap-2 text-control leading-normal text-foreground/80">
-                {local && (
-                  <SettingsStorageInfo>
-                    {uiText('This device · saved automatically')}
-                  </SettingsStorageInfo>
-                )}
-                {storageInfo && <SettingsStorageInfo>{storageInfo}</SettingsStorageInfo>}
-              </div>
-            )}
-          </div>
-          {sections.length >= 3 && !ownsNavigation && (
-            <nav
-              aria-label="Page sections"
-              className="studio-settings-jump flex flex-wrap items-center gap-1"
+          {(description || local || storageInfo) && (
+            <div
+              className={`studio-settings-intro flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 ${
+                hasToolbar ? '' : 'border-b border-border-hairline pb-2.5'
+              }`}
             >
-              {sections.map((label) => {
-                const active = activeSection === label
-                return (
-                  <button
-                    key={label}
-                    type="button"
-                    aria-label={`Jump to ${label}`}
-                    aria-current={active ? 'true' : undefined}
-                    onClick={() => jumpToSection(label)}
-                    className={`rounded-full border px-2.5 py-1 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                      active
-                        ? 'border-border-default bg-surface-selection font-medium text-foreground'
-                        : 'border-transparent bg-control-bg/50 text-muted-foreground hover:border-border-hairline hover:bg-control-hover hover:text-foreground'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                )
-              })}
-            </nav>
+              {description && (
+                <p className="max-w-[68ch] text-xs leading-relaxed text-muted-foreground">
+                  {description}
+                </p>
+              )}
+              {(local || storageInfo) && (
+                <div className="studio-settings-storage flex flex-wrap items-center gap-2 text-xs leading-normal text-muted-foreground">
+                  {local && (
+                    <SettingsStorageInfo>
+                      {uiText('This device · saved automatically')}
+                    </SettingsStorageInfo>
+                  )}
+                  {storageInfo && <SettingsStorageInfo>{storageInfo}</SettingsStorageInfo>}
+                </div>
+              )}
+            </div>
           )}
           {beforeToolbar}
           {toolbar && (
             <div
               ref={toolbarElement}
-              className="studio-settings-toolbar sticky top-[calc(-1*var(--studio-settings-scroll-padding))] z-20"
+              className="studio-settings-toolbar sticky top-[calc(-1*var(--studio-settings-scroll-padding))] z-20 py-2"
             >
               {toolbar}
             </div>
@@ -286,7 +194,10 @@ export function SettingsGroup({
 
   const id = useId()
   const content = (
-    <Card asChild className="studio-settings-card divide-y divide-border/50 overflow-hidden p-0">
+    <Card
+      asChild
+      className="studio-settings-card divide-y divide-border-hairline overflow-hidden p-0"
+    >
       <div>{children}</div>
     </Card>
   )
@@ -605,7 +516,7 @@ export function Segmented<T extends string>({
     <div
       role="radiogroup"
       aria-label={label}
-      className="studio-segmented inline-flex max-w-full flex-wrap gap-1 border border-border/50"
+      className="studio-segmented inline-flex max-w-full flex-wrap gap-0.5 border border-border-hairline"
     >
       {options.map(([id, name], index) => (
         <button

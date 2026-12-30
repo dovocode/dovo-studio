@@ -15,6 +15,7 @@ import {
   canonicalProofLedgerPayload,
   detectSecretLeak,
   PROOFS_GIT_NOTES_REF,
+  type ProofLedgerToolInput,
   type SignedProofLedgerEntry,
   type SignedProofLedgerPayload,
 } from '@dovo/protocol'
@@ -133,11 +134,21 @@ const ledgerSchema = z.strictObject({
     issuedAt: z.iso.datetime(),
   }),
 })
+async function commitTrees(cwd: string, ...args: string[]) {
+  const log = await localGit(cwd, 'log', '--no-show-signature', '--format=%H %T', ...args, '--')
+  return log
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => {
+      const [commitSha, treeOid] = line.split(' ')
+      return { commitSha: oid.parse(commitSha), treeOid: oid.parse(treeOid) }
+    })
+}
 export async function commitIdentity(cwd: string, sha: string) {
   if (!/^[a-f0-9]{7,64}$/i.test(sha)) throw new HttpError(400, 'Expected a commit SHA')
-  const commitSha = await localGit(cwd, 'rev-parse', '--verify', sha + '^{commit}')
-  const treeOid = await localGit(cwd, 'rev-parse', '--verify', commitSha + '^{tree}')
-  return { commitSha, treeOid }
+  const [identity] = await commitTrees(cwd, '-1', sha + '^{commit}')
+  if (!identity) throw new HttpError(404, 'Commit not found')
+  return identity
 }
 const notes = ['notes', '--ref=' + PROOFS_GIT_NOTES_REF]
 export function listProofs(cwd: string) {
@@ -148,15 +159,63 @@ export function listProofs(cwd: string) {
       .map((line) => line.split(' ')[1]),
   )
 }
+type ProofTarget = Pick<ProofLedgerToolInput, 'commitSha' | 'expectedTreeOid'>
+
+async function resolveCommit(cwd: string, { commitSha, expectedTreeOid }: ProofTarget) {
+  if (commitSha) return commitIdentity(cwd, commitSha)
+  const [head] = await commitTrees(cwd, '-1', 'HEAD')
+  if (!head) throw new HttpError(404, 'Commit not found')
+  if (!expectedTreeOid || head.treeOid === expectedTreeOid) return head
+  const recent = await commitTrees(cwd, '-n', '30', head.commitSha)
+  const match = recent.find((commit) => commit.treeOid === expectedTreeOid)
+  if (match) return match
+
+  // Notes can outlive a rebase. Read the actual commit trees in bounded batches.
+  const signed = await listProofs(cwd)
+  for (let i = 0; i < signed.length; i += 200) {
+    const commits = await commitTrees(
+      cwd,
+      '--no-walk=unsorted',
+      '--ignore-missing',
+      ...signed.slice(i, i + 200).map((sha) => sha + '^{commit}'),
+    )
+    const found = commits.find((commit) => commit.treeOid === expectedTreeOid)
+    if (found) return found
+  }
+  return head
+}
+export async function resolveProofIdentity(cwd: string, options: ProofTarget = {}) {
+  const identity = await resolveCommit(cwd, options)
+  const matchesExpectedTree =
+    !options.expectedTreeOid || identity.treeOid === options.expectedTreeOid
+  const signed = await localGit(cwd, ...notes, 'list', identity.commitSha).then(
+    () => true,
+    () => false,
+  )
+  const result = { ...identity, matchesExpectedTree, signed }
+  if (!signed) return { ...result, valid: false as const }
+  const proof = await verifyProof(cwd, identity.commitSha)
+  return proof.valid
+    ? { ...result, valid: true as const, checks: proof.checks, failed: proof.failed }
+    : { ...result, valid: false as const, reason: proof.reason }
+}
+async function readEntry(cwd: string, commitSha: string): Promise<SignedProofLedgerEntry> {
+  const raw = await localGit(cwd, ...notes, 'show', commitSha)
+  return ledgerSchema.parse(JSON.parse(raw))
+}
 export async function readProof(cwd: string, sha: string) {
   const identity = await commitIdentity(cwd, sha)
-  const raw = await localGit(cwd, ...notes, 'show', identity.commitSha)
-  const entry: SignedProofLedgerEntry = ledgerSchema.parse(JSON.parse(raw))
-  return { identity, entry }
+  return { identity, entry: await readEntry(cwd, identity.commitSha) }
 }
-export async function verifyProof(cwd: string, sha: string) {
+export async function verifyProof(cwd: string, sha: string, expectedTreeOid?: string) {
   try {
-    const { entry, identity } = await readProof(cwd, sha)
+    const identity = await commitIdentity(cwd, sha)
+    if (expectedTreeOid && identity.treeOid !== expectedTreeOid)
+      return {
+        valid: false as const,
+        reason: 'Proof commit tree does not match the expected revision.',
+      }
+    const entry = await readEntry(cwd, identity.commitSha)
     if (
       entry.payload.commitSha !== identity.commitSha ||
       entry.payload.treeOid !== identity.treeOid

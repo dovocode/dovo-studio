@@ -1,8 +1,9 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { ScrollView, View } from 'react-native'
+import { View } from 'react-native'
 import Svg, { Path, Polygon, Polyline } from 'react-native-svg'
 import { Text } from '../ui/content/text'
 import { useTheme } from '../ui/theme'
+import { AppScrollView as ScrollView } from '../ui/layout/scroll'
 import type { StudioDataPanel } from '@dovo/protocol'
 import { dashboardDataRows, dashboardLinePlot, dashboardPanelValue } from '@dovo/studio-core'
 
@@ -58,7 +59,7 @@ export function DataView({
   }
   const { columns, rows } = dashboardDataRows(value)
   return (
-    <ScrollView horizontal>
+    <ScrollView horizontal style={{ width: '100%' }}>
       <View>
         {[columns, ...rows].map((row, index) => (
           <View

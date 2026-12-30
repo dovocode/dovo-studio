@@ -37,10 +37,10 @@ window.reviewsEnabled=false;function App(){const [tab,setTab]=useState('diff'),[
           loader: 'tsx',
           resolveDir: root + '/packages/studio-ui',
           contents: path.endsWith('core')
-            ? `const request=(...args)=>window.reviewRequest(...args);export const useWorkspace=()=>({workspace:{agents:[]},snapshot:{codeReviewsEnabled:window.reviewsEnabled},connected:true,activeRuntimeId:'runtime',request});export const useWorkspaceSelector=(select)=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));`
+            ? `const request=(...args)=>window.reviewRequest(...args);export const useStudioHost=()=>({navigate(){}});export const useWorkspace=()=>({workspace:{agents:[]},snapshot:{codeReviewsEnabled:window.reviewsEnabled},connected:true,activeRuntimeId:'runtime',request});export const useWorkspaceSelector=(select)=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));`
             : screenshots
-              ? `export {Button} from './src/components/ui/button';export {ChoicePicker} from './src/choice-picker';`
-              : `export const Button=({size,variant,children,...props})=><button {...props}>{children}</button>;export const ChoicePicker=({onValueChange,children,...props})=><select {...props} onChange={e=>onValueChange(e.target.value)}>{children}</select>;`,
+              ? `export {Button} from './src/components/ui/button';export {Badge} from './src/components/ui/badge';export {Disclosure} from './src/disclosure';export {Drawer,DrawerContent,DrawerHeader,DrawerTitle,DrawerDescription} from '@dovo/web-ui/drawer';export {FormField} from './src/components/form-field';export {Input} from './src/components/ui/input';export {Textarea} from './src/components/ui/textarea';export {Select,SelectContent,SelectItem,SelectTrigger,SelectValue} from './src/components/ui/select';export {ChoicePicker} from './src/choice-picker';export * as DropdownMenu from './src/components/ui/dropdown-menu';export {MenuContent,MenuItem,MenuCheckboxItem,MenuLabel,MenuSeparator,MenuSubTrigger,MenuSubContent} from './src/components/ui/menu';`
+              : `export {Badge} from './src/components/ui/badge';export {Disclosure} from './src/disclosure';export {Drawer,DrawerContent,DrawerHeader,DrawerTitle,DrawerDescription} from '@dovo/web-ui/drawer';export {FormField} from './src/components/form-field';export {Input} from './src/components/ui/input';export {Textarea} from './src/components/ui/textarea';export {Select,SelectContent,SelectItem,SelectTrigger,SelectValue} from './src/components/ui/select';export * as DropdownMenu from './src/components/ui/dropdown-menu';export {MenuContent,MenuItem,MenuCheckboxItem,MenuLabel,MenuSeparator,MenuSubTrigger,MenuSubContent} from './src/components/ui/menu';export const Button=({size,variant,children,...props})=><button {...props}>{children}</button>;export const ChoicePicker=({onValueChange,children,...props})=><select {...props} onChange={e=>onValueChange(e.target.value)}>{children}</select>;`,
         }))
       },
     },
@@ -67,14 +67,15 @@ try {
         'body{margin:0;background:#101114;color:#eee}body:before{content:"Review UI · sample test data";display:block;padding:12px 16px;font:12px system-ui;color:#999;border-bottom:1px solid #333}#app{height:calc(100vh - 41px)!important}',
     })
   }
+  const resolveManually = async () => {
+    await page.getByRole('button', { name: /^More actions for/ }).click()
+    await page.getByRole('menuitem', { name: 'Resolve manually', exact: true }).click()
+  }
   await page.addScriptTag({ content: bundle.outputFiles[0].text })
-  assert.equal(
-    await page.getByRole('button', { name: 'Independent review', exact: true }).count(),
-    0,
-  )
+  assert.equal(await page.getByRole('button', { name: 'Run review', exact: true }).count(), 0)
   assert.deepEqual(await page.evaluate(() => window.requests), [])
   await page.evaluate(() => window.setReviewsEnabled(true))
-  await page.getByRole('button', { name: 'Independent review', exact: true }).click()
+  await page.getByRole('button', { name: 'Run review', exact: true }).click()
   await page.getByText('Missing await', { exact: true }).waitFor()
   if (screenshots)
     await page.screenshot({ path: screenshots + '/review-desktop-findings.png', fullPage: true })
@@ -82,20 +83,18 @@ try {
   assert.equal(await page.evaluate(() => window.opened.line), 42)
   await page.getByRole('button', { name: 'Ask author to fix', exact: true }).click()
   await page.getByText('Fix requested · needs re-review', { exact: true }).waitFor()
-  await page.getByRole('button', { name: 'Resolve manually', exact: true }).click()
+  await resolveManually()
   await page.getByText('Resolved manually', { exact: true }).waitFor()
   await page.getByRole('button', { name: 'Reopen', exact: true }).click()
   await page.getByText('open', { exact: true }).waitFor()
-  await page.getByRole('button', { name: 'Since last review' }).click()
-  assert.equal(await page.evaluate(() => window.since), 'round')
   const findingsTab = page.getByRole('tab', { name: /Findings/ })
-  const verificationTab = page.getByRole('tab', { name: 'Verification', exact: true })
+  const checksTab = page.getByRole('tab', { name: /Checks/ })
   await findingsTab.press('End')
   await page.getByText('Device restart', { exact: true }).waitFor()
-  assert.equal(await verificationTab.getAttribute('aria-selected'), 'true')
-  assert.equal(await verificationTab.evaluate((tab) => tab === document.activeElement), true)
+  assert.equal(await checksTab.getAttribute('aria-selected'), 'true')
+  assert.equal(await checksTab.evaluate((tab) => tab === document.activeElement), true)
   await page.keyboard.press('ArrowRight')
-  const diffTab = page.getByRole('tab', { name: 'Diff & comments', exact: true })
+  const diffTab = page.getByRole('tab', { name: 'Diff', exact: true })
   assert.equal(await diffTab.getAttribute('aria-selected'), 'true')
   assert.equal(await diffTab.evaluate((tab) => tab === document.activeElement), true)
   await page.keyboard.press('ArrowLeft')
@@ -113,9 +112,9 @@ try {
   await page.evaluate(
     () => window.requests.splice(0).length, // drain
   )
-  await page.getByRole('button', { name: 'Resolve manually', exact: true }).click()
+  await resolveManually()
   await page.getByText('Resolved manually', { exact: true }).waitFor()
-  await page.getByRole('button', { name: 'Approve changes', exact: true }).click()
+  await page.getByRole('button', { name: 'Approve', exact: true }).click()
   await page.getByText(/Approval is current for this reviewed revision/).waitFor()
   await page.getByRole('button', { name: 'Approved · Undo', exact: true }).click()
   assert.equal(

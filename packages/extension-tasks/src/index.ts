@@ -20,6 +20,22 @@ export const tasksExtension = defineStudioExtension(
       navigationGroup: 'hidden',
       load: () => import('./studio-extensions/page'),
     },
+    {
+      id: 'sovereign-app-runner',
+      title: 'Local app',
+      icon: 'artifacts',
+      order: 9.5,
+      navigationGroup: 'hidden',
+      load: () => import('./sovereign-apps/sovereign-app-view'),
+    },
+    {
+      id: 'peer-sharing',
+      title: 'Peer sharing',
+      icon: 'runtime',
+      order: 9.6,
+      navigationGroup: 'hidden',
+      load: () => import('./review/tools/peer-sharing-view'),
+    },
     { id: 'tasks', title: 'Threads', icon: 'tasks', order: 0, load: () => import('./view') },
     {
       id: 'dashboards',

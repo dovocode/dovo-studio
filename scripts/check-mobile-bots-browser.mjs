@@ -84,7 +84,7 @@ createRoot(document.getElementById('app')).render(<RegistryProvider><App/></Regi
       path: '../ui/controls/choice',
       importer: mobile + 'bots/',
       contents:
-        'export const Choice=({label,value,items,disabled,onChange})=><select aria-label={label} value={value} disabled={disabled} onChange={event=>onChange(event.target.value)}>{items.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select>;',
+        'export const Choice=({label,value,items,disabled,onChange})=><select aria-label={label} value={value} disabled={disabled} onChange={event=>onChange(event.target.value)}>{items.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select>;export const SegmentedChoice=({label,value,items,onChange})=><div role="tablist" aria-label={label}>{items.map(item=><button key={item.id} role="tab" aria-label={item.accessibilityLabel??item.name} aria-selected={item.id===value} onClick={()=>onChange(item.id)}>{item.name}</button>)}</div>;',
     },
     {
       path: 'expo-image-picker',
@@ -127,6 +127,16 @@ createRoot(document.getElementById('app')).render(<RegistryProvider><App/></Regi
       contents: 'export const Icon=()=>null;',
     },
     {
+      path: '../../ui/controls/icon',
+      importer: mobile + 'tasks/',
+      contents: 'export const Icon=()=>null;',
+    },
+    {
+      path: '../../ui/theme',
+      importer: mobile + 'tasks/',
+      contents: 'export const useTheme=()=>({styles:{},colors:{}});',
+    },
+    {
       path: '../controls/icon',
       importer: mobile + 'ui/content/',
       contents: 'export const Icon=()=>null;',
@@ -141,7 +151,7 @@ createRoot(document.getElementById('app')).render(<RegistryProvider><App/></Regi
       path: '../tasks/list/task-list-row',
       importer: mobile + 'bots/',
       contents:
-        'export const TaskListRow=({row,commands})=><button data-testid={`Bot thread ${row.task.title}`} onClick={()=>commands.open(row.key)}>{row.task.title}</button>;',
+        'export const TaskListRow=({row,commands,now,cardPosition,borderless})=>{(window.botRows??=[]).push({now,commands});return <button data-testid={`Bot thread ${row.task.title}`} data-now={now} data-card={`${cardPosition}${borderless?" borderless":""}`} onClick={()=>commands.open(row.key)}>{row.task.title}</button>};',
     },
     {
       path: '../ui/layout/screen-header',
@@ -585,6 +595,70 @@ try {
   await page.getByLabel('Search Bots', { exact: true }).fill('')
   await page.getByTestId('Bot thread Human renamed Bot').click()
   assert.deepEqual(await page.evaluate(() => window.navigation), ['tasks', 'bot-a', 'paired-owner'])
+  // Bots share one grouped list. Every row reads the same clock and the same commands on each
+  // render, so a memoized row skips renders that do not change it.
+  const botRow = (title) => page.getByTestId('Bot thread ' + title)
+  assert.equal(await botRow('Human renamed Bot').getAttribute('data-card'), 'single borderless')
+  await page.evaluate(() => {
+    const realNow = Date.now
+    let tick = realNow()
+    window.restoreNow = () => (Date.now = realNow)
+    Date.now = () => ++tick
+    const [owner] = window.runtime.overviews
+    const second = { ...window.botTask, id: 'bot-b', title: 'Second Bot' }
+    window.runtime.overviews = [
+      {
+        ...owner,
+        snapshot: {
+          ...owner.snapshot,
+          workspace: {
+            ...owner.snapshot.workspace,
+            tasks: [...owner.snapshot.workspace.tasks, second],
+          },
+        },
+      },
+    ]
+    window.botRows = []
+    window.publish()
+  })
+  await botRow('Second Bot').waitFor()
+  assert.deepEqual(
+    await page
+      .getByTestId(/^Bot thread /)
+      .evaluateAll((rows) => rows.map((row) => row.dataset.card)),
+    ['first borderless', 'last borderless'],
+  )
+  assert.equal(
+    await botRow('Human renamed Bot').getAttribute('data-now'),
+    await botRow('Second Bot').getAttribute('data-now'),
+    'Rows of one render share one clock value',
+  )
+  for (const text of ['B', 'Bo', 'Bot', ''])
+    await page.getByLabel('Search Bots', { exact: true }).fill(text)
+  await page.getByLabel('Search Bots', { exact: true }).fill('Second')
+  await botRow('Human renamed Bot').waitFor({ state: 'detached' })
+  assert.equal(await botRow('Second Bot').getAttribute('data-card'), 'single borderless')
+  await botRow('Second Bot').click()
+  assert.deepEqual(await page.evaluate(() => window.navigation), ['tasks', 'bot-b', 'paired-owner'])
+  await page.getByLabel('Search Bots', { exact: true }).fill('')
+  const botRenders = await page.evaluate(() => {
+    window.restoreNow()
+    return {
+      rows: window.botRows.length,
+      clocks: new Set(window.botRows.map((row) => row.now)).size,
+      commands: new Set(window.botRows.map((row) => row.commands)).size,
+    }
+  })
+  assert.ok(botRenders.rows >= 8, `Expected repeated row renders, got ${botRenders.rows}`)
+  // The minute clock may tick once during these renders.
+  assert.ok(botRenders.clocks <= 2, `Rows read ${botRenders.clocks} clock values`)
+  assert.equal(botRenders.commands, 1, 'Rows keep one command object across renders')
+  await page.evaluate(() => {
+    const [owner] = window.runtime.overviews
+    window.runtime.overviews = [{ ...owner, snapshot: window.runtime.snapshot }]
+    window.publish()
+  })
+  await botRow('Second Bot').waitFor({ state: 'detached' })
   // Exercise the actual avatar editor; only the native choice control is replaced.
   await page.evaluate(() => {
     window.runtime.snapshot.botAvatarsSupported = true

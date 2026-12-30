@@ -1,6 +1,7 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Image, ScrollView, View, Pressable } from 'react-native'
+import { ActivityIndicator, Image, View, Pressable } from 'react-native'
+import { AppScrollView as ScrollView } from '../layout/scroll'
 import { clientTaskScope } from '@dovo/client-runtime'
 import { Effect } from 'effect'
 import * as runtimeProvider from '../../runtime/connection/provider'

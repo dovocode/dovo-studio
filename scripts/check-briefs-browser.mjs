@@ -143,7 +143,8 @@ export const useWorkspaceSelector = (selector) => selector(window.__WORKSPACE_MO
         path: '@dovo/studio-ui',
         contents: `
 export { Button } from '${root}packages/studio-ui/src/components/ui/button'
-export { Badge } from '${root}packages/studio-ui/src/components/ui/badge'
+export * as DropdownMenu from '${root}packages/studio-ui/src/components/ui/dropdown-menu'
+export { MenuContent, MenuItem } from '${root}packages/studio-ui/src/components/ui/menu'
 export { Input } from '${root}packages/studio-ui/src/components/ui/input'
 export { Textarea } from '${root}packages/studio-ui/src/components/ui/textarea'
 export { IconButton } from '${root}packages/studio-ui/src/components/icon-button'
@@ -193,6 +194,11 @@ export { cn } from '${root}packages/studio-ui/src/lib/utils'
   assert.equal(gitStatus.trim(), 'M README.md', 'Dirty local edit must remain untouched')
 
   // 3. Supersede decision #0001 with #0002.
+  assert.equal(
+    await page.getByLabel('Decision title').count(),
+    0,
+    'The decision form starts closed',
+  )
   await page.getByRole('button', { name: 'Supersede' }).click()
   await page.getByLabel('Decision title').fill('Keep prototypes in SQLite with 8 MiB cap')
   await page
@@ -203,15 +209,17 @@ export { cn } from '${root}packages/studio-ui/src/lib/utils'
 
   // 4. Add a Work item referencing superseded decision #0001 and verify stale-decision badge.
   await page.getByRole('tab', { name: /Work \(0\)/ }).click()
+  await page.getByRole('button', { name: 'Add work item' }).click()
   await page.getByLabel('Work item title').fill('Wire prototype viewer')
   await page.getByLabel('Referenced decision keys').fill('0001')
   await page.getByRole('button', { name: 'Add work item' }).click()
   await page.getByText('Stale decisions: #0001').waitFor()
 
-  // 5. Verify offline draft recovery on Pages tab across remount.
+  // 5. Verify offline draft recovery on Pages tab across remount. The saved draft reopens the form.
   await page.getByRole('tab', { name: /Pages \(0\)/ }).click()
   await page.evaluate(() => window.__SET_CONNECTED__(false))
-  await page.getByText(/Offline — local drafts are preserved/).waitFor()
+  await page.getByText(/Offline\. Local drafts are preserved/).waitFor()
+  await page.getByRole('button', { name: 'Add page' }).click()
   await page.getByLabel('Page title').fill('Offline Architecture Draft')
   await page.getByLabel('Page body').fill('Draft body survives offline reload.')
   await page.evaluate(() => window.__REMOUNT__())

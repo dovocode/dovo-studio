@@ -426,7 +426,7 @@ export function ComposerProject({
         onClick={() => {
           if (preferred) void choose(preferred.source, preferred.repository)
         }}
-        className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm outline-none hover:bg-accent focus-visible:bg-accent disabled:opacity-40"
+        className="flex w-full items-center gap-2 rounded-[var(--radius-control)] px-2 py-1.5 text-left text-xs outline-none hover:bg-accent focus-visible:bg-accent disabled:opacity-40"
       >
         {group.key === 'scratch' ? (
           <MessageCircleDashed className="size-4 shrink-0" />
@@ -568,7 +568,7 @@ export function ComposerProject({
             aria-label="Scope mode"
             aria-pressed={!!task.autoProject}
             disabled={locked || !autoAvailable || !scratchRepository}
-            className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-accent"
+            className="flex w-full items-center gap-2 rounded-[var(--radius-control)] px-2 py-1.5 text-left text-xs hover:bg-accent"
             onClick={chooseScope}
           >
             <ScanSearch className="size-4" />
@@ -781,7 +781,7 @@ export function ComposerProject({
                   (remoteLocked && source.runtimeId !== activeRuntimeId)
                 }
                 onClick={() => void choose(source, target, true)}
-                className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-accent focus-visible:bg-accent disabled:opacity-40"
+                className="flex w-full items-center gap-2 rounded-[var(--radius-control)] px-2 py-1.5 text-left text-xs hover:bg-accent focus-visible:bg-accent disabled:opacity-40"
               >
                 <RuntimeIcon icon={source.runtimeIcon} className="size-4 shrink-0" />
                 <span className="min-w-0 flex-1">
@@ -869,6 +869,7 @@ export function ComposerProject({
         <button
           type="button"
           aria-label="Start without a project"
+          title={uiText('No project')}
           aria-pressed={!task.autoProject && repository?.kind === 'scratch'}
           data-selected={!task.autoProject && repository?.kind === 'scratch' ? 'true' : undefined}
           disabled={locked || !current?.online}

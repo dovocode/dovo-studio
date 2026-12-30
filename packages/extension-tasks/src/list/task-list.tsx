@@ -1,8 +1,8 @@
-import { WorkspaceRowLayoutSettings } from '@dovo/studio-ui/workspace-row-layout'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
+import { matchesSidebarFocusFilter, type WorkHomeFocusFilter } from '@dovo/studio-core/work-home'
 import { BotStrip } from '../bots/bot-strip'
 import { ActiveBarriersPill } from './active-barriers-pill'
-import { DensitySegmented } from '../unified/density-menu'
+import { ThreadDisplayOptions } from './thread-display-options'
 import { SearchField } from '@dovo/studio-ui/search-field'
 import {
   addRecentSearch,
@@ -24,7 +24,6 @@ import { WaitForThreadsDialog } from '../chat/wait-for-threads-dialog'
 import { LinkSubthreadsDialog } from './link-subthreads-dialog'
 import { Schema } from 'effect'
 import { orderThreadSections, settledThreadPreviewLimit } from '@dovo/protocol'
-import { SectionOrderDialog } from './section-order-dialog'
 import { useTaskSearch } from './use-task-search'
 import { readTaskListViewState, saveTaskListViewState } from './task-list-view-state'
 import { flushSync } from 'react-dom'
@@ -41,9 +40,9 @@ import {
   useAppPreferences,
 } from '@dovo/studio-core'
 import { compareTasks, isSnoozed } from '@dovo/studio-core'
-import { SidebarHeader, ChoicePicker } from '@dovo/studio-ui'
+import { SidebarHeader, ChoicePicker, useSidebarKeyboard } from '@dovo/studio-ui'
 import { ProjectsMenu } from '@dovo/extension-scm/projects'
-import { SquarePen, ChevronDown, Monitor, SlidersHorizontal, Clock } from 'lucide-react'
+import { SquarePen, ChevronDown, Monitor, Clock } from 'lucide-react'
 import {
   useCallback,
   useDeferredValue,
@@ -55,7 +54,7 @@ import {
   useState,
   type MouseEvent,
 } from 'react'
-import { Button, ContextMenu, IconButton, Popover } from '@dovo/studio-ui'
+import { Button, ContextMenu } from '@dovo/studio-ui'
 import { responses } from '@dovo/studio-core'
 import { TaskListRow, type TaskListRowActions, type TaskListWindow } from './task-list-row'
 import {
@@ -357,6 +356,7 @@ export function TaskList({
   const [query, setQuery, queryRef] = useApplicationState(
       () => readTaskListViewState(host).query ?? '',
     ),
+    [focusFilter, setFocusFilter] = useState<WorkHomeFocusFilter>('all'),
     [actionError, setActionError] = useApplicationState('')
   const preferences = useAppPreferences()
   const sort = preferences.taskSort
@@ -422,6 +422,24 @@ export function TaskList({
   const deferredQuery = useDeferredValue(query)
   const search = useTaskSearch(allEntries, deferredQuery)
   const searchIdentity = JSON.stringify([...search.keys].sort())
+  const focusCounts = useMemo(() => {
+    let needsYouCount = 0
+    let workingCount = 0
+    let readyCount = 0
+    for (const entry of entries) {
+      if (entry.task.bot || entry.key === temporaryEntry?.key) continue
+      const facts = { needsInput: entry.needsInput, now }
+      if (matchesSidebarFocusFilter(entry.task, 'needs-you', facts)) needsYouCount++
+      if (matchesSidebarFocusFilter(entry.task, 'working', facts)) workingCount++
+      if (matchesSidebarFocusFilter(entry.task, 'ready', facts)) readyCount++
+    }
+    return { needsYouCount, workingCount, readyCount }
+  }, [entries, temporaryEntry?.key, now])
+  useEffect(() => {
+    if (focusFilter === 'needs-you' && focusCounts.needsYouCount === 0) setFocusFilter('all')
+    else if (focusFilter === 'working' && focusCounts.workingCount === 0) setFocusFilter('all')
+    else if (focusFilter === 'ready' && focusCounts.readyCount === 0) setFocusFilter('all')
+  }, [focusFilter, focusCounts.needsYouCount, focusCounts.workingCount, focusCounts.readyCount])
   const tasks = useMemo(() => {
     const needle = deferredQuery.toLowerCase()
     return (
@@ -429,6 +447,15 @@ export function TaskList({
         .filter((entry) => !entry.task.bot)
         // Never-started side chat drafts live in their parent's side chats; search still finds them.
         .filter((entry) => !!needle || entry.key === selectedId || !hiddenSideDraft(entry))
+        .filter(
+          (entry) =>
+            focusFilter === 'all' ||
+            entry.key === temporaryEntry?.key ||
+            matchesSidebarFocusFilter(entry.task, focusFilter, {
+              needsInput: entry.needsInput,
+              now,
+            }),
+        )
         .filter(
           ({ task: t, source, key, projectKey, projectName }) =>
             key === temporaryEntry?.key ||
@@ -477,6 +504,8 @@ export function TaskList({
     projectId,
     environment,
     deferredQuery,
+    focusFilter,
+    now,
     sort,
     needsInput,
     projects,
@@ -990,6 +1019,11 @@ export function TaskList({
     ],
   )
   useThreadJump(scrollRoot, openRow)
+  const [emptyBotMount, setEmptyBotMount] = useState<HTMLDivElement | null>(null)
+  const { searchRef, onKeyDown } = useSidebarKeyboard({
+    rows: '[data-task-row-key][role="button"], [data-task-row-key] button.studio-thread-card',
+    clearSearch: () => setQuery(''),
+  })
   const rowCount = groups.reduce((count, group) => count + (group.open ? group.tasks.length : 0), 0)
   const rowWindow = useMemo<TaskListWindow>(
     () => ({
@@ -1165,6 +1199,7 @@ export function TaskList({
     <aside
       className="studio-task-sidebar flex h-full w-full min-w-0 flex-col"
       aria-label="Thread sidebar"
+      onKeyDown={onKeyDown}
       data-thread-density={density}
     >
       <SidebarHeader />
@@ -1173,14 +1208,16 @@ export function TaskList({
           <div className="group/search">
             <div className="flex items-center gap-1">
               <SearchField
+                inputRef={searchRef}
                 aria-label="Search threads"
                 value={query}
                 onValueChange={setQuery}
                 placeholder={uiText('Search')}
-                containerClassName="studio-thread-search flex-1"
+                containerClassName="studio-thread-search min-w-0 flex-1"
                 className="h-7.5 rounded-lg border-border-hairline bg-transparent text-xs shadow-none transition-colors placeholder:text-muted-foreground/65 hover:border-border focus-visible:border-ring md:text-xs"
               />
               <div className="flex shrink-0 items-center gap-1">
+                <div ref={setEmptyBotMount} className="empty:hidden" />
                 <div className="studio-thread-toolbar flex shrink-0 items-center gap-0.5 [&_button]:size-7.5 [&_button]:text-muted-foreground [&_button:hover]:text-foreground">
                   <ProjectsMenu
                     compact
@@ -1274,6 +1311,82 @@ export function TaskList({
               </div>
             </div>
           )}
+          {(focusFilter !== 'all' ||
+            (!selecting &&
+              !query.trim() &&
+              (focusCounts.needsYouCount > 0 ||
+                focusCounts.workingCount > 0 ||
+                focusCounts.readyCount > 0))) && (
+            <div
+              role="group"
+              aria-label={uiText('Live focus filters')}
+              data-sidebar-focus-strip=""
+              className="flex items-center gap-1 overflow-x-auto whitespace-nowrap pt-0.5 [scrollbar-width:none] [&_button]:shrink-0"
+            >
+              {focusCounts.needsYouCount > 0 && (
+                <button
+                  type="button"
+                  aria-pressed={focusFilter === 'needs-you'}
+                  onClick={() =>
+                    setFocusFilter((current) => (current === 'needs-you' ? 'all' : 'needs-you'))
+                  }
+                  className={`inline-flex h-5.5 items-center gap-1 rounded-full border px-2 text-micro font-medium transition-colors ${
+                    focusFilter === 'needs-you'
+                      ? 'border-status-warning-border bg-status-warning-soft text-status-warning'
+                      : 'border-border-hairline bg-transparent text-muted-foreground hover:bg-accent/50 hover:text-foreground'
+                  }`}
+                >
+                  <span className="size-1.5 rounded-full bg-status-warning" aria-hidden="true" />
+                  <span className="tabular-nums">
+                    {focusCounts.needsYouCount === 1
+                      ? uiText('1 needs you')
+                      : uiText('{count} need you', { count: focusCounts.needsYouCount })}
+                  </span>
+                </button>
+              )}
+              {focusCounts.workingCount > 0 && (
+                <button
+                  type="button"
+                  aria-pressed={focusFilter === 'working'}
+                  onClick={() =>
+                    setFocusFilter((current) => (current === 'working' ? 'all' : 'working'))
+                  }
+                  className={`inline-flex h-5.5 items-center gap-1 rounded-full border px-2 text-micro font-medium transition-colors ${
+                    focusFilter === 'working'
+                      ? 'border-primary/40 bg-primary/15 text-foreground'
+                      : 'border-border-hairline bg-transparent text-muted-foreground hover:bg-accent/50 hover:text-foreground'
+                  }`}
+                >
+                  <span
+                    className="size-1.5 animate-pulse rounded-full bg-primary"
+                    aria-hidden="true"
+                  />
+                  <span className="tabular-nums">
+                    {uiText('{count} working', { count: focusCounts.workingCount })}
+                  </span>
+                </button>
+              )}
+              {focusCounts.readyCount > 0 && (
+                <button
+                  type="button"
+                  aria-pressed={focusFilter === 'ready'}
+                  onClick={() =>
+                    setFocusFilter((current) => (current === 'ready' ? 'all' : 'ready'))
+                  }
+                  className={`inline-flex h-5.5 items-center gap-1 rounded-full border px-2 text-micro font-medium transition-colors ${
+                    focusFilter === 'ready'
+                      ? 'border-status-success/40 bg-status-success/15 text-status-success'
+                      : 'border-border-hairline bg-transparent text-muted-foreground hover:bg-accent/50 hover:text-foreground'
+                  }`}
+                >
+                  <span className="size-1.5 rounded-full bg-status-success" aria-hidden="true" />
+                  <span className="tabular-nums">
+                    {uiText('{count} ready', { count: focusCounts.readyCount })}
+                  </span>
+                </button>
+              )}
+            </div>
+          )}
         </div>
         {(error || actionError) && (
           <p role="alert" className="px-3 pb-2 text-xs text-destructive">
@@ -1301,6 +1414,7 @@ export function TaskList({
           aria-busy={busy || search.loading}
         >
           <BotStrip
+            emptyMount={query.trim() ? null : emptyBotMount}
             entries={allEntries.filter(
               (entry) =>
                 entry.task.bot &&
@@ -1572,22 +1686,23 @@ export function TaskList({
           {!tasks.length && !search.loading && (
             <div className="space-y-2 px-3 py-6 text-xs">
               <p className="font-medium">
-                {query || projectId || environment
+                {query || projectId || environment || focusFilter !== 'all'
                   ? 'No matching threads'
                   : 'Ready for your next idea'}
               </p>
               <p className="leading-5 text-muted-foreground">
-                {query || projectId || environment
+                {query || projectId || environment || focusFilter !== 'all'
                   ? 'Try a different search or clear your filters.'
                   : 'Start with a question, a fix, or something you want to build.'}
               </p>
-              {query || projectId || environment ? (
+              {query || projectId || environment || focusFilter !== 'all' ? (
                 <Button
                   variant="outline"
                   size="sm"
                   onClick={() => {
                     setQuery('')
                     setEnvironment('')
+                    setFocusFilter('all')
                     onProjectChange('')
                   }}
                 >
@@ -1779,37 +1894,5 @@ export function TaskList({
         )}
       </div>
     </aside>
-  )
-}
-
-function ThreadDisplayOptions() {
-  const uiText = useInterfaceText()
-  const [viewOptionsOpen, setViewOptionsOpen] = useState(false)
-  return (
-    <Popover.Root open={viewOptionsOpen} onOpenChange={setViewOptionsOpen}>
-      <Popover.Trigger asChild>
-        <IconButton label={uiText('Display options')} className="size-7.5">
-          <SlidersHorizontal size={14} />
-        </IconButton>
-      </Popover.Trigger>
-      <Popover.Content
-        keepMounted
-        align="end"
-        sideOffset={6}
-
-        className="studio-menu-surface z-[var(--z-popover)] w-64 rounded-[var(--radius-overlay)] border border-border-default bg-[var(--studio-floating-fill)] p-1.5 text-ink-primary shadow-[var(--skin-shadow-elevation-4)] outline-none"
-      >
-        <DensitySegmented label={uiText('Thread density')} />
-        <div className="my-1.5 border-t border-border-hairline" />
-        <div className="grid gap-0.5">
-          <SectionOrderDialog menuItem onOpen={() => setViewOptionsOpen(false)} />
-          <WorkspaceRowLayoutSettings
-            initialKind="thread"
-            trigger="menu-item"
-            onTriggerClick={() => setViewOptionsOpen(false)}
-          />
-        </div>
-      </Popover.Content>
-    </Popover.Root>
   )
 }

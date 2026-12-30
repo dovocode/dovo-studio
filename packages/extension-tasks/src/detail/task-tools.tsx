@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactElement } from 'react'
+import { useCallback, useEffect, useState, type ReactElement, type ReactNode } from 'react'
 import {
   artifactListSchema,
   botInvocationParent,
@@ -18,18 +18,34 @@ import { startLiveRefresh } from './live-refresh'
 import { taskPullLinks } from './task-pull-links'
 import { useThreadChildren } from './use-thread-children'
 import * as sideThreadsPanel from '../chat/thread/side-threads-panel'
-import { PanelRightOpen, PanelRightClose, Wrench } from 'lucide-react'
-import {
-  Button,
-  IconButton,
-  Popover,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-  cn,
-} from '@dovo/studio-ui'
+import { PanelRightOpen, PanelRightClose } from 'lucide-react'
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
+import { Button, Disclosure, Tooltip, TooltipContent, TooltipTrigger, cn } from '@dovo/studio-ui'
 import type { TaskSurface } from './task-header'
-import { RightPaneTabIcon } from './tool-icons'
+import { CompletionWatches } from './completion-watches'
+import {
+  ThreadToolActionItems,
+  ThreadToolsPopover,
+  ThreadToolsSection,
+  ToolsPaneToggle,
+  threadToolItemClass,
+} from './thread-tools-menu'
+import {
+  hasActiveThreadState,
+  threadToolActions,
+  type ThreadWorkspaceActions,
+} from './thread-workspace-actions'
+import {
+  RightPaneTabIcon,
+  threadTools,
+  toolCatalogue,
+  toolGroupLabels,
+  toolMenuLabel,
+  type ToolGroupId,
+  type ToolId,
+} from './tool-icons'
+
+const noActions: ThreadWorkspaceActions = {}
 
 const sideAttentionTargetHook =
   'useSideThreadAttentionTarget' in sideThreadsPanel &&
@@ -64,6 +80,23 @@ function OptionalTooltip({
   )
 }
 
+function ToolsGroup({
+  picker,
+  label,
+  children,
+}: {
+  picker: boolean
+  label: string
+  children: ReactNode
+}) {
+  if (picker) return <ThreadToolsSection label={label}>{children}</ThreadToolsSection>
+  return (
+    <div className="studio-tools-group" role="group" aria-label={label}>
+      {children}
+    </div>
+  )
+}
+
 const artifactPresenceCache = new Map<string, { present: boolean; checkedAt: number }>()
 const ARTIFACT_CACHE_TTL_MS = 30_000
 const ARTIFACT_CACHE_LIMIT = 128
@@ -87,6 +120,9 @@ function rememberArtifactPresence(key: string, present: boolean) {
   }
 }
 
+const toolGroupIds = Object.keys(toolGroupLabels) as ToolGroupId[]
+const noTabs: readonly ToolId[] = []
+
 export function TaskTools({
   task,
   picker = false,
@@ -95,12 +131,15 @@ export function TaskTools({
   hasDiff,
   hasLinkedPulls = taskPullLinks(task).length > 0,
   toolsExpanded = surface !== 'chat' && surface !== 'terminal',
+  openTabs = noTabs,
+  toolsShortcut,
   onTools,
   bottomTerminalOpen = false,
   terminalDockedRight = false,
   onBottomTerminal,
   artifactsEnabled = false,
   briefsSupported = false,
+  workspaceActions = noActions,
 }: {
   task: Task
   picker?: boolean
@@ -109,13 +148,20 @@ export function TaskTools({
   hasDiff: boolean
   hasLinkedPulls?: boolean
   toolsExpanded?: boolean
+  /** Tools that already have a tab in the right pane. */
+  openTabs?: readonly ToolId[]
+  /** The keys that hide or show the pane. Absent when the shortcut is unassigned. */
+  toolsShortcut?: string
   onTools?: () => void
   bottomTerminalOpen?: boolean
   terminalDockedRight?: boolean
   onBottomTerminal?: () => void
   artifactsEnabled?: boolean
   briefsSupported?: boolean
+  /** Shown only in the picker, beside the pane tools. */
+  workspaceActions?: ThreadWorkspaceActions
 }) {
+  const uiText = useInterfaceText()
   const [open, setOpen] = useState(false)
   const selectToolsState = useCallback(
     (value: WorkspaceContextValue) => {
@@ -142,15 +188,14 @@ export function TaskTools({
         request: value.request,
         connected: value.connected,
         agentCount,
+        runningAgentCount: taskSubagents(task, tasks, true).length,
         hasAgents,
       }
     },
     [task],
   )
-  const { activeRuntimeId, request, connected, agentCount, hasAgents } = useWorkspaceSelector(
-    selectToolsState,
-    sameWorkspaceFields,
-  )
+  const { activeRuntimeId, request, connected, agentCount, runningAgentCount, hasAgents } =
+    useWorkspaceSelector(selectToolsState, sameWorkspaceFields)
   const childThreads = useThreadChildren(task.id)
   const linkedPullCount = taskPullLinks(task).length
   const sideChatCount = (task.sideChats?.length ?? 0) + childThreads.length
@@ -219,166 +264,195 @@ export function TaskTools({
     : terminalActive
       ? 'Hide bottom terminal'
       : 'Show bottom terminal'
+  const actions = picker ? threadToolActions(workspaceActions, uiText) : []
+  const tools = threadTools({
+    bot: !!task.bot,
+    hasDiff,
+    hasLinkedPulls,
+    hasArtifacts,
+    hasAgents,
+    briefsSupported,
+  })
+  const counts: Partial<Record<ToolId, number>> = {
+    agents: agentCount,
+    'side-chats': sideChatCount,
+    changes: task.files?.length ?? 0,
+    'linked-pulls': linkedPullCount,
+  }
+  // The icon rail always shows every tool. The menu keeps panels without content out of the way.
+  const isTucked = (id: ToolId) =>
+    picker &&
+    surface !== id &&
+    (id === 'brief' || id === 'devices' || (id === 'projects' && !task.linkedCheckouts?.length))
+  const sections = toolGroupIds.map((group) => ({
+    label: uiText(toolGroupLabels[group]),
+    tools: tools.filter((id) => toolCatalogue[id].group === group && !isTucked(id)),
+    actions: actions.filter((action) => action.group === group && action.id !== 'compare'),
+  }))
+  const tuckedTools = tools.filter(isTucked)
+  const tuckedActions = actions.filter(({ id }) => id === 'compare')
+  const tuckedCount = tuckedTools.length + tuckedActions.length
+  const sideAttentionLabel =
+    sideAttention && uiText(sideAttention === 'approval' ? 'Approval required' : 'Needs input')
+  const renderTool = (id: ToolId) => {
+    const label = id === 'side-chats' && task.bot ? 'Side threads' : toolMenuLabel(id)
+    const name = id === 'terminal' ? terminalLabel : label
+    const count = counts[id] ?? 0
+    const running = id === 'agents' ? runningAgentCount : 0
+    const attention = id === 'side-chats' ? sideAttention : undefined
+    const pressed = id === 'terminal' ? terminalActive : surface === id
+    const hasOpenTab = picker && openTabs.includes(id)
+    return (
+      <OptionalTooltip
+        key={id}
+        enabled={!picker}
+        label={id !== 'terminal' && count > 0 ? `${label} (${count})` : name}
+      >
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={name}
+          aria-description={
+            [
+              running > 0 && uiText('{value0} running', { value0: running }),
+              count > 0 && `${count} ${label.toLowerCase()}`,
+              attention && sideAttentionLabel,
+              hasOpenTab && uiText('Open'),
+            ]
+              .filter(Boolean)
+              .join(' · ') || undefined
+          }
+          aria-pressed={pressed}
+          className={cn(
+            picker ? threadToolItemClass : 'studio-navigation-item',
+            pressed && 'is-active',
+          )}
+          onClick={() => {
+            if (picker) setOpen(false)
+            if (id === 'terminal' && onBottomTerminal) onBottomTerminal()
+            else onSelect(id)
+          }}
+        >
+          <RightPaneTabIcon tab={id} size={18} strokeWidth={1.7} />
+          <span
+            className={picker ? 'min-w-0 flex-1 truncate text-left' : 'studio-navigation-label'}
+          >
+            {label}
+          </span>
+          {picker && running > 0 && (
+            <span
+              data-tool-running
+              aria-hidden="true"
+              className="shrink-0 text-micro tabular-nums text-status-success"
+            >
+              {uiText('{value0} running', { value0: running })}
+            </span>
+          )}
+          {hasOpenTab && (
+            <span
+              data-tool-open
+              aria-hidden="true"
+              className="shrink-0 text-micro text-muted-foreground"
+            >
+              {uiText('Open')}
+            </span>
+          )}
+          {(count > 0 || attention) && (
+            <span
+              data-tool-count
+              data-attention={attention}
+              aria-hidden="true"
+              className={cn(
+                'pointer-events-none tabular-nums',
+                picker
+                  ? 'min-w-4 shrink-0 rounded px-1 text-center text-micro'
+                  : 'absolute right-0.5 top-0.5 min-w-3 rounded px-0.5 text-center text-glyph leading-3',
+                attention
+                  ? 'bg-status-warning/15 text-status-warning'
+                  : cn('text-muted-foreground', !picker && 'bg-background'),
+              )}
+            >
+              {count > 99 ? '99+' : count || '•'}
+            </span>
+          )}
+        </Button>
+      </OptionalTooltip>
+    )
+  }
+  const toggleTools = () => {
+    if (picker) setOpen(false)
+    if (onTools) onTools()
+    else onSelect(toolsExpanded ? 'chat' : 'files')
+  }
   const navigation = (
     <nav
       className={picker ? 'flex flex-col gap-1' : 'studio-navigation studio-tools-navigation'}
       aria-label="Thread tools"
     >
-      <div data-tools-pane-control className={picker ? 'border-b pb-1' : 'mb-3 shrink-0'}>
-        <OptionalTooltip
-          label={toolsExpanded ? 'Hide tools pane' : 'Show tools pane'}
-          enabled={!picker}
-        >
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={toolsExpanded ? 'Hide tools pane' : 'Show tools pane'}
-            aria-pressed={toolsExpanded}
-            className={
-              picker ? 'h-8 w-full justify-start gap-2 px-2 text-xs' : 'studio-navigation-item'
-            }
-            onClick={() => {
-              if (picker) setOpen(false)
-              if (onTools) onTools()
-              else onSelect(toolsExpanded ? 'chat' : 'files')
-            }}
-          >
-            {toolsExpanded ? (
-              <PanelRightClose size={17} strokeWidth={1.7} />
-            ) : (
-              <PanelRightOpen size={17} strokeWidth={1.7} />
-            )}
-            {picker && (toolsExpanded ? 'Hide tools pane' : 'Show tools pane')}
-          </Button>
-        </OptionalTooltip>
+      <div data-tools-pane-control className={picker ? undefined : 'mb-3 shrink-0'}>
+        {picker ? (
+          <ToolsPaneToggle
+            expanded={toolsExpanded}
+            shortcut={toolsShortcut}
+            onToggle={toggleTools}
+          />
+        ) : (
+          <OptionalTooltip label={toolsExpanded ? 'Hide tools pane' : 'Show tools pane'} enabled>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={toolsExpanded ? 'Hide tools pane' : 'Show tools pane'}
+              aria-pressed={toolsExpanded}
+              className="studio-navigation-item"
+              onClick={toggleTools}
+            >
+              {toolsExpanded ? (
+                <PanelRightClose size={17} strokeWidth={1.7} />
+              ) : (
+                <PanelRightOpen size={17} strokeWidth={1.7} />
+              )}
+            </Button>
+          </OptionalTooltip>
+        )}
       </div>
-      {(
-        [
-          ...(task.bot
-            ? ([
-                {
-                  label: 'Bot',
-                  tools: [
-                    ['bot-settings', 'Settings', 0],
-                    ['bot-mcp', 'MCP servers', 0],
-                    ['bot-skills', 'Skills', 0],
-                    ['bot-memory', 'Memory', 0],
-                    ['bot-routines', 'Routines', 0],
-                    ['files', 'Files', 0],
-                    ['side-chats', 'Side threads', sideChatCount],
-                  ],
-                },
-              ] as const)
-            : []),
-          {
-            label: 'Thread workspace',
-            tools: [
-              ...(task.bot ? [] : [['files', 'Files', 0] as const]),
-              ...(briefsSupported && !task.bot ? [['brief', 'Brief', 0] as const] : []),
-              ...(task.bot ? [] : [['projects', 'Linked projects', 0] as const]),
-              ...(hasArtifacts ? [['artifacts', 'Artifacts', 0] as const] : []),
-              ...(hasDiff ? [['changes', 'Diff', task.files?.length ?? 0] as const] : []),
-              ...(hasLinkedPulls ? [['linked-pulls', 'Linked PRs', linkedPullCount] as const] : []),
-              ...(hasAgents ? [['agents', 'Agents', agentCount] as const] : []),
-              ...(task.bot ? [] : [['side-chats', 'Side chats', sideChatCount] as const]),
-            ],
-          },
-          {
-            label: 'Previews',
-            tools: [
-              ['terminal', 'Terminal', 0],
-              ['browser', 'Browsers', 0],
-              ['devices', 'Devices', 0],
-            ],
-          },
-        ] as const
-      )
-        .filter(({ tools }) => tools.length > 0)
-        .map(({ label: groupLabel, tools }) => (
-          <div
-            className={picker ? 'flex flex-col gap-0.5' : 'studio-tools-group'}
-            role="group"
-            aria-label={groupLabel}
-            key={groupLabel}
-          >
-            {tools.map(([id, label, count]) => (
-              <OptionalTooltip
-                key={id}
-                enabled={!picker}
-                label={
-                  id === 'terminal' ? terminalLabel : count > 0 ? `${label} (${count})` : label
-                }
-              >
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={id === 'terminal' ? terminalLabel : label}
-                  aria-description={
-                    [
-                      count > 0 ? `${count} ${label.toLowerCase()}` : '',
-                      id === 'side-chats' && sideAttention
-                        ? sideAttention === 'approval'
-                          ? 'Approval required'
-                          : 'Needs input'
-                        : '',
-                    ]
-                      .filter(Boolean)
-                      .join(' · ') || undefined
-                  }
-                  aria-pressed={id === 'terminal' ? terminalActive : surface === id}
-                  className={cn(
-                    picker
-                      ? 'relative h-8 w-full justify-start gap-2 px-2 text-xs aria-pressed:bg-accent'
-                      : 'studio-navigation-item',
-                    (id === 'terminal' ? terminalActive : surface === id) && 'is-active',
-                  )}
-                  onClick={() => {
-                    if (picker) setOpen(false)
-                    if (id === 'terminal' && onBottomTerminal) onBottomTerminal()
-                    else onSelect(id)
-                  }}
-                >
-                  <RightPaneTabIcon tab={id} size={18} strokeWidth={1.7} />
-                  <span className={picker ? undefined : 'studio-navigation-label'}>{label}</span>
-                  {(count > 0 || (id === 'side-chats' && sideAttention)) && (
-                    <span
-                      data-tool-count
-                      data-attention={
-                        id === 'side-chats' && sideAttention ? sideAttention : undefined
-                      }
-                      aria-hidden="true"
-                      className={cn(
-                        'pointer-events-none absolute right-0.5 top-0.5 min-w-3 rounded px-0.5 text-center text-glyph leading-3 tabular-nums',
-                        id === 'side-chats' && sideAttention
-                          ? 'bg-status-warning/15 text-status-warning'
-                          : 'bg-background text-muted-foreground',
-                      )}
-                    >
-                      {count > 99 ? '99+' : count || '•'}
-                    </span>
-                  )}
-                </Button>
-              </OptionalTooltip>
-            ))}
-          </div>
+      {sections
+        .filter(({ tools, actions }) => tools.length > 0 || actions.length > 0)
+        .map(({ label, tools, actions }) => (
+          <ToolsGroup picker={picker} label={label} key={label}>
+            {tools.map(renderTool)}
+            <ThreadToolActionItems actions={actions} onRun={() => setOpen(false)} />
+          </ToolsGroup>
         ))}
+      {tuckedCount > 0 && (
+        <Disclosure
+          className="border-t border-border/70 px-2 pt-1"
+          title={uiText('More panels ({count})', { count: tuckedCount })}
+        >
+          <div className="-mx-2 flex flex-col gap-0.5">
+            {tuckedTools.map(renderTool)}
+            <ThreadToolActionItems actions={tuckedActions} onRun={() => setOpen(false)} />
+          </div>
+        </Disclosure>
+      )}
+      {picker && !!workspaceActions.activeWatches?.length && (
+        <CompletionWatches
+          watches={workspaceActions.activeWatches}
+          onCancel={workspaceActions.onCancelWatch}
+          className="border-t border-border/70 px-2 pt-1.5"
+        />
+      )}
     </nav>
   )
   if (!picker) return navigation
   return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger asChild>
-        <IconButton label="Thread tools" className="size-7 shrink-0" title="Thread tools">
-          <Wrench size={15} aria-hidden="true" />
-        </IconButton>
-      </Popover.Trigger>
-      <Popover.Content
-        align="end"
-        sideOffset={6}
-        className="studio-menu-surface z-50 w-48 max-h-[var(--available-height)] overflow-auto rounded-xl border bg-popover p-1"
-      >
-        {navigation}
-      </Popover.Content>
-    </Popover.Root>
+    <ThreadToolsPopover
+      label={uiText('Thread tools')}
+      active={hasActiveThreadState(workspaceActions)}
+      attention={sideAttentionLabel}
+      open={open}
+      onOpenChange={setOpen}
+    >
+      {navigation}
+    </ThreadToolsPopover>
   )
 }

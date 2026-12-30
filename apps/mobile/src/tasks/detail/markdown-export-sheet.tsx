@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { AccessibilityInfo, ActivityIndicator, ScrollView, View } from 'react-native'
+import { AccessibilityInfo, ActivityIndicator, View } from 'react-native'
+import { AppScrollView as ScrollView } from '../../ui/layout/scroll'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
   activitySchema,

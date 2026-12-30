@@ -6,6 +6,7 @@ import {
   CircleStop,
   FilePenLine,
   Hourglass,
+  ShieldAlert,
   MessageCircleQuestion,
   Save,
   type LucideIcon,
@@ -13,7 +14,28 @@ import {
   CircleDashed,
   Pause,
 } from 'lucide-react'
-import type { WorkspaceRowStatusFormat } from '@dovo/protocol'
+import {
+  threadInputSummary,
+  type NestedThread,
+  type WorkspaceRowStatusFormat,
+} from '@dovo/protocol'
+
+export type RowRequest = 'approval' | 'question' | 'input'
+export const requestLabels: Record<RowRequest, string> = {
+  approval: 'Approval',
+  question: 'Question',
+  input: 'Needs input',
+}
+/** An approval blocks a running command, so it outranks a question on the same row. */
+export function threadRequest(
+  thread: NestedThread | undefined,
+  needsInput: boolean,
+): RowRequest | undefined {
+  const summary = thread && threadInputSummary(thread)
+  if (summary?.approvals) return 'approval'
+  if (summary?.questions) return 'question'
+  return needsInput || summary?.otherInputs || summary?.uncounted ? 'input' : undefined
+}
 const statusIcons: Record<string, LucideIcon> = {
   Offline: CloudOff,
   Draft: FilePenLine,
@@ -35,14 +57,16 @@ export function ThreadRowStatus({
   age,
   tone,
   format,
+  request,
 }: {
   state: string
   label: string
   age: string
   tone: 'neutral' | 'active' | 'attention' | 'success' | 'danger'
   format?: WorkspaceRowStatusFormat
+  request?: RowRequest
 }) {
-  const Icon = state ? statusIcons[state] : undefined
+  const Icon = request === 'approval' ? ShieldAlert : state ? statusIcons[state] : undefined
   if (!Icon && !age && !format) return null
   const showLabel = format === 'icon-label-time'
   const description = format ? [label, age].filter(Boolean).join(' · ') : label

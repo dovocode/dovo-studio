@@ -1,6 +1,7 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useState } from 'react'
-import { ActivityIndicator, ScrollView, View } from 'react-native'
+import { ActivityIndicator, View } from 'react-native'
+import { AppScrollView as ScrollView } from '../layout/scroll'
 import {
   artifactResponseSchema,
   artifactBundleSource,

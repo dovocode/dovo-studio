@@ -3,7 +3,6 @@ import { sentenceCase } from './sentence-case'
 import * as ReactNative from 'react-native'
 import {
   Pressable,
-  ScrollView,
   StyleSheet,
   useWindowDimensions,
   View,
@@ -48,6 +47,7 @@ import {
   useMdxType,
   mdxMonoFont,
 } from './mdx-primitives'
+import { AppScrollView as ScrollView } from '../layout/scroll'
 import { clampMdxTableContainerWidth, computeMdxTableLayout } from './mdx-table-layout'
 import { openAppLink } from './open-link'
 import { Text } from './text'
@@ -435,9 +435,16 @@ function MobileHttpCard({ node }: { node: Extract<MdxUiNode, { kind: 'http' }> }
               <MdxDivider />
               <ScrollView
                 {...MDX_HORIZONTAL_SCROLL_PROPS}
+                style={{ width: '100%' }}
                 contentContainerStyle={{ minWidth: '100%' }}
               >
-                <Text selectable style={[type.code, { color: colors.text, padding: 14 }]}>
+                <Text
+                  selectable
+                  style={[
+                    type.code,
+                    { color: colors.text, padding: 14, flexShrink: 0, alignSelf: 'flex-start' },
+                  ]}
+                >
                   {activePayload}
                 </Text>
               </ScrollView>
@@ -517,7 +524,8 @@ function MobileCommandCard({ node }: { node: Extract<MdxUiNode, { kind: 'command
       {node.title || node.cwd || node.variants.length > 1 ? <MdxDivider /> : null}
       <ScrollView
         {...MDX_HORIZONTAL_SCROLL_PROPS}
-        style={{ backgroundColor: colors.elevated }}
+        surfaceColor={colors.elevated}
+        style={{ width: '100%', backgroundColor: colors.elevated }}
         contentContainerStyle={{ minWidth: '100%' }}
       >
         <Text
@@ -528,6 +536,8 @@ function MobileCommandCard({ node }: { node: Extract<MdxUiNode, { kind: 'command
               color: colors.text,
               paddingHorizontal: 14,
               paddingVertical: 12,
+              flexShrink: 0,
+              alignSelf: 'flex-start',
             },
           ]}
         >
@@ -850,7 +860,8 @@ function MobileTabsNode({ node }: { node: Extract<MdxUiNode, { kind: 'tabs' }> }
       ) : (
         <ScrollView
           {...MDX_HORIZONTAL_SCROLL_PROPS}
-          showsHorizontalScrollIndicator={false}
+          persistentScrollbar={false}
+          style={{ width: '100%' }}
           contentContainerStyle={{
             flexDirection: 'row',
             gap: 6,
@@ -1012,6 +1023,7 @@ function MobileTableNode({ node }: { node: Extract<MdxUiNode, { kind: 'table' }>
             {...MDX_HORIZONTAL_SCROLL_PROPS}
             scrollEnabled={layout.mode === 'scroll'}
             showsHorizontalScrollIndicator={layout.mode === 'scroll'}
+            persistentScrollbar={layout.mode === 'scroll'}
             style={{ width: '100%', maxWidth: '100%', flexGrow: 0 }}
             contentContainerStyle={{ width: layout.totalWidth }}
           >
@@ -1610,7 +1622,11 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
             </Text>
           </View>
           <MdxDivider />
-          <ScrollView {...MDX_HORIZONTAL_SCROLL_PROPS} contentContainerStyle={{ minWidth: '100%' }}>
+          <ScrollView
+            {...MDX_HORIZONTAL_SCROLL_PROPS}
+            style={{ width: '100%' }}
+            contentContainerStyle={{ minWidth: '100%' }}
+          >
             <View style={{ paddingVertical: 6, minWidth: '100%' }}>
               {node.lines.map((line, idx) => {
                 const bg =
@@ -1643,7 +1659,11 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
                       selectable
                       style={[
                         type.code,
-                        { color: line.kind === 'hunk' ? colors.accent : colors.text },
+                        {
+                          color: line.kind === 'hunk' ? colors.accent : colors.text,
+                          flexShrink: 0,
+                          alignSelf: 'flex-start',
+                        },
                       ]}
                     >
                       {`${prefix} ${line.text}`}
@@ -1695,10 +1715,17 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
           <MdxDivider />
           <ScrollView
             {...MDX_HORIZONTAL_SCROLL_PROPS}
-            style={{ backgroundColor: colors.elevated }}
+            surfaceColor={colors.elevated}
+            style={{ width: '100%', backgroundColor: colors.elevated }}
             contentContainerStyle={{ minWidth: '100%' }}
           >
-            <Text selectable style={[type.code, { color: colors.text, padding: 14 }]}>
+            <Text
+              selectable
+              style={[
+                type.code,
+                { color: colors.text, padding: 14, flexShrink: 0, alignSelf: 'flex-start' },
+              ]}
+            >
               {node.output || '(no output)'}
             </Text>
           </ScrollView>

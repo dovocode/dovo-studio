@@ -5,6 +5,7 @@ import {
   buildCompanionThreadsFromOverviews,
   buildQuickOpenAiCommands,
   buildQuickOpenProjects,
+  buildQuickOpenSovereignApps,
   buildQuickOpenTerminals,
   buildQuickOpenThreads,
   filterQuickOpenItems,
@@ -237,4 +238,43 @@ it('appends explicit Quick AI and new-thread handoff actions for freeform querie
   expect(
     appendTypedCompanionActions([], 'Hello', { canStartThread: false }).map((item) => item.id),
   ).toEqual(['typed:quick-ai'])
+})
+
+it('builds Quick Open entries for mobile-pinned SovereignApps only', () => {
+  const overview = {
+    profile: { id: 'r1', name: 'Studio Mac' },
+    connected: true,
+    snapshot: {
+      pinnedSovereignApps: [
+        {
+          id: 'app-1',
+          slug: 'deploy-board',
+          name: 'Deploy Board',
+          activeVersion: 2,
+          status: 'running',
+          pinnedDesktop: true,
+          pinnedMobile: true,
+        },
+        {
+          id: 'app-2',
+          slug: 'desktop-only',
+          name: 'Desktop Only',
+          activeVersion: 1,
+          status: 'running',
+          pinnedDesktop: true,
+          pinnedMobile: false,
+        },
+      ],
+    },
+  } as unknown as RuntimeOverview
+
+  const items = buildQuickOpenSovereignApps([overview])
+  expect(items).toHaveLength(1)
+  expect(items[0]).toMatchObject({
+    id: 'sovereign-app:r1:app-1',
+    title: 'Deploy Board',
+    appId: 'app-1',
+    destination: '/sovereign-app',
+  })
+  expect(filterQuickOpenItems(items, 'deploy').map((i) => i.appId)).toEqual(['app-1'])
 })

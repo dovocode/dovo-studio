@@ -394,7 +394,7 @@ export function TaskSearchDialog({
   return (
     <Dialog open={!!mode} onOpenChange={(value) => !value && onClose()}>
       <DialogContent
-        className="top-[20%] max-w-xl translate-y-0 gap-2 p-2 [&_[data-dialog-close]]:-right-4 [&_[data-dialog-close]]:-top-4"
+        className="top-[18%] max-w-xl translate-y-0 gap-0 overflow-hidden p-0 [&>.dovo-dialog-close-anchor]:inset-x-2.5 [&>.dovo-dialog-close-anchor]:top-2.5 max-sm:[&>.dovo-dialog-close-anchor]:inset-x-2 max-sm:[&>.dovo-dialog-close-anchor]:top-1.5"
         initialFocus={() => input.current}
       >
         <DialogTitle className="sr-only">
@@ -403,11 +403,11 @@ export function TaskSearchDialog({
         <DialogDescription className="sr-only">
           Type to search, use the arrow keys to choose, and Enter to open.
         </DialogDescription>
-        <div className="flex min-h-8 items-center gap-2 pl-2 pr-10 max-sm:min-h-11 max-sm:pr-12">
+        <div className="flex h-11 items-center gap-2 border-b border-border-hairline pl-3.5 pr-11 max-sm:h-12 max-sm:pr-13">
           {mode === 'messages' ? (
-            <MessageSquare className="size-4 text-muted-foreground" aria-hidden />
+            <MessageSquare className="size-4 shrink-0 text-muted-foreground" aria-hidden />
           ) : (
-            <Search className="size-4 text-muted-foreground" aria-hidden />
+            <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden />
           )}
           <Input
             ref={input}
@@ -435,20 +435,25 @@ export function TaskSearchDialog({
                 open(active)
               }
             }}
-            className="h-9 border-0 shadow-none focus-visible:ring-0"
+            className="h-9 border-0 bg-transparent px-1 shadow-none focus-visible:outline-none focus-visible:ring-0"
           />
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-1 px-2">
-          <div role="group" aria-label="Search scope" className="flex gap-1">
+        <div className="flex h-7 items-center justify-between gap-2 overflow-x-auto border-b border-border-hairline bg-surface-l3/40 px-2.5 text-micro">
+          <div
+            role="group"
+            aria-label="Search scope"
+            className="flex shrink-0 items-center gap-0.5"
+          >
             {(['tasks', 'messages'] as const).map((scope) => (
               <ToggleButton
                 key={scope}
                 variant="ghost"
                 size="sm"
+                data-active={mode === scope || undefined}
                 pressed={mode === scope}
                 className={cn(
-                  'rounded-md px-3 py-1.5 text-xs text-muted-foreground hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring max-sm:min-h-11',
-                  mode === scope && 'bg-accent text-foreground',
+                  'studio-pane-tab h-5.5 px-2 py-0 text-micro text-muted-foreground transition-colors',
+                  mode === scope && 'text-foreground',
                 )}
                 onPressedChange={() => onModeChange(scope)}
               >
@@ -456,43 +461,51 @@ export function TaskSearchDialog({
               </ToggleButton>
             ))}
           </div>
-          {mode === 'messages' && (
-            <div role="group" aria-label="Sort messages" className="flex gap-1">
-              {[false, true].map((best) => (
-                <ToggleButton
-                  key={String(best)}
-                  variant="ghost"
-                  size="sm"
-                  pressed={bestMatch === best}
-                  onPressedChange={() => setBestMatch(best)}
-                >
-                  {best ? 'Best match' : 'Recent'}
-                </ToggleButton>
-              ))}
-            </div>
-          )}
-          {matchingSubthreads && (
-            <ToggleButton
-              variant="ghost"
-              size="sm"
-              aria-controls={listId}
-              pressed={showSubthreads}
-              className={cn(
-                'rounded-md px-3 py-1.5 text-left text-xs text-muted-foreground hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring max-sm:min-h-11',
-                showSubthreads && 'bg-accent text-foreground',
-              )}
-              onPressedChange={() => setShowSubthreads((value) => !value)}
-            >
-              {uiText('Show matching subthreads')}
-            </ToggleButton>
-          )}
+          <div className="flex shrink-0 items-center gap-1">
+            {mode === 'messages' && (
+              <div role="group" aria-label="Sort messages" className="flex items-center gap-0.5">
+                {[false, true].map((best) => (
+                  <ToggleButton
+                    key={String(best)}
+                    variant="ghost"
+                    size="sm"
+                    data-active={bestMatch === best || undefined}
+                    pressed={bestMatch === best}
+                    className={cn(
+                      'studio-pane-tab h-5.5 px-2 py-0 text-micro text-muted-foreground transition-colors',
+                      bestMatch === best && 'text-foreground',
+                    )}
+                    onPressedChange={() => setBestMatch(best)}
+                  >
+                    {best ? 'Best match' : 'Recent'}
+                  </ToggleButton>
+                ))}
+              </div>
+            )}
+            {matchingSubthreads && (
+              <ToggleButton
+                variant="ghost"
+                size="sm"
+                aria-controls={listId}
+                data-active={showSubthreads || undefined}
+                pressed={showSubthreads}
+                className={cn(
+                  'studio-pane-tab h-5.5 px-2 py-0 text-left text-micro text-muted-foreground transition-colors',
+                  showSubthreads && 'text-foreground',
+                )}
+                onPressedChange={() => setShowSubthreads((value) => !value)}
+              >
+                {uiText('Show matching subthreads')}
+              </ToggleButton>
+            )}
+          </div>
         </div>
         <ul
           ref={list}
           id={listId}
           role="listbox"
           aria-busy={search.loading}
-          className="h-[min(18rem,40vh)] overflow-y-auto"
+          className="h-[min(18rem,40vh)] space-y-0.5 overflow-y-auto p-1.5"
         >
           {results.map((result, index) => (
             <li
@@ -506,14 +519,22 @@ export function TaskSearchDialog({
                 onMouseEnter={() => setActiveKey(result.key)}
                 onClick={() => open(index)}
                 className={cn(
-                  'flex w-full min-w-0 flex-col rounded-md px-3 py-2 text-left',
-                  index === active && 'bg-accent/55',
-                  result.child && 'ml-4 w-[calc(100%-1rem)] border-l border-border',
+                  'flex w-full min-w-0 flex-col gap-0.5 rounded-[var(--radius-control)] border border-transparent px-2.5 py-1.5 text-left transition-colors',
+                  index === active ? 'studio-nav-selected' : 'hover:bg-control-hover',
+                  result.child && 'ml-4 w-[calc(100%-1rem)] border-l border-border-hairline',
                 )}
               >
-                <span className="truncate text-sm">{result.title}</span>
-                {result.snippet && <span className="line-clamp-2 text-xs">{result.snippet}</span>}
-                <span className="line-clamp-2 text-xs text-muted-foreground">{result.detail}</span>
+                <span className="truncate text-control font-medium text-foreground">
+                  {result.title}
+                </span>
+                {result.snippet && (
+                  <span className="line-clamp-2 text-micro text-ink-secondary">
+                    {result.snippet}
+                  </span>
+                )}
+                <span className="line-clamp-1 text-micro text-muted-foreground">
+                  {result.detail}
+                </span>
               </button>
             </li>
           ))}
@@ -532,7 +553,7 @@ export function TaskSearchDialog({
         <p
           role={searchFailed ? 'alert' : 'status'}
           className={cn(
-            'min-h-4 break-words px-3 text-xs [overflow-wrap:anywhere]',
+            'min-h-7 break-words border-t border-border-hairline px-3.5 py-1.5 text-micro [overflow-wrap:anywhere]',
             searchFailed ? 'text-destructive' : 'text-muted-foreground',
           )}
         >

@@ -262,6 +262,12 @@ for (const [path, contents] of [
   ['./workspace-starter', 'export const WorkspaceStarter=()=>null;'],
   ['./standalone-row', 'export const StandaloneRow=()=>null;'],
   ['./resource-actions', 'export const ResourceActions=()=>null;'],
+  [
+    '../ui/controls/chip',
+    'export const Chip=({label,count,selected,onPress})=><button role="tab" aria-selected={selected} onClick={onPress}>{label}{count}</button>;',
+  ],
+  // The Workspace project filter is covered in check-mobile-workspace-overview-browser.mjs.
+  ['../tasks/list/project-thread-filter', 'export const ProjectThreadFilter=()=>null;'],
 ])
   stubs.push({ path, importer: mobile + 'workspace/', contents })
 for (const [path, contents] of [
@@ -976,18 +982,44 @@ try {
   assert.equal(await filterSheet.count(), 0)
   await page.getByRole('button', { name: 'Close section order', exact: true }).click()
   await filters.click()
-  await filterSheet.getByRole('button', { name: 'Device overview', exact: true }).click()
+  await filterSheet.getByRole('button', { name: 'Computer overview', exact: true }).click()
   await page.getByRole('button', { name: /^Owner, Online,/ }).click()
-  await page.getByRole('button', { name: 'View tasks on this device', exact: true }).click()
+  await page.getByRole('button', { name: 'View threads on this computer', exact: true }).click()
   assert.equal(await filters.getAttribute('aria-pressed'), 'true')
   await filterSheet.getByRole('button', { name: 'Clear filters', exact: true }).click()
   assert.equal(await filters.getAttribute('aria-pressed'), 'false')
-  await filterSheet.getByRole('button', { name: 'Device overview', exact: true }).click()
+  await filterSheet.getByRole('button', { name: 'Computer overview', exact: true }).click()
   await page.getByRole('button', { name: /^Owner, Online,/ }).click()
   await page.getByRole('button', { name: 'Manage computers', exact: true }).click()
   assert.equal(await filterSheet.count(), 0, 'Navigation must dismiss both nested sheets')
   assert.equal(await page.getByRole('dialog').count(), 0)
   assert.equal(await page.evaluate(() => window.navigations.at(-1)[0]), 'settings')
+  // A live pill focuses the list. The pills hide during a search, so typing resets the focus
+  // instead of filtering rows by a pill nobody sees, and Clear filters resets it as well.
+  const workingPill = page.getByTestId('Live work pills').getByRole('button', { name: /working$/ })
+  const settledRow = page.getByTestId('Task task-0')
+  await workingPill.click()
+  await settledRow.waitFor({ state: 'detached' })
+  assert.equal(await workingPill.getAttribute('aria-pressed'), 'true')
+  assert.equal(await filters.getAttribute('aria-pressed'), 'true')
+  await historyInput.fill('Task 0')
+  await settledRow.waitFor()
+  await historyInput.fill('')
+  await workingPill.waitFor()
+  assert.equal(await workingPill.getAttribute('aria-pressed'), 'false', 'A search resets the focus')
+  assert.equal(await filters.getAttribute('aria-pressed'), 'false')
+  await workingPill.click()
+  await settledRow.waitFor({ state: 'detached' })
+  await filters.click()
+  await filterSheet.getByRole('button', { name: 'Clear filters', exact: true }).click()
+  await filterSheet.getByRole('button', { name: 'Close details' }).click()
+  await settledRow.waitFor()
+  assert.equal(
+    await workingPill.getAttribute('aria-pressed'),
+    'false',
+    'Clear filters resets the focus',
+  )
+  assert.equal(await filters.getAttribute('aria-pressed'), 'false')
   await page.waitForTimeout(100)
   await page.evaluate(() => {
     window.rowTheme = { styles: {}, colors: { success: '#00ee88', muted: '#777777' } }
@@ -1628,7 +1660,10 @@ try {
   await page.evaluate(() => window.setInterfaceLanguage('nl-NL'))
   await page.getByRole('button', { name: new RegExp('^' + catalog.nl.Working + ',') }).waitFor()
   await page.getByRole('button', { name: new RegExp('^' + catalog.nl.Pinned + ',') }).waitFor()
-  await page.getByText('Pinned working', { exact: true }).waitFor()
+  await page
+    .getByTestId('Task pinned-working')
+    .getByText('Pinned working', { exact: true })
+    .waitFor()
   assert.equal(
     await page.evaluate(
       () => window.snapshot.workspace.tasks.find((task) => task.id === 'pinned-working').title,
@@ -1857,7 +1892,13 @@ try {
         workspace: {
           ...window.snapshot.workspace,
           tasks: [
-            { ...base, id: 'streaming-hidden', title: 'Hidden stream', status: 'running' },
+            {
+              ...base,
+              id: 'streaming-hidden',
+              title: 'Hidden stream',
+              status: 'running',
+              pinned: true,
+            },
             ...Array.from({ length: 100 }, (_, i) => ({
               ...base,
               id: 'overview-' + i,
@@ -1866,7 +1907,7 @@ try {
           ],
         },
       }
-      window.setListPreferences({ collapsedThreadSections: ['working'] })
+      window.setListPreferences({ collapsedThreadSections: ['pinned'] })
       window.pushSnapshot(window.snapshot)
       window.showDevices(false)
       window.showOverview()
@@ -2379,7 +2420,9 @@ try {
     owner.snapshot.botsSupported = true
     window.setListSources([owner])
   })
-  await page.waitForFunction(() => document.querySelector('[aria-label="New Bot"]')?.disabled)
+  // Without Bots the strip hides, so the header menu owns New Bot and its disabled state.
+  assert.equal(await page.getByTestId(/^Bot layout /).count(), 0)
+  await newBot.and(page.locator(':disabled')).waitFor()
   // Restore the Bot used by the mixed-list engine checks below.
   await page.evaluate(() => {
     const owner = structuredClone(window.startupSources.owner)

@@ -13,6 +13,7 @@ import {
   type SchemaLens,
 } from '@dovo/protocol'
 import type { Services } from '../../services.js'
+import type { RunPolicy } from '../../auth/run-credentials.js'
 import { HttpError } from '../../errors.js'
 import { resolveToolCheckoutDir } from '../../agent-tools/code-intel-tools.js'
 import { type DomainTool } from '../../agent-tools/domain-tools.js'
@@ -22,6 +23,7 @@ import {
   listProofs,
   localGit,
   readProof,
+  resolveProofIdentity,
   verifyProof,
   writeProof,
 } from '../../scm/proof-ledger.js'
@@ -29,7 +31,12 @@ import { now, required } from '../../storage/runtime-records.js'
 
 type Caller =
   | {
-      run: { taskId: string; memoryScopes?: readonly string[]; readOnly?: boolean }
+      run: {
+        taskId: string
+        memoryScopes?: readonly string[]
+        readOnly?: boolean
+        codeDirectories?: RunPolicy['codeDirectories']
+      }
       deviceId?: never
       owner?: never
     }
@@ -334,16 +341,31 @@ export async function dispatchDomainTool(
       )
     }
     case 'proof_ledger': {
-      const cmd = decode(toolDef.schema, input),
-        cwd = await checkout()
+      const cmd = decode(toolDef.schema, input)
+      const id = required(taskId, 'taskId')
+      const cwd = cmd.checkoutId
+        ? await s.checkouts.reviewDirectory(id, cmd.checkoutId)
+        : await checkout()
+      if (!cwd) throw new HttpError(404, 'Linked checkout not found')
+      const link = task?.linkedCheckouts?.find((item) => item.id === cmd.checkoutId)
+      if (cmd.checkoutId) {
+        const grant = run?.codeDirectories?.linked.find((item) => item.id === cmd.checkoutId)
+        if (!link || (run && (grant?.path !== cwd || grant.repositoryId !== link.repositoryId)))
+          throw new HttpError(404, 'Linked checkout not found')
+        if (cmd.action === 'sign' && (link.access !== 'edit' || grant?.access === 'read-only'))
+          throw new HttpError(403, 'Linked checkout is read-only')
+      }
       if (cmd.action === 'list') return { commits: await listProofs(cwd) }
+      if (cmd.action === 'resolve') return resolveProofIdentity(cwd, cmd)
       const sha = required(cmd.commitSha, 'commitSha')
-      if (cmd.action === 'verify') return verifyProof(cwd, sha)
+      if (cmd.action === 'verify') return verifyProof(cwd, sha, cmd.expectedTreeOid)
       if (cmd.action === 'inspect') return readProof(cwd, sha)
+      const identity = await commitIdentity(cwd, sha)
+      if (cmd.expectedTreeOid && identity.treeOid !== cmd.expectedTreeOid)
+        throw new HttpError(409, 'Commit tree does not match the expected turn revision.')
       if (cmd.includeDeviceSignature)
         throw new HttpError(409, 'A separate device signature is unavailable')
-      const identity = await commitIdentity(cwd, sha)
-      const checks = s.revisionChecks.proofDigests(required(taskId, 'taskId'), identity.treeOid)
+      const checks = s.revisionChecks.proofDigests(id, identity.treeOid, link)
       if (!checks.length) throw new HttpError(409, 'Run verify_run on this tree before signing')
       return {
         entry: await writeProof(

@@ -12,6 +12,7 @@ import { peerConfigSchema, peerRelayIdentitySchema, peerRelayProviderSchema } fr
 import { scheduledThreadMoveSchema } from '../../tasks/thread-move.js'
 import { projectTransferSchema } from '../../scm/repositories/project-transfer.js'
 import { studioExtensionPageLinkSchema } from '../studio-extensions.js'
+import { pinnedSovereignAppLinkSchema } from '../../tasks/sovereign-app.js'
 import { studioToolsSchema } from '../studio-tools.js'
 import { runtimeIconSchema } from './runtime-icon.js'
 import { providerLaunchSchema } from './provider-launch.js'
@@ -1125,6 +1126,17 @@ export const snapshotSchema = mutableStruct({
   sovereignAppRunnerSupported: Schema.optional(Schema.Literal(true)),
   /** Active safe-leased protocol probing and background Meshware/Tactic Commons peer sync. */
   peerSyncSupported: Schema.optional(Schema.Literal(true)),
+  /** Cross-project Knowledge Brain search endpoint (`GET /api/knowledge-brain/search`) for Launcher and Quick Open. */
+  knowledgeBrainGlobalSearchSupported: Schema.optional(Schema.Literal(true)),
+  proofIdentityResolutionSupported: Schema.optional(Schema.Literal(true)),
+  /** `/api/scm/git-blame` and `/api/scm/git-graph` accept `taskId` and `checkoutId` to read thread worktrees. */
+  worktreeGitInsightsSupported: Schema.optional(Schema.Literal(true)),
+  /** Pinned Sovereign Apps exposed directly in the Desktop rail, Launcher, and Mobile More/Quick Open. */
+  pinnedSovereignApps: Schema.optional(mutableArray(pinnedSovereignAppLinkSchema)),
+  /** Count of unresolved items currently waiting in this computer's Decision Deck. */
+  pendingDecisionCount: Schema.optional(Schema.Number),
+  /** Count of active, non-revoked Capability Leases on this computer. */
+  activeCapabilityLeaseCount: Schema.optional(Schema.Number),
   agentWidgets: Schema.optional(mutableArray(agentWidgetSchema)),
   mdxSignals: Schema.optional(mutableArray(mdxSignalEntrySchema)),
   terminalBrowserOpens: Schema.optional(mutableArray(terminalBrowserOpenEventSchema)),

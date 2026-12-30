@@ -35,6 +35,7 @@ import {
   ComposerTextarea,
   ComposerSubmit,
   ComposerWorkspaceBar,
+  Popover,
   Select,
   SelectContent,
   SelectGroup,
@@ -44,7 +45,7 @@ import {
   SelectValue,
   type ComposerControlSlots,
 } from '@dovo/studio-ui'
-import { ArrowLeft, Folder, MessageCircle, MessageSquarePlus, ScanSearch, X } from 'lucide-react'
+import { ArrowLeft, ChevronDown, Folder, MessageCircle, ScanSearch, X } from 'lucide-react'
 import {
   evaluateDraftPrefillConflict,
   launcherDefaultAgent,
@@ -190,6 +191,66 @@ function sameTaskLauncherForm(a: TaskLauncherFormSlice, b: TaskLauncherFormSlice
       return false
   }
   return true
+}
+
+function LauncherOptions({
+  delegate,
+  onDelegateChange,
+  openAfterStart,
+  onOpenAfterStartChange,
+  locked,
+}: {
+  delegate: boolean
+  onDelegateChange: (value: boolean) => void
+  openAfterStart: boolean
+  onOpenAfterStartChange?: (value: boolean) => void
+  locked: boolean
+}) {
+  const uiText = useInterfaceText()
+  return (
+    <Popover.Root>
+      <Popover.Trigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="h-7 gap-1 px-2 text-xs font-normal text-ink-secondary"
+          aria-label={uiText('Options')}
+        >
+          {uiText('Options')}
+          {(delegate || (onOpenAfterStartChange && openAfterStart)) && (
+            <span className="size-1.5 rounded-full bg-ink-accent" aria-hidden="true" />
+          )}
+          <ChevronDown className="size-3" aria-hidden="true" />
+        </Button>
+      </Popover.Trigger>
+      <Popover.Content
+        align="end"
+        sideOffset={4}
+        aria-label={uiText('Options')}
+        className="studio-menu-surface z-[var(--z-popover)] grid max-w-[calc(100vw-1rem)] gap-1 p-2 text-xs"
+      >
+        <label className="flex min-h-7 cursor-pointer items-center gap-2 px-1 text-ink-primary">
+          <Checkbox
+            checked={delegate}
+            disabled={locked}
+            onCheckedChange={(value) => onDelegateChange(value === true)}
+          />
+          Delegate in a new Git worktree
+        </label>
+        {onOpenAfterStartChange && (
+          <label className="flex min-h-7 cursor-pointer items-center gap-2 px-1 text-ink-primary">
+            <Checkbox
+              checked={openAfterStart}
+              disabled={locked}
+              onCheckedChange={(value) => onOpenAfterStartChange(value === true)}
+            />
+            Open thread window
+          </label>
+        )}
+      </Popover.Content>
+    </Popover.Root>
+  )
 }
 
 export function TaskLauncherForm({
@@ -452,7 +513,7 @@ export function TaskLauncherForm({
     <section
       role="dialog"
       aria-label={uiText('Start a thread')}
-      className="flex h-full flex-col"
+      className="flex min-h-0 flex-1 flex-col"
       onKeyDown={(event) => {
         if (
           event.key === 'Escape' &&
@@ -466,7 +527,7 @@ export function TaskLauncherForm({
         }
       }}
     >
-      <header className="input-preview-drag flex items-center gap-2 border-b border-border-hairline bg-surface-l1/90 px-3.5 py-2.5">
+      <header className="input-preview-drag flex h-10 shrink-0 items-center gap-1 border-b border-border-hairline px-2">
         {back && (
           <Button
             type="button"
@@ -479,17 +540,16 @@ export function TaskLauncherForm({
             <ArrowLeft size={15} />
           </Button>
         )}
-        <span className="flex size-6 shrink-0 items-center justify-center rounded-[var(--radius-control)] border border-ink-accent/30 bg-surface-selection text-ink-accent">
-          <MessageSquarePlus size={13} />
-        </span>
-        <div className="min-w-0 flex-1">
-          <h2 className="truncate text-control font-semibold tracking-[-0.01em] text-ink-primary">
-            {uiText('Start a thread')}
-          </h2>
-          <p className="truncate text-micro text-ink-secondary">
-            Choose a project, agent and model, then send to any computer.
-          </p>
-        </div>
+        <h2 className="min-w-0 flex-1 truncate px-1 text-control font-medium text-ink-primary">
+          {uiText('Start a thread')}
+        </h2>
+        <LauncherOptions
+          delegate={delegate}
+          onDelegateChange={setDelegate}
+          openAfterStart={openAfterStart}
+          onOpenAfterStartChange={bridge.studio ? setOpenAfterStart : undefined}
+          locked={locked}
+        />
         <Button
           type="button"
           size="icon-sm"
@@ -501,7 +561,7 @@ export function TaskLauncherForm({
           <X size={15} />
         </Button>
       </header>
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto bg-surface-l0/35 p-4">
+      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3">
         {pairingLost && !busy && (
           <div role="alert" className="text-xs">
             The original pairing changed. Check whether the thread started before sending again.
@@ -545,7 +605,7 @@ export function TaskLauncherForm({
         {prefillConflict && (
           <div
             role="alert"
-            className="space-y-2 rounded-[var(--radius-card)] border border-status-warning/40 bg-status-warning/10 p-3 text-xs shadow-[var(--skin-shadow-elevation-1)]"
+            className="space-y-2 border-l-2 border-status-warning px-3 py-1 text-xs"
           >
             <p className="font-medium text-ink-primary">
               You have an unfinished draft
@@ -603,7 +663,7 @@ export function TaskLauncherForm({
           </div>
         )}
         {blockedPrefill && (
-          <div className="space-y-2 rounded-[var(--radius-card)] border border-border-hairline bg-[var(--surface-module-effective)] p-3 text-xs shadow-[var(--skin-shadow-elevation-1)]">
+          <div className="space-y-2 border-b border-border-hairline pb-2 text-xs">
             <p className="text-ink-secondary">
               A send was pending. This text is separate from that message.
             </p>
@@ -631,28 +691,8 @@ export function TaskLauncherForm({
             </div>
           </div>
         )}
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[var(--radius-card)] border border-border-hairline bg-[var(--surface-module-effective)] px-3 py-2 text-xs text-ink-secondary">
-          <label className="flex cursor-pointer items-center gap-2 text-ink-primary">
-            <Checkbox
-              checked={delegate}
-              disabled={locked}
-              onCheckedChange={(value) => setDelegate(value === true)}
-            />
-            Delegate in a new Git worktree
-          </label>
-          {bridge.studio && (
-            <label className="flex cursor-pointer items-center gap-2 text-ink-primary">
-              <Checkbox
-                checked={openAfterStart}
-                disabled={locked}
-                onCheckedChange={(value) => setOpenAfterStart(value === true)}
-              />
-              Open thread window
-            </label>
-          )}
-        </div>
         <ComposerSurface
-          className="flex-1"
+          className="shrink-0"
           onSubmit={(event) => {
             event.preventDefault()
             void dispatch()
@@ -709,7 +749,7 @@ export function TaskLauncherForm({
           <ComposerTextarea
             ref={input}
             autoFocus
-            className="min-h-36"
+            className="min-h-20"
             aria-label="Thread prompt"
             placeholder="What would you like to build or fix?"
             value={text}
@@ -718,9 +758,9 @@ export function TaskLauncherForm({
             onChange={(event) => setText(event.target.value)}
           />
         </ComposerSurface>
-        <ComposerWorkspaceBar>
+        <ComposerWorkspaceBar className="launcher-target">
           <span ref={setAccessContainer} className="contents" />
-          <div className="flex min-w-0 items-center gap-1.5 px-2">
+          <div className="flex min-w-0 items-center gap-1 px-1">
             {autoProject ? (
               <ScanSearch className="size-3 shrink-0" aria-hidden="true" />
             ) : selectedGroup?.entries[0]?.repository.kind === 'scratch' ? (
@@ -785,8 +825,8 @@ export function TaskLauncherForm({
           </div>
           {runtimeRegistry.profiles.length !== 1 && (
             <>
-              <span className="h-4 border-l border-border/60" aria-hidden="true" />
-              <div className="flex min-w-0 items-center gap-1.5 px-2">
+              <span className="h-4 border-l border-border-hairline" aria-hidden="true" />
+              <div className="flex min-w-0 items-center gap-1 px-1">
                 <RuntimeIcon icon={snapshot?.runtimeIcon} className="size-3 shrink-0" />
                 <Select
                   value={runtimeId}
@@ -838,29 +878,6 @@ export function TaskLauncherForm({
           </div>
         )}
       </div>
-      <footer className="flex items-center justify-between gap-2 border-t border-border-hairline bg-surface-l1/90 px-3.5 py-2 text-micro text-ink-tertiary">
-        <span>{busy ? 'Starting thread…' : loading ? 'Syncing computer…' : uiText('Ready')}</span>
-        <span className="flex items-center gap-3">
-          <span className="inline-flex items-center gap-1">
-            <kbd className="rounded border border-border-default bg-surface-l3 px-1 py-0.5 font-mono text-micro">
-              ↵
-            </kbd>{' '}
-            {uiText('Start')}
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <kbd className="rounded border border-border-default bg-surface-l3 px-1 py-0.5 font-mono text-micro">
-              ⇧↵
-            </kbd>{' '}
-            Newline
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <kbd className="rounded border border-border-default bg-surface-l3 px-1 py-0.5 font-mono text-micro">
-              Esc
-            </kbd>{' '}
-            {back ? uiText('Back') : uiText('Close')}
-          </span>
-        </span>
-      </footer>
     </section>
   )
 }

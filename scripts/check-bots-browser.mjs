@@ -48,6 +48,8 @@ export {WorkspaceRowContent} from './src/workspace-row-content';
 export {Card} from '@dovo/web-ui/card';
 export {ConversationHistory,useConversationHistory} from '../studio-ui/src/components/ai-elements/conversation';
 export {SearchField} from './src/search-field';
+export const useSidebarKeyboard=()=>({searchRef:{current:null},onKeyDown:()=>{}});
+export {SegmentedControl} from '@dovo/web-ui/primitives';
 export {permissionPolicyUIIssue} from './src/permission-policy-fields';
 export * as Popover from '../studio-ui/src/components/ui/popover';
 export * as DropdownMenu from '../studio-ui/src/components/ui/dropdown-menu';
@@ -153,6 +155,7 @@ mocks['@dovo/studio-core'] = mocks['@dovo/studio-core'].replace(
   "export const resolveTaskAgent=task=>task.harness??({provider:'codex',model:'model',permission:'workspace-write',instructions:'',reasoning:'',args:[],endpoint:'',skills:[],mcpServers:[]});",
 )
 mocks['@dovo/studio-ui'] += `
+export {EmptyState} from './src/components/empty-state';
 export const Checkbox=props=><input type="checkbox" {...props}/>;export const Toggle=({label,checked,onChange})=><button role="switch" aria-label={label} aria-checked={checked} onClick={()=>onChange(!checked)}/>;export const LinkedCheckoutEditor=()=>null;export {Textarea} from '@dovo/web-ui/textarea';
 export const Switch=({checked,onCheckedChange,...props})=><input {...props} type="checkbox" checked={checked} onChange={event=>onCheckedChange(event.target.checked)}/>;
 export {FormField} from './src/components/form-field';

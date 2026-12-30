@@ -53,6 +53,7 @@ import {
 } from '@dovo/extension-runtime/bot-computer'
 import { BotMemory } from './bot-memory'
 import { BotRoutines } from './bot-routines'
+import { BotEgressSection } from './bot-egress-section'
 import { BotIntelligencePanel } from './bot-intelligence-panel'
 
 const RemoteDesktopViewer = lazy(async () => ({
@@ -854,6 +855,9 @@ export function BotSettings({
         />
       )}
       {section === 'settings' && <BotIntelligencePanel botId={task.id} />}
+      {section === 'settings' && (
+        <BotEgressSection key={`egress:${scope}`} botId={task.id} disabled={disabled} />
+      )}
       {section === 'settings' && (
         <section className="grid gap-2 border-t border-destructive/20 pt-4">
           <h2 className="font-semibold text-destructive">Danger zone</h2>

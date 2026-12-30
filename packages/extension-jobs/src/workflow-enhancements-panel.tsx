@@ -9,11 +9,13 @@ import {
 } from '@dovo/protocol'
 import {
   Button,
+  Input,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
+  Textarea,
 } from '@dovo/studio-ui'
 
 /** #1: Zero-token pre-flight gate script editor for scheduled automations and routines. */
@@ -28,7 +30,7 @@ export function GateScriptEditor({
 }) {
   if (!supported) {
     return (
-      <div className="rounded-md border border-border/70 bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+      <div className="rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset px-3 py-2 text-xs text-muted-foreground">
         Pre-flight gate scripts require an updated Dovo runtime. This routine will run normally
         without a gate script.
       </div>
@@ -38,7 +40,7 @@ export function GateScriptEditor({
   return (
     <section
       aria-label="Pre-flight gate script"
-      className="space-y-2 rounded-lg border border-border bg-card p-3 text-xs"
+      className="space-y-2 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2 p-3 text-xs"
     >
       <div className="flex items-center justify-between gap-2">
         <div>
@@ -46,7 +48,7 @@ export function GateScriptEditor({
           <p className="text-micro text-muted-foreground">
             Exit 0 to run the agent, or non-zero to skip without spending tokens. Persist cursor
             state in{' '}
-            <code className="rounded bg-muted px-1 py-0.5 font-mono text-micro">
+            <code className="rounded bg-surface-inset px-1 py-0.5 font-mono text-micro">
               $DOVO_GATE_STATE_FILE
             </code>
             .
@@ -54,7 +56,7 @@ export function GateScriptEditor({
         </div>
         <label className="flex items-center gap-1.5 text-micro text-muted-foreground">
           Timeout (s)
-          <input
+          <Input
             aria-label="Gate script timeout seconds"
             type="number"
             min={5}
@@ -66,11 +68,11 @@ export function GateScriptEditor({
                 gateTimeoutSeconds: Math.max(5, Math.min(300, Number(event.target.value) || 30)),
               })
             }
-            className="w-16 rounded border border-input bg-background px-1.5 py-0.5 text-right font-mono text-xs text-foreground"
+            className="h-7.5 w-16 px-2 text-right font-mono text-xs tabular-nums"
           />
         </label>
       </div>
-      <textarea
+      <Textarea
         aria-label="Pre-flight gate script"
         rows={3}
         placeholder="gh pr list --state open --json number | jq -e 'length > 0'"
@@ -81,7 +83,7 @@ export function GateScriptEditor({
             gateScript: event.target.value,
           })
         }
-        className="w-full rounded-md border border-input bg-background p-2 font-mono text-micro text-foreground placeholder:text-muted-foreground"
+        className="font-mono text-micro"
       />
     </section>
   )
@@ -120,11 +122,11 @@ export function WorkflowWaitAndResumeBar({
   return (
     <div
       aria-label="Workflow run status"
-      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs"
+      className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2 px-3 py-2 text-xs"
     >
       <div className="flex flex-wrap items-center gap-2">
         {waitLabel && (
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-status-warning/40 bg-status-warning/10 px-2 py-0.5 text-micro font-medium text-status-warning">
+          <span className="inline-flex items-center gap-1.5 rounded-[var(--radius-control)] border border-status-warning/30 bg-status-warning/10 px-2 py-0.5 text-micro font-medium text-status-warning">
             <span className="size-1.5 rounded-full bg-status-warning" />
             {waitLabel}
           </span>
@@ -170,7 +172,7 @@ export function CustomEventSourcesManager({
 
   if (!supported) {
     return (
-      <div className="rounded-md border border-border/70 bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+      <div className="rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset px-3 py-2 text-xs text-muted-foreground">
         Custom event sources require an updated Dovo runtime.
       </div>
     )
@@ -192,9 +194,9 @@ export function CustomEventSourcesManager({
   return (
     <section
       aria-label="Custom event sources"
-      className="space-y-3 rounded-lg border border-border bg-card p-3 text-xs"
+      className="divide-y divide-border-hairline overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2 text-xs"
     >
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-2 px-3.5 py-2.5">
         <div>
           <h4 className="font-medium text-foreground">Custom event sources</h4>
           <p className="text-micro text-muted-foreground">
@@ -202,22 +204,22 @@ export function CustomEventSourcesManager({
             recreating the routine.
           </p>
         </div>
-        <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-micro text-muted-foreground">
+        <span className="shrink-0 font-mono text-micro tabular-nums text-muted-foreground">
           {sources.length} configured
         </span>
       </div>
 
       {sources.length > 0 && (
-        <ul className="space-y-1.5">
+        <ul className="divide-y divide-border-hairline">
           {sources.map((source) => (
             <li
               key={source.id}
-              className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/70 bg-background px-2.5 py-1.5"
+              className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2"
             >
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
                   <span className="font-medium text-foreground">{source.name}</span>
-                  <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-micro text-muted-foreground">
+                  <span className="rounded-[var(--radius-sm)] border border-border-hairline bg-surface-inset px-1.5 py-0.5 font-mono text-micro text-muted-foreground">
                     {source.kind}
                   </span>
                 </div>
@@ -227,15 +229,21 @@ export function CustomEventSourcesManager({
                   </p>
                 )}
               </div>
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1">
                 <Button
                   size="sm"
                   variant="ghost"
+                  className="h-7 px-2 text-xs"
                   onClick={() => onToggle(source.id, !source.enabled)}
                 >
                   {source.enabled ? uiText('Disable') : uiText('Enable')}
                 </Button>
-                <Button size="sm" variant="ghost" onClick={() => onDelete(source.id)}>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 px-2 text-xs text-muted-foreground hover:text-destructive"
+                  onClick={() => onDelete(source.id)}
+                >
                   {uiText('Delete')}
                 </Button>
               </div>
@@ -244,13 +252,13 @@ export function CustomEventSourcesManager({
         </ul>
       )}
 
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-4">
-        <input
+      <div className="grid grid-cols-1 gap-2 p-3 sm:grid-cols-4">
+        <Input
           aria-label="Event source name"
           placeholder="Name (e.g. Deploy webhook)"
           value={name}
           onChange={(event) => setName(event.target.value)}
-          className="rounded border border-input bg-background px-2 py-1 text-xs text-foreground"
+          className="text-xs"
         />
         <Select value={kind} onValueChange={(value) => setKind(value as CustomEventSource['kind'])}>
           <SelectTrigger aria-label="Event source kind" className="text-xs">
@@ -263,12 +271,12 @@ export function CustomEventSourcesManager({
             <SelectItem value="file-watch">File watch</SelectItem>
           </SelectContent>
         </Select>
-        <input
+        <Input
           aria-label="Target URL or path"
           placeholder="URL or path (optional)"
           value={targetUrl}
           onChange={(event) => setTargetUrl(event.target.value)}
-          className="rounded border border-input bg-background px-2 py-1 font-mono text-xs text-foreground"
+          className="font-mono text-xs"
         />
         <Button size="sm" onClick={handleAdd} disabled={!name.trim()}>
           Add source

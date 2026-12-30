@@ -1,27 +1,18 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
+import { buildWorkHomeStarters, type WorkHomeStarter } from '@dovo/studio-core/work-home'
 import type { KeyboardEvent } from 'react'
-import { ArrowUp, ArrowUpRight, Compass, GitCompareArrows, Swords, Zap } from 'lucide-react'
+import { Compass, FilePenLine, GitCompareArrows, ListTodo, Search, Swords, Zap } from 'lucide-react'
 
-const STARTER_PROMPTS = [
-  {
-    title: 'Map codebase',
-    subtitle: 'Architecture and key entry points',
-    text: 'Map this codebase and its key entry points',
-    icon: Compass,
-  },
-  {
-    title: 'Review changes',
-    subtitle: 'Check uncommitted diff for bugs',
-    text: 'Review uncommitted changes for bugs or regressions',
-    icon: GitCompareArrows,
-  },
-  {
-    title: 'Performance wins',
-    subtitle: 'Highest-impact speed wins',
-    text: 'Find the highest-impact performance wins here',
-    icon: Zap,
-  },
-] as const
+const DEFAULT_STARTERS = buildWorkHomeStarters({ hasGitRepositories: true })
+
+const STARTER_ICONS: Record<WorkHomeStarter['icon'], typeof Compass> = {
+  compass: Compass,
+  diff: GitCompareArrows,
+  zap: Zap,
+  search: Search,
+  pen: FilePenLine,
+  list: ListTodo,
+}
 
 function moveFocus(event: KeyboardEvent<HTMLElement>) {
   const step =
@@ -41,11 +32,13 @@ function moveFocus(event: KeyboardEvent<HTMLElement>) {
 /** Quick prompts go up into the composer. Race models opens its own dialog. */
 export function StartupShelf({
   hidden,
+  starters = DEFAULT_STARTERS,
   onPrompt,
   onRace,
 }: {
   /** Keeps the shelf's space so typing never moves the composer. */
   hidden: boolean
+  starters?: readonly WorkHomeStarter[]
   onPrompt: (text: string) => void
   onRace?: () => void
 }) {
@@ -59,35 +52,25 @@ export function StartupShelf({
       inert={hidden}
       onKeyDown={moveFocus}
     >
-      <div className="startup-shelf-grid">
-        {STARTER_PROMPTS.map(({ title, subtitle, text, icon: PromptIcon }) => (
-          <button
-            key={text}
-            type="button"
-            className="startup-shelf-card"
-            onClick={() => onPrompt(text)}
-          >
-            <span className="startup-shelf-card-head">
-              <PromptIcon className="startup-shelf-icon" aria-hidden="true" />
-              <span className="startup-shelf-title">{uiText(title)}</span>
-              <ArrowUp className="startup-shelf-action" aria-hidden="true" />
-            </span>
-            <span className="startup-shelf-detail">{uiText(subtitle)}</span>
+      {starters.map(({ id, title, subtitle, text, icon }) => {
+        const PromptIcon = STARTER_ICONS[icon]
+        return (
+          <button key={id} type="button" title={uiText(subtitle)} onClick={() => onPrompt(text)}>
+            <PromptIcon aria-hidden="true" />
+            {uiText(title)}
           </button>
-        ))}
-      </div>
+        )
+      })}
       {onRace && (
-        <div className="startup-shelf-race-row">
-          <button type="button" data-race="" className="startup-shelf-race" onClick={onRace}>
-            <Swords className="startup-shelf-icon" aria-hidden="true" />
-            <span className="startup-shelf-title">{uiText('Race models…')}</span>
-            <span className="startup-shelf-sep" aria-hidden="true">
-              ·
-            </span>
-            <span className="startup-shelf-detail">{uiText('Compare answers side by side')}</span>
-            <ArrowUpRight className="startup-shelf-action" aria-hidden="true" />
-          </button>
-        </div>
+        <button
+          type="button"
+          data-race=""
+          title={uiText('Compare answers side by side')}
+          onClick={onRace}
+        >
+          <Swords aria-hidden="true" />
+          {uiText('Race models…')}
+        </button>
       )}
     </div>
   )

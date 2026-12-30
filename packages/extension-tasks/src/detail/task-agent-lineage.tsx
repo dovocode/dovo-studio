@@ -8,6 +8,7 @@ import {
   type Task,
 } from '@dovo/protocol'
 import { useWorkspace } from '@dovo/studio-core'
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Button, cn } from '@dovo/studio-ui'
 import { NestedThreads } from '../list/nested-threads'
 import { collectTasks, taskCollectionKey, taskSources } from '../list/task-collection'
@@ -21,6 +22,7 @@ export function TaskAgentLineage({
   task: Task
   onManageAgents: () => void
 }) {
+  const uiText = useInterfaceText()
   const { workspace, snapshot, connected, activeRuntimeId, connection, runtimes } = useWorkspace()
   const connections = JSON.stringify([
     ...new Map(
@@ -61,7 +63,9 @@ export function TaskAgentLineage({
     () => visibleThreadChildren(lineageRows, true, task.acknowledgedSubagentFailures),
     [lineageRows, task.acknowledgedSubagentFailures],
   )
-  const totalCount = useMemo(() => threadDescendants(lineageRows).length, [lineageRows])
+  const descendants = useMemo(() => threadDescendants(lineageRows), [lineageRows])
+  const totalCount = descendants.length
+  const runningCount = descendants.filter(({ phase }) => phase === 'running').length
   const activeCount = useMemo(() => threadDescendants(activeRows).length, [activeRows])
   const finishedCount = Math.max(0, totalCount - activeCount)
   const hasOnlySelf =
@@ -82,7 +86,17 @@ export function TaskAgentLineage({
           (showList || hasOverflow) && 'mb-1.5',
         )}
       >
-        <h3 className="text-xs font-medium text-foreground">Agent lineage</h3>
+        <div className="flex items-baseline gap-1.5">
+          <h3 className="text-xs font-medium text-foreground">Agent lineage</h3>
+          {runningCount > 0 && (
+            <span
+              data-agent-lineage-running
+              className="text-micro tabular-nums text-status-success"
+            >
+              {uiText('{value0} running', { value0: runningCount })}
+            </span>
+          )}
+        </div>
         <div className="flex items-center gap-1">
           {finishedCount > 0 && (
             <button
@@ -111,7 +125,7 @@ export function TaskAgentLineage({
         </div>
       </div>
       {showList && (
-        <div className="max-h-64 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable]">
+        <div className="max-h-40 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable]">
           <NestedThreads
             hideSummary
             flat

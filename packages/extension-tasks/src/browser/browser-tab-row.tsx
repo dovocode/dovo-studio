@@ -3,7 +3,6 @@ import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 import {
   Home,
   Pencil,
-  Archive,
   X,
   Pin,
   PinOff,
@@ -15,8 +14,10 @@ import {
   CircleUser,
   Link,
   MessagesSquare,
+  Undo2,
 } from 'lucide-react'
 import { cn, ContextMenu, IconButton, WorkspaceRowContent } from '@dovo/studio-ui'
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useWorkspaceRowLayout } from '@dovo/studio-core/preferences'
 import { RuntimeIcon } from '@dovo/studio-ui/runtime-icon'
 import type { WorkspaceContextValue } from '@dovo/studio-core'
@@ -57,9 +58,9 @@ export function BrowserTabRow({
   studioId,
   onError,
   disabled = false,
-  pinnedTile = !!tab.pinned,
+  singleLine = false,
   workspaceType,
-  density = 'compact',
+  density: listDensity = 'compact',
 }: {
   tab: BrowserTab
   active: boolean
@@ -83,8 +84,9 @@ export function BrowserTabRow({
   onError: (message: string) => void
   /** An owner can block selection while changing computers. */
   disabled?: boolean
-  /** Pinned tabs use normal rows in a mixed overview and tiles in the pinned grid. */
-  pinnedTile?: boolean
+  /** One labelled line at every density, without the saved row layout. */
+  singleLine?: boolean
+  /** Set in the mixed Unified list, where pinned tabs are labelled rows instead of icon tiles. */
   workspaceType?: boolean
   density?: 'minimal' | 'compact' | 'comfortable'
   reorder?: {
@@ -124,8 +126,20 @@ export function BrowserTabRow({
         linkedThreadTitle: linkedThread?.title,
       }
     })
+  const uiText = useInterfaceText()
+  // Unified groups settled pages under Later. A settled local page releases its live page.
+  const releasesPage = tab.kind === 'web'
+  const settleHint = workspaceType
+    ? releasesPage
+      ? uiText('Moves to Later. Reloads when reopened.')
+      : uiText('Moves to Later.')
+    : releasesPage
+      ? uiText('Moves to Settled. Reloads when reopened.')
+      : uiText('Moves to Settled.')
   const savedLayout = useWorkspaceRowLayout('website')
-  const layout = pinnedTile ? undefined : savedLayout
+  const pinnedTile = !!tab.pinned && !workspaceType && !singleLine
+  const density = singleLine ? 'minimal' : listDensity
+  const layout = pinnedTile || singleLine ? undefined : savedLayout
   const { name: profile, emoji } = useBrowserProfileDetails(tab)
   const showProfile = tab.profileId !== 'default'
   const computer = tab.kind === 'web' ? 'This computer' : ownerName || 'Unavailable computer'
@@ -142,6 +156,13 @@ export function BrowserTabRow({
   ]
     .filter(Boolean)
     .join(' · ')
+  const live = keepsAwake
+    ? 'Kept awake'
+    : state
+      ? 'Page loaded'
+      : tab.kind === 'remote' && ownerConnected
+        ? 'Computer online'
+        : undefined
   const statusValue =
     lifecycle || keepsAwake
       ? {
@@ -184,7 +205,7 @@ export function BrowserTabRow({
     <span
       className={cn(
         'studio-browser-tab-source inline-flex shrink-0 justify-center',
-        pinnedTile ? 'items-start' : 'relative size-6 items-center',
+        pinnedTile ? 'items-start' : cn('relative items-center', !workspaceType && 'size-6'),
       )}
     >
       <span className="studio-browser-tab-favicon relative inline-flex items-center justify-center">
@@ -212,7 +233,7 @@ export function BrowserTabRow({
             )}
           </span>
         )}
-        {keepsAwake && !pinnedTile && !layout && (
+        {keepsAwake && !workspaceType && !pinnedTile && !layout && (
           <span
             aria-label="Kept awake"
             title="Keep awake is on"
@@ -233,7 +254,7 @@ export function BrowserTabRow({
           data-browser-tab-id={tab.id}
           data-custom-tab={!!layout || undefined}
           data-active={active || undefined}
-          data-pinned={pinnedTile || undefined}
+          data-pinned={tab.pinned && !workspaceType ? (pinnedTile ? 'tile' : 'row') : undefined}
           data-detached={!!tab.detached || undefined}
           data-density={pinnedTile ? undefined : density}
           draggable={!!reorder}
@@ -270,8 +291,8 @@ export function BrowserTabRow({
                   active ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
                 )
               : active
-                ? 'bg-accent/70 text-foreground'
-                : 'text-muted-foreground hover:bg-accent/40 hover:text-foreground',
+                ? 'text-foreground'
+                : 'text-muted-foreground hover:text-foreground',
           )}
         >
           <button
@@ -371,6 +392,9 @@ export function BrowserTabRow({
                   {title}
                 </span>
                 {density !== 'minimal' && identity}
+                {workspaceType && live && (
+                  <span className="studio-row-live" aria-label={live} title={live} />
+                )}
               </>
             )}
           </button>
@@ -388,11 +412,12 @@ export function BrowserTabRow({
                 <IconButton
                   type="button"
                   label={`Settle tab ${title}`}
+                  title={settleHint}
                   className="size-6"
                   disabled={busy}
                   onClick={onSettle}
                 >
-                  <Archive size={12} />
+                  <Check size={12} />
                 </IconButton>
               )}
               <IconButton
@@ -464,16 +489,17 @@ export function BrowserTabRow({
         )}
         {category !== 'active' && (
           <ContextMenu.Item className={menuItem} disabled={busy} onSelect={onSelect}>
-            <ArrowUpRight size={13} />
-            Wake tab
+            <Undo2 size={13} />
+            {category === 'snoozed' ? uiText('Unsnooze') : uiText('Reopen')}
           </ContextMenu.Item>
         )}
         <ContextMenu.Item
           className={menuItem}
+          title={settleHint}
           disabled={busy || tab.pinned || category === 'settled'}
           onSelect={onSettle}
         >
-          <Archive size={13} />
+          <Check size={13} />
           Settle tab
         </ContextMenu.Item>
         <ContextMenu.Item className={menuItem} disabled={busy || tab.pinned} onSelect={onSnooze}>

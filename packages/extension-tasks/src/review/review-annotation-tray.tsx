@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { MessageSquarePlus, Send, Sparkles, Trash2 } from 'lucide-react'
+import { X } from 'lucide-react'
 import {
   formatBatchedReviewAnnotations,
   type LineAttributionSpan,
@@ -31,33 +31,38 @@ export function ReviewAnnotationTray({
   const aiSpanCount = (attributionSpans ?? []).filter((s) => s.author === 'ai').length
 
   return (
-    <div className="flex flex-col gap-2 rounded-lg border border-border bg-card p-2.5 text-xs">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <MessageSquarePlus className="size-3.5 text-primary" />
-          <span className="font-semibold">
-            {uiText('Review Tray')} ({drafts.length})
-          </span>
-          {onToggleAiAttribution && (
+    <section aria-label={uiText('Review Tray')} className="text-xs">
+      <div className="flex flex-wrap items-center gap-1">
+        <span className="font-medium">{uiText('Review Tray')}</span>
+        <span className="px-1 tabular-nums text-ink-tertiary">{drafts.length}</span>
+        {onToggleAiAttribution && (
+          <button
+            type="button"
+            aria-pressed={!!showAiAttribution}
+            className="studio-tool-row inline-flex h-7 items-center gap-1.5 px-2 text-ink-secondary transition-colors focus-visible:outline-2 focus-visible:outline-ring aria-pressed:text-ink-primary"
+            onClick={() => onToggleAiAttribution(!showAiAttribution)}
+          >
+            {uiText('AI attribution')}
+            {aiSpanCount > 0 && (
+              <span className="tabular-nums text-ink-tertiary">{aiSpanCount}</span>
+            )}
+          </button>
+        )}
+        <div className="ml-auto flex items-center gap-1">
+          {drafts.length > 0 && (
             <Button
               size="sm"
-              variant={showAiAttribution ? 'default' : 'outline'}
-              onClick={() => onToggleAiAttribution(!showAiAttribution)}
+              variant="ghost"
+              className="h-7 px-2 text-xs text-ink-secondary hover:text-ink-primary"
+              onClick={onClear}
             >
-              <Sparkles className="mr-1 size-3" />
-              {uiText('AI attribution')}
-              {aiSpanCount > 0 ? ` (${aiSpanCount})` : ''}
-            </Button>
-          )}
-        </div>
-        <div className="flex items-center gap-1">
-          {drafts.length > 0 && (
-            <Button size="sm" variant="ghost" onClick={onClear}>
               {uiText('Clear')}
             </Button>
           )}
           <Button
             size="sm"
+            variant="outline"
+            className="h-7 px-2.5 text-xs"
             disabled={drafts.length === 0 || sending}
             onClick={() => {
               setSending(true)
@@ -68,45 +73,43 @@ export function ReviewAnnotationTray({
               }
             }}
           >
-            <Send className="mr-1 size-3.5" />
             {uiText('Send batch to agent')}
           </Button>
         </div>
       </div>
 
       {drafts.length > 0 && (
-        <div className="flex max-h-52 flex-col gap-1.5 overflow-y-auto">
+        <ul className="mt-1 max-h-52 divide-y divide-border-hairline overflow-y-auto">
           {drafts.map((ann) => (
-            <div
+            <li
               key={ann.id}
-              className="flex items-start justify-between gap-2 rounded-md border border-border bg-muted/30 p-2"
+              className={`flex items-start justify-between gap-2 border-l-2 py-1.5 pl-3 ${
+                ann.status === 'stale' ? 'border-l-status-warning' : 'border-l-border-hairline'
+              }`}
             >
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5 font-mono text-micro text-muted-foreground">
-                  <span>
-                    {ann.path}:L{ann.startLine}
-                    {ann.endLine > ann.startLine ? `-L${ann.endLine}` : ''}
-                  </span>
+                <p className="break-words text-ink-primary">{ann.note}</p>
+                <p className="break-all font-mono text-micro text-ink-tertiary">
+                  {ann.path}:L{ann.startLine}
+                  {ann.endLine > ann.startLine ? `-L${ann.endLine}` : ''}
                   {ann.status === 'stale' && (
-                    <span className="rounded-[var(--dovo-radius-xs)] border border-status-warning-border bg-status-warning-soft px-1 text-status-warning">
-                      {uiText('Line shifted')}
-                    </span>
+                    <span className="font-sans text-status-warning"> {uiText('Line shifted')}</span>
                   )}
-                </div>
-                <p className="mt-0.5 text-foreground">{ann.note}</p>
+                </p>
               </div>
               <Button
                 size="icon"
                 variant="ghost"
+                className="size-7 text-ink-tertiary hover:text-ink-primary"
                 aria-label={uiText('Remove annotation')}
                 onClick={() => onRemove(ann.id)}
               >
-                <Trash2 className="size-3.5" />
+                <X aria-hidden="true" className="size-3.5" />
               </Button>
-            </div>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
-    </div>
+    </section>
   )
 }

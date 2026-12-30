@@ -1,11 +1,24 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vite-plus/test'
-import type { IntentDiffGroup, RedTeamFinding, StackedPrSlice } from '@dovo/protocol'
+import type {
+  CompiledBelief,
+  IntentDiffGroup,
+  MeshwarePeerGrant,
+  RedTeamFinding,
+  StackedPrSlice,
+  TacticCapsule,
+  TacticPeerTrust,
+} from '@dovo/protocol'
+import { StudioHostProvider } from '@dovo/studio-core'
 import { IntentDiffGroups } from './intent-diff'
 import { blastRadiusShade, intentSections, stackPrompt } from './intent-model'
+import { peerAddress, tacticBundleUrl } from './peer-address'
+import { activeGrants, ChannelSync } from './peer-channels'
 import { RedTeamFindings } from './red-team'
+import { RuleList } from './review-rules'
 import { StackSlices } from './stack-preview'
+import { TrustedPeers, VerifiedCapsules } from './tactic-commons-review'
 
 vi.mock('@dovo/studio-core/interface-language', () => ({
   useInterfaceText: () => (text: string, values?: Record<string, unknown>) =>
@@ -106,7 +119,7 @@ describe('pull request stack', () => {
   })
 })
 
-describe('red-team findings', () => {
+describe('recorded failures', () => {
   const finding: RedTeamFinding = {
     id: 'one',
     severity: 'high',
@@ -130,5 +143,138 @@ describe('red-team findings', () => {
 
   it('does not call an empty result safe', () => {
     expect(render([])).toContain('This does not replace a full review.')
+  })
+})
+
+describe('rules', () => {
+  const rule = (id: string, active: boolean) =>
+    ({
+      id,
+      label: `Rule ${id}`,
+      effect: 'deny',
+      matcherKind: 'command',
+      pattern: 'rm',
+      active,
+    }) as unknown as CompiledBelief
+
+  it('lists active rules first and lets a person resume a paused one', () => {
+    const html = renderToStaticMarkup(
+      createElement(RuleList, {
+        rules: [rule('paused', false), rule('active', true)],
+        disabled: false,
+        onToggle: () => {},
+        onRemove: () => {},
+      }),
+    )
+    expect(html.indexOf('Rule active')).toBeLessThan(html.indexOf('Rule paused'))
+    expect(html.match(/>Resume</g)).toHaveLength(1)
+    expect(html.match(/>Pause</g)).toHaveLength(1)
+  })
+})
+
+describe('peer sharing', () => {
+  it('keeps LAN and VPN peers on HTTP and refuses other schemes', () => {
+    expect(peerAddress('100.64.0.10:4319')).toBe('http://100.64.0.10:4319')
+    expect(peerAddress('http://studio.local:4319/')).toBe('http://studio.local:4319')
+    expect(peerAddress('https://peer.example')).toBe('https://peer.example')
+    expect(peerAddress('ftp://peer.example')).toBeUndefined()
+    expect(peerAddress('http://user:secret@peer.example')).toBeUndefined()
+  })
+
+  it('completes a computer address but keeps the path of a mirror', () => {
+    expect(tacticBundleUrl('100.64.0.10:4319')).toBe(
+      'http://100.64.0.10:4319/api/tactic-commons/bundle',
+    )
+    expect(tacticBundleUrl('https://mirror.example/team.json')).toBe(
+      'https://mirror.example/team.json',
+    )
+  })
+
+  it('shows only the grants of one channel that still work', () => {
+    const grant = (id: string, changes: Partial<MeshwarePeerGrant> = {}) =>
+      ({
+        id,
+        channelId: 'one',
+        expiresAt: '2026-12-29T12:00:00.000Z',
+        ...changes,
+      }) as MeshwarePeerGrant
+    const grants = [
+      grant('active'),
+      grant('revoked', { revokedAt: '2026-12-29T10:00:00.000Z' }),
+      grant('expired', { expiresAt: '2026-12-29T11:00:00.000Z' }),
+      grant('other-channel', { channelId: 'two' }),
+    ]
+    const now = Date.parse('2026-12-29T11:00:00.000Z')
+    expect(activeGrants(grants, 'one', now).map(({ id }) => id)).toEqual(['active'])
+  })
+
+  it('lists the subscriptions of one channel and hides what a person types as a token', () => {
+    const subscription = (channelId: string, peerUrl: string) => ({
+      channelId,
+      peerUrl,
+      actorId: 'owner',
+    })
+    const html = renderToStaticMarkup(
+      createElement(StudioHostProvider, {
+        api: { navigate: () => {}, registerCommand: () => () => {} },
+        children: createElement(ChannelSync, {
+          channel: { id: 'one', actorIds: ['owner'] },
+          status: {
+            config: {
+              enabled: false,
+              intervalSeconds: 120,
+              autoDiscoverPairedPeers: true,
+              syncTactics: true,
+              meshwareSubscriptions: [
+                subscription('one', 'http://nas.local:4319'),
+                subscription('two', 'http://other.local:4319'),
+              ],
+              updatedAt: '2026-12-29T10:00:00.000Z',
+            },
+            discoveredPeers: [],
+          },
+          disabled: false,
+          onSubscribe: async () => true,
+          onUnsubscribe: () => {},
+        }),
+      }),
+    )
+    expect(html).toContain('http://nas.local:4319')
+    expect(html).not.toContain('http://other.local:4319')
+    expect(html).toContain('Background sync is off')
+    expect(html).toContain('type="password"')
+  })
+
+  it('counts only tactics that this computer verified', () => {
+    const capsule = (id: string, verifiedGreenCount: number) =>
+      ({
+        id,
+        errorClass: `Error ${id}`,
+        language: 'typescript',
+        verifiedRedOnBase: true,
+        verifiedGreenCount,
+        privateSuitePassed: true,
+      }) as TacticCapsule
+    const html = renderToStaticMarkup(
+      createElement(VerifiedCapsules, { capsules: [capsule('one', 2), capsule('two', 0)] }),
+    )
+    expect(html).toContain('Error one')
+    expect(html).not.toContain('Error two')
+    expect(html).toContain('1 fixes are not verified on this computer yet.')
+  })
+
+  it('lets a person trust a revoked peer again', () => {
+    const peer = (peerId: string, trusted: boolean) =>
+      ({ peerId, label: peerId, trusted, publicKeyBase64: 'key' }) as TacticPeerTrust
+    const html = renderToStaticMarkup(
+      createElement(TrustedPeers, {
+        peers: [peer('nas', true), peer('old', false)],
+        disabled: false,
+        onTrust: async () => true,
+        onRevoke: () => {},
+      }),
+    )
+    expect(html.match(/Trust again/g)).toHaveLength(1)
+    expect(html.match(/>Revoke</g)).toHaveLength(1)
   })
 })

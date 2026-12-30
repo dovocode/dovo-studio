@@ -22,6 +22,7 @@ import {
 } from './browser-native-overlays'
 import { BrowserPdfAnnotator } from './browser-pdf-annotator'
 import { BrowserElementFeedback } from './browser-element-feedback'
+import { browserTabOwner } from './browser-tab-owner'
 import { BugCapsuleAction } from './bug-capsule-action'
 import { ProtocolCaptureAction } from './protocol-capture-action'
 import { browserElementCaptureSchema, browserElementResultSchema } from '@dovo/protocol'
@@ -143,6 +144,7 @@ import {
   Maximize2,
   Minimize2,
   Smartphone,
+  PanelRight,
   PanelRightClose,
   Ellipsis,
   ArrowUpRight,
@@ -155,7 +157,6 @@ import {
   Pin,
   PinOff,
   MessageSquare,
-  Wrench,
   Paintbrush,
   Monitor,
   UserRound,
@@ -167,7 +168,7 @@ import {
   Printer,
   FileDown,
   FolderOpen,
-  Archive,
+  Check,
   Clock,
   BookOpen,
   History,
@@ -223,6 +224,7 @@ import {
   Toggle,
   cn,
   useCompactLayout,
+  useSidebarKeyboard,
 } from '@dovo/studio-ui'
 import { copyBrowserSnapshot } from './browser-snapshot-clipboard'
 import { useScreenshotAttachment } from './screenshot-attachment'
@@ -241,7 +243,7 @@ export type BrowserTabTarget = {
   key: string
   tabId: string
   element: HTMLDivElement
-  pinnedTile: boolean
+  singleLine: boolean
   active: boolean
   disabled: boolean
 }
@@ -524,6 +526,20 @@ function BrowserContent({
     } = useStudioHost()
   const screenshots = useScreenshotAttachment(taskId)
   const threadPreview = !shared && !paneScope
+  const standalone = shared && !workspaceControl && !browserPageOnly
+  const { onKeyDown: onTabKeyDown } = useSidebarKeyboard({
+    rows: 'button[data-browser-tab-select]',
+  })
+  const [labeledPins, setLabeledPins] = useState(false)
+  const observeSidebar = useCallback((pane: HTMLDivElement | null) => {
+    const sidebar = pane?.parentElement
+    if (!sidebar) return
+    const measure = () => setLabeledPins(sidebar.getBoundingClientRect().width >= 256)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(sidebar)
+    return () => observer.disconnect()
+  }, [])
   const standaloneDevices = taskId === STUDIO_TERMINAL_SCOPE && initialMode === 'devices'
   const runtimesRef = useRef(runtimes)
   runtimesRef.current = runtimes
@@ -3200,9 +3216,9 @@ function BrowserContent({
       tabDragGroup(source) === tabDragGroup(target)
     )
   }
-  const tabDropEdge = (event: DragEvent<HTMLDivElement>, tab: BrowserTab) => {
+  const tabDropEdge = (event: DragEvent<HTMLDivElement>) => {
     const rect = event.currentTarget.getBoundingClientRect()
-    return tab.pinned
+    return event.currentTarget.dataset.pinned === 'tile'
       ? event.clientX < rect.left + rect.width / 2
         ? 'before'
         : 'after'
@@ -3230,6 +3246,7 @@ function BrowserContent({
       onError={setError}
       tab={tab}
       density={tabDensity}
+      singleLine={target ? target.singleLine : tab.pinned && labeledPins}
       state={
         tab.kind === 'web' ? tabStates.find((state) => state.key === nativeKey(tab.id)) : undefined
       }
@@ -3250,7 +3267,6 @@ function BrowserContent({
           : undefined
       }
       active={target ? target.active : !tab.detached && activeTab === tab.id}
-      pinnedTile={target?.pinnedTile ?? !!tab.pinned}
       workspaceType={!!target}
       disabled={target?.disabled}
       busy={busy || !!tab.detached || !!target?.disabled}
@@ -3280,14 +3296,14 @@ function BrowserContent({
                 }
                 event.preventDefault()
                 event.dataTransfer.dropEffect = 'move'
-                setTabDrop({ id: tab.id, edge: tabDropEdge(event, tab) })
+                setTabDrop({ id: tab.id, edge: tabDropEdge(event) })
               },
               onDrop: (event) => {
                 event.preventDefault()
                 event.stopPropagation()
                 if (draggingTab && acceptsTabDrop(tab)) {
                   const sourceId = draggingTab,
-                    edge = tabDropEdge(event, tab)
+                    edge = tabDropEdge(event)
                   setTabs((previous) =>
                     reorderBrowserTabs(previous, sourceId, tab.id, edge, sortByActivity, clock),
                   )
@@ -4370,7 +4386,7 @@ function BrowserContent({
                     disabled={busy}
                     onClick={() => moveTab(selectedTab)}
                   >
-                    <Archive size={16} /> Settle tab
+                    <Check size={16} /> Settle tab
                   </Button>
                   <details className="text-xs">
                     <summary className="flex cursor-pointer items-center gap-2 rounded px-3 py-2">
@@ -4507,6 +4523,10 @@ function BrowserContent({
       ? !shared || !!runtimes.find((entry) => entry.profile.id === opener.runtimeId)?.connected
       : navigationState.remoteOnline
     const bookmarked = bookmarks.some((saved) => browserPageKey(saved) === browserPageKey(tab))
+    const owner = browserTabOwner(tab, shared, store)
+    // A tab outside a thread uses an internal scope as its task ID.
+    const linkedThread = tab.thread?.runtimeId === owner.runtimeId ? tab.thread?.id : undefined
+    const pageTaskId = threadPreview ? taskId : linkedThread
     const historyButton = (action: 'back' | 'forward') => (
       <BrowserHistoryButton
         key={`${browserKey}:${mode}:${action}`}
@@ -4677,19 +4697,40 @@ function BrowserContent({
             }}
           />
         )}
-        {threadPreview && mode !== 'devices' && (
+        {mode !== 'devices' && (
           <>
             <BugCapsuleAction
-              key={`capsule:${activeRuntimeId}:${taskId}:${browserKey}`}
-              taskId={taskId}
+              key={`capsule:${owner.runtimeId}:${taskId}:${browserKey}`}
+              owner={owner}
+              taskId={pageTaskId}
               url={history.url || url}
-              enabled={!!url && connected}
+              enabled={!!url && owner.connected}
+              describePage={
+                browser &&
+                mode === 'web' &&
+                /^https?:/.test(history.url || url) &&
+                !isPrivateBrowserProfile(profileId)
+                  ? async () => {
+                      const report = await browser({
+                        action: 'browser-investigation',
+                        key: browserKey,
+                      })
+                      if (!report?.health)
+                        throw new Error('The page changed or is unavailable. Try again.')
+                      return investigationDraft(report.url, report.health)
+                    }
+                  : undefined
+              }
+              onChooseThread={
+                threadPreview || browserPageOnly ? undefined : () => setTabThreadOpen(tab.id, true)
+              }
             />
             <ProtocolCaptureAction
-              key={`proto:${activeRuntimeId}:${taskId}:${browserKey}`}
-              taskId={taskId}
+              key={`proto:${owner.runtimeId}:${taskId}:${browserKey}`}
+              owner={owner}
+              taskId={pageTaskId}
               url={history.url || url}
-              enabled={!!url && connected}
+              enabled={!!url && owner.connected}
             />
           </>
         )}
@@ -4847,7 +4888,7 @@ function BrowserContent({
               <span className="hidden shrink-0 md:inline-flex">
                 <PaneAddMenu
                   label="Workspace tools"
-                  icon={<Wrench size={15} />}
+                  icon={<PanelRight size={15} />}
                   addable={[]}
                   actions={[
                     {
@@ -4991,7 +5032,7 @@ function BrowserContent({
     : undefined
   return (
     <BrowserLayout
-      standalone={shared && !workspaceControl && !browserPageOnly}
+      standalone={standalone}
       devices={initialMode === 'devices'}
       hasPage={hasPage}
       themeColor={activeThemeColor}
@@ -5181,7 +5222,7 @@ function BrowserContent({
           : undefined
       }
       sidebar={
-        shared && !workspaceControl && !browserPageOnly ? (
+        standalone ? (
           <ResizableSidebar
             preference="browserSidebarWidth"
             side="left"
@@ -5194,6 +5235,8 @@ function BrowserContent({
             <SidebarHeader enabled={!browserWindowId} />
             <div
               className="studio-browser-sidebar studio-overview-pane flex min-h-0 flex-1 flex-col overflow-hidden"
+              ref={observeSidebar}
+              onKeyDown={onTabKeyDown}
               data-tab-density={tabDensity}
             >
               <div className="studio-browser-sidebar-library studio-sidebar-controls shrink-0 p-2">
@@ -5253,7 +5296,13 @@ function BrowserContent({
                                 </span>
                               </div>
                               <div className="studio-browser-pin-card">
-                                <div className="studio-browser-pin-grid">
+                                <div
+                                  className={
+                                    labeledPins
+                                      ? 'studio-browser-section-card'
+                                      : 'studio-browser-pin-grid'
+                                  }
+                                >
                                   {pinnedTabs.map((tab) => renderTab(tab))}
                                 </div>
                               </div>

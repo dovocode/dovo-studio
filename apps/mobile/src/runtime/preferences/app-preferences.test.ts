@@ -12,7 +12,7 @@ const storage = vi.hoisted(() => {
   return state
 })
 
-it('restores Unified mode and optional normal modes independently of the terminal workspace', async () => {
+it('restores Unified independently of the terminal workspace and keeps retired mode fields saved', async () => {
   let saved = JSON.stringify({
     browserWorkspaceEnabled: true,
     terminalWorkspaceEnabled: false,
@@ -26,22 +26,32 @@ it('restores Unified mode and optional normal modes independently of the termina
   }
   const preferences = await loadPreferences()
   await preferences.preferencesReady
-  expect(preferences.readMobilePreferences()).toMatchObject({
+  const restored = preferences.readMobilePreferences()
+  expect(restored).toMatchObject({
     browserWorkspaceEnabled: true,
     terminalWorkspaceEnabled: false,
     unifiedWorkspaceEnabled: true,
-    unifiedWorkspaceActive: true,
-    hideNormalWorkspaceModes: true,
   })
-  preferences.updateMobilePreferences({ unifiedWorkspaceActive: false })
+  expect(restored).not.toHaveProperty('unifiedWorkspaceActive')
+  expect(restored).not.toHaveProperty('hideNormalWorkspaceModes')
+  preferences.updateMobilePreferences({ unifiedWorkspaceEnabled: false })
+  // An older app that still reads the retired fields finds its values unchanged.
   await vi.waitFor(() =>
     expect(JSON.parse(saved)).toMatchObject({
-      unifiedWorkspaceEnabled: true,
-      unifiedWorkspaceActive: false,
+      unifiedWorkspaceEnabled: false,
+      unifiedWorkspaceActive: true,
       hideNormalWorkspaceModes: true,
       terminalWorkspaceEnabled: false,
     }),
   )
+})
+
+it('keeps Unified off until it is switched on', async () => {
+  storage.getItem = async () => null
+  storage.setItem = async () => {}
+  const preferences = await loadPreferences()
+  await preferences.preferencesReady
+  expect(preferences.readMobilePreferences().unifiedWorkspaceEnabled).toBe(false)
 })
 vi.mock('@react-native-async-storage/async-storage', () => ({
   default: {

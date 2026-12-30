@@ -13,7 +13,8 @@ import {
   type ReactElement,
   type ReactNode,
 } from 'react'
-import { ScrollView, StyleSheet, View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
+import { AppScrollView as ScrollView } from '../ui/layout/scroll'
 import { MobileThemeContext, useTheme } from '../ui/theme'
 import { Sheet } from '../ui/layout/sheet'
 import { studioThemes } from '@dovo/studio-core/themes'

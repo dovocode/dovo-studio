@@ -9,8 +9,36 @@ import {
   type RefObject,
   type SetStateAction,
 } from 'react'
+import type { WorkHomeFocusFilter } from '@dovo/studio-core/work-home'
 
-type WorkspaceView = { search: string; kind: string; computer: string }
+export type WorkspaceKind = 'all' | 'thread' | 'browser' | 'terminal'
+export type WorkspaceView = {
+  search: string
+  kind: WorkspaceKind
+  computer: string
+  /** Project group key. Empty means every project. */
+  project: string
+  focus: WorkHomeFocusFilter
+}
+export const defaultWorkspaceView: WorkspaceView = {
+  search: '',
+  kind: 'all',
+  computer: 'all',
+  project: '',
+  focus: 'all',
+}
+/** The two pill rows share one selection: choosing a type clears the live focus. */
+export const selectWorkspaceKind = (view: WorkspaceView, kind: WorkspaceKind): WorkspaceView => ({
+  ...view,
+  kind,
+  focus: 'all',
+})
+/** A live focus lists threads only, so it leaves the type on All. */
+export const selectWorkspaceFocus = (
+  view: WorkspaceView,
+  focus: WorkHomeFocusFilter,
+): WorkspaceView => ({ ...view, kind: focus === 'all' ? view.kind : 'all', focus })
+
 type SavedView = {
   view: WorkspaceView
   setView: Dispatch<SetStateAction<WorkspaceView>>
@@ -18,7 +46,7 @@ type SavedView = {
 }
 const Context = createContext<{ unified: SavedView; terminal: SavedView } | null>(null)
 function useSavedView(): SavedView {
-  const [view, setView] = useState<WorkspaceView>({ search: '', kind: 'all', computer: 'all' })
+  const [view, setView] = useState(defaultWorkspaceView)
   const scroll = useRef(0)
   return useMemo(() => ({ view, setView, scroll }), [view])
 }

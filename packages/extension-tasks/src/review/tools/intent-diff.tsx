@@ -44,10 +44,7 @@ export function IntentDiffPanel({
   )
   const message = state.unavailable || state.error
   return (
-    <section
-      aria-label={uiText('Changes by intent')}
-      className="grid max-h-[45%] shrink-0 gap-2 overflow-y-auto border-b border-border-hairline p-3"
-    >
+    <section aria-label={uiText('Files by purpose')} className="grid gap-2 p-2">
       {message ? (
         <p role={state.error ? 'alert' : 'status'} className="text-xs text-muted-foreground">
           {message}{' '}

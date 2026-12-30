@@ -76,6 +76,20 @@ export const sovereignAppSchema = mutableStruct({
 })
 export type SovereignApp = Schema.Schema.Type<typeof sovereignAppSchema>
 
+export const pinnedSovereignAppLinkSchema = mutableStruct({
+  id,
+  slug: maxValue(minValue(Schema.String, 1), 80),
+  name: shortText,
+  activeVersion: Schema.Number.pipe(
+    Schema.check(Schema.isInt()),
+    Schema.check(Schema.isGreaterThanOrEqualTo(1)),
+  ),
+  status: Schema.Literals(['draft', 'running', 'paused', 'rolled_back']),
+  pinnedDesktop: Schema.Boolean,
+  pinnedMobile: Schema.Boolean,
+})
+export type PinnedSovereignAppLink = Schema.Schema.Type<typeof pinnedSovereignAppLinkSchema>
+
 export type SovereignAppRollbackPlan =
   | { ok: true; targetVersion: number; downMigrations: SovereignAppMigration[] }
   | { ok: false; reason: string }

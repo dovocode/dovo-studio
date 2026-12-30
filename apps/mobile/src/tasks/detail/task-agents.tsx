@@ -27,7 +27,8 @@ import { Action } from '../../ui/controls/action'
 import { useForegroundInterval, useScreenActive } from '../../runtime/state/app-active'
 import { usePowerConstrained } from '../../runtime/state/power'
 import { useApplicationState } from '../../runtime/state/application-state'
-import { Alert, ScrollView, View, Pressable } from 'react-native'
+import { Alert, View, Pressable } from 'react-native'
+import { AppScrollView as ScrollView } from '../../ui/layout/scroll'
 import { designTokens } from '@dovo/design'
 import {
   subagentElapsed,
@@ -494,7 +495,7 @@ export function TaskAgents({
               <Text style={[styles.muted, { fontSize: 12 }]}>
                 <InterfaceText>{'Harness / Agent'}</InterfaceText>
               </Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+              <ScrollView horizontal persistentScrollbar={false}>
                 <View style={{ flexDirection: 'row', gap: 6 }}>
                   {targetOptions.map((option) => (
                     <Action
@@ -512,7 +513,7 @@ export function TaskAgents({
                 <Text style={[styles.muted, { fontSize: 12 }]}>
                   <InterfaceText>{'Model'}</InterfaceText>
                 </Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                <ScrollView horizontal persistentScrollbar={false}>
                   <View style={{ flexDirection: 'row', gap: 6 }}>
                     <Action
                       secondary={spawnModel !== ''}
@@ -544,7 +545,7 @@ export function TaskAgents({
                 <Text style={[styles.muted, { fontSize: 12 }]}>
                   <InterfaceText>{'Reasoning'}</InterfaceText>
                 </Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                <ScrollView horizontal persistentScrollbar={false}>
                   <View style={{ flexDirection: 'row', gap: 6 }}>
                     <Action
                       secondary={spawnReasoning !== ''}

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react'
 import {
   Pressable,
-  ScrollView,
+  type ScrollView,
   View,
   type LayoutRectangle,
   type LayoutChangeEvent,

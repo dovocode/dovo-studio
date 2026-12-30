@@ -6,7 +6,7 @@ import { runClientEffect } from '@dovo/client-runtime'
 import { useApplicationState } from '../../runtime/state/application-state'
 import { type ComponentRef, useEffect, useLayoutEffect, useRef } from 'react'
 import { captureRef } from 'react-native-view-shot'
-import { Image, Keyboard, Platform, ScrollView, View, StyleSheet, TextInput } from 'react-native'
+import { Image, Keyboard, Platform, View, StyleSheet, TextInput } from 'react-native'
 import { SafeAreaView } from 'react-native-screens/experimental'
 import { WebView } from 'react-native-webview'
 import {
@@ -26,6 +26,7 @@ import { Field } from '../../ui/controls/field'
 import { Action } from '../../ui/controls/action'
 import { IconButton } from '../../ui/controls/icon-button'
 import { useTheme } from '../../ui/theme'
+import { AppScrollView as ScrollView } from '../../ui/layout/scroll'
 import { useAction } from '../../ui/controls/use-action'
 import { useScreenshotAttachment } from './screenshot-attachment'
 import { RemoteBrowser } from './remote-browser'
@@ -585,6 +586,7 @@ function BrowserContent({
           >
             <ScrollView
               horizontal
+              style={{ flex: 1, width: '100%' }}
               contentContainerStyle={{
                 flexGrow: 1,
               }}

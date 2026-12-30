@@ -13,19 +13,20 @@ export function WorkspaceTypeBadge({ kind }: { kind: keyof typeof icons }) {
       testID={`Workspace type badge ${kind}`}
       style={{
         position: 'absolute',
-        bottom: -2,
-        right: -3,
-        width: 14,
-        height: 14,
-        borderRadius: 4,
-        borderWidth: 1,
-        borderColor: colors.border,
-        backgroundColor: colors.surface,
+        bottom: -6,
+        right: -6,
+        width: 16,
+        height: 16,
+        borderRadius: 5,
+        // The ring in the list background keeps the badge apart from the icon it overlaps.
+        borderWidth: 1.5,
+        borderColor: colors.background,
+        backgroundColor: colors.elevated,
         alignItems: 'center',
         justifyContent: 'center',
       }}
     >
-      <Icon name={icons[kind]} size={9} color={colors.text} />
+      <Icon name={icons[kind]} size={10} color={colors.text} />
     </View>
   )
 }

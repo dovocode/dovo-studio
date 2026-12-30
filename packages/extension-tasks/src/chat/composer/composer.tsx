@@ -2721,7 +2721,7 @@ export function Composer({
                 url ? (
                   <div
                     key={attachment.id}
-                    className="relative size-16 shrink-0 overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-inset"
+                    className="relative size-16 shrink-0 overflow-hidden rounded-[var(--radius-control)]"
                     title={`${attachment.name} · Uploading…`}
                   >
                     <img
@@ -2730,7 +2730,7 @@ export function Composer({
                       className="size-full object-cover opacity-55"
                     />
                     <span className="absolute inset-0 flex items-center justify-center p-1">
-                      <span className="animate-pulse rounded-md bg-background/85 px-1.5 py-0.5 text-micro font-medium text-foreground shadow-xs ring-1 ring-border/60 backdrop-blur-xs">
+                      <span className="bg-background/90 px-1 py-0.5 text-micro font-medium text-foreground">
                         Uploading…
                       </span>
                     </span>
@@ -2738,16 +2738,14 @@ export function Composer({
                 ) : (
                   <div
                     key={attachment.id}
-                    className="flex h-16 max-w-52 shrink-0 items-center gap-2.5 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2 px-2.5"
+                    className="flex h-10 max-w-52 items-center px-2"
                     title={attachment.name}
                   >
                     <span className="flex min-w-0 flex-1 flex-col">
                       <span className="truncate text-xs font-medium text-foreground">
                         {attachment.name}
                       </span>
-                      <span className="animate-pulse text-micro text-muted-foreground">
-                        Uploading…
-                      </span>
+                      <span className="text-micro text-muted-foreground">Uploading…</span>
                     </span>
                   </div>
                 ),
@@ -2766,7 +2764,7 @@ export function Composer({
                 return (
                   <div
                     key={item.id}
-                    className="flex h-16 w-60 max-w-full shrink-0 items-center gap-2 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2 px-2.5"
+                    className="flex min-h-11 w-60 max-w-full items-center gap-2 px-2"
                     title={`${item.name} · ${fileSizeLabel(item.loaded)} / ${fileSizeLabel(item.total)}`}
                   >
                     <Upload className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />

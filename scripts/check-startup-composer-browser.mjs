@@ -45,6 +45,8 @@ export {Card} from '@dovo/web-ui/card';
 export {ConversationHistory,useConversationHistory} from '../studio-ui/src/components/ai-elements/conversation';
 export {permissionPolicyUIIssue} from './src/permission-policy-fields';
 export * as Popover from '../studio-ui/src/components/ui/popover';
+export {Disclosure} from '../studio-ui/src/disclosure';
+export const useSidebarKeyboard=()=>({searchRef:{current:null},onKeyDown:()=>{}});
 export * as DropdownMenu from '../studio-ui/src/components/ui/dropdown-menu';
 export const SidebarHeader=()=>null;
 export {PullRequestIcon,pullRequestIconTone} from '${new URL('../packages/studio-ui/src/pull-request-icon.tsx', import.meta.url).pathname}';
@@ -60,6 +62,7 @@ import {useState as useSidebarState} from 'react';export const useLeftSidebar=in
     export * from "@dovo/web-ui/dialog";
     export const SearchField=({onValueChange,...props})=><input {...props} onChange={event=>onValueChange?.(event.target.value)}/>;
     export const ProjectIcon=()=>null;
+    export const EmptyState=({title,description,action})=><div><h3>{title}</h3>{description&&<p>{description}</p>}{action}</div>;
     export const Badge=({children,...props})=><span {...props}>{children}</span>;
     export const Button=({children,onClick,disabled,type,variant,size,...props})=><button {...props} type={type} disabled={disabled} onClick={onClick}>{children}</button>;
     export {Checkbox} from '../studio-ui/src/components/ui/checkbox';
@@ -75,6 +78,7 @@ import {useState as useSidebarState} from 'react';export const useLeftSidebar=in
     export const ComposerSubmit=props=><button {...props}/>;
     export const ComposerTextarea=props=><textarea {...props}/>;
     export const ContextMenu={Root:Box,Trigger:Box,Content:Box,Label:Box,Sub:Box,SubTrigger:Box,Portal:Box,SubContent:Box,Item:Box};
+    export const Tooltip=Box,TooltipTrigger=({children})=>children,TooltipContent=()=>null;
     export const Select=Box,SelectTrigger=Box,SelectContent=Box,SelectItem=Box,SelectValue=()=>null;
     export const useHarnessAvailability=()=>({available:new Set(['harness:codex']),loaded:true,loading:false,error:'',claudeAutoLimits:new Map(),sandboxNotes:[],refresh:()=>{}});
   `,
@@ -84,7 +88,7 @@ import {useState as useSidebarState} from 'react';export const useLeftSidebar=in
   './detail/resizable-sidebar':
     'export const ResizableSidebar=({children,className})=><div className={className}>{children}</div>;',
   './detail/task-project-panel': 'export const TaskProjectPanel=()=>null;',
-  './detail/task-header': `export const TaskHeader=({task,onSurface,extraActionsSlot})=><header data-thread-header={task.id}>{task.title}<div ref={extraActionsSlot}/><button onClick={()=>onSurface('agents')}>Agents</button><button onClick={()=>onSurface('changes')}>Show diff fixture</button><button onClick={()=>onSurface('files')}>Show file fixture</button></header>;`,
+  './detail/task-header': `export const TaskHeader=({task,onSurface,toolsControl})=><header data-thread-header={task.id}>{task.title}{toolsControl}<button onClick={()=>onSurface('agents')}>Agents</button><button onClick={()=>onSurface('changes')}>Show diff fixture</button><button onClick={()=>onSurface('files')}>Show file fixture</button></header>;`,
   './detail/task-agents': `export const TaskAgents=({task,onOpenThread})=><button onClick={()=>onOpenThread({taskId:task.id,agent:task.subagents[0]})}>Open native Claude thread</button>;`,
   '../chat/thread/chat-thread': `
     import {TaskEvidence} from '../extension-tasks/src/chat/thread/task-evidence'
@@ -105,7 +109,6 @@ for (const [path, names] of [
   ['@dovo/extension-scm/pull-detail', ['PullDetail']],
   ['@dovo/extension-scm/project-transfer', ['ProjectTransferDialog']],
   ['@dovo/extension-scm/projects', ['ProjectsMenu']],
-  ['./detail/task-tools', ['TaskTools']],
   ['./detail/linked-projects', ['LinkedProjects']],
   ['./chat/artifacts', ['ThreadArtifacts']],
   ['./browser/browser-pane', ['BrowserPane', 'DevicesPane']],
@@ -272,11 +275,11 @@ try {
   assert.equal(await draftHeader.locator('.studio-pane-shoulder').count(), 1)
   const editor = page.getByLabel('Message thread', { exact: true })
   await editor.waitFor()
-  await page.waitForFunction(() => window.commandVersion === 10)
+  await page.waitForFunction(() => window.commandVersion === 11)
   assert.deepEqual(
     await page.evaluate(() => [window.commandRegistrations, window.commandDisposals]),
-    [10, 0],
-    'Palette invalidation and a recreated host settle after the ten thread commands register',
+    [11, 0],
+    'Palette invalidation and a recreated host settle after the eleven thread commands register',
   )
   assert.equal(
     await page.locator('[data-composer-project]').getAttribute('data-auto-project'),
@@ -685,7 +688,7 @@ try {
   }
   assert.deepEqual(
     await page.evaluate(() => [window.commandRegistrations, window.commandDisposals]),
-    [10, 0],
+    [11, 0],
     'Navigation, hydration and continued typing do not churn command subscriptions',
   )
   await page.evaluate(() =>
@@ -698,11 +701,11 @@ try {
       ),
     })),
   )
-  const more = page.getByRole('button', { name: 'More thread actions' })
+  const more = page.getByRole('button', { name: 'Thread tools' })
   const review = page.getByRole('button', { name: 'Review checkpoints' })
   const evidence = page.getByRole('button', { name: 'Checks and actions' })
   await more.click()
-  await page.getByRole('group', { name: 'Thread workspace actions' }).waitFor()
+  await page.getByRole('navigation', { name: 'Thread tools' }).waitFor()
   assert.equal(await review.count(), 0, 'An older runtime has no checkpoint action')
   assert.equal(await evidence.count(), 0)
   await page.keyboard.press('Escape')
@@ -732,7 +735,7 @@ try {
   })
   await more.click()
   const menuReview = page
-    .getByRole('group', { name: 'Thread workspace actions' })
+    .getByRole('group', { name: 'Review & checks' })
     .getByRole('button', { name: 'Review checkpoints' })
   await menuReview.waitFor()
   assert.equal(await review.count(), 1, 'Only the menu offers checkpoint review')
@@ -752,12 +755,12 @@ try {
     'Opening the review closes More without leaving an inline trigger',
   )
   await page.evaluate(() => window.replaceCommandRegistry())
-  await page.waitForFunction(() => window.commandRegistrations === 20)
-  assert.equal(await page.evaluate(() => window.commandDisposals), 10)
+  await page.waitForFunction(() => window.commandRegistrations === 22)
+  assert.equal(await page.evaluate(() => window.commandDisposals), 11)
   await page.evaluate(() => window.unmount())
   assert.deepEqual(
     await page.evaluate(() => [window.commands.size, window.commandDisposals]),
-    [0, 20],
+    [0, 22],
     'Replacing the registry and unmounting both release their command subscriptions',
   )
   assert.deepEqual(errors, [])

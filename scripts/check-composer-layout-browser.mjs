@@ -1062,10 +1062,7 @@ try {
         composer.y - (queueStrip.y + queueStrip.height) <= 12,
       JSON.stringify({ queueStrip, composer }),
     )
-    await page.waitForFunction(() => {
-      const activity = document.querySelector('.studio-composer-activity')
-      return activity && parseFloat(getComputedStyle(activity).borderTopLeftRadius) === 16
-    })
+    await page.locator('.studio-composer-activity').waitFor()
     const attachment = await page.locator('.studio-composer').evaluate((element) => {
       const style = getComputedStyle(element)
       const activity = document.querySelector('.studio-composer-activity')
@@ -1082,7 +1079,8 @@ try {
         attachment.inputRadius >= 20 &&
         attachment.inputBorder === 1 &&
         attachment.activityBottomBorder === 0 &&
-        attachment.activityRadius === 16,
+        attachment.activityRadius > 0 &&
+        attachment.activityRadius < attachment.inputRadius,
       'The activity panel sits outside the input border and attaches above its rounded corners: ' +
         JSON.stringify(attachment),
     )

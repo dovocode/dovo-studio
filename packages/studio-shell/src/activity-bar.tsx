@@ -61,31 +61,68 @@ const icons: Record<StudioIcon, typeof Bot> = {
   runtime: MonitorSmartphone,
 }
 
-/** Normal workspace modes the unified workspace may stand in for (not Artifacts or tools). */
-const normalWorkspaceModes = new Set(['tasks', 'browser', 'terminals'])
-type WorkspaceModePreferences = {
+export type RailIndicator = 'unread' | 'attention'
+
+/** Standalone workspace modes replaced by the unified workspace in the rail. */
+export const normalWorkspaceModes = new Set(['tasks', 'browser', 'terminals'])
+export type WorkspaceModePreferences = {
   unifiedWorkspaceEnabled: boolean
-  unifiedWorkspaceHideNormalModes: boolean
+  browserWorkspaceEnabled?: boolean
 }
-/** Hiding is ignored while unified is off, so the normal modes always stay discoverable. */
+/** Unified replaces Threads, Browser, and Terminals with a single Workspace section. */
 export function workspaceModeVisible(viewId: string, preferences: WorkspaceModePreferences) {
-  return !(
-    preferences.unifiedWorkspaceEnabled &&
-    preferences.unifiedWorkspaceHideNormalModes &&
-    normalWorkspaceModes.has(viewId)
-  )
+  if (viewId === 'workspace') return preferences.unifiedWorkspaceEnabled
+  if (normalWorkspaceModes.has(viewId)) {
+    if (preferences.unifiedWorkspaceEnabled) return false
+    if (viewId === 'browser' && preferences.browserWorkspaceEnabled === false) return false
+  }
+  return true
 }
 /**
- * A section landing on a hidden mode opens the unified workspace instead. Explicit links to an
- * item (a thread, project, page or terminal) still open, so notifications and links never go nowhere.
+ * Maps a navigation target onto a currently visible workspace mode. Explicit links to an item
+ * (`entityId` or `projectKey`) still open so notifications and deep links keep working.
  */
 export function visibleWorkspaceTarget(
   target: StudioNavigation,
   preferences: WorkspaceModePreferences,
 ): StudioNavigation {
-  return workspaceModeVisible(target.viewId, preferences) || target.entityId || target.projectKey
-    ? target
-    : { viewId: 'workspace' }
+  if (target.viewId === 'workspace' && !preferences.unifiedWorkspaceEnabled)
+    return { viewId: 'tasks' }
+  if (preferences.unifiedWorkspaceEnabled && normalWorkspaceModes.has(target.viewId)) {
+    if (target.browserTarget) return { ...target, viewId: 'workspace' }
+    if (target.entityId || target.projectKey) return target
+    return { viewId: 'workspace' }
+  }
+  if (
+    !preferences.unifiedWorkspaceEnabled &&
+    target.viewId === 'browser' &&
+    preferences.browserWorkspaceEnabled === false &&
+    !target.entityId &&
+    !target.browserTarget
+  )
+    return { viewId: 'tasks' }
+  return target
+}
+/**
+ * Aggregates hidden standalone mode indicators ('tasks', 'browser', 'terminals') onto 'workspace'
+ * with strict 'attention' > 'unread' precedence.
+ */
+export function workspaceRailIndicator(
+  id: string,
+  indicators: Readonly<Record<string, RailIndicator | undefined>> | undefined,
+  visibleViewIds: ReadonlySet<string>,
+): RailIndicator | undefined {
+  if (!indicators) return undefined
+  if (id !== 'workspace') return indicators[id]
+  let result: RailIndicator | undefined = indicators.workspace
+  if (result === 'attention') return 'attention'
+  for (const mode of normalWorkspaceModes) {
+    if (visibleViewIds.has(mode)) continue
+    const next = indicators[mode]
+    if (next === 'attention') return 'attention'
+    if (next === 'unread') result = 'unread'
+  }
+  return result
 }
 export function ActivityBar({
   views,
@@ -110,11 +147,12 @@ export function ActivityBar({
   onUpdate?: () => void
   onCheckUpdates?: () => void
   onDetachBrowser?: () => void
-  indicators?: Readonly<Record<string, 'unread' | 'attention' | undefined>>
+  indicators?: Readonly<Record<string, RailIndicator | undefined>>
 }) {
   const uiText = useInterfaceText()
   const sidebar = useNavigationSidebar()
   const groups = visibleRailGroups(views, useAppPreferences(), activeId)
+  const visibleViewIds = new Set(groups.flat().map((view) => view.id))
   const [updateOpen, setUpdateOpen] = useState(false)
   useEffect(() => {
     if (
@@ -132,8 +170,13 @@ export function ActivityBar({
     Icon: typeof Bot,
     selected: boolean,
     select: () => void,
+    directActive = selected,
   ) => {
-    const indicator = indicators?.[id]
+    const canToggleSidebar =
+      directActive &&
+      sidebar?.setCollapsed &&
+      (sidebar.collapsible || (sidebar.compact && id === 'tasks') || sidebar.brand === null)
+    const indicator = workspaceRailIndicator(id, indicators, visibleViewIds)
     const notice = indicator === 'attention' ? 'Needs input' : 'Unread notifications'
     const button = (
       <Button
@@ -143,10 +186,10 @@ export function ActivityBar({
         aria-description={indicator ? notice : undefined}
         data-notification={indicator}
         aria-current={selected ? 'page' : undefined}
-        aria-expanded={selected && sidebar?.collapsible ? !sidebar.collapsed : undefined}
+        aria-expanded={canToggleSidebar ? !sidebar.collapsed : undefined}
         className={cn('studio-navigation-item', selected && 'is-active')}
         onClick={() =>
-          selected && sidebar?.collapsible && sidebar.setCollapsed
+          canToggleSidebar && sidebar.setCollapsed
             ? sidebar.setCollapsed((value) => !value)
             : select()
         }
@@ -172,9 +215,7 @@ export function ActivityBar({
           )}
         </TooltipTrigger>
         <TooltipContent side="right" sideOffset={10}>
-          {selected && sidebar?.collapsible
-            ? `${label} · ${sidebar.collapsed ? 'Show' : 'Hide'} sidebar`
-            : label}
+          {canToggleSidebar ? `${label} · ${sidebar.collapsed ? 'Show' : 'Hide'} sidebar` : label}
           {indicator && ` · ${notice}`}
         </TooltipContent>
       </Tooltip>
@@ -185,12 +226,18 @@ export function ActivityBar({
       {groups.map((group) => (
         <div className="studio-navigation-group" key={group[0].id}>
           {group.map((view) => {
+            const directActive = activeId === view.id
+            const coversHiddenMode =
+              view.id === 'workspace' &&
+              normalWorkspaceModes.has(activeId) &&
+              !visibleViewIds.has(activeId)
             const button = item(
               view.id,
               uiText(view.title),
               icons[view.icon],
-              activeId === view.id,
+              directActive || coversHiddenMode,
               () => onSelect(view.id),
+              directActive,
             )
             return view.id === 'browser' && onDetachBrowser ? (
               <ContextMenu.Root key={view.id}>
@@ -211,11 +258,7 @@ export function ActivityBar({
         </div>
       ))}
       {!!extensionPages?.length && (
-        <div
-          className="studio-navigation-group"
-          role="group"
-          aria-label={uiText('Extension pages')}
-        >
+        <div className="studio-navigation-group" role="group" aria-label={uiText('Pinned pages')}>
           {extensionPages.map((page) =>
             item(
               page.entityId,

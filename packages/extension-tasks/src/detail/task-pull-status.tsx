@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import {
   Layers,
-  Wrench,
   CircleCheck,
   CircleX,
   CircleDashed,
@@ -138,7 +137,6 @@ export function TaskPullStatus({
           title={error || 'Ask the agent to fix the failing checks in this thread'}
           onClick={fix}
         >
-          <Wrench className="size-3" />
           Fix
         </Button>
       )}

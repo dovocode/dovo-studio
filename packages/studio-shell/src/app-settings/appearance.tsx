@@ -38,6 +38,7 @@ import {
   Crosshair,
   Crown,
   Download,
+  Ellipsis,
   Feather,
   Flower2,
   Leaf,
@@ -69,7 +70,21 @@ import {
   type SkinSoundEvent,
 } from '@dovo/studio-core/skin-audio'
 import { useEffect, useId, useRef, useState } from 'react'
-import { Button, Disclosure, Input } from '@dovo/studio-ui'
+import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  Disclosure,
+  DropdownMenu,
+  Input,
+  MenuContent,
+  MenuItem,
+  MenuSeparator,
+  Textarea,
+} from '@dovo/studio-ui'
 import { SettingRow, SettingsGroup, SettingsPage, Toggle } from './layout'
 import { SettingsSelect } from './settings-select'
 import { CodeThemeSettings } from './code-theme'
@@ -252,7 +267,7 @@ export default function AppearanceSettings() {
       <div
         role="tablist"
         aria-label="Appearance sections"
-        className="flex flex-wrap items-center gap-1.5 border-b border-border pb-3"
+        className="flex flex-wrap items-center gap-1 border-b border-border-hairline pb-2"
       >
         {(
           [
@@ -268,13 +283,10 @@ export default function AppearanceSettings() {
             key={id}
             type="button"
             role="tab"
+            data-active={sectionFilter === id || undefined}
             aria-selected={sectionFilter === id}
             onClick={() => setSectionFilter(id)}
-            className={`rounded-full px-3 py-1 text-xs font-medium transition-colors ${
-              sectionFilter === id
-                ? 'bg-surface-selection text-foreground'
-                : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground'
-            }`}
+            className="studio-pane-tab inline-flex h-7.5 items-center px-2.5 text-xs text-muted-foreground transition-colors data-[active]:text-foreground"
           >
             {label}
           </button>
@@ -350,7 +362,7 @@ export default function AppearanceSettings() {
             <span
               role="img"
               aria-label={`Current color palette: ${selectedPalette.name}`}
-              className="flex w-full overflow-hidden rounded-md border"
+              className="flex w-full overflow-hidden rounded-[var(--radius-control)] border border-border-hairline"
             >
               <PalettePreview colors={selectedPalette.dark} />
               <PalettePreview colors={selectedPalette.light} />
@@ -369,22 +381,27 @@ export default function AppearanceSettings() {
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                 {studioThemeIds.map((id) => {
                   const palette = studioThemes[id]
+                  const selected = themePalette === id
                   return (
                     <label
                       key={id}
-                      className={`relative min-w-0 cursor-pointer rounded-lg border p-2.5 focus-within:ring-2 focus-within:ring-ring ${themePalette === id ? 'border-primary outline-1 outline-offset-1 outline-primary/60 bg-[var(--studio-selected-fill)] [background-image:var(--studio-selected-gradient)] [box-shadow:var(--studio-glow)]' : 'border-border/60 bg-background/60 hover:border-muted-foreground/60 hover:bg-muted/50'}`}
+                      className={`relative min-w-0 cursor-pointer rounded-[var(--radius-control)] border p-2.5 transition-colors focus-within:ring-2 focus-within:ring-ring ${
+                        selected
+                          ? 'border-transparent bg-[color-mix(in_oklch,var(--ink-accent)_7%,var(--surface-selection))] [box-shadow:inset_0_0_0_1px_color-mix(in_oklch,var(--ink-accent)_32%,transparent)]'
+                          : 'border-border-hairline bg-surface-l2 hover:border-border-default hover:bg-surface-l3'
+                      }`}
                     >
                       <input
                         type="radio"
                         name="theme-palette"
                         value={id}
                         aria-label={palette.name}
-                        checked={themePalette === id}
+                        checked={selected}
                         onChange={() => updateAppPreferences({ themePalette: id })}
                         className="sr-only"
                       />
                       <span
-                        className="mb-2 flex overflow-hidden rounded-md border"
+                        className="mb-2 flex overflow-hidden rounded-[var(--radius-sm)] border border-border-hairline"
                         aria-hidden="true"
                       >
                         <PalettePreview colors={palette.dark} />
@@ -393,7 +410,7 @@ export default function AppearanceSettings() {
                       <span className="flex items-center justify-between gap-1 text-xs font-medium">
                         {palette.name}
                         <span className="ml-auto inline-flex shrink-0 items-center gap-1.5">
-                          {themePalette === id && (
+                          {selected && (
                             <>
                               <span className="text-micro font-normal">{uiText('Selected')}</span>
                               <Check className="size-3.5" aria-hidden="true" />
@@ -570,10 +587,10 @@ export default function AppearanceSettings() {
           <div
             role="group"
             aria-label="Font previews"
-            className="grid min-w-0 gap-3 py-3 sm:grid-cols-2"
+            className="grid min-w-0 divide-y divide-border-hairline bg-surface-inset p-0 sm:grid-cols-2 sm:divide-x sm:divide-y-0"
           >
-            <div className="min-w-0 rounded-lg border bg-background/50 p-3">
-              <p className="mb-2 text-micro font-medium text-muted-foreground">App font preview</p>
+            <div className="min-w-0 px-4 py-2.5">
+              <p className="mb-1 text-micro font-medium text-muted-foreground">App font preview</p>
               <p
                 className="break-words text-sm leading-relaxed"
                 style={{ fontFamily: fontStack(appFontFamily, systemAppFont) }}
@@ -581,8 +598,8 @@ export default function AppearanceSettings() {
                 A clear view of your next idea.
               </p>
             </div>
-            <div className="min-w-0 rounded-lg border bg-background/50 p-3">
-              <p className="mb-2 text-micro font-medium text-muted-foreground">Code font preview</p>
+            <div className="min-w-0 px-4 py-2.5">
+              <p className="mb-1 text-micro font-medium text-muted-foreground">Code font preview</p>
               <code
                 className="block break-words text-xs leading-relaxed"
                 style={{ fontFamily: fontStack(codeFontFamily, systemMonoFont) }}
@@ -672,13 +689,13 @@ export default function AppearanceSettings() {
             </div>
           </SettingRow>
           <div
-            className="my-3 overflow-x-auto rounded-lg border bg-background/50 px-3 py-3 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="overflow-x-auto bg-surface-inset px-4 py-2.5 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             role="region"
             tabIndex={0}
             aria-label="Terminal font preview"
           >
-            <p className="mb-2 text-micro font-medium text-muted-foreground">
-              Terminal preview · {terminalFontSize} px
+            <p className="mb-1 text-micro font-medium text-muted-foreground">
+              Terminal preview · <span className="tabular-nums">{terminalFontSize}</span> px
             </p>
             <p
               className="w-max leading-relaxed"
@@ -870,10 +887,10 @@ export default function AppearanceSettings() {
               </div>
             </div>
           )}
-          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
             <div
               data-skin-segmented="true"
-              className="inline-flex flex-wrap items-center gap-0.5 rounded-lg border border-border/60 bg-background/60 p-0.5"
+              className="inline-flex flex-wrap items-center gap-0.5"
               role="group"
               aria-label="Filter skins"
             >
@@ -910,31 +927,20 @@ export default function AppearanceSettings() {
                   <button
                     key={filterId}
                     type="button"
+                    data-active={active || undefined}
                     aria-pressed={active}
                     onClick={() => setSkinFilter(filterId)}
-                    className={`inline-flex items-center gap-1.5 rounded-md border border-transparent px-2.5 py-1 text-micro font-medium transition-colors ${
-                      active
-                        ? 'bg-primary/15 text-foreground shadow-xs'
-                        : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
-                    }`}
+                    className="studio-pane-tab inline-flex h-7 items-center gap-1.5 px-2.5 text-micro text-muted-foreground transition-colors data-[active]:text-foreground"
                   >
                     <span>{label}</span>
-                    <span
-                      className={`rounded-full px-1 text-micro tabular-nums ${
-                        active
-                          ? 'bg-primary/20 text-foreground'
-                          : 'bg-muted/80 text-muted-foreground'
-                      }`}
-                    >
-                      {count}
-                    </span>
+                    <span className="text-micro text-muted-foreground tabular-nums">{count}</span>
                   </button>
                 )
               })}
             </div>
             <div
               data-skin-segmented="true"
-              className="inline-flex items-center gap-0.5 rounded-lg border border-border/60 bg-background/60 p-0.5"
+              className="studio-segmented inline-flex items-center gap-0.5 border border-border-hairline p-0.5"
               role="group"
               aria-label="Skin preview mode"
             >
@@ -951,10 +957,10 @@ export default function AppearanceSettings() {
                     type="button"
                     aria-pressed={active}
                     onClick={() => setSkinPreviewMode(modeId)}
-                    className={`inline-flex items-center gap-1 rounded-md border border-transparent px-2.5 py-1 text-micro font-medium transition-colors ${
+                    className={`inline-flex h-6.5 items-center gap-1 rounded-[var(--radius-sm)] border border-transparent px-2.5 text-micro font-medium transition-colors ${
                       active
-                        ? 'bg-primary/15 text-foreground shadow-xs'
-                        : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+                        ? 'border-border-hairline bg-surface-l3 text-foreground'
+                        : 'text-muted-foreground hover:text-foreground'
                     }`}
                   >
                     <ModeIcon className="size-3" aria-hidden="true" />
@@ -966,7 +972,7 @@ export default function AppearanceSettings() {
           </div>
           <fieldset className="min-w-0 px-4 py-3.5" data-setting-label="Skin">
             <legend className="sr-only">{uiText('Skin')}</legend>
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,236px),1fr))] gap-3.5">
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,236px),1fr))] gap-3">
               {studioSkinIds
                 .filter((id) => {
                   if (skinFilter === 'all') return true
@@ -978,23 +984,14 @@ export default function AppearanceSettings() {
                   const selected = skin === id
                   const categoryLabel = skinCategoryLabel(option.category)
                   const stageColors = option.preview[effectiveSkinPreviewMode]
-                  const cardAccent = stageColors.accent
                   return (
                     <div
                       key={id}
-                      className={`group relative flex min-w-0 flex-col overflow-hidden rounded-xl border transition-all duration-150 focus-within:ring-2 focus-within:ring-ring ${
+                      className={`group relative flex min-w-0 flex-col overflow-hidden rounded-[var(--radius-card)] border transition-colors focus-within:ring-2 focus-within:ring-ring ${
                         selected
-                          ? 'bg-[var(--studio-selected-fill)] shadow-sm'
+                          ? 'border-transparent bg-[color-mix(in_oklch,var(--ink-accent)_7%,var(--surface-selection))] [box-shadow:inset_0_0_0_1px_color-mix(in_oklch,var(--ink-accent)_32%,transparent)]'
                           : 'border-border-hairline bg-surface-l2 hover:border-border-default hover:bg-surface-l3'
                       }`}
-                      style={
-                        selected
-                          ? {
-                              borderColor: cardAccent,
-                              boxShadow: `0 0 0 1px ${cardAccent}, 0 10px 24px -16px ${cardAccent}`,
-                            }
-                          : undefined
-                      }
                     >
                       <label className="flex flex-1 cursor-pointer flex-col">
                         <input
@@ -1007,7 +1004,7 @@ export default function AppearanceSettings() {
                           className="sr-only"
                         />
                         <span
-                          className="relative block border-b border-border/50"
+                          className="relative block border-b border-border-hairline"
                           aria-hidden="true"
                         >
                           <SkinStagePreview
@@ -1017,32 +1014,13 @@ export default function AppearanceSettings() {
                           />
                           <span className="pointer-events-none absolute top-2 right-2 z-20 flex items-center gap-1">
                             {selected ? (
-                              <span
-                                className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-micro font-semibold shadow-sm"
-                                style={{
-                                  backgroundColor: cardAccent,
-                                  color:
-                                    id === 'gta-6' ||
-                                    (effectiveSkinPreviewMode === 'light' && id !== 'none')
-                                      ? 'var(--ink-on-accent)'
-                                      : stageColors.skyTop,
-                                }}
-                              >
-                                <Check className="size-2.5" aria-hidden="true" />
+                              <span className="inline-flex items-center gap-1 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2 px-1.5 py-0.5 text-micro font-medium text-foreground">
+                                <Check className="size-2.5 text-ink-accent" aria-hidden="true" />
                                 {uiText('Active')}
                               </span>
                             ) : (
                               categoryLabel && (
-                                <span
-                                  className="rounded-full border px-2 py-0.5 text-micro font-medium backdrop-blur-sm"
-                                  style={{
-                                    borderColor:
-                                      'color-mix(in oklch, var(--ink-primary) 18%, transparent)',
-                                    backgroundColor:
-                                      'color-mix(in oklch, var(--surface-l0-canvas) 68%, transparent)',
-                                    color: 'var(--ink-primary)',
-                                  }}
-                                >
+                                <span className="rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2 px-1.5 py-0.5 text-micro text-muted-foreground">
                                   {categoryLabel}
                                 </span>
                               )
@@ -1061,10 +1039,7 @@ export default function AppearanceSettings() {
                                 {option.name}
                               </span>
                             </span>
-                            <span
-                              className={`flex shrink-0 items-center gap-1 ${id !== 'none' ? 'pr-7' : ''}`}
-                              aria-hidden="true"
-                            >
+                            <span className="flex shrink-0 items-center gap-1" aria-hidden="true">
                               {[
                                 stageColors.skyTop,
                                 stageColors.accent,
@@ -1073,7 +1048,7 @@ export default function AppearanceSettings() {
                               ].map((swatch, idx) => (
                                 <span
                                   key={idx}
-                                  className="size-2 rounded-full border border-border-strong"
+                                  className="size-2 rounded-full border border-border-hairline"
                                   style={{ backgroundColor: swatch }}
                                 />
                               ))}
@@ -1085,9 +1060,12 @@ export default function AppearanceSettings() {
                         </span>
                       </label>
                       {id !== 'none' && (
-                        <>
-                          <button
+                        <div className="flex items-center justify-between border-t border-border-hairline px-2.5 py-1.5">
+                          <Button
                             type="button"
+                            size="sm"
+                            variant="ghost"
+                            className="h-6 px-2 text-micro text-muted-foreground hover:text-foreground"
                             data-skin-audio-audition="true"
                             aria-label={`Audition ${option.name} sound`}
                             title={`Play ${option.name} audio preview`}
@@ -1098,30 +1076,27 @@ export default function AppearanceSettings() {
                                 minIntervalMs: 0,
                               })
                             }
-                            className="absolute top-[125px] right-2.5 z-20 flex size-6 items-center justify-center rounded-md border border-border/60 bg-card/90 text-muted-foreground transition-colors hover:border-primary/60 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
                           >
                             <Volume2 className="size-3" aria-hidden="true" />
-                          </button>
-                          <div className="flex items-center justify-end border-t border-border/40 px-2.5 py-1.5">
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="ghost"
-                              className="h-6 px-2 text-micro text-muted-foreground hover:text-foreground"
-                              aria-label={`Customize ${option.name}`}
-                              onClick={() => {
-                                setImportOpen(false)
-                                setStudioDraft({
-                                  skin: createCustomSkinFromBuiltin(id),
-                                  isEditing: false,
-                                })
-                              }}
-                            >
-                              <SlidersHorizontal className="mr-1 size-3" aria-hidden="true" />
-                              Customize
-                            </Button>
-                          </div>
-                        </>
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            className="h-6 px-2 text-micro text-muted-foreground hover:text-foreground"
+                            aria-label={`Customize ${option.name}`}
+                            onClick={() => {
+                              setImportOpen(false)
+                              setStudioDraft({
+                                skin: createCustomSkinFromBuiltin(id),
+                                isEditing: false,
+                              })
+                            }}
+                          >
+                            <SlidersHorizontal className="mr-1 size-3" aria-hidden="true" />
+                            Customize
+                          </Button>
+                        </div>
                       )}
                     </div>
                   )
@@ -1131,23 +1106,14 @@ export default function AppearanceSettings() {
                   const selected = resolvedSkin.kind === 'custom' && resolvedSkin.id === custom.id
                   const preview = customSkinPreview(custom)
                   const stageColors = preview[effectiveSkinPreviewMode]
-                  const cardAccent = custom[effectiveSkinPreviewMode].accent
                   return (
                     <div
                       key={custom.id}
-                      className={`group relative flex min-w-0 flex-col overflow-hidden rounded-xl border transition-all duration-150 focus-within:ring-2 focus-within:ring-ring ${
+                      className={`group relative flex min-w-0 flex-col overflow-hidden rounded-[var(--radius-card)] border transition-colors focus-within:ring-2 focus-within:ring-ring ${
                         selected
-                          ? 'bg-[var(--studio-selected-fill)] [background-image:var(--studio-selected-gradient)] shadow-md'
+                          ? 'border-transparent bg-[color-mix(in_oklch,var(--ink-accent)_7%,var(--surface-selection))] [box-shadow:inset_0_0_0_1px_color-mix(in_oklch,var(--ink-accent)_32%,transparent)]'
                           : 'border-border-hairline bg-surface-l2 hover:border-border-default hover:bg-surface-l3'
                       }`}
-                      style={
-                        selected
-                          ? {
-                              borderColor: cardAccent,
-                              boxShadow: `0 0 0 1px ${cardAccent}, 0 10px 26px -14px ${cardAccent}`,
-                            }
-                          : undefined
-                      }
                     >
                       <label className="flex flex-1 cursor-pointer flex-col">
                         <input
@@ -1160,7 +1126,7 @@ export default function AppearanceSettings() {
                           className="sr-only"
                         />
                         <span
-                          className="relative block border-b border-border/60"
+                          className="relative block border-b border-border-hairline"
                           aria-hidden="true"
                         >
                           <SkinStagePreview
@@ -1171,24 +1137,12 @@ export default function AppearanceSettings() {
                           />
                           <span className="pointer-events-none absolute top-2 right-2 z-20 flex items-center gap-1">
                             {selected ? (
-                              <span
-                                className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-micro font-semibold text-[var(--ink-on-accent)] shadow-sm"
-                                style={{ backgroundColor: cardAccent }}
-                              >
-                                <Check className="size-2.5" aria-hidden="true" />
+                              <span className="inline-flex items-center gap-1 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2 px-1.5 py-0.5 text-micro font-medium text-foreground">
+                                <Check className="size-2.5 text-ink-accent" aria-hidden="true" />
                                 {uiText('Active')}
                               </span>
                             ) : (
-                              <span
-                                className="rounded-full border px-2 py-0.5 text-micro font-medium backdrop-blur-sm"
-                                style={{
-                                  borderColor:
-                                    'color-mix(in oklch, var(--ink-primary) 18%, transparent)',
-                                  backgroundColor:
-                                    'color-mix(in oklch, var(--surface-l0-canvas) 68%, transparent)',
-                                  color: 'var(--ink-primary)',
-                                }}
-                              >
+                              <span className="rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2 px-1.5 py-0.5 text-micro text-muted-foreground">
                                 {custom.createdBy === 'agent' ? uiText('Agent') : uiText('Custom')}
                               </span>
                             )}
@@ -1234,7 +1188,7 @@ export default function AppearanceSettings() {
                               ].map((swatch, idx) => (
                                 <span
                                   key={idx}
-                                  className="size-2 rounded-full border border-border-strong"
+                                  className="size-2 rounded-full border border-border-hairline"
                                   style={{ backgroundColor: swatch }}
                                 />
                               ))}
@@ -1251,59 +1205,36 @@ export default function AppearanceSettings() {
                             custom.light.background ||
                             custom.surfaces?.windowFrame ||
                             custom.surfaces?.buttonStyle) && (
-                            <span className="mt-1.5 flex flex-wrap gap-1">
-                              {(custom.fonts?.app ||
+                            <span className="mt-1.5 text-micro text-muted-foreground">
+                              {[
+                                custom.fonts?.app ||
                                 custom.fonts?.heading ||
-                                custom.fonts?.fontFaces?.length) && (
-                                <span className="rounded bg-muted px-1.5 py-0.5 text-micro text-muted-foreground">
-                                  Custom font
-                                </span>
-                              )}
-                              {custom.svg && (
-                                <span className="rounded bg-muted px-1.5 py-0.5 text-micro text-muted-foreground">
-                                  Custom SVG
-                                </span>
-                              )}
-                              {(custom.dark.background || custom.light.background) && (
-                                <span className="rounded bg-muted px-1.5 py-0.5 text-micro text-muted-foreground">
-                                  Full palette
-                                </span>
-                              )}
-                              {(custom.surfaces?.buttonStyle &&
-                                custom.surfaces.buttonStyle !== 'default') ||
-                              (custom.surfaces?.windowFrame &&
-                                custom.surfaces.windowFrame !== 'none') ? (
-                                <span className="rounded bg-muted px-1.5 py-0.5 text-micro text-muted-foreground">
-                                  Custom chrome
-                                </span>
-                              ) : null}
+                                custom.fonts?.fontFaces?.length
+                                  ? 'Custom font'
+                                  : null,
+                                custom.svg ? 'Custom SVG' : null,
+                                custom.dark.background || custom.light.background
+                                  ? 'Full palette'
+                                  : null,
+                                (custom.surfaces?.buttonStyle &&
+                                  custom.surfaces.buttonStyle !== 'default') ||
+                                (custom.surfaces?.windowFrame &&
+                                  custom.surfaces.windowFrame !== 'none')
+                                  ? 'Custom chrome'
+                                  : null,
+                              ]
+                                .filter(Boolean)
+                                .join(' · ')}
                             </span>
                           )}
                         </span>
                       </label>
-                      <div className="flex flex-wrap items-center justify-end gap-1 border-t border-border/40 px-2.5 py-1.5">
+                      <div className="flex items-center justify-between border-t border-border-hairline px-2.5 py-1.5">
                         <Button
                           type="button"
                           size="sm"
                           variant="ghost"
-                          className="h-6 px-2 text-micro"
-                          data-skin-audio-audition="true"
-                          aria-label={`Audition ${custom.name} sound`}
-                          onClick={() =>
-                            playSkinSound('activate', {
-                              pack: resolveSkinSoundPack(custom.id, customSkins),
-                              volume: skinAudioVolume > 0 ? skinAudioVolume : 0.5,
-                              minIntervalMs: 0,
-                            })
-                          }
-                        >
-                          <Volume2 className="size-3" aria-hidden="true" />
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          className="h-6 px-2 text-micro"
+                          className="h-6 px-2 text-micro text-muted-foreground hover:text-foreground"
                           aria-label={`Edit ${custom.name}`}
                           onClick={() => {
                             setImportOpen(false)
@@ -1313,61 +1244,75 @@ export default function AppearanceSettings() {
                           <Pencil className="mr-1 size-3" aria-hidden="true" />
                           {uiText('Edit')}
                         </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          className="h-6 px-2 text-micro"
-                          aria-label={`Duplicate ${custom.name}`}
-                          onClick={() => {
-                            setImportOpen(false)
-                            const copyName = `${custom.name.slice(0, 58)} Copy`
-                            setStudioDraft({
-                              skin: {
-                                ...structuredClone(custom),
-                                id: slugifyCustomSkinId(copyName),
-                                name: copyName,
-                              },
-                              isEditing: false,
-                            })
-                          }}
-                        >
-                          <Plus className="mr-1 size-3" aria-hidden="true" />
-                          {uiText('Duplicate')}
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          className="h-6 px-2 text-micro"
-                          aria-label={`Copy ${custom.name} JSON`}
-                          onClick={() => copyCustomSkinJson(custom)}
-                        >
-                          <Copy className="mr-1 size-3" aria-hidden="true" />
-                          {copiedSkinId === custom.id ? uiText('Copied') : uiText('JSON')}
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          className="h-6 px-2 text-micro"
-                          aria-label={`Export ${custom.name}`}
-                          onClick={() => exportCustomSkinJson(custom)}
-                        >
-                          <Download className="mr-1 size-3" aria-hidden="true" />
-                          Export
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          className="h-6 px-2 text-micro text-muted-foreground hover:text-destructive"
-                          aria-label={`Remove ${custom.name}`}
-                          onClick={() => removeCustomSkin(custom.id)}
-                        >
-                          <Trash2 className="mr-1 size-3" aria-hidden="true" />
-                          {uiText('Remove')}
-                        </Button>
+                        <DropdownMenu.Root>
+                          <DropdownMenu.Trigger asChild>
+                            <Button
+                              type="button"
+                              size="icon-xs"
+                              variant="ghost"
+                              className="size-6 text-muted-foreground hover:text-foreground"
+                              aria-label={`More actions for ${custom.name}`}
+                            >
+                              <Ellipsis className="size-3.5" aria-hidden="true" />
+                            </Button>
+                          </DropdownMenu.Trigger>
+                          <MenuContent align="end">
+                            <MenuItem
+                              aria-label={`Audition ${custom.name} sound`}
+                              onSelect={() =>
+                                playSkinSound('activate', {
+                                  pack: resolveSkinSoundPack(custom.id, customSkins),
+                                  volume: skinAudioVolume > 0 ? skinAudioVolume : 0.5,
+                                  minIntervalMs: 0,
+                                })
+                              }
+                            >
+                              <Volume2 className="size-3.5" aria-hidden="true" />
+                              Audition sound
+                            </MenuItem>
+                            <MenuItem
+                              aria-label={`Duplicate ${custom.name}`}
+                              onSelect={() => {
+                                setImportOpen(false)
+                                const copyName = `${custom.name.slice(0, 58)} Copy`
+                                setStudioDraft({
+                                  skin: {
+                                    ...structuredClone(custom),
+                                    id: slugifyCustomSkinId(copyName),
+                                    name: copyName,
+                                  },
+                                  isEditing: false,
+                                })
+                              }}
+                            >
+                              <Plus className="size-3.5" aria-hidden="true" />
+                              {uiText('Duplicate')}
+                            </MenuItem>
+                            <MenuItem
+                              aria-label={`Copy ${custom.name} JSON`}
+                              onSelect={() => copyCustomSkinJson(custom)}
+                            >
+                              <Copy className="size-3.5" aria-hidden="true" />
+                              {copiedSkinId === custom.id ? uiText('Copied') : 'Copy JSON'}
+                            </MenuItem>
+                            <MenuItem
+                              aria-label={`Export ${custom.name}`}
+                              onSelect={() => exportCustomSkinJson(custom)}
+                            >
+                              <Download className="size-3.5" aria-hidden="true" />
+                              Export JSON
+                            </MenuItem>
+                            <MenuSeparator />
+                            <MenuItem
+                              tone="destructive"
+                              aria-label={`Remove ${custom.name}`}
+                              onSelect={() => removeCustomSkin(custom.id)}
+                            >
+                              <Trash2 className="size-3.5" aria-hidden="true" />
+                              {uiText('Remove')}
+                            </MenuItem>
+                          </MenuContent>
+                        </DropdownMenu.Root>
                       </div>
                     </div>
                   )
@@ -1617,96 +1562,125 @@ export default function AppearanceSettings() {
                   type="button"
                   data-skin-chip="true"
                   onClick={() => setSkinIdea(preset)}
-                  className="rounded-full border border-border/70 bg-background/70 px-2.5 py-0.5 text-micro text-muted-foreground transition-colors hover:border-primary/60 hover:text-foreground"
+                  className="rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset px-2 py-0.5 text-micro text-muted-foreground transition-colors hover:border-border-default hover:text-foreground"
                 >
                   {preset}
                 </button>
               ))}
             </div>
-            {studioDraft && (
-              <SkinStudioEditor
-                key={`${studioDraft.isEditing ? 'edit' : 'new'}:${studioDraft.skin.id}`}
-                initial={studioDraft.skin}
-                isEditing={studioDraft.isEditing}
-                onSave={saveStudioSkin}
-                onCancel={() => setStudioDraft(null)}
-              />
-            )}
-            {importOpen && (
-              <div className="mt-3 space-y-2 rounded-lg border border-border/70 bg-background/60 p-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label className="block text-xs font-medium" htmlFor="custom-skin-json-input">
-                    Paste custom skin JSON or upload a .json file
-                  </label>
-                  <div>
-                    <input
-                      ref={skinJsonFileRef}
-                      type="file"
-                      accept=".json,.jsonc,application/json"
-                      aria-label="Import custom skin JSON file"
-                      className="sr-only"
-                      onChange={(event) => {
-                        const file = event.target.files?.[0]
-                        event.target.value = ''
-                        if (!file) return
-                        void file.text().then((text) => {
-                          setSkinJsonInput(text)
-                          importSkinJson(text)
-                        })
-                      }}
-                    />
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      className="h-7 gap-1 px-2 text-micro"
-                      onClick={() => skinJsonFileRef.current?.click()}
-                    >
-                      <Upload className="size-3" aria-hidden="true" />
-                      Choose file
-                    </Button>
-                  </div>
-                </div>
-                <textarea
-                  id="custom-skin-json-input"
-                  aria-label="Custom skin JSON"
-                  rows={5}
-                  value={skinJsonInput}
-                  onChange={(event) => setSkinJsonInput(event.target.value)}
-                  placeholder='{"name":"Sakura Twilight","description":"Soft petals and dusk mist","badgeIcon":"sparkles","dark":{...},"light":{...}}'
-                  className="w-full rounded-md border border-border bg-background px-2.5 py-2 font-mono text-xs focus-visible:outline-2 focus-visible:outline-ring"
-                />
-                {skinImportError && (
-                  <p role="alert" className="text-xs text-destructive">
-                    {skinImportError}
-                  </p>
-                )}
-                <div className="flex justify-end gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => {
-                      setImportOpen(false)
-                      setSkinImportError('')
-                    }}
-                  >
-                    {uiText('Cancel')}
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={!skinJsonInput.trim()}
-                    onClick={() => importSkinJson()}
-                  >
-                    Save &amp; apply skin
-                  </Button>
-                </div>
-              </div>
-            )}
           </div>
         </SettingsGroup>
       </div>
+      <Dialog
+        open={Boolean(studioDraft)}
+        onOpenChange={(open) => {
+          if (!open) setStudioDraft(null)
+        }}
+      >
+        <DialogContent className="max-w-3xl">
+          <DialogHeader>
+            <DialogTitle>
+              {studioDraft?.isEditing ? `Edit skin · ${studioDraft.skin.name}` : 'Skin Studio'}
+            </DialogTitle>
+            <DialogDescription>
+              Customize palettes, fonts, controls, frames, patterns, particles, and safe SVGs.
+            </DialogDescription>
+          </DialogHeader>
+          {studioDraft && (
+            <SkinStudioEditor
+              key={`${studioDraft.isEditing ? 'edit' : 'new'}:${studioDraft.skin.id}`}
+              initial={studioDraft.skin}
+              isEditing={studioDraft.isEditing}
+              onSave={saveStudioSkin}
+              onCancel={() => setStudioDraft(null)}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        open={importOpen}
+        onOpenChange={(open) => {
+          setImportOpen(open)
+          if (!open) setSkinImportError('')
+        }}
+      >
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Import custom skin JSON</DialogTitle>
+            <DialogDescription>Paste custom skin JSON or upload a .json file.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 border-t border-border-hairline pt-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="block text-xs font-medium" htmlFor="custom-skin-json-input">
+                Custom skin JSON
+              </label>
+              <div>
+                <input
+                  ref={skinJsonFileRef}
+                  type="file"
+                  accept=".json,.jsonc,application/json"
+                  aria-label="Import custom skin JSON file"
+                  className="sr-only"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0]
+                    event.target.value = ''
+                    if (!file) return
+                    void file.text().then((text) => {
+                      setSkinJsonInput(text)
+                      importSkinJson(text)
+                    })
+                  }}
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 gap-1 px-2 text-micro"
+                  onClick={() => skinJsonFileRef.current?.click()}
+                >
+                  <Upload className="size-3" aria-hidden="true" />
+                  Choose file
+                </Button>
+              </div>
+            </div>
+            <Textarea
+              id="custom-skin-json-input"
+              aria-label="Custom skin JSON"
+              rows={6}
+              value={skinJsonInput}
+              onChange={(event) => setSkinJsonInput(event.target.value)}
+              placeholder='{"name":"Sakura Twilight","description":"Soft petals and dusk mist","badgeIcon":"sparkles","dark":{...},"light":{...}}'
+              className="font-mono text-xs"
+            />
+            {skinImportError && (
+              <p role="alert" className="text-xs text-destructive">
+                {skinImportError}
+              </p>
+            )}
+            <div className="flex justify-end gap-2 border-t border-border-hairline pt-2.5">
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setImportOpen(false)
+                  setSkinImportError('')
+                }}
+              >
+                {uiText('Cancel')}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={!skinJsonInput.trim()}
+                onClick={() => importSkinJson()}
+              >
+                Save &amp; apply skin
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
     </SettingsPage>
   )
 }
@@ -2034,40 +2008,46 @@ function SkinStagePreview({
               : `1px solid ${colors.border}`,
         }}
       >
-        <span className="flex items-center gap-1">
+        <span className="flex items-center gap-1.5">
           <span
             className={`size-1.5 ${isSharp ? 'rounded-none' : 'rounded-full'}`}
             style={{ backgroundColor: colors.accent }}
           />
-          <span
-            className="text-[7px] leading-none font-bold tracking-wider"
-            style={{
-              color: isTerminal || isLcars || isCod || isWarcraft ? colors.accent : colors.frost,
-              fontFamily:
-                isTerminal || isCod || id === 'blueprint' || id === 'arcade'
-                  ? 'var(--code-font-family, monospace)'
-                  : isWarcraft || id === 'paper' || id === 'obsidian'
-                    ? 'Georgia, serif'
-                    : undefined,
-              fontStyle: isGta6 || id === 'synthwave' ? 'italic' : undefined,
-            }}
-          >
-            {isTerminal
-              ? '>_ DOVO'
-              : isWarcraft
-                ? 'AZEROTH'
-                : isCod
-                  ? 'HUD // OPS'
-                  : isGta6
-                    ? 'VICE'
-                    : isLcars
-                      ? 'LCARS 47634'
-                      : id === 'arcade'
-                        ? 'CRT-84'
-                        : id === 'blueprint'
-                          ? 'CAD // 01'
-                          : 'DOVO'}
-          </span>
+          {isTerminal ? (
+            <svg viewBox="0 0 18 6" className="h-1.5 w-4.5" fill="none" aria-hidden="true">
+              <path
+                d="M1 1L3.5 3L1 5"
+                stroke={colors.accent}
+                strokeWidth="1.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <rect x="6" y="4" width="4" height="1.2" fill={colors.accent} />
+              <rect
+                x="12"
+                y="1.8"
+                width="5"
+                height="2.4"
+                rx="0.5"
+                fill={colors.frost}
+                opacity="0.7"
+              />
+            </svg>
+          ) : (
+            <span
+              className={`h-1 w-7 ${isSharp ? 'rounded-none' : 'rounded-full'}`}
+              style={{
+                backgroundColor: isLcars || isCod || isWarcraft ? colors.accent : colors.frost,
+                opacity: 0.85,
+              }}
+            />
+          )}
+          {(isCod || isLcars) && (
+            <span
+              className={`h-1 w-3 ${isSharp ? 'rounded-none' : 'rounded-full'}`}
+              style={{ backgroundColor: colors.aurora, opacity: 0.75 }}
+            />
+          )}
         </span>
       </span>
 
@@ -2150,12 +2130,7 @@ function SkinStagePreview({
                   className="h-1 w-1/2 rounded-full"
                   style={{ background: colors.frost, opacity: 0.45 }}
                 />
-                <span
-                  className="rounded-full px-1.5 py-[1px] text-[6px] font-bold tracking-wider"
-                  style={{ background: colors.accent, color: colors.skyTop }}
-                >
-                  SEND
-                </span>
+                <span className="h-2.5 w-5 rounded-full" style={{ background: colors.accent }} />
               </span>
             </span>
           </>
@@ -2185,35 +2160,23 @@ function SkinStagePreview({
             {/* Miniature Main Chat + Composer */}
             <span className="flex min-w-0 flex-1 flex-col justify-between gap-1.5">
               <span
-                className={`flex flex-col gap-0.5 px-1.5 py-1 ${isSharp ? 'rounded-none' : 'rounded-md'}`}
+                className={`flex flex-col gap-1 px-1.5 py-1 ${isSharp ? 'rounded-none' : 'rounded-md'}`}
                 style={{
                   background: colors.surface,
                   border: `1px solid ${colors.border}`,
                   borderLeft: `2.5px solid ${isGta6 ? colors.frost : colors.accent}`,
                 }}
               >
-                {isTerminal && (
-                  <span
-                    className="font-mono text-[6px] leading-none font-bold"
-                    style={{ color: colors.accent }}
-                  >
-                    user@dovo:~$
-                  </span>
-                )}
-                {isWarcraft && (
-                  <span
-                    className="text-[5.5px] leading-none font-bold tracking-wider"
-                    style={{ color: colors.accent, fontFamily: 'Georgia, serif' }}
-                  >
-                    ✦ DISPATCH
-                  </span>
-                )}
-                {isCod && (
-                  <span
-                    className="font-mono text-[5.5px] leading-none font-bold tracking-wider"
-                    style={{ color: colors.accent }}
-                  >
-                    // COMMS
+                {(isTerminal || isWarcraft || isCod) && (
+                  <span className="flex items-center gap-1">
+                    <span
+                      className={`size-1 ${isSharp ? 'rounded-none' : 'rounded-full'}`}
+                      style={{ background: colors.accent }}
+                    />
+                    <span
+                      className={`h-1 w-6 ${isSharp ? 'rounded-none' : 'rounded-full'}`}
+                      style={{ background: colors.accent, opacity: 0.85 }}
+                    />
                   </span>
                 )}
                 <span
@@ -2292,7 +2255,7 @@ function SkinStagePreview({
         <>
           <span
             className="pointer-events-none absolute bottom-6 left-12 z-20 size-1.5 rounded-full"
-            style={{ background: colors.flake, boxShadow: `0 0 6px ${colors.aurora}` }}
+            style={{ background: colors.flake }}
           />
           <span
             className="pointer-events-none absolute top-8 right-12 z-20 size-1 rounded-full"
@@ -2304,21 +2267,24 @@ function SkinStagePreview({
         <>
           <span
             className="pointer-events-none absolute bottom-4 right-10 z-20 size-1.5 rounded-full"
-            style={{ background: colors.flake, boxShadow: `0 0 6px ${colors.accent}` }}
+            style={{ background: colors.flake }}
           />
           <span
             className="pointer-events-none absolute top-8 left-12 z-20 size-1 rounded-full"
-            style={{ background: colors.aurora, boxShadow: `0 0 5px ${colors.aurora}` }}
+            style={{ background: colors.aurora, opacity: 0.85 }}
           />
         </>
       )}
       {id === 'blueprint' && (
-        <span
-          className="pointer-events-none absolute top-1 right-1.5 z-20 font-mono text-[8px] leading-none font-bold"
-          style={{ color: colors.accent }}
+        <svg
+          viewBox="0 0 10 10"
+          className="pointer-events-none absolute top-1 right-1.5 z-20 size-2.5"
+          fill="none"
+          aria-hidden="true"
         >
-          ⌖
-        </span>
+          <circle cx="5" cy="5" r="2.5" stroke={colors.accent} strokeWidth="1" />
+          <path d="M5 0.5V9.5M0.5 5H9.5" stroke={colors.accent} strokeWidth="1" />
+        </svg>
       )}
       {id === 'synthwave' && (
         <span

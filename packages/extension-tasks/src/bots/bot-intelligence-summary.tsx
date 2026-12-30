@@ -64,60 +64,70 @@ export function BotIntelligenceSummary({
     }
   }
   return (
-    <section
-      aria-label={uiText('Bot intelligence summary')}
-      className="space-y-2 rounded-lg border border-border bg-muted/20 px-3 py-2 text-xs"
-    >
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-        <span>
-          <span className="text-muted-foreground">{uiText('Autonomy')}</span>{' '}
-          <span className="font-medium">{uiText(autonomyLabels[summary.level])}</span>
+    // The facts join the line of the parent. An open review takes its own full row.
+    <section aria-label={uiText('Bot intelligence summary')} className="contents">
+      <span className="text-muted-foreground">
+        {uiText('Autonomy')}{' '}
+        <span className="font-medium text-foreground">{uiText(autonomyLabels[summary.level])}</span>
+      </span>
+      <span className="text-muted-foreground tabular-nums">
+        {uiText('Quiet skips')}{' '}
+        <span className="font-medium text-foreground">{summary.quietSkips}</span>
+      </span>
+      {summary.savedTokens > 0 && (
+        <span className="tabular-nums text-muted-foreground">
+          {uiText('About {value0} tokens saved', {
+            value0: summary.savedTokens.toLocaleString(),
+          })}
         </span>
-        <span>
-          <span className="text-muted-foreground">{uiText('Quiet skips')}</span>{' '}
-          <span className="font-medium tabular-nums">{summary.quietSkips}</span>
-        </span>
-        {summary.savedTokens > 0 && (
-          <span className="tabular-nums text-muted-foreground">
-            {uiText('About {value0} tokens saved', {
-              value0: summary.savedTokens.toLocaleString(),
-            })}
-          </span>
-        )}
-        <span className="ml-auto flex items-center gap-1">
-          {summary.promotions.length > 0 && (
-            <Button
-              size="sm"
-              variant="outline"
-              aria-expanded={reviewing}
-              onClick={() => setReviewing(!reviewing)}
-            >
-              {uiText('Review promotions ({value0})', { value0: summary.promotions.length })}
-            </Button>
-          )}
-          {onSettings && (
-            <Button size="sm" variant="ghost" onClick={onSettings}>
-              {uiText('Details')}
-            </Button>
-          )}
-        </span>
-      </div>
-      {reviewing &&
-        summary.promotions.map((candidate) => (
-          <div
-            key={candidate.actionKind}
-            className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2"
+      )}
+      <span className="ml-auto flex items-center gap-1">
+        {summary.promotions.length > 0 && (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-7 px-2 text-xs text-status-info"
+            aria-expanded={reviewing}
+            onClick={() => setReviewing(!reviewing)}
           >
-            <p className="min-w-0 flex-1">{candidate.reason}</p>
-            <Button size="sm" disabled={!connected || busy} onClick={() => void promote(candidate)}>
-              {uiText('Allow {value0}', {
-                value0: uiText(autonomyLabels[candidate.recommendedLevel]),
-              })}
-            </Button>
-          </div>
-        ))}
+            {uiText('Review promotions ({value0})', { value0: summary.promotions.length })}
+          </Button>
+        )}
+        {onSettings && (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
+            onClick={onSettings}
+          >
+            {uiText('Details')}
+          </Button>
+        )}
+      </span>
+      {reviewing && summary.promotions.length > 0 && (
+        <ul className="basis-full divide-y divide-border-hairline border-t border-border-hairline">
+          {summary.promotions.map((candidate) => (
+            <li
+              key={candidate.actionKind}
+              className="flex flex-wrap items-center justify-between gap-2 py-2"
+            >
+              <p className="min-w-0 flex-1">{candidate.reason}</p>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!connected || busy}
+                onClick={() => void promote(candidate)}
+              >
+                {uiText('Allow {value0}', {
+                  value0: uiText(autonomyLabels[candidate.recommendedLevel]),
+                })}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
       {error && (
-        <p role="alert" className="text-destructive">
+        <p role="alert" className="basis-full text-destructive">
           {error}
         </p>
       )}

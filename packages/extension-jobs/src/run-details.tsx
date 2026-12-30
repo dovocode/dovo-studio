@@ -158,6 +158,12 @@ export function RunDetails({
     const task = workspace.tasks.find((item) => item.id === id)
     return task ? [task] : []
   })
+  const stepTaskIds = new Set(
+    steps.flatMap((step) =>
+      step.taskId && workspace.tasks.some((item) => item.id === step.taskId) ? [step.taskId] : [],
+    ),
+  )
+  const showThreadsFooter = tasks.length > 0 && tasks.some((task) => !stepTaskIds.has(task.id))
   const duration = elapsed(
     run.createdAt,
     run.finishedAt ?? (!active ? run.updatedAt : undefined),
@@ -208,7 +214,7 @@ export function RunDetails({
           runId={run.id}
         />
       )}
-      <div className="space-y-3 border-b p-4">
+      <div className="space-y-3 border-b border-border-hairline p-4">
         {subject?.kind === 'url' && (
           <a
             className="block truncate text-xs text-primary underline"
@@ -245,7 +251,7 @@ export function RunDetails({
           </p>
         )}
         {run.scheduledFor && (
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs tabular-nums text-muted-foreground">
             Due {formatDateTime(run.scheduledFor)} · Enqueued {formatDateTime(run.createdAt)}
             {' · '}
             {run.scheduleTimezone ?? 'UTC'}
@@ -267,7 +273,7 @@ export function RunDetails({
           >
             {inputStep ? 'Needs input' : runLabel(run)}
           </strong>
-          <span className="text-muted-foreground">
+          <span className="tabular-nums text-muted-foreground">
             {completed}/{steps.length} {steps.length === 1 ? 'step' : 'steps'}
             {duration && (active || run.finishedAt || run.updatedAt) ? ` · ${duration}` : ''}
           </span>
@@ -485,7 +491,7 @@ export function RunDetails({
           </div>
         )}
       </div>
-      <ol aria-label="Run steps" className="space-y-1 p-3">
+      <ol aria-label="Run steps" className="divide-y divide-border-hairline">
         {steps.map((step, index) => {
           const task = workspace.tasks.find((task) => task.id === step.taskId)
           const duration =
@@ -493,19 +499,21 @@ export function RunDetails({
               ? elapsed(step.queuedAt ? step.workStartedAt : step.startedAt, step.finishedAt, now)
               : null
           const present = flow.nodes.some((node) => node.id === step.nodeId)
+          const needsInput = step.status === 'running' && !!pendingTaskInput(snapshot, step.taskId)
+          const edgeClass =
+            step.status === 'failed'
+              ? 'border-l-destructive bg-status-danger-soft/35'
+              : step.status === 'waiting' || needsInput
+                ? 'border-l-status-warning bg-status-warning-soft/35'
+                : step.status === 'running'
+                  ? 'border-l-primary bg-surface-selection/50'
+                  : step.status === 'completed'
+                    ? 'border-l-status-success'
+                    : 'border-l-transparent'
           return (
-            <li
-              key={step.nodeId}
-              className={cn(
-                'rounded-lg border border-transparent px-2 py-3',
-                (step.status === 'running' ||
-                  step.status === 'waiting' ||
-                  step.status === 'failed') &&
-                  'border-border bg-accent/35',
-              )}
-            >
-              <div className="flex items-start gap-2">
-                <span className="mt-0.5 w-4 shrink-0 text-micro text-muted-foreground">
+            <li key={step.nodeId} className={cn('border-l-2 px-4 py-2.5', edgeClass)}>
+              <div className="flex items-start gap-2.5">
+                <span className="mt-0.5 w-4 shrink-0 text-micro tabular-nums text-muted-foreground">
                   {index + 1}
                 </span>
                 <div className="min-w-0 flex-1">
@@ -522,29 +530,26 @@ export function RunDetails({
                         Bot job · {task.title}
                       </span>
                     )}
-                    <StepStatus
-                      step={step}
-                      needsInput={
-                        step.status === 'running' && !!pendingTaskInput(snapshot, step.taskId)
-                      }
-                    />
+                    <StepStatus step={step} needsInput={needsInput} />
                     {step.queuedAt && (
-                      <span className="text-micro text-muted-foreground">
+                      <span className="text-micro tabular-nums text-muted-foreground">
                         Queue {elapsed(step.queuedAt, step.workStartedAt ?? step.finishedAt, now)}
                       </span>
                     )}
                     {duration && (
-                      <span className="text-micro text-muted-foreground">Work {duration}</span>
+                      <span className="text-micro tabular-nums text-muted-foreground">
+                        Work {duration}
+                      </span>
                     )}
                     {step.attempt > 1 && (
-                      <span className="text-micro text-muted-foreground">
+                      <span className="text-micro tabular-nums text-muted-foreground">
                         Attempt {step.attempt}
                       </span>
                     )}
                   </div>
                   {task && (
                     <button
-                      className="mt-2 flex max-w-full items-center gap-1 text-left text-xs text-primary hover:underline"
+                      className="mt-1.5 flex max-w-full items-center gap-1 text-left text-xs text-primary hover:underline"
                       onClick={() => openTask(task.id)}
                     >
                       <ArrowUpRight className="size-3.5 shrink-0" />
@@ -552,7 +557,7 @@ export function RunDetails({
                     </button>
                   )}
                   {step.error && step.error !== run.error && (
-                    <p className="mt-2 break-words text-xs text-destructive">{step.error}</p>
+                    <p className="mt-1.5 break-words text-xs text-destructive">{step.error}</p>
                   )}
                 </div>
               </div>
@@ -560,8 +565,8 @@ export function RunDetails({
           )
         })}
       </ol>
-      {tasks.length > 0 && (
-        <div className="space-y-2 border-t p-4">
+      {showThreadsFooter && (
+        <div className="space-y-2 border-t border-border-hairline p-4">
           <h3 className="text-xs font-medium">Threads in this run</h3>
           {tasks.map((task) => (
             <button

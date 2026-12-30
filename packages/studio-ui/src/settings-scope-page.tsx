@@ -75,7 +75,7 @@ export function SettingsScopePage({
           data-override={scope !== 'global' || undefined}
           aria-label={uiText('Settings target')}
         >
-          <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+          <div className="mb-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
             <SettingsStorageInfo>
               <span className="studio-settings-target-context">
                 {uiText(
@@ -91,7 +91,7 @@ export function SettingsScopePage({
               )}
             </SettingsStorageInfo>
             {source && !source.connected && (
-              <span role="status" className="text-control leading-normal text-foreground/80">
+              <span role="status" className="text-xs leading-normal text-muted-foreground">
                 {source.snapshot
                   ? `${source.name} offline · Viewing saved settings`
                   : `Reconnect to load settings from ${source.name}`}
@@ -100,22 +100,22 @@ export function SettingsScopePage({
             {offlineRecovery && source && !source.connected && (
               <Button
                 variant="outline"
-                size="sm"
+                size="xs"
                 onClick={() => host.navigate({ viewId: 'runtime' })}
               >
                 Open Devices & runtime
               </Button>
             )}
           </div>
-          <div className="studio-settings-target-inner flex flex-wrap items-end gap-x-3 gap-y-2 text-xs">
+          <div className="studio-settings-target-inner flex flex-wrap items-end gap-x-2.5 gap-y-1.5 text-xs">
             <div className="studio-settings-target-field min-w-0 max-w-full">
               <span className="studio-settings-target-label">{uiText('Scope')}</span>
               <div className="studio-settings-target-summary flex items-center gap-1">
                 <span
-                  className={`inline-flex items-center rounded-full px-2.5 py-0.5 font-medium ${
+                  className={`inline-flex items-center rounded-[var(--radius-control)] border px-2 py-0.5 font-medium ${
                     scope !== 'global'
-                      ? 'bg-surface-selection text-ink-accent'
-                      : 'bg-control-bg text-foreground'
+                      ? 'border-ink-accent/30 bg-surface-selection text-ink-accent'
+                      : 'border-border-hairline bg-control-bg text-foreground'
                   }`}
                 >
                   {uiText(scopeLabel)}
@@ -135,7 +135,7 @@ export function SettingsScopePage({
                   <Popover.Content
                     align="start"
                     sideOffset={8}
-                    className="studio-menu-surface z-50 w-72 max-w-[calc(100vw-24px)] space-y-2 rounded-2xl border bg-[var(--studio-floating-fill)] p-3 text-xs text-popover-foreground"
+                    className="studio-menu-surface z-50 w-72 max-w-[calc(100vw-24px)] space-y-2 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-3 text-xs text-popover-foreground"
                   >
                     <p className="font-semibold">
                       {editable ? 'Editing' : 'Viewing'} {summary.title}

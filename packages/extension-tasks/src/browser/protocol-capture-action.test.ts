@@ -1,5 +1,41 @@
-import { describe, expect, it } from 'vite-plus/test'
-import { extractProtocolHost, formatLiftedProtocolSummary } from './protocol-capture-action'
+import { createElement, type ReactNode } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { describe, expect, it, vi } from 'vite-plus/test'
+import {
+  ProtocolCaptureAction,
+  canProbe,
+  extractProtocolHost,
+  formatLiftedProtocolSummary,
+  protocolHosts,
+} from './protocol-capture-action'
+
+vi.mock('@dovo/studio-core/interface-language', () => ({
+  useInterfaceText: () => (text: string) => text,
+}))
+// A closed dialog renders nothing, so this stand-in keeps its content on the page.
+vi.mock('@dovo/studio-ui', async (original) => {
+  const Pass = ({ children }: { children?: ReactNode }) => children
+  return {
+    ...(await original<typeof import('@dovo/studio-ui')>()),
+    Dialog: Pass,
+    DialogContent: Pass,
+    DialogTitle: Pass,
+    DialogDescription: Pass,
+    IconButton: ({ label }: { label: string }) => createElement('button', { 'aria-label': label }),
+  }
+})
+
+it('names the action after what it captures', () => {
+  const html = renderToStaticMarkup(
+    createElement(ProtocolCaptureAction, {
+      owner: { request: async () => ({}), snapshot: null } as never,
+      url: 'http://100.64.0.10:3000/',
+      enabled: true,
+    }),
+  )
+  expect(html).toContain('aria-label="API &amp; protocol capture"')
+  expect(html).not.toContain('Protocol compiler')
+})
 
 describe('protocol capture action helpers', () => {
   it('extracts normalized host for both plain LAN HTTP and HTTPS URLs', () => {
@@ -8,6 +44,33 @@ describe('protocol capture action helpers', () => {
       'portal.vendor.example',
     )
     expect(extractProtocolHost('not-a-url')).toBe('')
+  })
+
+  it('reads traces for the port and for the host name that probes use', () => {
+    expect(protocolHosts('http://localhost:3000/projects')).toEqual(['localhost:3000', 'localhost'])
+    expect(protocolHosts('https://portal.example/')).toEqual(['portal.example'])
+    expect(protocolHosts('about:blank')).toEqual([])
+  })
+
+  it('allows a probe only for the leased host while the lease has budget and time', () => {
+    const lease = {
+      id: 'probe-1',
+      host: 'localhost',
+      allowedMethods: ['GET' as const, 'HEAD' as const],
+      maxRequests: 30,
+      usedRequests: 0,
+      createdAt: '2026-12-29T10:00:00.000Z',
+      expiresAt: '2026-12-29T10:15:00.000Z',
+      grantedByDeviceId: 'device-1',
+      signature: 'sig',
+    }
+    const now = Date.parse('2026-12-29T10:05:00.000Z')
+    expect(canProbe(lease, 'http://localhost:3000', now)).toBe(true)
+    expect(canProbe(lease, 'http://portal.example', now)).toBe(false)
+    expect(canProbe(lease, 'not a url', now)).toBe(false)
+    expect(canProbe({ ...lease, usedRequests: 30 }, 'http://localhost:3000', now)).toBe(false)
+    expect(canProbe({ ...lease, host: 'localhost:3000' }, 'http://localhost:3000', now)).toBe(false)
+    expect(canProbe(lease, 'http://localhost:3000', Date.parse(lease.expiresAt))).toBe(false)
   })
 
   it('formats a lifted Meshware protocol summary with channel, kernel, and byte size', () => {

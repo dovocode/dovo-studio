@@ -1,14 +1,16 @@
 import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { useMemo, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { compareBotActivity, taskThreadInputSummary } from '@dovo/protocol'
-import { FlatList, Platform, View } from 'react-native'
+import { Platform, View } from 'react-native'
+import { AppFlatList as FlatList } from '../ui/layout/scroll'
 import { RuntimeScope, sameRuntimeFields, useRuntimeSelector } from '../runtime/connection/provider'
 import { useMobilePreferences } from '../runtime/preferences/app-preferences'
+import { useForegroundInterval } from '../runtime/state/app-active'
 import { useNavigation } from '../shell/navigation'
 import { useMoreActions } from '../shell/more-actions'
-import { taskListProjection } from '../tasks/list/task-list-projection'
-import { TaskListRow } from '../tasks/list/task-list-row'
+import { taskListProjection, type TaskListRowData } from '../tasks/list/task-list-projection'
+import { TaskListRow, type TaskListRowActions } from '../tasks/list/task-list-row'
 import { ScreenHeader } from '../ui/layout/screen-header'
 import { useChromeInsets, visibleFill } from '../ui/layout/chrome-insets'
 import { contentColumn } from '../ui/layout/content-column'
@@ -38,21 +40,54 @@ export default function BotsScreen() {
   const [inboxOpen, setInboxOpen] = useState(false)
   const [settings, setSettings] = useState<{ runtimeId: string; taskId: string }>()
   const { act, busy, error } = useAction()
-  const projection = useMemo(() => taskListProjection(overviews, Date.now()), [overviews])
-  const rows = [...projection.values()]
-    .filter(
-      ({ row }) =>
-        row.task.bot &&
-        !row.task.archivedAt &&
-        !row.task.delegation &&
-        !row.task.replica &&
-        `${row.task.title} ${row.task.bot.role} ${row.runtimeName}`
-          .toLowerCase()
-          .includes(query.trim().toLowerCase()),
-    )
-    .sort(
-      (a, b) => compareBotActivity(a.row.task, b.row.task) || a.row.key.localeCompare(b.row.key),
-    )
+  const [now, setNow] = useState(() => Date.now())
+  useForegroundInterval(() => setNow(Date.now()), 60_000)
+  const previousRows = useRef<ReadonlyMap<string, TaskListRowData>>(new Map())
+  const projection = useMemo(
+    () => taskListProjection(overviews, now, previousRows.current),
+    [overviews, now],
+  )
+  useLayoutEffect(() => {
+    previousRows.current = projection
+  }, [projection])
+  const rows = useMemo(() => {
+    const needle = query.trim().toLowerCase()
+    return [...projection.values()]
+      .filter(
+        ({ row }) =>
+          row.task.bot &&
+          !row.task.archivedAt &&
+          !row.task.delegation &&
+          !row.task.replica &&
+          `${row.task.title} ${row.task.bot.role} ${row.runtimeName}`
+            .toLowerCase()
+            .includes(needle),
+      )
+      .sort(
+        (a, b) => compareBotActivity(a.row.task, b.row.task) || a.row.key.localeCompare(b.row.key),
+      )
+  }, [projection, query])
+  const openBot = (key: string) => {
+    const row = projection.get(key)?.row
+    if (row) navigate('tasks', row.task.id, row.runtimeId)
+  }
+  const openBotSettings = (key: string) => {
+    const row = projection.get(key)?.row
+    if (row) setSettings({ runtimeId: row.runtimeId, taskId: row.task.id })
+  }
+  const commands = { open: openBot, details: openBotSettings, select: openBotSettings }
+  const latestCommands = useRef(commands)
+  useLayoutEffect(() => {
+    latestCommands.current = commands
+  })
+  const rowCommands = useMemo<TaskListRowActions>(
+    () => ({
+      open: (key) => latestCommands.current.open(key),
+      details: (key) => latestCommands.current.details(key),
+      select: (key) => latestCommands.current.select(key),
+    }),
+    [],
+  )
   const task = settings
     ? overviews
         .find((owner) => owner.profile.id === settings.runtimeId)
@@ -94,7 +129,6 @@ export default function BotsScreen() {
           ...contentColumn.collection,
           paddingHorizontal: 16,
           paddingBottom: 16,
-          gap: 8,
           ...visibleFill(chrome),
         }}
         keyboardShouldPersistTaps="handled"
@@ -146,7 +180,7 @@ export default function BotsScreen() {
             />
           )
         }
-        renderItem={({ item }) => (
+        renderItem={({ item, index }) => (
           <TaskListRow
             row={item.row}
             owner={item.owner}
@@ -157,18 +191,22 @@ export default function BotsScreen() {
                 item.row.task.id,
               )?.inputText
             }
-            now={Date.now()}
+            now={now}
             density={preferences.threadDensity}
+            cardPosition={
+              rows.length === 1
+                ? 'single'
+                : index === 0
+                  ? 'first'
+                  : index === rows.length - 1
+                    ? 'last'
+                    : 'middle'
+            }
+            borderless
             testID={`Bot thread ${item.row.task.title}`}
             disabled={false}
             showTypeIndicator
-            commands={{
-              open: () => navigate('tasks', item.row.task.id, item.row.runtimeId),
-              details: () =>
-                setSettings({ runtimeId: item.row.runtimeId, taskId: item.row.task.id }),
-              select: () =>
-                setSettings({ runtimeId: item.row.runtimeId, taskId: item.row.task.id }),
-            }}
+            commands={rowCommands}
           />
         )}
       />

@@ -105,7 +105,10 @@ function LocalModelScorecard() {
             </thead>
             <tbody>
               {rows.map((row) => (
-                <tr key={`${row.provider}:${row.model}`} className="border-t border-border/60">
+                <tr
+                  key={`${row.provider}:${row.model}`}
+                  className="border-t border-border-hairline"
+                >
                   <td className="py-1.5 pr-2 font-mono text-micro">
                     {row.provider} / {row.model}
                   </td>
@@ -171,7 +174,7 @@ const Rows = memo(function Rows({
         </thead>
         <tbody>
           {rows.map((row) => (
-            <tr key={row.key} className="border-t border-border/60">
+            <tr key={row.key} className="border-t border-border-hairline">
               <td className="max-w-64 py-1.5 pr-2">
                 <div className="flex min-w-0 items-center gap-1.5">
                   <span className="truncate" title={row.label}>
@@ -206,7 +209,7 @@ const Rows = memo(function Rows({
                     : undefined
                 }
               >
-                {row.tokenTurns ? formatUsageTokens(row.tokens) : '—'}
+                {row.tokenTurns ? formatUsageTokens(row.tokens) : uiText('None')}
                 {row.tokenTurns < row.turns && (
                   <span className="block text-micro text-muted-foreground">
                     {row.tokenTurns}/{row.turns} reported
@@ -221,7 +224,7 @@ const Rows = memo(function Rows({
                     : undefined
                 }
               >
-                {row.pricedTurns ? formatUsageCost(row.estimatedCostUsd) : '—'}
+                {row.pricedTurns ? formatUsageCost(row.estimatedCostUsd) : uiText('None')}
                 {row.pricedTurns < row.turns && (
                   <span className="block text-micro text-muted-foreground">
                     {row.pricedTurns}/{row.turns} priced
@@ -236,7 +239,7 @@ const Rows = memo(function Rows({
   )
 })
 
-/** Settings → Usage: agent time, turns and tokens across every connected computer. */
+/** Settings > Usage: agent time, turns and tokens across every connected computer. */
 export default function UsageSettings() {
   const uiText = useInterfaceText()
   const runtimeOptions = useSelectedWorkspace(
@@ -394,7 +397,7 @@ export default function UsageSettings() {
       {!hosts.length && (
         <p
           role="status"
-          className="rounded-lg border bg-muted/30 p-4 text-sm text-muted-foreground"
+          className="rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2 p-4 text-sm text-muted-foreground"
         >
           {uiText('Connect a computer to see recorded usage and account limits.')}
         </p>
@@ -410,7 +413,7 @@ export default function UsageSettings() {
             <p
               key={entry.profile.id}
               role="status"
-              className="rounded-md border bg-muted/30 px-3 py-2 text-xs leading-relaxed text-muted-foreground"
+              className="rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2 px-3 py-2 text-xs leading-relaxed text-muted-foreground"
             >
               {runtimeComputerName(entry)}: {notices[entry.profile.id]}
             </p>
@@ -440,7 +443,7 @@ export default function UsageSettings() {
               onChange={setPeriod}
             />
           </div>
-          <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 sm:grid-cols-4">
+          <dl className="grid grid-cols-1 overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 [&>*]:border-border-hairline [&>*+*]:border-t min-[360px]:grid-cols-2 min-[360px]:[&>*:nth-child(2)]:border-t-0 min-[360px]:[&>*:nth-child(even)]:border-l sm:grid-cols-4 sm:[&>*:nth-child(n+3)]:border-t-0 sm:[&>*+*]:border-l">
             {[
               {
                 label: 'Usage records',
@@ -454,22 +457,26 @@ export default function UsageSettings() {
               },
               {
                 label: 'Reported tokens',
-                value: total.tokenTurns ? formatUsageTokens(total.tokens) : '—',
+                value: total.tokenTurns ? formatUsageTokens(total.tokens) : uiText('None'),
                 detail: `${total.tokenTurns} of ${total.turns} turns reported`,
               },
               {
                 label: 'API-equivalent cost',
-                value: total.pricedTurns ? formatUsageCost(total.estimatedCostUsd) : '—',
+                value: total.pricedTurns ? formatUsageCost(total.estimatedCostUsd) : uiText('None'),
                 detail: `${total.pricedTurns} of ${total.turns} turns priced`,
               },
             ].map((metric) => (
-              <div key={metric.label} className="min-w-0 rounded-lg border bg-card p-3 break-words">
-                <p className="text-xs text-muted-foreground">{metric.label}</p>
-                <p className="mt-2 text-xl font-semibold tabular-nums">{metric.value}</p>
-                <p className="mt-1 text-xs leading-4 text-muted-foreground">{metric.detail}</p>
+              <div key={metric.label} className="min-w-0 px-3.5 py-2.5 break-words">
+                <dt className="text-xs text-muted-foreground">{metric.label}</dt>
+                <dd className="mt-1 text-base font-semibold tracking-tight tabular-nums">
+                  {metric.value}
+                </dd>
+                <dd className="mt-0.5 text-micro leading-4 text-muted-foreground">
+                  {metric.detail}
+                </dd>
               </div>
             ))}
-          </div>
+          </dl>
           <section
             className="space-y-3"
             aria-label={`${period === 'day' ? 'Hourly' : 'Daily'} usage`}
@@ -479,7 +486,7 @@ export default function UsageSettings() {
               {view === 'tokens' ? 'tokens' : 'API-equivalent cost'}
             </h2>
             <div
-              className="flex items-end rounded-lg border p-3"
+              className="flex items-end rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2 p-3"
               style={{ height: 128, gap: chartDays.length > 31 ? 1 : 4 }}
             >
               {chartHasData &&
@@ -519,7 +526,7 @@ export default function UsageSettings() {
               </p>
             )}
             <p className="text-xs text-muted-foreground">
-              {chartDays[0]?.label} — {chartDays.at(-1)?.label} · Recorded usage remains available
+              {chartDays[0]?.label} to {chartDays.at(-1)?.label} · Recorded usage remains available
               after deleting a thread.
             </p>
           </section>
@@ -564,7 +571,7 @@ export default function UsageSettings() {
           {!limits.length && (
             <p
               role="status"
-              className="rounded-lg border p-4 text-xs leading-relaxed text-muted-foreground"
+              className="rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2 p-4 text-xs leading-relaxed text-muted-foreground"
             >
               {uiText(
                 'No account limits reported. Refresh to check connected computers. API-key accounts may not have subscription limits.',
@@ -575,7 +582,10 @@ export default function UsageSettings() {
             {accountLimitGroups(limits).map((group) => {
               const { provider, windows } = group
               return (
-                <div key={group.key} className="rounded-lg border bg-card p-4">
+                <div
+                  key={group.key}
+                  className="rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2 p-4"
+                >
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="text-sm font-semibold">
                       {provider === 'codex'

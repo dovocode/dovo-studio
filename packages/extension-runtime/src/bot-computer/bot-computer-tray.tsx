@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { ClipboardCopy, ClipboardPaste, FileUp, Trash2 } from 'lucide-react'
 import { useConfirmation } from '@dovo/studio-core'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { Button } from '@dovo/studio-ui'
+import { Button, Popover } from '@dovo/studio-ui'
 import { copyTextToClipboard, readTextFromClipboard } from '@dovo/studio-ui/clipboard'
 import {
   bytesToBase64,
@@ -81,47 +81,50 @@ export function BotComputerTray({ computer }: { computer: BotComputer }) {
       setNotice(uiText('Bot clipboard copied to this device.'))
     })
   return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          aria-expanded={open}
-          onClick={() => {
-            setOpen(!open)
-            if (!open && !files) void list()
-          }}
-        >
-          <FileUp aria-hidden="true" className="size-3.5" />
-          {uiText('Transfer files')}
+    <Popover.Root
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next)
+        if (next && !files) void list()
+      }}
+    >
+      <Popover.Trigger asChild>
+        <Button type="button" size="xs" variant="ghost">
+          <FileUp aria-hidden="true" className="size-3" />
+          {uiText('Files & clipboard')}
         </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={blocked}
-          onClick={() => void sendClipboard()}
-        >
-          <ClipboardPaste aria-hidden="true" className="size-3.5" />
-          {uiText('Send my clipboard')}
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={blocked}
-          onClick={() => void readClipboard()}
-        >
-          <ClipboardCopy aria-hidden="true" className="size-3.5" />
-          {uiText('Copy Bot clipboard')}
-        </Button>
-      </div>
-      {open && (
+      </Popover.Trigger>
+      <Popover.Content
+        align="end"
+        sideOffset={6}
+        className="studio-menu-surface z-50 w-80 max-w-[calc(100vw-24px)] space-y-2.5 rounded-[var(--radius-overlay)] border border-border-hairline p-3 text-xs"
+      >
+        <div className="flex flex-wrap items-center gap-1.5 border-b border-border-hairline pb-2.5">
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            disabled={blocked}
+            onClick={() => void sendClipboard()}
+          >
+            <ClipboardPaste aria-hidden="true" className="size-3" />
+            {uiText('Send my clipboard')}
+          </Button>
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            disabled={blocked}
+            onClick={() => void readClipboard()}
+          >
+            <ClipboardCopy aria-hidden="true" className="size-3" />
+            {uiText('Copy Bot clipboard')}
+          </Button>
+        </div>
         <section
           aria-label={uiText('Bot Downloads')}
           data-dragging={dragging || undefined}
-          className="space-y-2 rounded-md border border-dashed border-border p-3 text-xs data-[dragging]:border-primary data-[dragging]:bg-primary/5"
+          className="space-y-2 rounded-[var(--radius-control)] border border-dashed border-border-hairline p-2.5 data-[dragging]:border-primary data-[dragging]:bg-primary/5"
           onDragOver={(event) => {
             if (!event.dataTransfer.types.includes('Files')) return
             event.preventDefault()
@@ -137,8 +140,8 @@ export function BotComputerTray({ computer }: { computer: BotComputer }) {
             if (!blocked) void upload([...event.dataTransfer.files])
           }}
         >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-muted-foreground">
+          <div className="flex items-start justify-between gap-2">
+            <p className="text-micro leading-relaxed text-muted-foreground">
               {uiText(
                 'Drop files here. They go to Downloads on the Bot computer, up to {value0}.',
                 {
@@ -148,8 +151,9 @@ export function BotComputerTray({ computer }: { computer: BotComputer }) {
             </p>
             <Button
               type="button"
-              size="sm"
+              size="xs"
               variant="outline"
+              className="shrink-0"
               disabled={blocked}
               onClick={() => picker.current?.click()}
             >
@@ -169,7 +173,7 @@ export function BotComputerTray({ computer }: { computer: BotComputer }) {
             />
           </div>
           {files && (
-            <ul className="max-h-40 divide-y divide-border/60 overflow-y-auto">
+            <ul className="max-h-40 divide-y divide-border-hairline overflow-y-auto">
               {files.map((file) => (
                 <li key={file.name} className="flex items-center gap-2 py-1">
                   <span className="min-w-0 flex-1 truncate" title={file.name}>
@@ -180,14 +184,14 @@ export function BotComputerTray({ computer }: { computer: BotComputer }) {
                   </span>
                   <Button
                     type="button"
-                    size="icon"
+                    size="icon-xs"
                     variant="ghost"
-                    className="size-6"
+                    className="text-muted-foreground hover:text-destructive"
                     aria-label={uiText('Delete {value0}', { value0: file.name })}
                     disabled={blocked}
                     onClick={() => void remove(file)}
                   >
-                    <Trash2 aria-hidden="true" className="size-3.5" />
+                    <Trash2 aria-hidden="true" className="size-3" />
                   </Button>
                 </li>
               ))}
@@ -197,17 +201,17 @@ export function BotComputerTray({ computer }: { computer: BotComputer }) {
             </ul>
           )}
         </section>
-      )}
-      {problem && (
-        <p role="alert" className="text-xs text-destructive">
-          {problem}
-        </p>
-      )}
-      {notice && (
-        <p role="status" className="text-xs text-muted-foreground">
-          {notice}
-        </p>
-      )}
-    </div>
+        {problem && (
+          <p role="alert" className="text-xs text-destructive">
+            {problem}
+          </p>
+        )}
+        {notice && (
+          <p role="status" className="text-xs text-muted-foreground">
+            {notice}
+          </p>
+        )}
+      </Popover.Content>
+    </Popover.Root>
   )
 }

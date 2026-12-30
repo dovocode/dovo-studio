@@ -1,10 +1,17 @@
 import { designTokens } from '@dovo/design'
-import { addRecentSearch, prepareRuntimeTask } from '@dovo/protocol'
+import {
+  addRecentSearch,
+  knowledgeSearchHitSchema,
+  mutableArray,
+  mutableStruct,
+  prepareRuntimeTask,
+} from '@dovo/protocol'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { randomUUID } from 'expo-crypto'
 import { router } from 'expo-router'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { FlatList, Pressable, ScrollView, View } from 'react-native'
+import { Pressable, View } from 'react-native'
+import { AppScrollView as ScrollView, AppFlatList as FlatList } from '../ui/layout/scroll'
 import {
   sameRuntimeFields,
   useRuntimeSelector,
@@ -44,6 +51,7 @@ import {
   buildCompanionThreadsFromOverviews,
   buildQuickOpenAiCommands,
   buildQuickOpenProjects,
+  buildQuickOpenSovereignApps,
   buildQuickOpenTerminals,
   filterQuickOpenItems,
   summarizeCompanionFleetStatus,
@@ -51,7 +59,12 @@ import {
   type CompanionStatusTone,
   type QuickOpenItem,
 } from './quick-open-items'
+import { openSovereignApp } from '../sovereign-apps/sovereign-app-route'
 import { taskHref } from './task-route'
+
+const knowledgeHitsResponseSchema = mutableStruct({
+  hits: mutableArray(knowledgeSearchHitSchema),
+})
 
 export type { CompanionLauncherMode, CompanionLauncherTarget }
 
@@ -88,6 +101,10 @@ function quickOpenIcon(item: QuickOpenItem): IconName {
       return 'artifactList'
     case 'dashboards':
       return 'stack'
+    case '/sovereign-app':
+      return 'artifactList'
+    case '/frontier-labs':
+      return 'stack'
     case 'settings':
       return 'settings'
     default:
@@ -100,6 +117,9 @@ const selectQuickOpenRuntime = (runtime: RuntimeValue) => ({
   overviews: runtime.overviews,
   profiles: runtime.profiles,
   activeId: runtime.activeId,
+  connected: runtime.connected,
+  snapshot: runtime.snapshot,
+  call: runtime.call,
 })
 
 export function QuickOpenSheet() {
@@ -129,13 +149,14 @@ function QuickOpenContent({
   const { navigate } = useNavigation()
   const car = useCarMode()
   const { botsOverviewEnabled, recentThreadSearches } = useMobilePreferences()
-  const { overviews, profiles, activeId } = useRuntimeSelector(
+  const { overviews, profiles, activeId, connected, snapshot, call } = useRuntimeSelector(
     selectQuickOpenRuntime,
     sameRuntimeFields,
   )
 
   const [mode, setMode] = useState<CompanionLauncherMode>(initial.mode)
   const [query, setQuery] = useState(() => initial.query ?? '')
+  const [knowledgeItems, setKnowledgeItems] = useState<QuickOpenItem[]>([])
   const [statusFilter, setStatusFilter] = useState<CompanionStatusFilter>('all')
   const [aiSeed, setAiSeed] = useState<QuickAiSeed | undefined>(initial.seed)
   const [aiBusy, setAiBusy] = useState(false)
@@ -258,6 +279,64 @@ function QuickOpenContent({
   )
 
   const searching = !!query.trim()
+
+  useEffect(() => {
+    const trimmed = query.trim()
+    if (
+      mode !== 'search' ||
+      statusFilter !== 'all' ||
+      !connected ||
+      !snapshot?.knowledgeBrainGlobalSearchSupported ||
+      trimmed.length < 3 ||
+      /^[#@$>?]/.test(trimmed)
+    ) {
+      setKnowledgeItems([])
+      return
+    }
+    setKnowledgeItems([])
+    let cancelled = false
+    const timer = setTimeout(() => {
+      void call(
+        `/api/knowledge-brain/search?q=${encodeURIComponent(trimmed)}&limit=5`,
+        undefined,
+        knowledgeHitsResponseSchema,
+        'GET',
+      )
+        .then((res) => {
+          if (cancelled) return
+          setKnowledgeItems(
+            res.hits.map((hit, index) => ({
+              id: `knowledge:${activeId ?? 'local'}:${hit.documentId}:${index}`,
+              kind: 'action' as const,
+              title: hit.title,
+              subtitle: `${uiText('Knowledge Brain')} · ${hit.snippet}`,
+              keywords: `memory lesson knowledge ${hit.kind}`,
+              runtimeId: activeId ?? undefined,
+              statusLabel: hit.kind,
+              statusTone: 'accent' as const,
+              knowledgeSnippet: `${hit.title}\n\n${hit.snippet}`,
+            })),
+          )
+        })
+        .catch(() => {
+          if (!cancelled) setKnowledgeItems([])
+        })
+    }, 220)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [
+    activeId,
+    call,
+    connected,
+    mode,
+    query,
+    snapshot?.knowledgeBrainGlobalSearchSupported,
+    statusFilter,
+    uiText,
+  ])
+
   const items = useMemo<QuickOpenItem[]>(() => {
     const visible = overviews.filter((entry) => !entry.unauthorized)
     const limit = searching ? Infinity : undefined
@@ -333,6 +412,27 @@ function QuickOpenContent({
             },
           ]
         : []),
+      ...(!car &&
+      overviews.some(
+        (entry) =>
+          entry.snapshot?.sovereignAppsSupported ||
+          entry.snapshot?.missionProgramsSupported ||
+          entry.snapshot?.tacticCommonsSupported ||
+          entry.snapshot?.meshwareProtocolSupported ||
+          entry.snapshot?.peerSyncSupported,
+      )
+        ? [
+            {
+              id: 'nav:frontier-labs',
+              kind: 'navigation' as const,
+              title: uiText('Models & local tools'),
+              keywords:
+                'frontier labs local apps sovereign apps missions shared fixes tactics peer sharing meshware peer sync scorecard',
+              destination: '/frontier-labs',
+            },
+          ]
+        : []),
+      ...(!car ? buildQuickOpenSovereignApps(visible) : []),
       {
         id: 'nav:settings',
         kind: 'navigation',
@@ -364,10 +464,14 @@ function QuickOpenContent({
 
   const filtered = useMemo(() => {
     const matched = filterQuickOpenItems(items, query, statusFilter)
+    const withKnowledge =
+      statusFilter === 'all' && knowledgeItems.length > 0
+        ? [...matched, ...knowledgeItems]
+        : matched
     return statusFilter === 'all'
-      ? appendTypedCompanionActions(matched, query, { canStartThread })
-      : matched
-  }, [items, query, statusFilter, canStartThread])
+      ? appendTypedCompanionActions(withKnowledge, query, { canStartThread })
+      : withKnowledge
+  }, [items, knowledgeItems, query, statusFilter, canStartThread])
 
   const statusToneColor = (tone: CompanionStatusTone | undefined) => {
     switch (tone) {
@@ -405,11 +509,23 @@ function QuickOpenContent({
       }
       return
     }
+    if (item.knowledgeSnippet) {
+      delegateToNewThread(item.knowledgeSnippet, item.runtimeId)
+      return
+    }
     if (item.destination === '/new') {
       delegateToNewThread(item.draftText)
       return
     }
     sheet.current?.dismiss(() => {
+      if (item.appId) {
+        openSovereignApp(item.appId, item.runtimeId)
+        return
+      }
+      if (item.destination === '/frontier-labs') {
+        router.navigate('/frontier-labs', { withAnchor: true })
+        return
+      }
       if (item.kind === 'thread' && item.runtimeId && item.taskId) {
         const owner = profiles.find((profile) => profile.id === item.runtimeId)
         if (owner) prepareRuntimeTask(owner.connection, item.taskId)
@@ -587,7 +703,7 @@ function QuickOpenContent({
             {fleet.totalComputers > 0 && (
               <ScrollView
                 horizontal
-                showsHorizontalScrollIndicator={false}
+                persistentScrollbar={false}
                 style={[chipRow, { flexGrow: 0 }]}
                 contentContainerStyle={{ gap: 6, alignItems: 'center' }}
               >
@@ -668,7 +784,7 @@ function QuickOpenContent({
                 </View>
                 <ScrollView
                   horizontal
-                  showsHorizontalScrollIndicator={false}
+                  persistentScrollbar={false}
                   style={[chipRow, { flexGrow: 0 }]}
                   contentContainerStyle={{ gap: 6 }}
                 >

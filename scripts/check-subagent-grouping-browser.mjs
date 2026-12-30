@@ -75,7 +75,7 @@ async function bundle(contents) {
     '@dovo/studio-core/state': state,
     '@dovo/studio-ui':
       controls +
-      `export const Dialog=({open,children})=>open?<div>{children}</div>:null;export const DialogContent=({children})=><div>{children}</div>;export const DialogHeader=DialogContent;export const DialogFooter=DialogContent;export const DialogTitle=({children})=><h2>{children}</h2>;export const DialogDescription=({children})=><p>{children}</p>;export * as Popover from '${root}/packages/studio-ui/src/components/ui/popover';export {Checkbox} from '${root}/packages/studio-ui/src/components/ui/checkbox.tsx';export {Menu,MenuTrigger,MenuContent,MenuItem,MenuSeparator,MenuLabel} from '${root}/packages/studio-ui/src/components/ui/menu.tsx';export const StudioToastProvider=({children})=>children;export {WorkspaceRowContent} from '${root}/packages/studio-ui/src/workspace-row-content.tsx';export const Textarea=props=><textarea {...props}/>;export const Select=({children})=><div>{children}</div>;export const SelectTrigger=Select;export const SelectContent=Select;export const SelectItem=({children})=><div>{children}</div>;export const SelectValue=()=>null;export const useHarnessAvailability=()=>({available:new Set(['harness:codex']),loaded:true,loading:false,error:'',claudeAutoLimits:new Map(),sandboxNotes:[],refresh:()=>{}});export const useHarnessCatalog=()=>({catalog:null,loading:false,error:'',refresh:()=>{}});`,
+      `export const Dialog=({open,children})=>open?<div>{children}</div>:null;export const DialogContent=({children})=><div>{children}</div>;export const DialogHeader=DialogContent;export const DialogFooter=DialogContent;export const DialogTitle=({children})=><h2>{children}</h2>;export const DialogDescription=({children})=><p>{children}</p>;export * as Popover from '${root}/packages/studio-ui/src/components/ui/popover';export {Checkbox} from '${root}/packages/studio-ui/src/components/ui/checkbox.tsx';export {Menu,MenuTrigger,MenuContent,MenuItem,MenuSeparator,MenuLabel} from '${root}/packages/studio-ui/src/components/ui/menu.tsx';export const StudioToastProvider=({children})=>children;export const useSidebarKeyboard=()=>({searchRef:{current:null},onKeyDown:()=>{}});export {WorkspaceRowContent} from '${root}/packages/studio-ui/src/workspace-row-content.tsx';export const Textarea=props=><textarea {...props}/>;export const Select=({children})=><div>{children}</div>;export const SelectTrigger=Select;export const SelectContent=Select;export const SelectItem=({children})=><div>{children}</div>;export const SelectValue=()=>null;export const useHarnessAvailability=()=>({available:new Set(['harness:codex']),loaded:true,loading:false,error:'',claudeAutoLimits:new Map(),sandboxNotes:[],refresh:()=>{}});export const useHarnessCatalog=()=>({catalog:null,loading:false,error:'',refresh:()=>{}});`,
     '@dovo/extension-scm/project-transfer': 'export const ProjectTransferDialog=()=>null;',
     '@dovo/extension-scm/projects': 'export const ProjectsMenu=()=>null;',
     'react-native': controls,
@@ -140,7 +140,7 @@ async function bundle(contents) {
             if (/ui\/controls\/use-action$/.test(path)) return { path: 'action', namespace: 'mock' }
             if (/use-list-scroll$/.test(path)) return { path: 'scroll', namespace: 'mock' }
             if (
-              /fleet-overview$|project-thread-filter$|lifecycle-actions$|activity-inbox-sheet$/.test(
+              /fleet-overview$|project-thread-filter$|lifecycle-actions$|activity-inbox-sheet$|mobile-work-home$/.test(
                 path,
               )
             )
@@ -161,7 +161,7 @@ async function bundle(contents) {
                 navigation:
                   'export const useNavigation=()=>({focused:true,navigate:(view,entityId,runtimeId)=>window.routes.push({view,entityId,runtimeId})});',
                 preferences:
-                  'import {useSyncExternalStore} from "react";export const useCarMode=()=>false;export const useWorkspaceRowLayout=()=>undefined;export const formatTime=(date,options)=>date.toLocaleString(undefined,options);export const useMobilePreferences=()=>useSyncExternalStore(window.subscribePreferences,()=>window.preferences);export const updateMobilePreferences=changes=>window.updatePreferences(changes);export const setMobileThreadSectionCollapsed=(section,value)=>{const collapsed=new Set(window.preferences.collapsedThreadSections);if(value)collapsed.add(section);else collapsed.delete(section);window.updatePreferences({collapsedThreadSections:[...collapsed]})};',
+                  'import {useSyncExternalStore} from "react";export const useCarMode=()=>false;export const useWorkspaceRowLayout=()=>undefined;export const useThreadSwipePrimary=()=>"archive";export const useThreadSwipeSecondary=()=>"pin";export const formatTime=(date,options)=>date.toLocaleString(undefined,options);export const useMobilePreferences=()=>useSyncExternalStore(window.subscribePreferences,()=>window.preferences);export const updateMobilePreferences=changes=>window.updatePreferences(changes);export const setMobileThreadSectionCollapsed=(section,value)=>{const collapsed=new Set(window.preferences.collapsedThreadSections);if(value)collapsed.add(section);else collapsed.delete(section);window.updatePreferences({collapsedThreadSections:[...collapsed]})};',
                 workflow:
                   'import {Effect} from "effect";export const mobileWorkflow=Effect.gen;export const nativeEffect=fn=>Effect.tryPromise(fn);',
                 lifecycle:
@@ -172,7 +172,7 @@ async function bundle(contents) {
                   'import {Effect} from "effect";export const useAction=()=>({busy:false,error:"",act:fn=>Effect.runPromise(fn())});',
                 scroll: 'export const useListScroll=()=>({retainPosition:()=>{}});',
                 empty:
-                  'export const FleetOverview=()=>null;export const ProjectThreadFilter=()=>null;export const LifecycleActions=()=>null;export const MobileActivityInboxSheet=()=>null;',
+                  'export const FleetOverview=()=>null;export const ProjectThreadFilter=()=>null;export const LifecycleActions=()=>null;export const MobileActivityInboxSheet=()=>null;export const MobileWorkHome=()=>null;',
                 controls,
               }[path],
           }))

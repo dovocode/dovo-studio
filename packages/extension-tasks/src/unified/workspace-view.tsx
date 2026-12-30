@@ -1,4 +1,5 @@
 import { terminalViewChange } from '@dovo/protocol'
+import { ProjectsMenu } from '@dovo/extension-scm/projects'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { BotStrip } from '../bots/bot-strip'
 import {
@@ -6,30 +7,33 @@ import {
   memo,
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type Dispatch,
+  type ReactNode,
   type SetStateAction,
 } from 'react'
 import {
   ChevronDown,
   Globe2,
   House,
-  MessageSquare,
+  Monitor,
+  Plus,
+  ScrollText,
+  SquarePen,
   Terminal,
   X,
-  Search,
-  SlidersHorizontal,
 } from 'lucide-react'
 import {
-  browserTabCategory,
+  omittedSettledCount,
+  settledThreadPreviewLimit,
   templateTaskFields,
+  watchRuntimeSettled,
   workspacePatchResultSchema,
   isPrivateBrowserProfile,
-  isSnoozed,
-  orderThreadSections,
   sortWorkspaceActivity,
   taskPromptTime,
   randomUUID,
@@ -39,7 +43,6 @@ import {
   STUDIO_BROWSER_SCOPE,
   STUDIO_TERMINAL_SCOPE,
   taskFamilyInputIds,
-  taskIsWorking,
   previewUrl,
   wakeBrowserTab,
   type Repository,
@@ -64,15 +67,17 @@ import {
 import {
   Button,
   ChoicePicker,
+  DropdownMenu,
+  HeaderContent,
   IconButton,
-  Input,
+  Popover,
+  SearchField,
   SidebarHeader,
   useNavigationSidebar,
   cn,
 } from '@dovo/studio-ui'
 import TasksView from '../view'
 import { BriefPane } from '../briefs/brief-pane'
-import { ScrollText } from 'lucide-react'
 import {
   BrowserPane,
   restoredSharedBrowserTabs,
@@ -83,6 +88,7 @@ import {
 } from '../browser/browser-pane'
 import type { BrowserTab } from '../browser/shared-browser-tabs'
 import { taskActionClient, useTaskActionStore } from '../list/task-row-actions'
+import { ThreadDisplayOptions } from '../list/thread-display-options'
 import {
   collectTasks,
   retainTaskOwner,
@@ -102,8 +108,22 @@ import {
 import type { TerminalPaneCommand } from '../terminal/terminal-pane'
 import { terminalStatus, type TerminalStatusTone } from '../terminal/terminal-status'
 import { WorkspaceInput } from './workspace-input'
-import { type WorkspaceResourceMenuProps } from './workspace-resource-menu'
+import { WorkHomeDesk } from '../task-creation/work-home-desk'
+import {
+  workspaceMenuClass,
+  workspaceMenuItemClass,
+  type WorkspaceResourceMenuProps,
+} from './workspace-resource-menu'
 import { workspaceIdentity } from './workspace-identity'
+import {
+  matchesWorkspaceFocus,
+  matchesWorkspaceScope,
+  resolveWorkspaceProject,
+  workspaceFocusCounts,
+  workspaceProjectKey,
+  type WorkspaceFocus,
+} from './workspace-filters'
+import { useWorkspaceNavigation } from './use-workspace-navigation'
 import {
   WorkspacePageRow,
   WorkspaceTerminalRow,
@@ -111,10 +131,24 @@ import {
   type WorkspaceRowStatus,
   type WorkspaceThreadCommands,
 } from './workspace-rows'
+import {
+  isLater,
+  laterSummary,
+  pageStatus,
+  terminalSectionStatus,
+  threadStatus,
+  workspaceSectionTotal,
+  workspaceSections,
+  type LaterSectionId,
+  type MainSectionId,
+  type WorkspaceSection,
+  type WorkspaceStatus,
+} from './workspace-sections'
 import { ThreadRenameHost } from '../detail/rename-thread'
 import { MiniPlayerHost } from '../detail/mini-player'
 import {
   closeWorkspaceTab,
+  mountedPanes,
   openWorkspaceTab,
   reconcileWorkspaceTabs,
   showWorkspaceOverview,
@@ -126,7 +160,6 @@ import {
 
 const WorkspaceThreadView = memo(TasksView)
 
-type ResourceStatus = WorkspaceRowStatus | 'needs-input' | 'working' | 'waiting'
 /** One sidebar row; every kind exposes the same Pin / Settle / Snooze workflow. */
 type WorkspaceResource = {
   tab: WorkspaceTab
@@ -134,7 +167,7 @@ type WorkspaceResource = {
   detail: string
   offline: boolean
   pinned: boolean
-  status: ResourceStatus
+  status: WorkspaceStatus
   snoozedUntil?: string
   settleDisabled?: boolean
   pin: () => Promise<void> | void
@@ -164,23 +197,29 @@ type WorkspaceResource = {
       }
 }
 type RuntimeIcon = RuntimeSnapshot['runtimeIcon']
-const sections = [
-  { id: 'pinned', name: 'Pinned' },
-  { id: 'needs-input', name: 'Needs input' },
-  { id: 'active', name: 'Active' },
-  { id: 'working', name: 'Working' },
-  { id: 'waiting', name: 'Waiting' },
-  { id: 'snoozed', name: 'Snoozed' },
-  { id: 'settled', name: 'Settled' },
+const typeFilters = [
+  { id: 'all', name: 'All' },
+  { id: 'thread', name: 'Threads' },
+  { id: 'browser', name: 'Pages' },
+  { id: 'terminal', name: 'Terminals' },
 ] as const
-type SectionId = (typeof sections)[number]['id']
-const sectionOf = (resource: WorkspaceResource): SectionId =>
-  resource.pinned ? 'pinned' : resource.status
+type TypeFilter = (typeof typeFilters)[number]['id']
+type SectionId = MainSectionId | LaterSectionId | 'later'
+/** Bots have their own strip above the sections. */
+const isBot = (resource: WorkspaceResource) =>
+  resource.row.kind === 'thread' && !!resource.row.task.bot
+const focusHomeInput = () =>
+  document.querySelector<HTMLElement>('[data-workspace-input] textarea')?.focus()
 const isoTime = (time: number) => new Date(time).toISOString()
 
 export default function UnifiedWorkspace({
   entityId,
   browserTarget,
+  threadConnection,
+  messageId,
+  threadRequest,
+  threadParent,
+  nativeAgentKey,
   navigationKey,
 }: StudioViewProps) {
   const uiText = useInterfaceText()
@@ -200,21 +239,249 @@ export default function UnifiedWorkspace({
     <WorkspaceContent
       browserTabId={entityId}
       browserTarget={browserTarget}
-      browserTargetKey={navigationKey}
+      threadConnection={threadConnection}
+      messageId={messageId}
+      threadRequest={threadRequest}
+      threadParent={threadParent}
+      nativeAgentKey={nativeAgentKey}
+      navigationKey={navigationKey}
     />
   )
 }
 
-const workspaceContentPreferenceKeys = ['threadSectionOrder'] as const
+const workspaceContentPreferenceKeys = [
+  'threadSectionOrder',
+  'workingSection',
+  'threadDensity',
+  'projectGrouping',
+] as const
+
+const focusLabels = { 'needs-you': 'Needs you', working: 'Working' } as const
+
+function LiveFocusFilters({
+  counts,
+  focus,
+  onChange,
+}: {
+  counts: ReturnType<typeof workspaceFocusCounts>
+  focus: WorkspaceFocus
+  onChange: (focus: WorkspaceFocus) => void
+}) {
+  const uiText = useInterfaceText()
+  const [open, setOpen] = useState(false)
+  const badge = focus === 'all' ? (counts['needs-you'] ? 'needs-you' : 'working') : focus
+  const description = `${uiText(focusLabels[badge])} · ${counts[badge]}`
+  return (
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Trigger asChild>
+        <IconButton
+          label={description}
+          size="sm"
+          aria-label={uiText('Live focus filters')}
+          aria-description={description}
+          className={cn(
+            'h-5 min-w-5 rounded-full px-1 text-micro tabular-nums',
+            badge === 'needs-you'
+              ? 'bg-status-warning/15 text-status-warning'
+              : 'bg-primary/10 text-primary',
+          )}
+        >
+          {counts[badge]}
+        </IconButton>
+      </Popover.Trigger>
+      <Popover.Content
+        aria-label={uiText('Live focus filters')}
+        align="start"
+        sideOffset={4}
+        className={workspaceMenuClass}
+      >
+        {(['needs-you', 'working'] as const).map((id) => (
+          <Button
+            key={id}
+            variant="ghost"
+            size="sm"
+            className="flex h-8 w-full justify-between px-2 text-xs aria-pressed:bg-accent"
+            disabled={!counts[id]}
+            aria-pressed={focus === id}
+            onClick={() => {
+              onChange(focus === id ? 'all' : id)
+              setOpen(false)
+            }}
+          >
+            {uiText(focusLabels[id])}
+            <span className="tabular-nums text-muted-foreground">{counts[id]}</span>
+          </Button>
+        ))}
+      </Popover.Content>
+    </Popover.Root>
+  )
+}
+
+/** Home and creation controls, shared by the sidebar and the bar that replaces it when collapsed. */
+function WorkspaceNavigation({
+  atHome,
+  collapsed,
+  attention,
+  children,
+  newThreadDisabled,
+  onHome,
+  onNewThread,
+  onNewPage,
+  onNewTerminal,
+  onOpenBrief,
+}: {
+  atHome: boolean
+  collapsed: boolean
+  attention: ReactNode
+  children: ReactNode
+  newThreadDisabled: boolean
+  onHome: () => void
+  onNewThread: () => void
+  onNewPage: () => void
+  onNewTerminal: () => void
+  /** Absent when the computer does not support Briefs. */
+  onOpenBrief?: () => void
+}) {
+  const uiText = useInterfaceText()
+  // The chosen item moves focus into its own surface. Dismissing the menu returns to the button.
+  const [chosen, setChosen] = useState(false)
+  const choose = (action: () => void) => () => {
+    setChosen(true)
+    action()
+  }
+  return (
+    <div className="flex h-7 min-w-0 flex-1 items-center @[264px]/sidebar:gap-0.5">
+      <Button
+        size="sm"
+        variant="ghost"
+        aria-label="Workspace home"
+        data-workspace-home=""
+        aria-current={atHome ? 'page' : undefined}
+        className={cn(
+          'h-7 min-w-7 gap-1 px-1 text-xs',
+          atHome ? 'bg-accent text-foreground' : 'text-muted-foreground',
+        )}
+        onClick={onHome}
+      >
+        <House className="size-3.5" aria-hidden="true" />
+        <span className={collapsed ? '' : 'hidden @[300px]/sidebar:inline'}>{uiText('Home')}</span>
+      </Button>
+      {(!atHome || collapsed) && attention}
+      {children}
+      <Button
+        size="sm"
+        variant="ghost"
+        className="h-7 min-w-7 shrink gap-1 px-0.5 text-micro @[264px]/sidebar:px-1 @[264px]/sidebar:text-xs"
+        aria-label={uiText('New thread')}
+        title={uiText('New thread')}
+        disabled={newThreadDisabled}
+        onClick={onNewThread}
+      >
+        <SquarePen className="size-3.5" aria-hidden="true" />
+        <span className={collapsed ? 'truncate' : 'hidden truncate @[242px]/sidebar:inline'}>
+          {uiText('New thread')}
+        </span>
+      </Button>
+      <DropdownMenu.Root onOpenChange={(open) => open && setChosen(false)}>
+        <DropdownMenu.Trigger asChild>
+          <IconButton label={uiText('New item')} className="size-7 shrink-0">
+            <Plus className="size-3.5" aria-hidden="true" />
+          </IconButton>
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Content
+          className={workspaceMenuClass}
+          align="end"
+          sideOffset={4}
+          collisionPadding={8}
+          finalFocus={chosen ? 'none' : 'trigger'}
+        >
+          <DropdownMenu.Item className={workspaceMenuItemClass} onSelect={choose(onNewPage)}>
+            <Globe2 aria-hidden="true" />
+            {uiText('Browser page')}
+          </DropdownMenu.Item>
+          <DropdownMenu.Item className={workspaceMenuItemClass} onSelect={choose(onNewTerminal)}>
+            <Terminal aria-hidden="true" />
+            {uiText('Terminal')}
+          </DropdownMenu.Item>
+          {onOpenBrief && (
+            <DropdownMenu.Item className={workspaceMenuItemClass} onSelect={choose(onOpenBrief)}>
+              <ScrollText aria-hidden="true" />
+              {uiText('Brief')}
+            </DropdownMenu.Item>
+          )}
+        </DropdownMenu.Content>
+      </DropdownMenu.Root>
+    </div>
+  )
+}
+
+function SidebarSection({
+  id,
+  name,
+  count,
+  breakdown,
+  expanded,
+  revealMatches,
+  onToggle,
+  children,
+}: {
+  id: SectionId
+  name: string
+  count: number
+  breakdown?: string
+  expanded: boolean
+  revealMatches: boolean
+  onToggle: () => void
+  children: ReactNode
+}) {
+  const uiText = useInterfaceText()
+  return (
+    <section aria-label={`${name} workspace items`}>
+      <details
+        data-section={id}
+        open={expanded || revealMatches}
+        className="group studio-list-section mb-1 shrink-0"
+      >
+        <summary
+          aria-disabled={revealMatches || undefined}
+          className="studio-list-section-header"
+          onClick={(event) => {
+            event.preventDefault()
+            if (!revealMatches) onToggle()
+          }}
+        >
+          <ChevronDown size={11} className="studio-list-section-chevron" aria-hidden="true" />
+          {id !== 'pinned' && id !== 'active' && id !== 'later' && (
+            <span className="studio-thread-section-dot" aria-hidden="true" />
+          )}
+          <span className="min-w-0 flex-1 truncate">{uiText(name)}</span>
+          {breakdown && <span className="truncate text-micro font-normal">{breakdown}</span>}
+          <span>{count}</span>
+        </summary>
+        {(expanded || revealMatches) && <div className="pt-1">{children}</div>}
+      </details>
+    </section>
+  )
+}
 
 function WorkspaceContent({
   browserTabId,
   browserTarget,
-  browserTargetKey,
+  threadConnection,
+  messageId,
+  threadRequest,
+  threadParent,
+  nativeAgentKey,
+  navigationKey,
 }: {
   browserTabId?: string
   browserTarget?: StudioViewProps['browserTarget']
-  browserTargetKey?: number
+  threadConnection?: StudioViewProps['threadConnection']
+  messageId?: StudioViewProps['messageId']
+  threadRequest?: StudioViewProps['threadRequest']
+  threadParent?: StudioViewProps['threadParent']
+  nativeAgentKey?: StudioViewProps['nativeAgentKey']
+  navigationKey?: number
 }) {
   const uiText = useInterfaceText()
 
@@ -251,13 +518,11 @@ function WorkspaceContent({
     },
     [],
   )
-  const setControlledBrowserTabs = useCallback<Dispatch<SetStateAction<BrowserTab[]>>>(
-    (action) =>
-      setBrowserTabs((previous) =>
-        typeof action === 'function' ? action(previous ?? []) : action,
-      ),
-    [],
-  )
+  const setControlledBrowserTabs = useCallback<Dispatch<SetStateAction<BrowserTab[]>>>((action) => {
+    // The pane can select another page before this list commits. Compare with the newest one.
+    if (typeof action !== 'function') browserTabsRef.current = action
+    setBrowserTabs((previous) => (typeof action === 'function' ? action(previous ?? []) : action))
+  }, [])
   const pages = useMemo(() => (browserTabs ?? []).filter((tab) => !tab.previewOf), [browserTabs])
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
@@ -272,18 +537,26 @@ function WorkspaceContent({
     'needs-input': true,
     active: true,
     working: false,
-    waiting: false,
-    snoozed: false,
-    settled: false,
+    later: false,
+    snoozed: true,
+    settled: true,
   })
+  const [showAllSettled, setShowAllSettled] = useState(false)
   const [search, setSearch] = useState('')
-  const [filter, setFilter] = useState<'all' | WorkspaceTab['kind']>('all')
-  const [computer, setComputer] = useState('')
-  const [projectFilter, setProjectFilter] = useState<{
-    runtimeId: string
-    repositoryId: string
-    name: string
-  }>()
+  const [emptyBotMount, setEmptyBotMount] = useState<HTMLDivElement | null>(null)
+  const clearSearch = useCallback(() => setSearch(''), [])
+  const { sidebarRef, searchRef } = useWorkspaceNavigation(clearSearch)
+  const searching = !!search.trim()
+  const [filter, setFilter] = useState<TypeFilter>('all')
+  const [focus, setFocus] = useState<WorkspaceFocus>('all')
+  const [chosenComputer, setChosenComputer] = useState('')
+  // A removed computer must not keep filtering the list after its switcher is gone.
+  const computer =
+    computers.length > 1 && computers.some((owner) => owner.profile.id === chosenComputer)
+      ? chosenComputer
+      : ''
+  const [projectFilter, setProjectFilter] = useState('')
+  const project = resolveWorkspaceProject(projectFilter, computers)
   const preferredThreads = useMemo(
     () =>
       preferredThreadCopies(
@@ -356,7 +629,6 @@ function WorkspaceContent({
     [retainThreadTree, threadEntries, computer, computers],
   )
   const threadRoots = new Map(threadTree.roots.map((entry) => [entry.key, entry]))
-  const [filtersOpen, setFiltersOpen] = useState(false)
   const [creatingTerminal, setCreatingTerminal] = useState(false)
   const [terminalCommand, setTerminalCommand] = useState<{
     key: string
@@ -374,8 +646,26 @@ function WorkspaceContent({
   const requestedBrowserTab = useRef<string | undefined>(undefined)
   const [browserLink, setBrowserLink] = useState<BrowserOpenLink | null>(null)
   const pendingBrowserLink = useRef<{ id: string; reject: (error: Error) => void }>(undefined)
-  const threadNavigation = useRef(new Map<string, StudioNavigation>())
+  const [threadNavigation, setThreadNavigation] = useState<
+    ReadonlyMap<string, StudioNavigation & { navigationKey: number }>
+  >(() => new Map())
+  const navigationSerial = useRef(0)
+  /** Each request gets a new key, so asking twice for the same message or tool works twice. */
+  const requestThread = useCallback((tab: WorkspaceTab, target: StudioNavigation) => {
+    const request = { ...target, navigationKey: ++navigationSerial.current }
+    setThreadNavigation((previous) => new Map(previous).set(workspaceTabKey(tab), request))
+  }, [])
+  // An evicted thread must open plainly next time. Before paint, so a newer request is never lost.
+  useLayoutEffect(() => {
+    const warm = new Set(state.tabs.map(workspaceTabKey))
+    setThreadNavigation((previous) =>
+      [...previous.keys()].every((key) => warm.has(key))
+        ? previous
+        : new Map([...previous].filter(([key]) => warm.has(key))),
+    )
+  }, [state.tabs])
   const active = state.tabs.find((tab) => workspaceTabKey(tab) === state.active)
+  const surface = creatingTerminal ? 'new-terminal' : active ? 'item' : 'home'
   const current = useRef(state)
   useEffect(() => {
     if (terminalCommand && (state.active !== terminalCommand.key || creatingTerminal))
@@ -587,11 +877,54 @@ function WorkspaceContent({
   const handledBrowserTarget = useRef<string | undefined>(undefined)
   useEffect(() => {
     if (!browserTarget) return
-    const key = `${browserTargetKey ?? 0}:${browserTarget.runtimeId}:${browserTarget.browserId}`
+    const key = `${navigationKey ?? 0}:${browserTarget.runtimeId}:${browserTarget.browserId}`
     if (handledBrowserTarget.current === key) return
     handledBrowserTarget.current = key
     void openBrowserTarget(browserTarget).catch(reportBrowserError)
-  }, [browserTarget, browserTargetKey, openBrowserTarget, reportBrowserError])
+  }, [browserTarget, navigationKey, openBrowserTarget, reportBrowserError])
+  const handledThreadConnection = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    if (!threadConnection?.threadId) return
+    const resolved = resolveThreadRuntime(
+      threadConnection,
+      computers.map((entry) => entry.profile),
+      computers,
+    )
+    const runtimeId = resolved?.id ?? threadConnection.runtimeId ?? ''
+    if (!runtimeId) return
+    const resolvedMessageId = messageId ?? threadConnection.messageId
+    const resolvedNativeAgentKey = nativeAgentKey ?? threadConnection.nativeAgentKey
+    const resolvedThreadRequest = threadRequest ?? threadConnection.threadRequest
+    const key = `${navigationKey ?? 0}:${runtimeId}:${threadConnection.threadId}:${resolvedMessageId ?? ''}:${resolvedNativeAgentKey ?? ''}:${resolvedThreadRequest?.id ?? ''}`
+    if (handledThreadConnection.current === key) return
+    handledThreadConnection.current = key
+    const tab: WorkspaceTab = {
+      kind: 'thread',
+      runtimeId,
+      id: threadConnection.threadId,
+    }
+    if (resolvedMessageId || resolvedNativeAgentKey || resolvedThreadRequest || threadParent) {
+      requestThread(tab, {
+        viewId: 'tasks',
+        entityId: threadConnection.threadId,
+        messageId: resolvedMessageId,
+        nativeAgentKey: resolvedNativeAgentKey,
+        threadRequest: resolvedThreadRequest,
+        threadParent,
+      })
+    }
+    open(tab)
+  }, [
+    threadConnection,
+    messageId,
+    nativeAgentKey,
+    threadRequest,
+    threadParent,
+    navigationKey,
+    computers,
+    requestThread,
+    open,
+  ])
   const routing = useRef({ computers, activeRuntimeId: store.activeRuntimeId })
   useLayoutEffect(() => {
     routing.current = { computers, activeRuntimeId: store.activeRuntimeId }
@@ -617,7 +950,7 @@ function WorkspaceContent({
                 : (routing.current.activeRuntimeId ?? ''),
             id: target.entityId ?? '',
           }
-          threadNavigation.current.set(workspaceTabKey(tab), target)
+          requestThread(tab, target)
           setState((previous) => {
             const selected = previous.tabs.find((tab) => workspaceTabKey(tab) === previous.active)
             const base =
@@ -648,7 +981,7 @@ function WorkspaceContent({
           runtimeId: owner.id,
           id: target.threadId,
         }
-        threadNavigation.current.set(workspaceTabKey(tab), {
+        requestThread(tab, {
           viewId: 'tasks',
           entityId: target.threadId,
           messageId: target.messageId,
@@ -673,7 +1006,7 @@ function WorkspaceContent({
           void Promise.resolve(browser(url)).catch(reportBrowserError)
       },
     }),
-    [host, open, openBrowserLink, newBrowser, reportBrowserError],
+    [host, open, requestThread, openBrowserLink, newBrowser, reportBrowserError],
   )
   /** Serialize lifecycle changes per item; closing or hiding never ends a session. */
   const runLifecycle = (tab: WorkspaceTab, action: () => Promise<void> | void) => {
@@ -733,6 +1066,7 @@ function WorkspaceContent({
       if (mounted.current) open({ kind: 'thread', runtimeId: computer.profile.id, id: created.id })
     })
   }
+  const sectionRule = { now }
   const resources: WorkspaceResource[] = [
     ...computers.flatMap((owner) => {
       const source = {
@@ -785,18 +1119,7 @@ function WorkspaceContent({
             detail: source.name,
             offline: !owner.connected,
             pinned: !!task.pinned,
-            // Same precedence and activity helpers as TaskList; pinning wins in sectionOf.
-            status: task.archived
-              ? 'settled'
-              : needsInput
-                ? 'needs-input'
-                : isSnoozed(task, now)
-                  ? 'snoozed'
-                  : taskIsWorking(task)
-                    ? 'working'
-                    : task.waitingForFeedback
-                      ? 'waiting'
-                      : 'active',
+            status: threadStatus(task, { ...sectionRule, needsInput }),
             snoozedUntil: task.snoozedUntil ?? undefined,
             settleDisabled: task.status === 'running',
             pin: () => patch({ pinned: !task.pinned }),
@@ -828,7 +1151,6 @@ function WorkspaceContent({
             // The write committed; a failed refresh must not report the change as failed.
             await store.refreshRuntime(owner.profile).catch(() => undefined)
           }
-          const snoozed = !!session.snoozedUntil && Date.parse(session.snoozedUntil) > now
           const view = terminalViewChange(session, snapshot.terminalTurnsSupported)
           const activity = terminalStatus(session, owner.connected, snapshot.terminals)
           const repository = snapshot.workspace.repositories.find(
@@ -844,7 +1166,7 @@ function WorkspaceContent({
             detail: `${source.name} · ${terminalContext(session, snapshot.workspace)}`,
             offline: !owner.connected,
             pinned: !!session.pinned,
-            status: session.settledAt ? 'settled' : snoozed ? 'snoozed' : activity.section,
+            status: terminalSectionStatus(session, activity, sectionRule),
             snoozedUntil: session.snoozedUntil,
             detachParent:
               session.parentTerminalId && snapshot.terminalChildrenSupported
@@ -882,7 +1204,7 @@ function WorkspaceContent({
       return [...threads, ...terminals]
     }),
     ...pages.map((page): WorkspaceResource => {
-      const status = browserTabCategory(page, now)
+      const status = pageStatus(page, now)
       return {
         tab: { kind: 'browser' as const, runtimeId: '', id: page.id },
         title: page.title || page.url || 'New browser tab',
@@ -924,7 +1246,6 @@ function WorkspaceContent({
       }
     }),
   ]
-  const searching = !!search.trim()
   const threadKey = (resource: WorkspaceResource) =>
     taskCollectionKey(resource.tab.runtimeId, resource.tab.id)
   const listResources = sortWorkspaceActivity(
@@ -955,19 +1276,29 @@ function WorkspaceContent({
   const selectedThreadKey =
     active?.kind === 'thread' ? taskCollectionKey(active.runtimeId, active.id) : undefined
   const selectedRootKey = selectedThreadKey && threadTree.rootKeys.get(selectedThreadKey)
-  const matchingResources = listResources.filter(
+  const scopedResources = listResources.filter(
     (resource) =>
-      !(resource.row.kind === 'thread' && resource.row.task.bot) &&
-      (filter === 'all' || resource.tab.kind === filter) &&
-      (!projectFilter ||
-        (resource.row.kind === 'thread' &&
-          resource.tab.runtimeId === projectFilter.runtimeId &&
-          resource.row.task.repositoryId === projectFilter.repositoryId)) &&
-      (!computer ||
-        resource.tab.runtimeId === computer ||
-        (resource.tab.kind === 'thread' && threadTree.contextKeys.has(threadKey(resource))) ||
-        (resource.tab.kind === 'browser' &&
-          pages.find((page) => page.id === resource.tab.id)?.runtimeId === computer)) &&
+      !isBot(resource) &&
+      matchesWorkspaceScope(resource, {
+        computers,
+        computer:
+          resource.row.kind === 'thread' && threadTree.contextKeys.has(threadKey(resource))
+            ? ''
+            : computer,
+        project,
+      }),
+  )
+  const typedResources = scopedResources.filter(
+    (resource) => filter === 'all' || resource.tab.kind === filter,
+  )
+  const focusCounts = workspaceFocusCounts(typedResources)
+  const exhausted = focus !== 'all' && !focusCounts[focus]
+  useEffect(() => {
+    if (exhausted) setFocus('all')
+  }, [exhausted])
+  const matchingResources = typedResources.filter(
+    (resource) =>
+      (exhausted || matchesWorkspaceFocus(resource, focus)) &&
       (`${resource.title} ${resource.detail}`.toLowerCase().includes(search.toLowerCase()) ||
         (resource.tab.kind === 'thread' &&
           threadDescendants(threadTree.nodes.get(threadKey(resource))?.children ?? []).some(
@@ -975,12 +1306,39 @@ function WorkspaceContent({
               `${child.title} ${child.computerName}`.toLowerCase().includes(search.toLowerCase()),
           ))),
   )
+  const currentResources = scopedResources.filter((resource) => !isLater(resource))
+  // A thread list elsewhere may limit settled threads. Ask for all of them only while they show.
+  const scopedComputers = computers.filter((owner) => !computer || owner.profile.id === computer)
+  const settledConnections = () => scopedComputers.map((owner) => owner.profile.connection)
+  const watchedSettled = JSON.stringify(
+    showAllSettled || searching || projectFilter ? settledConnections() : [],
+  )
+  const watchAllSettled = useEffectEvent(() =>
+    settledConnections().map((connection) => watchRuntimeSettled(connection)),
+  )
+  useEffect(() => {
+    if (watchedSettled === '[]') return
+    const stops = watchAllSettled()
+    return () => stops.forEach((stop) => stop())
+  }, [watchedSettled])
+  const omittedSettled =
+    searching || projectFilter || focus !== 'all' || (filter !== 'all' && filter !== 'thread')
+      ? 0
+      : omittedSettledCount(
+          scopedComputers.map((owner) => ({
+            runtimeId:
+              owner.snapshot?.runtimeId ?? owner.profile.connection.runtimeId ?? owner.profile.id,
+            tasks: owner.snapshot?.workspace.tasks ?? [],
+            page: owner.snapshot?.olderSettled,
+          })),
+        )
   // Row commands resolve current committed resources, including after a computer switch.
   const rowContext = {
     resources: new Map(resources.map((item) => [workspaceTabKey(item.tab), item])),
     open,
     runLifecycle,
     createThread,
+    projectGrouping: preferences.projectGrouping,
   }
   const rowContextRef = useRef(rowContext)
   useLayoutEffect(() => {
@@ -1018,23 +1376,26 @@ function WorkspaceContent({
         const resource = rowContextRef.current.resources.get(key)
         if (resource?.row.kind !== 'thread') return
         const { task, owner } = resource.row
-        setProjectFilter({
-          runtimeId: resource.tab.runtimeId,
-          repositoryId: task.repositoryId,
-          name:
-            owner.repositories.find((entry) => entry.id === task.repositoryId)?.name ??
-            'No Project',
-        })
+        const repository = owner.repositories.find((entry) => entry.id === task.repositoryId)
+        if (!repository) return
+        setProjectFilter(
+          workspaceProjectKey(
+            resource.tab.runtimeId,
+            repository,
+            rowContextRef.current.projectGrouping,
+          ),
+        )
         setSearch('')
-        setComputer('')
+        setChosenComputer('')
         setFilter('all')
+        setFocus('all')
       },
       deselect: () => setState((previous) => ({ ...previous, active: '' })),
       error: setLifecycleError,
     }),
     [],
   )
-  /** One row per item, in its kind's established design; shared by the sidebar and overview. */
+  /** One row per item, in its kind's established design. */
   const renderResource = (resource: WorkspaceResource, pinnedPage = false) => {
     const key = workspaceTabKey(resource.tab)
     const status: WorkspaceRowStatus =
@@ -1042,8 +1403,9 @@ function WorkspaceContent({
     const shell = {
       title: resource.title,
       selected:
-        key === state.active ||
-        (resource.tab.kind === 'thread' && threadKey(resource) === selectedRootKey),
+        surface === 'item' &&
+        (key === state.active ||
+          (resource.tab.kind === 'thread' && threadKey(resource) === selectedRootKey)),
       disabled: switching,
       status,
       onSelect: () => open(resource.tab),
@@ -1074,6 +1436,9 @@ function WorkspaceContent({
     return row.kind === 'thread' ? (
       <WorkspaceThreadRow
         key={key}
+        density={preferences.threadDensity}
+        hideProject={!!projectFilter}
+        showComputer={computers.length > 1}
         rowKey={key}
         commands={threadCommands}
         title={shell.title}
@@ -1098,6 +1463,9 @@ function WorkspaceContent({
     ) : (
       <WorkspaceTerminalRow
         key={key}
+        density={preferences.threadDensity}
+        hideProject={!!projectFilter}
+        showComputer={computers.length > 1}
         workspaceType
         {...shell}
         {...row}
@@ -1116,74 +1484,173 @@ function WorkspaceContent({
       />
     )
   }
-  // Home resumes work: open tabs first, then pinned, then other active items. Still one mixed list.
-  const continueWorking = [
-    ...state.tabs.flatMap((tab) =>
-      listResources.filter((resource) =>
-        tab.kind === 'thread'
-          ? resource.tab.kind === 'thread' &&
-            threadKey(resource) ===
-              (threadTree.rootKeys.get(taskCollectionKey(tab.runtimeId, tab.id)) ??
-                taskCollectionKey(tab.runtimeId, tab.id))
-          : workspaceTabKey(resource.tab) === workspaceTabKey(tab),
-      ),
-    ),
-    ...listResources.filter((resource) => resource.pinned),
-    ...listResources.filter((resource) => resource.status === 'active'),
-  ]
-    .filter(
-      (resource, index, all) =>
-        all.findIndex((item) => workspaceTabKey(item.tab) === workspaceTabKey(resource.tab)) ===
-        index,
-    )
-    .slice(0, 6)
   const showHome = () => {
     setCreatingTerminal(false)
     setState(showWorkspaceOverview)
-    requestAnimationFrame(() =>
-      document.querySelector<HTMLElement>('[data-workspace-input] textarea')?.focus(),
+    requestAnimationFrame(focusHomeInput)
+  }
+  /** Leaving an item shows Home. Its thread, shell or Brief is unchanged. */
+  const leaveItem = (key: string) => {
+    if (current.current.active === key) requestAnimationFrame(focusHomeInput)
+    setState((previous) => closeWorkspaceTab(previous, key))
+  }
+  const clearFilters = () => {
+    setSearch('')
+    setChosenComputer('')
+    setFilter('all')
+    setProjectFilter('')
+    setFocus('all')
+  }
+  const { main: mainSections, later: laterSections } = workspaceSections(
+    matchingResources,
+    preferences.threadSectionOrder,
+    preferences.workingSection,
+  )
+  const later = laterSummary(laterSections, omittedSettled)
+  const renderItems = (
+    section: WorkspaceSection<MainSectionId | LaterSectionId, WorkspaceResource>,
+  ) => {
+    const total = workspaceSectionTotal(section, omittedSettled)
+    const previewed = section.id === 'settled' && !searching && total > settledThreadPreviewLimit
+    const items =
+      previewed && !showAllSettled
+        ? section.items.slice(0, settledThreadPreviewLimit)
+        : section.items
+    const pinnedPages =
+      section.id === 'pinned' ? items.filter((item) => item.tab.kind === 'browser') : []
+    return (
+      <>
+        {!!pinnedPages.length && (
+          <div
+            role="group"
+            aria-label="Pinned browser tabs"
+            className="studio-workspace-pinned-pages"
+          >
+            {pinnedPages.map((item) => renderResource(item, true))}
+          </div>
+        )}
+        {items.filter((item) => !pinnedPages.includes(item)).map((item) => renderResource(item))}
+        {previewed && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="mx-2 text-xs text-muted-foreground"
+            onClick={() => setShowAllSettled(!showAllSettled)}
+          >
+            {showAllSettled ? uiText('Show fewer') : uiText('Show all {count}', { count: total })}
+          </Button>
+        )}
+      </>
     )
   }
-  /** Hiding an item focuses the remaining content, or returns to the Home composer. */
-  const closeTab = (key: string) => {
-    const next = closeWorkspaceTab(current.current, key)
-    setState(next)
-    requestAnimationFrame(() => {
-      const target = next.active
-        ? document.getElementById('workspace-content')
-        : document.querySelector<HTMLElement>('[data-workspace-input] textarea')
-      target?.focus()
-    })
-  }
-  // Sections follow the thread workflow; each one mixes threads, pages and terminals.
-  const sidebarSections = orderThreadSections(
-    sections,
-    (section) => section.id,
-    preferences.threadSectionOrder,
+  const toggleSection = (id: SectionId) =>
+    setOpenSections((previous) => ({ ...previous, [id]: !previous[id] }))
+  const revealMatches = searching || focus !== 'all'
+  const renderSection = (
+    section: WorkspaceSection<MainSectionId | LaterSectionId, WorkspaceResource>,
+  ) => (
+    <SidebarSection
+      key={section.id}
+      id={section.id}
+      name={section.name}
+      count={workspaceSectionTotal(section, omittedSettled)}
+      expanded={openSections[section.id]}
+      revealMatches={revealMatches}
+      onToggle={() => toggleSection(section.id)}
+    >
+      {renderItems(section)}
+    </SidebarSection>
   )
-    .map((section) => ({
-      ...section,
-      items: matchingResources.filter((resource) => sectionOf(resource) === section.id),
-    }))
-    .filter((section) => section.items.length)
-  const label = (tab: WorkspaceTab) => {
-    const listed = resources.find(
-      (resource) => workspaceTabKey(resource.tab) === workspaceTabKey(tab),
-    )?.title
-    if (listed) return listed
-    // Hard-archived threads leave the list but still resolve from their computer's snapshot.
-    const identity =
-      tab.kind === 'browser' ? undefined : workspaceIdentity(tab, { computers, browserTabs })
-    if (identity?.availability === 'present' && tab.id) return identity.title
-    return tab.kind === 'thread' && !tab.id
-      ? 'New thread'
-      : tab.kind === 'brief'
-        ? tab.id
-          ? `Brief · ${tab.id.slice(0, 8)}`
-          : 'Briefs'
-        : tab.kind === 'terminal'
-          ? 'Terminal session'
-          : `${tab.kind} · ${tab.id === 'new' ? 'New tab' : tab.id}`
+  // New work starts on the filtered computer, so it appears in the list the user is looking at.
+  const newItemRuntimeId = computer || (store.activeRuntimeId ?? '')
+  const openNewItem = (kind: 'thread' | 'brief') =>
+    open({ kind, runtimeId: newItemRuntimeId, id: '' })
+  const identity = active && workspaceIdentity(active, { computers, browserTabs })
+  const navigation = (
+    <WorkspaceNavigation
+      atHome={surface === 'home'}
+      collapsed={!!sidebar?.collapsed}
+      attention={
+        (focusCounts['needs-you'] > 0 || focusCounts.working > 0) && (
+          <LiveFocusFilters
+            counts={focusCounts}
+            focus={focus}
+            onChange={(next) => {
+              setFocus(next)
+              if (sidebar?.collapsed) sidebar.setCollapsed?.(false)
+            }}
+          />
+        )
+      }
+      newThreadDisabled={switching || !newItemRuntimeId}
+      onHome={showHome}
+      onNewThread={() => openNewItem('thread')}
+      onNewPage={newBrowser}
+      onNewTerminal={() => setCreatingTerminal(true)}
+      onOpenBrief={
+        computers.find((entry) => entry.profile.id === newItemRuntimeId)?.snapshot?.briefsSupported
+          ? () => {
+              openNewItem('brief')
+              requestAnimationFrame(() => document.getElementById('workspace-content')?.focus())
+            }
+          : undefined
+      }
+    >
+      {sidebar?.collapsed ? (
+        <div className="flex min-w-0 flex-1 items-baseline gap-2 px-2">
+          {creatingTerminal ? (
+            <span className="truncate text-xs">{uiText('New terminal')}</span>
+          ) : (
+            identity && (
+              <>
+                <span className="text-micro text-muted-foreground">
+                  {uiText(identity.kindLabel)}
+                </span>
+                <span className="truncate text-xs font-medium">{identity.title}</span>
+              </>
+            )
+          )}
+        </div>
+      ) : (
+        <div className="studio-thread-toolbar ml-auto flex shrink-0 items-center [&_button]:size-7">
+          <ProjectsMenu
+            compact
+            allDevices
+            triggerLabel={uiText('Filter workspace by project')}
+            value={projectFilter}
+            onChange={(value) => {
+              // Adding a folder returns a repository ID on the active computer.
+              const added = store.workspace.repositories.find((repo) => repo.id === value)
+              setProjectFilter(
+                added && value !== 'scratch'
+                  ? taskCollectionKey(store.activeRuntimeId, value)
+                  : value,
+              )
+            }}
+          />
+          <ThreadDisplayOptions />
+        </div>
+      )}
+    </WorkspaceNavigation>
+  )
+  const openHomeThread = (runtimeId: string, id: string, target?: StudioNavigation) => {
+    const tab: WorkspaceTab = {
+      kind: 'thread',
+      runtimeId: runtimeId === 'local' ? (store.activeRuntimeId ?? '') : runtimeId,
+      id,
+    }
+    if (target) requestThread(tab, target)
+    open(tab)
+  }
+  /** The pane selects a neighbor when a page closes. Here Home follows, except for a preview. */
+  const pageSelected = (id: string) => {
+    const selected = current.current.tabs.find(
+      (tab) => tab.kind === 'browser' && workspaceTabKey(tab) === current.current.active,
+    )
+    const page = selected && browserTabs?.find((item) => item.id === selected.id)
+    const closed =
+      page && !page.previewOf && !browserTabsRef.current?.some((item) => item.id === page.id)
+    if (!closed) selectBrowser(id)
   }
   const browserTabsChanged = useCallback((tabs: BrowserTab[], activeId: string) => {
     // A new-page selection can arrive before its updated browser tab list commits.
@@ -1191,179 +1658,156 @@ function WorkspaceContent({
       return
     requestedBrowserTab.current = undefined
     // The pane's explicit tab list is authoritative: drop every workspace ref to a closed page,
-    // but keep the "new" placeholder while its page is still being created.
-    const live = new Set(tabs.map((tab) => tab.id))
-    setState((previous) => {
-      const stale = previous.tabs.filter(
-        (tab) =>
-          tab.kind === 'browser' &&
-          !live.has(tab.id) &&
-          !(tab.id === 'new' && pendingBrowserAction.current),
-      )
-      if (!stale.length) return previous
-      const next = stale.reduce(
-        (state, tab) => closeWorkspaceTab(state, workspaceTabKey(tab)),
-        previous,
-      )
-      return stale.some((tab) => workspaceTabKey(tab) === previous.active)
-        ? openWorkspaceTab(next, { kind: 'browser', runtimeId: '', id: activeId })
-        : next
-    })
+    // but keep the "new" placeholder while its page is still being created. The list leaves out
+    // previews, so the page the pane shows also counts as open.
+    const live = new Set([...tabs.map((tab) => tab.id), activeId])
+    const closed = (tab: WorkspaceTab) =>
+      tab.kind === 'browser' &&
+      !live.has(tab.id) &&
+      !(tab.id === 'new' && pendingBrowserAction.current)
+    const lostFocus = current.current.tabs.some(
+      (tab) => closed(tab) && workspaceTabKey(tab) === current.current.active,
+    )
+    setState((previous) =>
+      previous.tabs
+        .filter(closed)
+        .reduce((next, tab) => closeWorkspaceTab(next, workspaceTabKey(tab)), previous),
+    )
+    // A page can close on its own. Take focus only when nothing else has it.
+    if (lostFocus)
+      requestAnimationFrame(() => {
+        if (document.activeElement === document.body) focusHomeInput()
+      })
   }, [])
   return (
     <StudioHostProvider api={api}>
       <section aria-label="Unified workspace" className="flex min-h-0 min-w-0 flex-1">
+        <SidebarHeader enabled={Boolean(sidebar?.collapsed)} />
         {!sidebar?.collapsed && (
           <ResizableSidebar
             preference="threadListWidth"
             side="left"
             label="Workspace sidebar"
+            aria-label="Workspace sidebar"
             maxFraction={0.45}
             maxWidth={640}
+            minPaneWidth={220}
             className="studio-task-sidebar flex min-h-0 flex-col"
+            data-thread-density={preferences.threadDensity}
           >
             <SidebarHeader />
-            <div className="studio-overview-pane flex min-h-0 flex-1 flex-col overflow-hidden">
-              <div className="studio-thread-sidebar-controls studio-sidebar-controls shrink-0 space-y-1.5 border-b border-border-hairline/70 px-2.5 pb-1.5 pt-2.5">
-                <div className="flex items-center gap-1.5">
-                  <div className="studio-thread-search relative min-w-0 flex-1">
-                    <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-                    <Input
+            <div
+              ref={sidebarRef}
+              className="studio-overview-pane @container/sidebar flex min-h-0 flex-1 flex-col overflow-hidden"
+            >
+              <div className="studio-thread-sidebar-controls studio-sidebar-controls shrink-0 space-y-1 border-b border-border-hairline/60 px-2 pb-1.5 pt-0.5">
+                {navigation}
+                <div className="flex items-center gap-1">
+                  <div className="relative min-w-0 flex-1">
+                    <SearchField
+                      inputRef={searchRef}
                       aria-label="Search workspace"
-                      placeholder="Search workspace…"
-                      className="h-7.5 pl-8 text-xs md:text-xs"
+                      aria-keyshortcuts="/"
+                      placeholder={uiText('Search')}
+                      clearLabel={uiText('Clear search')}
+                      containerClassName="studio-thread-search"
+                      className="h-7.5 pr-8 text-xs md:text-xs"
                       value={search}
-                      onChange={(event) => setSearch(event.target.value)}
+                      onValueChange={setSearch}
                     />
-                  </div>
-                  <IconButton
-                    label="Filter workspace"
-                    aria-pressed={filtersOpen}
-                    className="studio-thread-new size-7.5 text-muted-foreground hover:text-foreground"
-                    onClick={() => setFiltersOpen(!filtersOpen)}
-                  >
-                    <SlidersHorizontal className="size-3.5" />
-                  </IconButton>
-                </div>
-                <div className="@container flex items-center gap-1">
-                  <button
-                    type="button"
-                    aria-label="Workspace home"
-                    title="Show workspace home; open items stay open"
-                    aria-current={!active ? 'page' : undefined}
-                    className={cn(
-                      'flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-md px-1.5 text-left text-xs font-medium outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring',
-                      active ? 'text-muted-foreground' : 'text-foreground',
+                    {!search && (
+                      <kbd
+                        aria-hidden="true"
+                        className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 rounded border border-border-hairline px-1 text-micro text-muted-foreground"
+                      >
+                        /
+                      </kbd>
                     )}
-                    onClick={showHome}
-                  >
-                    <House className="size-3.5 shrink-0" aria-hidden="true" />
-                    <span className="hidden truncate @[13rem]:inline">Workspace</span>
-                  </button>
-                  {active && (
-                    <IconButton
-                      label={`Hide ${label(active)}`}
-                      title="Hide this open item; it remains available in the sidebar."
-                      className="size-7 text-muted-foreground"
-                      disabled={switching}
-                      onClick={() => closeTab(workspaceTabKey(active))}
-                    >
-                      <X className="size-3.5" />
-                    </IconButton>
-                  )}
-                  <IconButton
-                    label={uiText('New thread')}
-                    title={uiText('New thread')}
-                    className="size-7"
-                    disabled={switching || !store.activeRuntimeId}
-                    onClick={() =>
-                      open({ kind: 'thread', runtimeId: store.activeRuntimeId ?? '', id: '' })
-                    }
-                  >
-                    <MessageSquare className="size-3.5" />
-                  </IconButton>
-                  <IconButton
-                    label="New browser"
-                    title="New browser"
-                    className="size-7"
-                    onClick={newBrowser}
-                  >
-                    <Globe2 className="size-3.5" />
-                  </IconButton>
-                  {computers.find((entry) => entry.profile.id === store.activeRuntimeId)?.snapshot
-                    ?.briefsSupported && (
-                    <IconButton
-                      label="Open Brief"
-                      title="Open Brief"
-                      className="size-7"
-                      disabled={switching || !store.activeRuntimeId}
-                      onClick={() =>
-                        open({ kind: 'brief', runtimeId: store.activeRuntimeId ?? '', id: '' })
-                      }
-                    >
-                      <ScrollText className="size-3.5" />
-                    </IconButton>
-                  )}
-                  <IconButton
-                    label="New terminal"
-                    title="New terminal"
-                    className="size-7"
-                    onClick={() => setCreatingTerminal(true)}
-                  >
-                    <Terminal className="size-3.5" />
-                  </IconButton>
+                  </div>
+                  <div ref={setEmptyBotMount} className="shrink-0 empty:hidden" />
                 </div>
-                {projectFilter && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="h-7 max-w-full gap-1 text-xs"
-                    aria-label="Clear workspace project filter"
-                    onClick={() => setProjectFilter(undefined)}
-                  >
-                    <span className="truncate">{projectFilter.name}</span>
-                    <X className="size-3" />
-                  </Button>
-                )}
-                {filtersOpen && (
-                  <div className="space-y-2 pb-1">
-                    <ChoicePicker
-                      aria-label="Workspace computer filter"
-                      className="h-8 text-xs"
-                      value={computer}
-                      onValueChange={setComputer}
-                    >
-                      <option value="">All computers</option>
-                      {computers.map((owner) => (
-                        <option key={owner.profile.id} value={owner.profile.id}>
-                          {runtimeComputerName(owner)}
-                        </option>
-                      ))}
-                    </ChoicePicker>
-                    <div className="flex gap-1" aria-label="Workspace type filter">
-                      {(['all', 'thread', 'browser', 'terminal'] as const).map((kind) => (
-                        <Button
-                          key={kind}
-                          size="sm"
-                          variant="ghost"
-                          className={cn(
-                            'h-7 flex-1 px-1 text-micro',
-                            filter === kind && 'bg-accent text-foreground',
-                          )}
-                          aria-pressed={filter === kind}
-                          onClick={() => setFilter(kind)}
-                        >
-                          {kind === 'all'
-                            ? uiText('All')
-                            : `${kind[0].toUpperCase()}${kind.slice(1)}s`}
-                        </Button>
-                      ))}
-                    </div>
+                <div
+                  role="group"
+                  aria-label="Workspace type filter"
+                  className="flex h-6 flex-nowrap gap-0.5"
+                >
+                  {typeFilters.map(({ id, name }) => {
+                    const count = currentResources.filter(
+                      (resource) => id === 'all' || resource.tab.kind === id,
+                    ).length
+                    return (
+                      <Button
+                        key={id}
+                        size="sm"
+                        variant="ghost"
+                        className={cn(
+                          'h-6 min-w-0 flex-auto gap-1 rounded-full px-0.5 text-micro text-muted-foreground',
+                          filter === id && 'bg-accent text-foreground',
+                        )}
+                        aria-label={`${uiText(name)} ${count}`}
+                        aria-pressed={filter === id}
+                        onClick={() => setFilter(id)}
+                      >
+                        <span className="truncate">{uiText(name)}</span>{' '}
+                        <span className="hidden tabular-nums opacity-70 @[280px]/sidebar:inline">
+                          {count}
+                        </span>
+                      </Button>
+                    )
+                  })}
+                </div>
+                {(computers.length > 1 || project || focus !== 'all') && (
+                  <div className="flex flex-wrap items-center gap-1">
+                    {computers.length > 1 && (
+                      <ChoicePicker
+                        aria-label="Workspace computer filter"
+                        className="studio-thread-computer h-6 w-auto max-w-full gap-1 border-0 bg-transparent px-1 text-micro text-muted-foreground shadow-none"
+                        icons={{ [computer]: <Monitor className="size-3.5" /> }}
+                        value={computer}
+                        onValueChange={setChosenComputer}
+                      >
+                        <option value="">{uiText('All computers')}</option>
+                        {computers.map((owner) => (
+                          <option key={owner.profile.id} value={owner.profile.id}>
+                            {runtimeComputerName(owner)}
+                          </option>
+                        ))}
+                      </ChoicePicker>
+                    )}
+                    {project && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-6 max-w-full gap-1 rounded-full bg-accent px-2 text-micro"
+                        aria-label="Clear workspace project filter"
+                        onClick={() => setProjectFilter('')}
+                      >
+                        <span className="truncate">{project.name}</span>
+                        <X className="size-3" />
+                      </Button>
+                    )}
+                    {focus !== 'all' && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-6 max-w-full gap-1 rounded-full bg-accent px-2 text-micro"
+                        aria-label={uiText('Clear workspace focus filter')}
+                        onClick={() => setFocus('all')}
+                      >
+                        {uiText(focusLabels[focus])} {focusCounts[focus]}
+                        <X className="size-3" />
+                      </Button>
+                    )}
                   </div>
                 )}
               </div>
-              <div className="studio-sidebar-list min-h-0 flex-1 overflow-y-auto p-2">
+              <div
+                className="studio-sidebar-list min-h-0 flex-1 overflow-y-auto px-1.5 py-1.5"
+                data-workspace-list={filter === 'all' ? 'mixed' : 'single'}
+                data-thread-density={preferences.threadDensity}
+              >
                 <BotStrip
+                  emptyMount={searching ? null : emptyBotMount}
                   entries={threadEntries.filter(
                     (entry) =>
                       entry.task.bot &&
@@ -1396,96 +1840,51 @@ function WorkspaceContent({
                     )
                   }
                 />
-                {sidebarSections.map((section) => {
-                  const expanded = searching || openSections[section.id]
-                  return (
-                    <section key={section.id} aria-label={`${section.name} workspace items`}>
-                      <details
-                        data-section={section.id}
-                        open={expanded}
-                        className="group studio-list-section mb-1 shrink-0"
-                      >
-                        <summary
-                          aria-disabled={searching || undefined}
-                          className="studio-list-section-header"
-                          onClick={(event) => {
-                            event.preventDefault()
-                            if (searching) return
-                            setOpenSections((previous) => ({
-                              ...previous,
-                              [section.id]: !previous[section.id],
-                            }))
-                          }}
-                        >
-                          <ChevronDown
-                            size={11}
-                            className="studio-list-section-chevron"
-                            aria-hidden="true"
-                          />
-                          {['needs-input', 'working', 'waiting', 'snoozed', 'settled'].includes(
-                            section.id,
-                          ) && <span className="studio-thread-section-dot" aria-hidden="true" />}
-                          <span className="min-w-0 flex-1 truncate">{section.name}</span>
-                          <span>{section.items.length}</span>
-                        </summary>
-                        {expanded && (
-                          <div className="pt-1">
-                            {section.id === 'pinned' ? (
-                              <>
-                                {section.items.some((item) => item.tab.kind === 'browser') && (
-                                  <div
-                                    role="group"
-                                    aria-label="Pinned browser tabs"
-                                    className="studio-browser-pins studio-browser-pin-grid mb-1.5"
-                                  >
-                                    {section.items
-                                      .filter((item) => item.tab.kind === 'browser')
-                                      .map((item) => renderResource(item, true))}
-                                  </div>
-                                )}
-                                {section.items
-                                  .filter((item) => item.tab.kind !== 'browser')
-                                  .map((item) => renderResource(item))}
-                              </>
-                            ) : (
-                              section.items.map((item) => renderResource(item))
-                            )}
-                          </div>
-                        )}
-                      </details>
-                    </section>
-                  )
-                })}
-                {!matchingResources.length && (
-                  <p className="px-3 py-6 text-center text-xs text-muted-foreground">
-                    {search || computer || filter !== 'all'
-                      ? 'No matching workspace items.'
-                      : 'Your threads, pages and terminals will appear here.'}
-                  </p>
+                {mainSections.map(renderSection)}
+                {!!laterSections.length && (
+                  <SidebarSection
+                    id="later"
+                    name="Later"
+                    count={later.total}
+                    breakdown={later.breakdown}
+                    expanded={openSections.later}
+                    revealMatches={searching}
+                    onToggle={() => toggleSection('later')}
+                  >
+                    {later.single ? (
+                      <section aria-label={`${later.single.name} workspace items`}>
+                        {renderItems(later.single)}
+                      </section>
+                    ) : (
+                      <div className="pl-2">{laterSections.map(renderSection)}</div>
+                    )}
+                  </SidebarSection>
                 )}
+                {!matchingResources.length &&
+                  (searching || computer || projectFilter || filter !== 'all' || focus !== 'all' ? (
+                    <div className="px-3 py-6 text-center text-xs text-muted-foreground">
+                      <p>{uiText('No matching workspace items.')}</p>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="mt-2 h-7 text-xs"
+                        onClick={clearFilters}
+                      >
+                        {uiText('Clear filters')}
+                      </Button>
+                    </div>
+                  ) : (
+                    <p className="px-3 py-6 text-center text-xs text-muted-foreground">
+                      Your threads, pages and terminals will appear here.
+                    </p>
+                  ))}
               </div>
             </div>
           </ResizableSidebar>
         )}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           {sidebar?.collapsed && (
-            <div className="flex h-9 shrink-0 items-center gap-1 border-b px-2">
-              <Button size="sm" variant="ghost" aria-label="Workspace home" onClick={showHome}>
-                <House className="size-3.5" />
-                Workspace
-              </Button>
-              {active && (
-                <IconButton
-                  label={`Hide ${label(active)}`}
-                  title="Hide this open item; it remains available in the sidebar."
-                  className="ml-auto size-7 text-muted-foreground"
-                  disabled={switching}
-                  onClick={() => closeTab(workspaceTabKey(active))}
-                >
-                  <X className="size-3.5" />
-                </IconButton>
-              )}
-            </div>
+            <div className="flex h-9 shrink-0 items-center gap-1 border-b px-2">{navigation}</div>
           )}
           {error && (
             <p role="alert" className="p-3 text-xs text-destructive">
@@ -1517,77 +1916,38 @@ function WorkspaceContent({
             </div>
           </Activity>
           {/* Keep the Home draft mounted without taking space above an active workspace tab. */}
-          <WorkspaceToolsFrame scope="unified-home" visible={!active && !creatingTerminal}>
+          <WorkspaceToolsFrame scope="unified-home" visible={surface === 'home'}>
             {(tools) => (
               <>
-                <header className="studio-task-thread-header studio-pane-header">
-                  <House size={16} aria-hidden="true" />
-                  <h1 className="studio-titlebar-heading">{uiText('Workspace')}</h1>
-                  <span className="studio-pane-shoulder" aria-hidden="true" />
-                  {tools}
-                </header>
+                <HeaderContent enabled={surface === 'home'}>
+                  <header className="studio-task-thread-header studio-pane-header">
+                    <House size={16} aria-hidden="true" />
+                    <h1 className="studio-titlebar-heading">{uiText('Workspace')}</h1>
+                    <span className="studio-pane-shoulder" aria-hidden="true" />
+                    {tools}
+                  </header>
+                </HeaderContent>
                 <div className="studio-workspace-home flex min-h-0 flex-1 flex-col overflow-y-auto">
                   <WorkspaceInput
-                    visible={!creatingTerminal}
+                    visible={surface !== 'new-terminal'}
                     active={active}
                     onOpen={open}
                     onBrowser={openBrowserLink}
                   >
-                    <details
-                      className="mx-auto mt-2 w-full max-w-[var(--chat-max)] text-xs text-muted-foreground"
-                      data-workspace-browse
-                    >
-                      <summary className="mx-auto w-fit cursor-pointer rounded-full px-3 py-1.5 text-xs text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
-                        Browse workspace
-                      </summary>
-                      <div className="pt-3">
-                        <div className="mb-3 grid grid-cols-3 gap-1.5">
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="h-8 gap-1.5 rounded-[var(--radius-control)] border border-border-hairline text-xs text-muted-foreground hover:text-foreground"
-                            disabled={switching || !store.activeRuntimeId}
-                            onClick={() =>
-                              open({
-                                kind: 'thread',
-                                runtimeId: store.activeRuntimeId ?? '',
-                                id: '',
-                              })
-                            }
-                          >
-                            <MessageSquare className="size-3.5" />
-                            {uiText('New thread')}
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="h-8 gap-1.5 rounded-[var(--radius-control)] border border-border-hairline text-xs text-muted-foreground hover:text-foreground"
-                            onClick={newBrowser}
-                          >
-                            <Globe2 className="size-3.5" />
-                            New browser
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="h-8 gap-1.5 rounded-[var(--radius-control)] border border-border-hairline text-xs text-muted-foreground hover:text-foreground"
-                            onClick={() => setCreatingTerminal(true)}
-                          >
-                            <Terminal className="size-3.5" />
-                            New terminal
-                          </Button>
-                        </div>
-
-                        {!!continueWorking.length && (
-                          <section aria-label="Continue working">
-                            <h2 className="mb-1.5 px-1 text-xs font-medium text-ink-tertiary">
-                              Continue working
-                            </h2>
-                            {continueWorking.map((item) => renderResource(item))}
-                          </section>
-                        )}
-                      </div>
-                    </details>
+                    {({ mode }) =>
+                      mode === 'thread' && (
+                        <WorkHomeDesk
+                          onOpenThread={(runtimeId, taskId) => openHomeThread(runtimeId, taskId)}
+                          onReviewThread={(runtimeId, taskId) =>
+                            openHomeThread(runtimeId, taskId, {
+                              viewId: 'tasks',
+                              entityId: taskId,
+                              threadSurface: 'changes',
+                            })
+                          }
+                        />
+                      )
+                    }
                   </WorkspaceInput>
                 </div>
               </>
@@ -1596,16 +1956,12 @@ function WorkspaceContent({
           <div
             id="workspace-content"
             role="region"
-            aria-label={
-              active
-                ? `${active.kind === 'browser' ? 'Page' : active.kind === 'thread' ? 'Thread' : 'Terminal'}: ${label(active)}`
-                : undefined
-            }
+            aria-label={identity && `${identity.kindLabel}: ${identity.title}`}
             tabIndex={-1}
             className={cn(
               'flex min-h-0 min-w-0 flex-1 flex-col',
               active?.kind === 'terminal' && 'studio-terminal-work-pane',
-              (!active || creatingTerminal) && 'hidden',
+              surface !== 'item' && 'hidden',
             )}
           >
             {switching && (
@@ -1630,79 +1986,73 @@ function WorkspaceContent({
                   </Button>
                 </div>
               )}
-            {state.tabs
-              .filter((tab) => tab.kind !== 'browser')
-              .map((tab) => {
-                const key = workspaceTabKey(tab),
-                  selected = state.active === key
-                const owner = computers.find((entry) => entry.profile.id === tab.runtimeId)
-                const visible =
-                  selected &&
-                  !creatingTerminal &&
-                  (tab.kind !== 'thread' || !owner || store.activeRuntimeId === tab.runtimeId)
-                const content = (
-                  <Activity key={key} mode={visible ? 'visible' : 'hidden'}>
-                    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-                      {tab.kind === 'terminal' ? (
-                        <WorkspaceTerminalSurface
-                          embedded
-                          target={tab}
-                          onFamilyOpen={(target) => open({ kind: 'terminal', ...target })}
-                          command={
-                            terminalCommand?.key === key ? terminalCommand.command : undefined
+            {mountedPanes(state).map(({ key, tab }) => {
+              const owner = computers.find((entry) => entry.profile.id === tab.runtimeId)
+              const visible =
+                surface === 'item' &&
+                state.active === key &&
+                (tab.kind !== 'thread' || !owner || store.activeRuntimeId === tab.runtimeId)
+              const content = (
+                <Activity key={key} mode={visible ? 'visible' : 'hidden'}>
+                  <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+                    {tab.kind === 'terminal' ? (
+                      <WorkspaceTerminalSurface
+                        embedded
+                        visible={visible}
+                        target={tab}
+                        onFamilyOpen={(target) => open({ kind: 'terminal', ...target })}
+                        command={terminalCommand?.key === key ? terminalCommand.command : undefined}
+                        onCommandHandled={(id) =>
+                          setTerminalCommand((previous) =>
+                            previous?.command.requestId === id ? undefined : previous,
+                          )
+                        }
+                        onHide={() => leaveItem(key)}
+                        onNew={() => setCreatingTerminal(true)}
+                        onLifecycleError={setLifecycleError}
+                      />
+                    ) : tab.kind === 'brief' ? (
+                      owner ? (
+                        <BriefPane
+                          briefId={tab.id || undefined}
+                          repositoryId={
+                            project?.copies.find((copy) => copy.runtimeId === owner.profile.id)
+                              ?.repository.id
                           }
-                          onCommandHandled={(id) =>
-                            setTerminalCommand((previous) =>
-                              previous?.command.requestId === id ? undefined : previous,
-                            )
+                          onSelectThread={(threadId) =>
+                            open({ kind: 'thread', runtimeId: owner.profile.id, id: threadId })
                           }
-                          onHide={() => setState((previous) => closeWorkspaceTab(previous, key))}
-                          onNew={() => setCreatingTerminal(true)}
-                          onLifecycleError={setLifecycleError}
-                        />
-                      ) : tab.kind === 'brief' ? (
-                        owner ? (
-                          <BriefPane
-                            briefId={tab.id || undefined}
-                            repositoryId={
-                              projectFilter?.runtimeId === owner.profile.id
-                                ? projectFilter.repositoryId
-                                : undefined
-                            }
-                            onSelectThread={(threadId) =>
-                              open({ kind: 'thread', runtimeId: owner.profile.id, id: threadId })
-                            }
-                            onClose={() => setState((previous) => closeWorkspaceTab(previous, key))}
-                          />
-                        ) : (
-                          <p role="status" className="p-6 text-sm text-muted-foreground">
-                            This Brief’s computer is no longer paired.
-                          </p>
-                        )
-                      ) : owner ? (
-                        <WorkspaceThreadView
-                          embedded
-                          entityId={tab.id || undefined}
-                          {...threadNavigation.current.get(key)}
+                          onClose={() => leaveItem(key)}
                         />
                       ) : (
                         <p role="status" className="p-6 text-sm text-muted-foreground">
-                          This thread’s computer is no longer paired.
+                          This Brief’s computer is no longer paired.
                         </p>
-                      )}
-                    </div>
-                  </Activity>
-                )
-                // Keep the scope outside Activity so host ownership guards stay current while
-                // the hidden body retains its last snapshot and local editor state.
-                return (tab.kind === 'thread' || tab.kind === 'brief') && owner ? (
-                  <WorkspaceScope key={key} profile={owner.profile} suspended={!visible}>
-                    {content}
-                  </WorkspaceScope>
-                ) : (
-                  content
-                )
-              })}
+                      )
+                    ) : owner ? (
+                      <WorkspaceThreadView
+                        embedded
+                        entityId={tab.id || undefined}
+                        {...threadNavigation.get(key)}
+                      />
+                    ) : (
+                      <p role="status" className="p-6 text-sm text-muted-foreground">
+                        This thread’s computer is no longer paired.
+                      </p>
+                    )}
+                  </div>
+                </Activity>
+              )
+              // Keep the scope outside Activity so host ownership guards stay current while
+              // the hidden body retains its last snapshot and local editor state.
+              return (tab.kind === 'thread' || tab.kind === 'brief') && owner ? (
+                <WorkspaceScope key={key} profile={owner.profile} suspended={!visible}>
+                  {content}
+                </WorkspaceScope>
+              ) : (
+                content
+              )
+            })}
             <div
               className={cn(
                 'flex min-h-0 min-w-0 flex-1 flex-col',
@@ -1715,7 +2065,7 @@ function WorkspaceContent({
                 openLink={browserLink}
                 workspaceControl={{
                   tabTargets: browserTabTargets,
-                  visible: active?.kind === 'browser' && !creatingTerminal,
+                  visible: surface === 'item' && active?.kind === 'browser',
                   lifecycleRequest: browserLifecycleRequest,
                   onLifecycleHandled: (requestId) =>
                     setBrowserLifecycleRequest((previous) =>
@@ -1723,7 +2073,7 @@ function WorkspaceContent({
                     ),
                   onError: setLifecycleError,
                   focusTabId: active?.kind === 'browser' ? active.id : undefined,
-                  onSelect: selectBrowser,
+                  onSelect: pageSelected,
                   onTabsChange: browserTabsChanged,
                   newTabRequest: browserRequest,
                   tabs: browserTabs,

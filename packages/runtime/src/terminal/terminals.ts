@@ -250,13 +250,19 @@ export class Terminals {
     return { text: session.output.read(), truncated: session.output.truncated }
   }
   private recoveryTimer?: ReturnType<typeof setInterval>
+  private readonly hostEnvironment?: (info: TerminalInfo) => Record<string, string> | undefined
   constructor(
     private settings: () => CommandSettings = () => decode(commandsSchema, {}),
     private activity?: Pick<Activity, 'add'>,
     private serverEnvironment: (taskId: string) => Record<string, string> = () => ({}),
     private recovery?: TerminalRecovery,
-    options: { holder?: TerminalHolder | false; whenActive?: (start: () => void) => void } = {},
+    options: {
+      holder?: TerminalHolder | false
+      whenActive?: (start: () => void) => void
+      hostEnvironment?: (info: TerminalInfo) => Record<string, string> | undefined
+    } = {},
   ) {
+    this.hostEnvironment = options.hostEnvironment
     // Unix keeps remembered standalone shells in a separate holder process. Windows and
     // in-memory runtimes keep the reopen-and-resume recovery.
     this.holder =
@@ -1137,6 +1143,7 @@ export class Terminals {
       }
     }
     const wrapped = this.sandboxLaunch(taskId, cwd, launch, env)
+    if (!wrapped) Object.assign(env, this.hostEnvironment?.(info))
     const spawnLocal = () => {
       const terminal = loadPty().spawn(
         wrapped?.command ?? launch.command,

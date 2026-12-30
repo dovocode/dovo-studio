@@ -141,6 +141,9 @@ export function OrchestratorPanel({
   const followed = bot.bot.followedThreadIds
   const working = bot.status === 'running'
   const canChange = connected && !busy && !working
+  const sharing = uiText(
+    'Following shares only the thread title and status with this Bot. Answer questions and approve in the original thread. Detaching preserves drafts.',
+  )
   const open = (worker: Pick<Worker, 'source' | 'taskId' | 'title'>) => {
     const local = worker.source?.runtimeId === activeRuntimeId
     if (local && onOpenTask) onOpenTask(worker.taskId)
@@ -149,13 +152,15 @@ export function OrchestratorPanel({
   return (
     <section
       aria-label={uiText('Orchestrator')}
-      className="space-y-2.5 rounded-lg border p-3 text-xs"
+      className="space-y-2 border-b border-border-hairline pb-2 text-xs"
     >
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold">{uiText('Orchestrator')}</h3>
+      <div className="flex items-center gap-2">
+        <h3 className="shrink-0 font-medium">{uiText('Orchestrator')}</h3>
+        {!followed && <p className="min-w-0 flex-1 truncate text-muted-foreground">{sharing}</p>}
         <Button
           size="sm"
-          variant="outline"
+          variant={followed ? 'ghost' : 'outline'}
+          className="ml-auto h-7 px-2.5 text-xs"
           aria-pressed={!!followed}
           disabled={!canChange}
           onClick={() => void (followed ? orchestrator.follow(null) : orchestrator.enable())}
@@ -163,11 +168,7 @@ export function OrchestratorPanel({
           {followed ? uiText('Turn off Orchestrator') : uiText('Enable read-only Orchestrator')}
         </Button>
       </div>
-      <p className="text-muted-foreground">
-        {uiText(
-          'Following shares only the thread title and status with this Bot. Answer questions and approve in the original thread. Detaching preserves drafts.',
-        )}
-      </p>
+      {followed && <p className="text-muted-foreground">{sharing}</p>}
       {working && followed && (
         <p role="status" className="text-muted-foreground">
           {uiText('You can change followed threads when this Bot finishes its turn.')}

@@ -24,7 +24,7 @@ export type WorkspaceIdentitySources = {
   browserTabs: readonly BrowserTab[] | undefined
 }
 export type WorkspaceIdentity = {
-  kindLabel: 'Thread' | 'Bot' | 'Page' | 'Terminal'
+  kindLabel: 'Thread' | 'Bot' | 'Page' | 'Terminal' | 'Brief'
   title: string
   detail: string
   /** Absence is unknown; missing is reserved for positively identified ineligible thread shells. */
@@ -65,6 +65,13 @@ const threadStatuses = {
   failed: 'Failed',
   cancelled: 'Cancelled',
 } as const
+function unresolvedPane({ kind, id }: WorkspaceTab) {
+  if (kind === 'brief')
+    return { kindLabel: 'Brief', title: id ? `Brief ${id.slice(0, 8)}` : 'All Briefs' } as const
+  return kind === 'thread'
+    ? ({ kindLabel: 'Thread', title: id ? 'Thread' : 'New thread' } as const)
+    : ({ kindLabel: 'Terminal', title: 'Terminal session' } as const)
+}
 const shellNames: Readonly<Record<string, string>> = {
   default: 'Default shell',
   bash: 'Bash',
@@ -165,15 +172,20 @@ export function workspaceIdentity(
   const owner = sources.computers.find((item) => item.profile.id === tab.runtimeId)
   const computer = owner ? runtimeComputerName(owner) : 'Unavailable computer'
   const snapshot = owner?.snapshot
-  const kindLabel = tab.kind === 'thread' ? 'Thread' : 'Terminal'
   const fallback = {
-    kindLabel,
+    ...unresolvedPane(tab),
     computer,
     offline: !!owner && !owner.connected,
-    title: tab.kind === 'thread' ? (tab.id ? 'Thread' : 'New thread') : 'Terminal session',
     availability: 'unknown',
     status: owner ? (owner.connected ? 'Loading' : 'Offline') : 'Computer unavailable',
   } satisfies Omit<WorkspaceIdentity, 'detail' | 'avatarLabel'>
+  // The Brief pane loads its own content, so a snapshot can only name its computer.
+  if (tab.kind === 'brief')
+    return identified({
+      ...fallback,
+      availability: owner ? 'present' : 'unknown',
+      status: owner?.connected ? 'Open' : fallback.status,
+    })
   if (!owner || !snapshot) return identified(fallback)
   const projectName = (repositoryId: string | undefined) => {
     const repository = snapshot.workspace.repositories.find((item) => item.id === repositoryId)

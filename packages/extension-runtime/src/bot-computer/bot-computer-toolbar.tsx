@@ -40,33 +40,46 @@ export function BotComputerToolbar({
     await computer.run('apply-apps', () => computer.client.apps('apply'))
     await computer.reload()
   }
+  const hiDpiButton = (
+    <Button
+      type="button"
+      size="xs"
+      variant={hiDpi ? 'subtle' : 'ghost'}
+      aria-pressed={hiDpi}
+      title={uiText('Show one Bot pixel per screen pixel. Scroll to see the rest.')}
+      onClick={() => onHiDpi(!hiDpi)}
+    >
+      {uiText('HiDPI')}
+    </Button>
+  )
   return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <BotComputerBar computer={computer} />
-        {computer.supported && appCenter && (
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={!connected || !!busy || phase === 'building'}
-            onClick={() => void applyApps()}
-          >
-            {uiText(busy === 'apply-apps' ? 'Applying…' : 'Apply Ubuntu app changes')}
-          </Button>
+    <div className="space-y-1.5">
+      <div className="flex h-7.5 min-w-0 items-center justify-between gap-2 overflow-x-auto rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2 px-2.5 text-xs">
+        {computer.supported ? (
+          <BotComputerBar
+            computer={computer}
+            trailing={
+              <>
+                {appCenter && (
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    disabled={!connected || !!busy || phase === 'building'}
+                    onClick={() => void applyApps()}
+                  >
+                    {uiText(busy === 'apply-apps' ? 'Applying…' : 'Apply Ubuntu app changes')}
+                  </Button>
+                )}
+                <BotComputerTray computer={computer} />
+                {hiDpiButton}
+              </>
+            }
+          />
+        ) : (
+          <div className="ml-auto flex items-center">{hiDpiButton}</div>
         )}
-        <Button
-          type="button"
-          size="sm"
-          variant={hiDpi ? 'secondary' : 'outline'}
-          aria-pressed={hiDpi}
-          title={uiText('Show one Bot pixel per screen pixel. Scroll to see the rest.')}
-          onClick={() => onHiDpi(!hiDpi)}
-        >
-          {uiText('HiDPI')}
-        </Button>
       </div>
-      <BotComputerTray computer={computer} />
       <BotComputerLog computer={computer} />
     </div>
   )

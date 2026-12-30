@@ -20,7 +20,8 @@ import {
 import { useApplicationState } from '../../runtime/state/application-state'
 import { router } from 'expo-router'
 import { useDeferredValue, useEffect, useMemo, useRef } from 'react'
-import { FlatList, Keyboard, Pressable, View } from 'react-native'
+import { Keyboard, Pressable, View } from 'react-native'
+import { AppFlatList as FlatList } from '../../ui/layout/scroll'
 import {
   issueLabel,
   matchesWorkItem,

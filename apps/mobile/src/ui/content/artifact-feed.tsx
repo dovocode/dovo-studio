@@ -1,5 +1,6 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
-import { Alert, ScrollView, View } from 'react-native'
+import { Alert, View } from 'react-native'
+import { AppScrollView as ScrollView } from '../layout/scroll'
 import type { AccountClient, Artifact, OpenShare } from '@dovo/protocol'
 import { useArtifactFeed } from '@dovo/studio-core'
 import * as runtimeProvider from '../../runtime/connection/provider'

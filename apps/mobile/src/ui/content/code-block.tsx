@@ -1,8 +1,21 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import type { ThemedToken } from '@shikijs/types'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { FlatList, Platform, Pressable, ScrollView, useWindowDimensions, View } from 'react-native'
+import {
+  type FlatList as RNFlatList,
+  Platform,
+  Pressable,
+  useWindowDimensions,
+  View,
+} from 'react-native'
 import { useTheme } from '../theme'
+import {
+  AppFlatList as FlatList,
+  AppScrollView as ScrollView,
+  type AppScrollViewRef,
+  useViewportScrollbars,
+  ViewportScrollbarOverlay,
+} from '../layout/scroll'
 import { fileLanguage, syntaxLanguage, type SyntaxTokenize } from './syntax-highlighter'
 import { useSyntax } from './use-syntax'
 import { SyntaxText } from './syntax-text'
@@ -67,7 +80,9 @@ export function CodeBlock({
   const { colors, highContrast, syntaxTheme, typography } = useTheme()
   const { width: windowWidth, fontScale } = useWindowDimensions()
   const [wrap, setWrap] = useState(false)
-  const listRef = useRef<FlatList<CodeRow>>(null)
+  const listRef = useRef<RNFlatList<CodeRow>>(null)
+  const horizontalScrollRef = useRef<AppScrollViewRef>(null)
+  const verticalScrollRef = useRef<AppScrollViewRef>(null)
   const resolvedLanguage = language ?? fileLanguage(path)
   const lang = syntaxLanguage(resolvedLanguage)
   const highlight = useCallback(
@@ -108,6 +123,18 @@ export function CodeBlock({
         ? codeContentWidth(rawLines, Math.max(260, windowWidth - 48), fontScale, gutterWidth)
         : 0,
     [lineMode, wrap, rawLines, windowWidth, fontScale, gutterWidth],
+  )
+  const scrollbars = useViewportScrollbars({
+    contentWidth: !wrap && contentWidth ? contentWidth : undefined,
+    contentHeight: !wrap && lineMode ? lineCount * CODE_LINE_HEIGHT + 20 : undefined,
+    resetKey: `${wrap}:${path ?? ''}:${lineCount}:${content.length}`,
+  })
+  const handleScrollHorizontal = useCallback(
+    (offset: number) => {
+      scrollbars.syncScrollOffset('x', offset)
+      horizontalScrollRef.current?.scrollTo({ x: offset, animated: false })
+    },
+    [scrollbars.syncScrollOffset],
   )
   useEffect(() => {
     if (!lineMode || !maxHeight || validHighlight === undefined) return
@@ -227,8 +254,12 @@ export function CodeBlock({
         data={rows}
         keyExtractor={(item) => String(item.lineNumber)}
         renderItem={renderRow}
-        nestedScrollEnabled
-        showsVerticalScrollIndicator
+        surfaceColor={syntaxTheme.bg}
+        showsVerticalScrollIndicator={wrap}
+        onLayout={scrollbars.onVerticalLayout}
+        onScroll={scrollbars.onVerticalScroll}
+        onContentSizeChange={scrollbars.onVerticalContentSizeChange}
+        scrollEventThrottle={32}
         initialNumToRender={35}
         maxToRenderPerBatch={20}
         updateCellsBatchingPeriod={60}
@@ -254,23 +285,36 @@ export function CodeBlock({
         }}
         style={{ height: listHeight, width: wrap ? '100%' : contentWidth }}
         contentContainerStyle={{ paddingTop: 10, paddingBottom: 10 }}
-        scrollIndicatorInsets={{ bottom: 0 }}
+        scrollIndicatorInsets={{ bottom: 0, right: 1 }}
       />
     ) : null
+  const handleScrollVertical = useCallback(
+    (offset: number) => {
+      scrollbars.syncScrollOffset('y', offset)
+      if (virtualizedList) {
+        listRef.current?.scrollToOffset({ offset, animated: false })
+      } else {
+        verticalScrollRef.current?.scrollTo({ y: offset, animated: false })
+      }
+    },
+    [scrollbars.syncScrollOffset, virtualizedList],
+  )
   const body = lineMode ? (
     virtualizedList ? (
       wrap ? (
         virtualizedList
       ) : (
         <ScrollView
+          ref={horizontalScrollRef}
           horizontal
-          directionalLockEnabled
-          nestedScrollEnabled
-          alwaysBounceHorizontal={false}
-          alwaysBounceVertical={false}
-          showsHorizontalScrollIndicator
-          style={{ height: listHeight }}
-          contentContainerStyle={{ width: contentWidth }}
+          surfaceColor={syntaxTheme.bg}
+          showsHorizontalScrollIndicator={false}
+          onLayout={scrollbars.onHorizontalLayout}
+          onScroll={scrollbars.onHorizontalScroll}
+          onContentSizeChange={scrollbars.onHorizontalContentSizeChange}
+          scrollEventThrottle={32}
+          style={{ height: listHeight, width: '100%' }}
+          contentContainerStyle={{ width: contentWidth, flexGrow: 1 }}
         >
           {virtualizedList}
         </ScrollView>
@@ -283,13 +327,15 @@ export function CodeBlock({
       </View>
     ) : (
       <ScrollView
+        ref={horizontalScrollRef}
         horizontal
-        directionalLockEnabled
-        nestedScrollEnabled
-        alwaysBounceHorizontal={false}
-        alwaysBounceVertical={false}
-        showsHorizontalScrollIndicator
-        style={{ maxWidth: '100%', flexGrow: 0 }}
+        surfaceColor={syntaxTheme.bg}
+        showsHorizontalScrollIndicator={false}
+        onLayout={scrollbars.onHorizontalLayout}
+        onScroll={scrollbars.onHorizontalScroll}
+        onContentSizeChange={scrollbars.onHorizontalContentSizeChange}
+        scrollEventThrottle={32}
+        style={{ width: '100%', maxWidth: '100%', flexGrow: 0 }}
         contentContainerStyle={{ paddingVertical: 10, width: contentWidth }}
       >
         <View style={{ width: contentWidth }}>
@@ -303,13 +349,15 @@ export function CodeBlock({
     <View style={{ padding: 14 }}>{inlineCode}</View>
   ) : (
     <ScrollView
+      ref={horizontalScrollRef}
       horizontal
-      directionalLockEnabled
-      nestedScrollEnabled
-      alwaysBounceHorizontal={false}
-      alwaysBounceVertical={false}
-      showsHorizontalScrollIndicator
-      style={{ maxWidth: '100%', flexGrow: 0 }}
+      surfaceColor={syntaxTheme.bg}
+      showsHorizontalScrollIndicator={false}
+      onLayout={scrollbars.onHorizontalLayout}
+      onScroll={scrollbars.onHorizontalScroll}
+      onContentSizeChange={scrollbars.onHorizontalContentSizeChange}
+      scrollEventThrottle={32}
+      style={{ width: '100%', maxWidth: '100%', flexGrow: 0 }}
       contentContainerStyle={{ padding: 14, minWidth: '100%' }}
     >
       {inlineCode}
@@ -496,13 +544,34 @@ export function CodeBlock({
           </Pressable>
         </View>
       </View>
-      {maxHeight && !virtualizedList ? (
-        <ScrollView nestedScrollEnabled showsVerticalScrollIndicator style={{ maxHeight }}>
-          {body}
-        </ScrollView>
-      ) : (
-        body
-      )}
+      <View onLayout={scrollbars.onViewportLayout} style={{ position: 'relative' }}>
+        {maxHeight && !virtualizedList ? (
+          <ScrollView
+            ref={verticalScrollRef}
+            surfaceColor={syntaxTheme.bg}
+            showsVerticalScrollIndicator={wrap}
+            scrollIndicatorInsets={{ bottom: 0, right: 1 }}
+            onLayout={scrollbars.onVerticalLayout}
+            onScroll={scrollbars.onVerticalScroll}
+            onContentSizeChange={scrollbars.onVerticalContentSizeChange}
+            scrollEventThrottle={32}
+            style={{ maxHeight }}
+          >
+            {body}
+          </ScrollView>
+        ) : (
+          body
+        )}
+        <ViewportScrollbarOverlay
+          metrics={scrollbars.metrics}
+          active={scrollbars.active}
+          showVertical={Boolean(maxHeight) && !wrap}
+          showHorizontal={!wrap}
+          thumbColor={syntaxTheme.fg}
+          onScrollVertical={maxHeight && !wrap ? handleScrollVertical : undefined}
+          onScrollHorizontal={!wrap ? handleScrollHorizontal : undefined}
+        />
+      </View>
     </View>
   )
 }

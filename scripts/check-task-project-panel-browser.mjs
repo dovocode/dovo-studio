@@ -33,6 +33,8 @@ const mocks = {
   '@dovo/studio-ui': `export {BotAvatar} from '../studio-ui/src/bot-avatar';
 
     export {Button} from './src/components/ui/button';
+    export {Badge} from './src/components/ui/badge';
+    export {Disclosure} from './src/disclosure';
     export {Tooltip,TooltipTrigger,TooltipContent} from './src/components/ui/tooltip';
     export {IconButton} from './src/components/icon-button';
     export * from './src/components/ui/dialog';

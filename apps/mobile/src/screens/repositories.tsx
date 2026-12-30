@@ -13,7 +13,8 @@ import {
   runtimeComputerName,
 } from '@dovo/protocol'
 import { Fragment, useEffect } from 'react'
-import { Image, Pressable, ScrollView, View } from 'react-native'
+import { Image, Pressable, View } from 'react-native'
+import { AppScrollView as ScrollView } from '../ui/layout/scroll'
 import { Icon } from '../ui/controls/icon'
 import { mobileWorkflow, nativeEffect } from '../runtime/state/native-effect'
 import { Effect } from 'effect'

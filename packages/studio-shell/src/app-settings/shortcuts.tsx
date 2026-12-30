@@ -212,10 +212,10 @@ export default function KeyboardShortcuts() {
       title={uiText('Keyboard shortcuts')}
       description="All system-wide, in-app, custom command, and app shortcuts on this device."
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-hairline pb-2">
         {taskLauncher && (
           <div
-            className="flex flex-wrap items-center gap-1.5"
+            className="flex flex-wrap items-center gap-1"
             role="tablist"
             aria-label="Shortcut scope"
           >
@@ -231,13 +231,10 @@ export default function KeyboardShortcuts() {
                 key={id}
                 type="button"
                 role="tab"
+                data-active={filter === id || undefined}
                 aria-selected={filter === id}
                 onClick={() => setFilter(id)}
-                className={`rounded-full px-3 py-1 text-xs font-medium transition-colors ${
-                  filter === id
-                    ? 'bg-surface-selection text-foreground'
-                    : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground'
-                }`}
+                className="studio-pane-tab inline-flex h-7.5 items-center px-2.5 text-xs text-muted-foreground transition-colors data-[active]:text-foreground"
               >
                 {label}
               </button>
@@ -364,7 +361,7 @@ export default function KeyboardShortcuts() {
                 {error}
               </p>
             )}
-            <div className="divide-y">
+            <div className="divide-y divide-border-hairline">
               {matchingAppShortcutIds.map((id) => (
                 <div key={id} className="flex flex-wrap items-center gap-2 px-4 py-3 text-xs">
                   <label className="min-w-48 flex-1" htmlFor={`shortcut-${id}`}>
@@ -449,7 +446,7 @@ export default function KeyboardShortcuts() {
                     <th scope="col">Shortcut</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y">
+                <tbody className="divide-y divide-border-hairline">
                   {rows.map(([label, keys]) => (
                     <tr key={`${label}${keys}`}>
                       <th scope="row" className="px-4 py-3 text-left font-normal">
@@ -477,7 +474,7 @@ export default function KeyboardShortcuts() {
               No custom command or application shortcuts assigned yet.
             </p>
           ) : (
-            <div className="divide-y text-xs">
+            <div className="divide-y divide-border-hairline text-xs">
               {customCommandShortcuts.map((entry) => (
                 <div key={entry.id} className="flex items-center justify-between gap-2 px-4 py-2.5">
                   <span>{entry.name}</span>

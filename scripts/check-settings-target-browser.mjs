@@ -222,16 +222,18 @@ try {
         .evaluate((node) => {
           const style = getComputedStyle(node)
           return {
-            radius: style.borderRadius,
             shadow: style.boxShadow,
+            image: style.backgroundImage,
+            backdrop: style.backdropFilter,
             bottom: style.bottom,
             background: style.backgroundColor,
             topBorder: style.borderTopWidth,
             sideBorder: style.borderLeftWidth,
           }
         })
-      assert.equal(savebar.radius, '20px')
-      assert.notEqual(savebar.shadow, 'none')
+      assert.equal(savebar.shadow, 'none')
+      assert.equal(savebar.image, 'none')
+      assert.equal(savebar.backdrop, 'none')
       assert.equal(savebar.bottom, '8px')
       assert.equal(savebar.topBorder, '1px')
       assert.equal(savebar.sideBorder, '1px')

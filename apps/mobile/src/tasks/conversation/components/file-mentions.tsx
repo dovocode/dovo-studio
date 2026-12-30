@@ -2,7 +2,8 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { modelMentionScopeKey, useModelMentions } from '@dovo/studio-core/model-mentions'
 import { useNativeSkills } from '@dovo/studio-core/native-skills'
 import { useEffect, useMemo, useState } from 'react'
-import { Pressable, ScrollView, View } from 'react-native'
+import { Pressable, View } from 'react-native'
+import { AppScrollView as ScrollView } from '../../../ui/layout/scroll'
 import { Schema } from 'effect'
 import {
   agentMentionSuggestions,
@@ -400,7 +401,7 @@ export function FileMentions({
     <ScrollView
       horizontal
       keyboardShouldPersistTaps="always"
-      showsHorizontalScrollIndicator={false}
+      persistentScrollbar={false}
       accessibilityLabel={
         mention.trigger === '@file:'
           ? uiText('File suggestions')

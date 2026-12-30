@@ -35,6 +35,7 @@ const mocks = {
     export {ModelSettings} from './src/model-settings';
     export {Button} from './src/components/ui/button';
     export {Checkbox} from './src/components/ui/checkbox';
+    export * as Popover from './src/components/ui/popover';
     export {Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription} from './src/components/ui/dialog';
     export {Select,SelectContent,SelectGroup,SelectItem,SelectLabel,SelectTrigger,SelectValue} from './src/components/ui/select';
   `,

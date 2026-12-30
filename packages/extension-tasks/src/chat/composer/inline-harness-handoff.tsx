@@ -70,7 +70,7 @@ export function useInlineHarnessHandoff(task: Task, enabled = true) {
     notice: (
       <>
         {task.pendingHarness && (
-          <div className="w-full rounded-lg border p-3 text-xs" role="status">
+          <div className="w-full border-b border-border-hairline px-3 py-2 text-xs" role="status">
             After this turn:{' '}
             {acpHarnessName(task.pendingHarness.harness, acpInstallations) ??
               providers[task.pendingHarness.harness.provider]?.short ??
@@ -87,7 +87,10 @@ export function useInlineHarnessHandoff(task: Task, enabled = true) {
           </div>
         )}
         {handoff.pending && (
-          <div className="w-full space-y-2 rounded-lg border bg-muted/30 p-3 text-xs" role="status">
+          <div
+            className="w-full space-y-2 border-b border-border-hairline px-3 py-2 text-xs"
+            role="status"
+          >
             <p>Continue with {pendingName}. Your saved conversation stays in this thread.</p>
             {handoff.heldQueue.length > 0 && (
               <>
@@ -133,7 +136,7 @@ export function useInlineHarnessHandoff(task: Task, enabled = true) {
         {handoff.notice && (
           <div
             role="status"
-            className="flex w-full items-center justify-between gap-2 rounded-lg border border-border/60 bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground"
+            className="flex w-full items-center justify-between gap-2 border-b border-border-hairline px-3 py-1.5 text-xs text-muted-foreground"
           >
             <span>{handoff.notice}</span>
             <button

@@ -2,9 +2,10 @@ import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-lan
 import { designTokens } from '@dovo/design'
 import { useApplicationState } from '../../runtime/state/application-state'
 import { Icon, type IconName } from './icon'
-import { Platform, Pressable, ScrollView, View, useWindowDimensions } from 'react-native'
+import { Platform, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native'
 import { Text } from '../content/text'
 import { useTheme } from '../theme'
+import { AppScrollView as ScrollView } from '../layout/scroll'
 import { Sheet, useInsideSheet } from '../layout/sheet'
 import { SearchField } from './field'
 import { ChoiceMenu } from './choice-menu'
@@ -47,7 +48,7 @@ export function Choice({
   const uiText = useInterfaceText()
 
   const { colors, styles, highContrast } = useTheme()
-  const hairline = highContrast ? 1 : 0.5
+  const hairline = highContrast ? 1 : StyleSheet.hairlineWidth
 
   const [open, setOpen] = useApplicationState(false),
     [search, setSearch] = useApplicationState('')
@@ -108,7 +109,7 @@ export function Choice({
           >
             {item.name}
           </Text>
-          {item.id === value && <Icon name="check" size={17} />}
+          {item.id === value && <Icon name="check" size={17} color={colors.accent} />}
         </Pressable>
       ))}
       {!filtered.length && (
@@ -294,6 +295,140 @@ export function Choice({
             {optionRows}
           </Sheet>
         ))}
+    </View>
+  )
+}
+
+const segmentTrack = 34
+
+/** A few exclusive values in one quiet row: a hairline track and a tinted fill on the selected
+ * value. Each segment keeps a full touch target around the shorter track. */
+export function SegmentedChoice<Id extends string>({
+  label,
+  value,
+  items,
+  onChange,
+  role = 'tab',
+  disabled = false,
+}: {
+  label: string
+  value: Id
+  items: ReadonlyArray<{
+    id: Id
+    name: string
+    /** The full name, when the segment shows a shorter one to fit. */
+    accessibilityLabel?: string
+    icon?: IconName
+    count?: number
+    disabled?: boolean
+  }>
+  onChange: (value: Id) => void
+  /** Tabs switch what the screen shows. Radios set a value. */
+  role?: 'tab' | 'radio'
+  disabled?: boolean
+}) {
+  const { colors, highContrast } = useTheme()
+  return (
+    <View
+      accessibilityRole={role === 'tab' ? 'tablist' : 'radiogroup'}
+      accessibilityLabel={label}
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        minHeight: designTokens.touchTarget,
+        opacity: disabled ? 0.45 : 1,
+      }}
+    >
+      <View
+        pointerEvents="none"
+        style={{
+          position: 'absolute',
+          left: 0,
+          right: 0,
+          top: (designTokens.touchTarget - segmentTrack) / 2,
+          height: segmentTrack,
+          borderRadius: designTokens.radius.control,
+          borderWidth: highContrast ? 1 : StyleSheet.hairlineWidth,
+          borderColor: colors.border,
+        }}
+      />
+      {items.map((item) => {
+        const selected = item.id === value
+        const locked = disabled || !!item.disabled
+        return (
+          <Pressable
+            key={item.id}
+            testID={item.name}
+            accessibilityRole={role}
+            accessibilityLabel={item.accessibilityLabel ?? item.name}
+            accessibilityValue={item.count === undefined ? undefined : { text: String(item.count) }}
+            accessibilityState={
+              role === 'tab'
+                ? { selected, disabled: locked }
+                : { checked: selected, disabled: locked }
+            }
+            disabled={locked}
+            onPress={() => {
+              if (!selected) onChange(item.id)
+            }}
+            style={{
+              flex: 1,
+              minWidth: 0,
+              minHeight: designTokens.touchTarget,
+              justifyContent: 'center',
+              paddingHorizontal: 3,
+            }}
+          >
+            {({ pressed }) => (
+              <View
+                style={{
+                  height: segmentTrack - 6,
+                  borderRadius: designTokens.radius.control - 3,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 5,
+                  paddingHorizontal: 8,
+                  backgroundColor: selected || pressed ? colors.selection : 'transparent',
+                  opacity: item.disabled && !disabled ? 0.45 : 1,
+                }}
+              >
+                {item.icon && (
+                  <Icon
+                    name={item.icon}
+                    size={13}
+                    color={selected ? colors.accent : colors.muted}
+                  />
+                )}
+                <Text
+                  numberOfLines={1}
+                  style={{
+                    flexShrink: 1,
+                    fontSize: 13,
+                    lineHeight: 18,
+                    fontWeight: selected ? '600' : '500',
+                    color: selected ? colors.text : colors.muted,
+                  }}
+                >
+                  {item.name}
+                </Text>
+                {item.count !== undefined && (
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      lineHeight: 18,
+                      color: colors.muted,
+                      fontVariant: ['tabular-nums'],
+                    }}
+                  >
+                    {item.count}
+                  </Text>
+                )}
+              </View>
+            )}
+          </Pressable>
+        )
+      })}
     </View>
   )
 }

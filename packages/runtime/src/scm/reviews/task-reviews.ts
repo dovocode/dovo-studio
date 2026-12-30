@@ -19,11 +19,16 @@ import {
   approvalIsCurrent,
   type CodeReview,
   type TaskReviewReport,
+  type TaskReviewSummary,
+  type TaskSummary,
   type CodeFinding,
 } from '@dovo/protocol'
 import { runClientEffect } from '@dovo/client-runtime'
 import type { Services } from '../../services.js'
 import { HttpError, errorMessage } from '../../errors.js'
+import { agentPrimitiveStore } from '../../agent-tools/operation-store.js'
+import { reviewFindings } from '../../workflows/engineering-planning.js'
+import { localGit, resolveProofIdentity } from '../proof-ledger.js'
 const rowSchema = mutableStruct({ value: Schema.String })
 const legacyReportError =
   'The reviewer did not return a structured report. Open its thread for the response, then run a fresh review.'
@@ -32,7 +37,16 @@ export class TaskReviews {
   private starting = new Set<string>()
   constructor(
     private db: Database.Database,
-    private s: Pick<Services, 'store' | 'tasks' | 'git' | 'checkouts' | 'activity'>,
+    private s: Pick<
+      Services,
+      | 'store'
+      | 'tasks'
+      | 'git'
+      | 'checkouts'
+      | 'activity'
+      | 'revisionChecks'
+      | 'counterfactualSovereignty'
+    >,
   ) {
     db.exec(
       'CREATE TABLE IF NOT EXISTS task_code_reviews (id TEXT PRIMARY KEY, task_id TEXT NOT NULL, request_id TEXT NOT NULL, agent_id TEXT NOT NULL, value TEXT NOT NULL, UNIQUE(task_id,request_id)); CREATE INDEX IF NOT EXISTS task_code_reviews_task ON task_code_reviews(task_id)',
@@ -143,12 +157,52 @@ export class TaskReviews {
     this.save(result)
     return result
   }
+  private async summary(
+    task: TaskSummary,
+    paths: readonly string[],
+    cwd?: string,
+  ): Promise<TaskReviewSummary> {
+    const { repositoryId } = task
+    const experiment = paths.length
+      ? agentPrimitiveStore({ store: this.s.store, db: this.db }).latestExperiment(task.id)
+      : undefined
+    // Whole-project checks are already indexed by path. Custom and filtered runs are not.
+    const recordedFailuresCount =
+      this.s.revisionChecks.countPriorFailures(repositoryId, paths) +
+      (experiment?.revision ? 0 : reviewFindings(paths, experiment).length)
+    const activeRulesCount = this.s.counterfactualSovereignty
+      .listBeliefs()
+      .filter(
+        (rule) => rule.active && (rule.scope === 'global' || rule.repositoryId === repositoryId),
+      ).length
+    const counts = { recordedFailuresCount, activeRulesCount }
+    const proof = cwd ? await resolveProofIdentity(cwd).catch(() => undefined) : undefined
+    if (!cwd || !proof?.signed) return { ...counts, proofStatus: 'not_run' }
+    const signed = { ...counts, proofCommitSha: proof.commitSha }
+    if (!proof.valid || proof.failed) return { ...signed, proofStatus: 'failed' }
+    const status = await localGit(
+      cwd,
+      '--no-optional-locks',
+      'status',
+      '--porcelain=v2',
+      '--branch',
+      '--no-ahead-behind',
+      '--ignore-submodules=none',
+      '--untracked-files=normal',
+    )
+    const lines = status.split('\n')
+    const clean =
+      lines.includes('# branch.oid ' + proof.commitSha) &&
+      lines.every((line) => line.startsWith('# '))
+    return { ...signed, proofStatus: clean ? 'verified' : 'stale' }
+  }
   async read(taskId: string): Promise<TaskReviewReport> {
     const reviews = []
     for (const review of this.list(taskId)) reviews.push(await this.settle(review))
     const latest = reviews[0]
     const task = this.s.store.taskSummary(taskId)
-    const cwd = latest ? await this.s.checkouts.reviewDirectory(taskId) : undefined
+    const directory = this.s.checkouts.reviewDirectory(taskId).catch(() => undefined)
+    const cwd = latest ? await directory : undefined
     const files =
       cwd && cwd === latest?.directory
         ? latest.scope === 'branch' && latest.base
@@ -161,7 +215,21 @@ export class TaskReviews {
             )
           : await this.s.git.changes(cwd)
         : task.files
-    const head = cwd ? (await this.s.git.command(cwd, ['rev-parse', 'HEAD'])).trim() : undefined
+    const summary = runClientEffect(
+      Effect.tryPromise(async () =>
+        this.summary(
+          task,
+          files.map((file) => file.path),
+          await directory,
+        ),
+      ).pipe(
+        Effect.timeout('1 second'),
+        Effect.orElseSucceed(() => undefined),
+      ),
+    )
+    const head = cwd
+      ? (await this.s.git.command(cwd, ['rev-parse', 'HEAD']).catch(() => '')).trim()
+      : undefined
     const current =
       !!latest &&
       cwd === latest.directory &&
@@ -205,6 +273,7 @@ export class TaskReviews {
       commands: commands.sort((a, b) => b.time.localeCompare(a.time)).slice(0, 100),
       evidenceLimited: evidenceLimited || commands.length > 100,
       approved,
+      summary: await summary,
     }
   }
   async start(

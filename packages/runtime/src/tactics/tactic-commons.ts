@@ -29,6 +29,12 @@ import { HttpError } from '../errors.js'
 import { verifyEd25519Signature, type RuntimeSigner } from '../scm/proof-ledger.js'
 import { now, required, sha256, type RuntimeRecordStore } from '../storage/runtime-records.js'
 
+function locallyVerified(capsule: TacticCapsule) {
+  return capsule.verifiedRedOnBase && capsule.verifiedGreenCount >= 2 && capsule.privateSuitePassed
+}
+
+const tacticTokens = (text: string) => new Set(text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu))
+
 const proverTokenRecordSchema = mutableStruct({
   id: Schema.String,
   tokenHash: Schema.String,
@@ -160,6 +166,27 @@ export class TacticCommons {
     return this.capsules.list()
   }
 
+  suggestForFailure(query: string, limit = 3) {
+    const terms = tacticTokens(query)
+    if (!terms.size) return []
+    return this.listCapsules()
+      .filter(locallyVerified)
+      .map((capsule) => {
+        const tokens = tacticTokens(capsule.errorClass + ' ' + capsule.preconditionKind)
+        const score = [...tokens].filter((token) => terms.has(token)).length
+        return { capsule, score }
+      })
+      .filter(({ score }) => score > 0)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, Math.max(0, Math.min(3, limit)))
+      .map(({ capsule }) => ({
+        id: capsule.id,
+        errorClass: capsule.errorClass,
+        language: capsule.language,
+        summary: capsule.astPattern.slice(0, 100) + ' -> ' + capsule.astRewrite.slice(0, 140),
+      }))
+  }
+
   listForks(): BehavioralFork[] {
     return this.forks.list()
   }
@@ -260,13 +287,7 @@ export class TacticCommons {
   /** Export an Ed25519-signed zero-IP capsule bundle for peer or static-mirror distribution. */
   exportBundle(options?: { verifiedOnly?: boolean }): TacticCommonsBundle {
     const all = this.listCapsules()
-    const selected = (
-      options?.verifiedOnly
-        ? all.filter(
-            (c) => c.verifiedRedOnBase && c.verifiedGreenCount >= 2 && c.privateSuitePassed,
-          )
-        : all
-    ).slice(0, 100)
+    const selected = (options?.verifiedOnly ? all.filter(locallyVerified) : all).slice(0, 100)
     const publisherPublicKeyBase64 = this.signer.publicKeyBase64()
     const capsules = selected.map((capsule) => {
       if (capsule.signerPublicKeyBase64 && capsule.signature) return capsule

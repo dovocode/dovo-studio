@@ -1,7 +1,7 @@
 import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { useEffect, useState } from 'react'
-import { ScrollView, View, TextInput } from 'react-native'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { View, TextInput } from 'react-native'
 import { spreadsheetPreviewSchema, type SpreadsheetPreview } from '@dovo/protocol'
 import * as runtimeProvider from '../../runtime/connection/provider'
 import type { Runtime } from '../../runtime/connection/context'
@@ -11,6 +11,12 @@ function selectCallConnection(runtime: Runtime) {
   return { call: runtime.call, connection: runtime.connection }
 }
 import { useTheme } from '../../ui/theme'
+import {
+  AppScrollView as ScrollView,
+  type AppScrollViewRef,
+  useViewportScrollbars,
+  ViewportScrollbarOverlay,
+} from '../../ui/layout/scroll'
 import { Choice } from '../../ui/controls/choice'
 import { Action } from '../../ui/controls/action'
 import { Text } from '../../ui/content/text'
@@ -30,6 +36,8 @@ export function ProjectSpreadsheet({
 
   const { call, connection } = useSelectedRuntime(runtimeProvider, selectCallConnection)
   const { colors, styles } = useTheme()
+  const horizontalScrollRef = useRef<AppScrollViewRef>(null)
+  const verticalScrollRef = useRef<AppScrollViewRef>(null)
   const [sheet, setSheet] = useState('')
   const [retry, setRetry] = useState(0)
   const [page, setPage] = useState(0)
@@ -73,6 +81,44 @@ export function ProjectSpreadsheet({
     }
   }, [call, identity, taskId, checkoutId, path, sheet])
   const preview = current?.value
+  const visibleRows = useMemo(
+    () => (preview ? preview.rows.slice(page * 25, (page + 1) * 25) : []),
+    [preview, page],
+  )
+  const estimatedWidth = useMemo(() => {
+    const columns = preview?.rows[0]?.length ?? 0
+    if (!columns) return undefined
+    let total = 44
+    for (let i = 0; i < columns; i++) total += widths[i] ?? 140
+    return total
+  }, [preview, widths])
+  const estimatedHeight = useMemo(() => {
+    if (!visibleRows.length) return undefined
+    let total = 36
+    for (let index = 0; index < visibleRows.length; index++) {
+      total += heights[page * 25 + index] ?? 40
+    }
+    return total
+  }, [visibleRows, heights, page])
+  const scrollbars = useViewportScrollbars({
+    contentWidth: estimatedWidth,
+    contentHeight: estimatedHeight,
+    resetKey: JSON.stringify([path, sheet, page, widths, heights]),
+  })
+  const handleScrollVertical = useCallback(
+    (offset: number) => {
+      scrollbars.syncScrollOffset('y', offset)
+      verticalScrollRef.current?.scrollTo({ y: offset, animated: false })
+    },
+    [scrollbars.syncScrollOffset],
+  )
+  const handleScrollHorizontal = useCallback(
+    (offset: number) => {
+      scrollbars.syncScrollOffset('x', offset)
+      horizontalScrollRef.current?.scrollTo({ x: offset, animated: false })
+    },
+    [scrollbars.syncScrollOffset],
+  )
   const cellStyle = { borderWidth: 0.5, borderColor: colors.border, padding: 6 }
   return (
     <View
@@ -202,56 +248,90 @@ export function ProjectSpreadsheet({
               </InterfaceText>
             </Text>
           )}
-          <ScrollView horizontal style={{ flexGrow: 0 }}>
-            <View>
-              <View
-                accessibilityLabel={uiText('Spreadsheet column headings')}
-                style={{ flexDirection: 'row' }}
+          <View
+            onLayout={scrollbars.onViewportLayout}
+            style={{ width: '100%', maxHeight: 420, position: 'relative' }}
+          >
+            <ScrollView
+              ref={verticalScrollRef}
+              showsVerticalScrollIndicator={false}
+              onLayout={scrollbars.onVerticalLayout}
+              onScroll={scrollbars.onVerticalScroll}
+              onContentSizeChange={scrollbars.onVerticalContentSizeChange}
+              scrollEventThrottle={32}
+              style={{ width: '100%', maxHeight: 420 }}
+            >
+              <ScrollView
+                ref={horizontalScrollRef}
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                onLayout={scrollbars.onHorizontalLayout}
+                onScroll={scrollbars.onHorizontalScroll}
+                onContentSizeChange={scrollbars.onHorizontalContentSizeChange}
+                scrollEventThrottle={32}
+                style={{ width: '100%' }}
               >
-                <Text style={[cellStyle, { width: 44, backgroundColor: colors.surface }]}>#</Text>
-                {preview.rows[0]?.map((_, index) => (
-                  <Text
-                    key={index}
-                    style={[
-                      cellStyle,
-                      { width: widths[index] ?? 140, backgroundColor: colors.surface },
-                    ]}
-                  >
-                    {index + 1}
-                  </Text>
-                ))}
-              </View>
-              {preview.rows.slice(page * 25, (page + 1) * 25).map((cells, index) => {
-                const number = page * 25 + index
-                return (
+                <View>
                   <View
-                    key={number}
-                    style={{ flexDirection: 'row', height: heights[number] ?? 40 }}
+                    accessibilityLabel={uiText('Spreadsheet column headings')}
+                    style={{ flexDirection: 'row' }}
                   >
                     <Text style={[cellStyle, { width: 44, backgroundColor: colors.surface }]}>
-                      {number + 1}
+                      #
                     </Text>
-                    {cells.map((cell, i) => (
+                    {preview.rows[0]?.map((_, index) => (
                       <Text
-                        key={i}
-                        selectable
+                        key={index}
                         style={[
                           cellStyle,
-                          {
-                            width: widths[i] ?? 140,
-                            height: heights[number] ?? 40,
-                            overflow: 'hidden',
-                          },
+                          { width: widths[index] ?? 140, backgroundColor: colors.surface },
                         ]}
                       >
-                        {cell}
+                        {index + 1}
                       </Text>
                     ))}
                   </View>
-                )
-              })}
-            </View>
-          </ScrollView>
+                  {visibleRows.map((cells, index) => {
+                    const number = page * 25 + index
+                    return (
+                      <View
+                        key={number}
+                        style={{ flexDirection: 'row', height: heights[number] ?? 40 }}
+                      >
+                        <Text style={[cellStyle, { width: 44, backgroundColor: colors.surface }]}>
+                          {number + 1}
+                        </Text>
+                        {cells.map((cell, i) => (
+                          <Text
+                            key={i}
+                            selectable
+                            style={[
+                              cellStyle,
+                              {
+                                width: widths[i] ?? 140,
+                                height: heights[number] ?? 40,
+                                overflow: 'hidden',
+                              },
+                            ]}
+                          >
+                            {cell}
+                          </Text>
+                        ))}
+                      </View>
+                    )
+                  })}
+                </View>
+              </ScrollView>
+            </ScrollView>
+            <ViewportScrollbarOverlay
+              metrics={scrollbars.metrics}
+              active={scrollbars.active}
+              showVertical
+              showHorizontal
+              onScrollVertical={handleScrollVertical}
+              onScrollHorizontal={handleScrollHorizontal}
+            />
+          </View>
           <Text style={styles.muted}>
             <InterfaceText
               values={{

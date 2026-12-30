@@ -60,7 +60,7 @@ const mobileMocks = [
   },
   {
     path: 'react-native',
-    contents: `import {useRef} from 'react';export const AppState={currentState:'active',addEventListener:()=>({remove(){}})};export const Easing={ease:x=>x,inOut:x=>x};class Value{constructor(value){this.value=value}setValue(value){this.value=value}interpolate({outputRange}){return outputRange[0]}};export const Animated={Value,View:({style,children})=><div>{children}</div>,loop:()=>({start(){},stop(){}}),sequence:x=>x,timing:()=>({})};const flat=s=>Array.isArray(s)?Object.assign({},...s.map(flat)):s;export const View=({style,children})=><div style={{display:'flex',flexDirection:'column',minWidth:0,...flat(style)}}>{children}</div>;export const Text=({style,children})=><span style={flat(style)}>{children}</span>;export const Linking={openURL:async url=>{window.openedURL=url}};export const Image=({source,style})=><img alt="" src={source.uri} style={style}/>;export const ScrollView=({children})=><div style={{overflow:'auto'}}>{children}</div>;`,
+    contents: `import {useRef} from 'react';export const AppState={currentState:'active',addEventListener:()=>({remove(){}})};export const Easing={ease:x=>x,inOut:x=>x};class Value{constructor(value){this.value=value}setValue(value){this.value=value}interpolate({outputRange}){return outputRange[0]}};export const Animated={Value,View:({style,children})=><div>{children}</div>,loop:()=>({start(){},stop(){}}),sequence:x=>x,timing:()=>({})};const flat=s=>Array.isArray(s)?Object.assign({},...s.map(flat)):s;export const View=({style,children})=><div style={{display:'flex',flexDirection:'column',minWidth:0,...flat(style)}}>{children}</div>;export const Text=({style,children})=><span style={flat(style)}>{children}</span>;export const Linking={openURL:async url=>{window.openedURL=url}};export const StyleSheet={hairlineWidth:1};export const Pressable=({style,children,onPress,disabled,accessibilityLabel})=><button aria-label={accessibilityLabel} disabled={disabled} onClick={onPress} style={{display:'flex',...flat(typeof style==='function'?style({pressed:false}):style)}}>{children}</button>;export const Image=({source,style})=><img alt="" src={source.uri} style={style}/>;export const ScrollView=({children})=><div style={{overflow:'auto'}}>{children}</div>;`,
   },
   {
     path: '../../../runtime/connection/provider',
@@ -86,6 +86,11 @@ const mobileMocks = [
     path: '../../../ui/controls/choice',
     importer: mobileRoot,
     contents: `export const Choice=({label,value,items,onChange,disabled})=><label className="mobile-choice">{label}<select aria-label={label} value={value} disabled={disabled} onChange={e=>onChange(e.target.value)}>{items.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>;`,
+  },
+  {
+    path: '../../../ui/controls/icon',
+    importer: mobileRoot,
+    contents: `export const Icon=()=>null;`,
   },
   {
     path: '../../../ui/controls/field',
@@ -184,11 +189,7 @@ try {
       await page.evaluate((value) => (window.firstUse = value), firstUse)
       await page.addScriptTag({ content: built.outputFiles[0].text })
       const entry = page.getByRole('button', {
-        name: mobile
-          ? firstUse
-            ? 'Set up agent review'
-            : 'Run agent review'
-          : 'Start agent review',
+        name: mobile ? 'Set up agent review' : 'Start agent review',
         exact: true,
       })
       await entry.waitFor()
@@ -212,8 +213,7 @@ try {
           await page.getByRole('option', { name: 'remote', exact: true }).click()
         }
         await entry.waitFor()
-        if (mobile)
-          await page.getByRole('button', { name: 'Configure this run', exact: true }).click()
+        if (mobile) await entry.click()
         if (mobile)
           await page
             .getByRole('combobox', { name: 'Reviewer provider', exact: true })
@@ -265,8 +265,7 @@ try {
           'remote',
         )
       } else {
-        if (mobile)
-          await page.getByRole('button', { name: 'Configure this run', exact: true }).click()
+        if (mobile) await entry.click()
         if (mobile) {
           await page
             .getByRole('combobox', { name: 'Review depth', exact: true })
@@ -275,10 +274,20 @@ try {
             .getByRole('combobox', { name: 'Run project checks', exact: true })
             .selectOption('yes')
         } else {
-          await page.getByRole('button', { name: 'Review model', exact: true }).click()
+          const configure = page.getByRole('button', {
+            name: 'Configure agent review',
+            exact: true,
+          })
+          assert.equal(await configure.getAttribute('aria-expanded'), 'false')
+          await page.getByText('Review model · Standard', { exact: true }).waitFor()
+          await configure.click()
           await page.getByRole('button', { name: 'Review depth', exact: true }).click()
           await page.getByRole('option', { name: 'Deep', exact: true }).click()
           await page.getByRole('checkbox', { name: 'Run project checks', exact: true }).check()
+          await configure.click()
+          await page
+            .getByText('Review model · Deep · Run project checks', { exact: true })
+            .waitFor()
         }
         await page.evaluate(() => {
           window.delayStart = true

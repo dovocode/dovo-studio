@@ -45,7 +45,7 @@ import { projectPrompts } from '@dovo/protocol'
 import { useModelCatalog } from '../../agents/use-model-catalog'
 import { useHarnessAvailability } from '../../agents/use-harness-availability'
 import { CheckoutChoice } from '../creation/checkout-choice'
-import { ThreadSandboxChoice, ThreadSandboxSheet } from '../detail/thread-sandbox'
+import { ThreadSandboxChoice } from '../detail/thread-sandbox'
 import { LinkedCheckoutEditor } from '../detail/linked-projects'
 import { TaskMachineSelector } from '../creation/task-machine-selector'
 import { WorktreeBasePicker } from '../creation/worktree-base-picker'
@@ -65,7 +65,6 @@ import {
   type ComposerAgentSummary,
 } from './composer-agent-controls'
 import { Surface } from '../../ui/layout/surface'
-import { RuntimeIcon } from '../../ui/content/runtime-icon'
 import { MessageAttachments } from '../conversation/components/message-attachments'
 import { MobileStagedUploadsStrip } from './staged-uploads-strip'
 import type { StagedAttachment } from '@dovo/protocol'
@@ -110,6 +109,8 @@ import {
   resolveDictationModel,
   runtimeComputerName,
   containerSandboxEnabled,
+  containerSandboxNetworkWarning,
+  resolveScopedSettings,
   taskContainerSandbox,
   worktreeChoicesSchema,
   type WorktreeChoices,
@@ -166,7 +167,6 @@ type ComposerRuntimeSelection = {
   studioItemsSig: string
   dictationDevicesSig: string
   machineName: string
-  multipleMachines: boolean
 }
 
 let lastComposerRuntimeInput: {
@@ -267,7 +267,6 @@ const selectComposerRuntime = (
           })
         : ''
     })(),
-    multipleMachines: (runtime.overviews ?? []).length > 1,
   }
   lastComposerRuntimeInput = {
     snapshot: runtime.snapshot,
@@ -289,14 +288,17 @@ export function Composer({
   renderAbove,
   floatOverContent = false,
   onHistoryBrowsingChange,
+  onBlankDraftChange,
   questionId,
   secureInputActive = true,
 }: {
   task: Task
   onStartInBackground?: (configuration: Task, attemptId: string) => BackgroundStart
-  renderAbove?: (setup: ReactNode, startModes?: ReactNode, bottomInset?: number) => ReactNode
+  renderAbove?: (setup: ReactNode, bottomInset?: number) => ReactNode
   floatOverContent?: boolean
   onHistoryBrowsingChange?: (browsing: boolean) => void
+  /** A blank draft is an unsent thread with nothing typed. */
+  onBlankDraftChange?: (blank: boolean) => void
   questionId?: string
   secureInputActive?: boolean
   onAsk?: (chatId?: string) => void
@@ -440,7 +442,6 @@ export function Composer({
     studioItemsSig,
     dictationDevicesSig,
     machineName,
-    multipleMachines,
   } = useRuntimeSelector(selectComposerRuntime, sameRuntimeFields)
   const dictationMenuActions = useMemo<MenuAction[]>(() => {
     let devices: Array<{
@@ -664,7 +665,6 @@ export function Composer({
     [trayFocused, setTrayFocused] = useState(false),
     [settings, setSettings] = useApplicationState(false),
     [permissionsOpen, setPermissionsOpen] = useApplicationState(false),
-    [sandboxOpen, setSandboxOpen] = useApplicationState(false),
     [permissionsError, setPermissionsError] = useState(''),
     [checkout, setCheckout] = useApplicationState(false)
   const [draftTools, setDraftTools] = useState<'stash' | 'context'>()
@@ -944,17 +944,21 @@ export function Composer({
       composerHistory.active ||
       turnModelOpen ||
       settings ||
-      permissionsOpen ||
-      sandboxOpen,
+      permissionsOpen,
   )
-  // Model and access stay visible for a first message. A thread in progress rests as one row,
-  // unless its next message runs with other settings or cannot run at all.
+  // A resting composer names its model in one line before the first message, and later only
+  // when the next message runs with other settings or cannot run at all. The model and access
+  // buttons replace the line once the composer is in use.
   const startingThread = firstMessage && task.status === 'draft'
+  const blankDraft = startingThread && !hasInput
+  useLayoutEffect(() => {
+    onBlankDraftChange?.(blankDraft)
+  }, [blankDraft, onBlankDraftChange])
   const agentIssue =
     composerAgent &&
     permissionPolicyUIIssue(composerAgent, snapshot?.permissionPolicySupported === true)
   const nextTurnOverride = !!pendingHarness || (nextTurnControls && !!turnSettings)
-  const restingAgentLine = !startingThread && (nextTurnOverride || !!agentIssue)
+  const restingAgentLine = startingThread || nextTurnOverride || !!agentIssue
   const fieldEditable =
     !actions.backgroundSubmitting &&
     draft.ready &&
@@ -1325,20 +1329,13 @@ export function Composer({
     !!task.pullRequest ||
     !!task.workItem ||
     !!actions.draftAttachments?.length
-  const setupSheet = useRef<SheetHandle>(null)
-  const serverPickerRef = useRef<(() => void) | null>(null)
-  const afterSetup = (open: () => void) => {
-    if (setupSheet.current) setupSheet.current.dismiss(open)
-    else open()
-  }
   const targetSelector = (
     renderControls?: ComponentProps<typeof TaskMachineSelector>['renderControls'],
-    openServersRef?: ComponentProps<typeof TaskMachineSelector>['openServersRef'],
+    present?: ComponentProps<typeof TaskMachineSelector>['present'],
   ) => (
     <TaskMachineSelector
       renderControls={renderControls}
-      openServersRef={openServersRef}
-      present={afterSetup}
+      present={present}
       task={task}
       text={draft.text}
       readText={async () =>
@@ -1368,164 +1365,221 @@ export function Composer({
       }}
     />
   )
+  const threadSandbox = taskContainerSandbox(task, snapshot?.defaults, repository)
+  const sandboxed = containerSandboxEnabled(threadSandbox)
   const startSandboxSupported = showStartModes && snapshot?.containerSandboxSupported === true
-  const startSandboxEnabled =
-    startSandboxSupported &&
-    containerSandboxEnabled(taskContainerSandbox(task, snapshot?.defaults, repository))
-  const startRuntimeVisible = showStartModes && (multipleMachines || !!machineName)
-  const startSandboxColor = startSandboxEnabled ? colors.accent : colors.muted
+  const sandboxStatus = snapshot?.containerSandbox
   const machineSelector = showStartModes ? null : targetSelector()
-  const startModes = showStartModes
-    ? targetSelector(
-        (_project, _server, scope) => (
-          <View style={{ width: '100%', maxWidth: 420, alignItems: 'center', gap: 10 }}>
-            {scope}
-            {(startRuntimeVisible || startSandboxSupported) && (
-              <View
-                testID="Start thread runtime controls"
-                style={{
-                  flexDirection: 'row',
-                  flexWrap: 'wrap',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 8,
-                }}
-              >
-                {startRuntimeVisible && (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={uiText('Task server')}
-                    accessibilityValue={{ text: machineName }}
-                    accessibilityState={{ disabled: startModeDisabled }}
-                    disabled={startModeDisabled}
-                    onPress={() => {
-                      if (dictation.active) dictation.stop()
-                      dismissComposerKeyboard()
-                      serverPickerRef.current?.()
-                    }}
-                    style={{ minHeight: 44, minWidth: 44, justifyContent: 'center', flexShrink: 1 }}
-                  >
-                    <Surface glass interactive={!startModeDisabled} borderRadius={999}>
-                      <View
-                        style={{
-                          minWidth: 44,
-                          minHeight: 34,
-                          opacity: startModeDisabled ? 0.5 : 1,
-                          paddingHorizontal: 12,
-                          flexDirection: 'row',
-                          alignItems: 'center',
-                          gap: 5,
-                        }}
-                      >
-                        <RuntimeIcon icon={snapshot?.runtimeIcon} size={13} color={colors.muted} />
-                        <Text
-                          numberOfLines={1}
-                          style={{
-                            fontSize: 12,
-                            fontWeight: '500',
-                            color: colors.muted,
-                            flexShrink: 1,
-                          }}
-                        >
-                          {machineName}
-                        </Text>
-                        <Icon name="down" size={10} color={colors.muted} />
-                      </View>
-                    </Surface>
-                  </Pressable>
-                )}
-                {startSandboxSupported && (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={uiText('Container sandbox')}
-                    accessibilityValue={{
-                      text: startSandboxEnabled ? uiText('Mise sandbox') : uiText('Host'),
-                    }}
-                    accessibilityState={{ disabled: startModeDisabled || !connected }}
-                    disabled={startModeDisabled || !connected}
-                    onPress={() => {
-                      if (dictation.active) dictation.stop()
-                      dismissComposerKeyboard()
-                      setSandboxOpen(true)
-                    }}
-                    style={{ minHeight: 44, minWidth: 44, justifyContent: 'center' }}
-                  >
-                    <Surface
-                      glass
-                      interactive={!(startModeDisabled || !connected)}
-                      borderRadius={999}
-                    >
-                      <View
-                        style={{
-                          minWidth: 44,
-                          minHeight: 34,
-                          opacity: startModeDisabled || !connected ? 0.5 : 1,
-                          paddingHorizontal: 12,
-                          flexDirection: 'row',
-                          alignItems: 'center',
-                          gap: 5,
-                        }}
-                      >
-                        <Icon
-                          name={startSandboxEnabled ? 'stack' : 'device'}
-                          size={13}
-                          color={startSandboxColor}
-                        />
-                        <Text
-                          numberOfLines={1}
-                          style={{ fontSize: 12, fontWeight: '500', color: startSandboxColor }}
-                        >
-                          {startSandboxEnabled ? uiText('Sandbox') : uiText('Host')}
-                        </Text>
-                        <Icon name="down" size={10} color={startSandboxColor} />
-                      </View>
-                    </Surface>
-                  </Pressable>
-                )}
-              </View>
-            )}
-          </View>
-        ),
-        serverPickerRef,
-      )
-    : null
+  const linkedProjectsEditor = (
+    <>
+      <LinkedCheckoutEditor
+        value={task.linkedCheckouts ?? []}
+        disabled={busy || !connected}
+        onChange={(links) =>
+          void linkedProjectsAction.run(() =>
+            patch({
+              linkedCheckouts: { before: task.linkedCheckouts ?? null, after: links },
+            }),
+          )
+        }
+      />
+      {!!linkedProjectsAction.error && (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {linkedProjectsAction.error}
+        </Text>
+      )}
+    </>
+  )
+  const checkoutEditor = (
+    <>
+      <CheckoutChoice
+        value={task.existingWorktreePath ? 'existing' : (task.execution ?? 'main')}
+        branch={
+          snapshot?.workspace.repositories.find((repo) => repo.id === task.repositoryId)?.branch
+        }
+        disabled={busy || !connected}
+        onChange={(execution) => {
+          if (execution === 'existing') {
+            loadWorktrees()
+            return
+          }
+          act(() =>
+            patch({
+              execution: { before: task.execution ?? null, after: execution },
+              existingWorktreePath: {
+                before: task.existingWorktreePath ?? null,
+                after: null,
+              },
+            }),
+          )
+        }}
+      />
+      {choosingWorktree && (
+        <View style={{ gap: 8 }}>
+          <Text style={styles.muted}>
+            <InterfaceText>
+              {
+                'Choose a worktree on this computer. Threads using it share the same files, including uncommitted changes.'
+              }
+            </InterfaceText>
+          </Text>
+          {!!worktreeAction.error && <Text style={styles.error}>{worktreeAction.error}</Text>}
+          {worktrees?.worktrees.map((item) => (
+            <Action
+              key={item.path}
+              secondary
+              label={`${item.branch || item.path.split('/').at(-1)}${item.dirty ? uiText(' · Changed files') : ''}`}
+              disabled={!connected || busy || worktreeAction.busy}
+              onPress={() =>
+                act(() =>
+                  patch({
+                    execution: { before: task.execution ?? null, after: 'worktree' },
+                    existingWorktreePath: {
+                      before: task.existingWorktreePath ?? null,
+                      after: item.path,
+                    },
+                    worktreeBaseBranch: {
+                      before: task.worktreeBaseBranch ?? null,
+                      after: null,
+                    },
+                  }).then(() => setChoosingWorktree(false)),
+                )
+              }
+            />
+          ))}
+          {worktrees && !worktrees.worktrees.length && (
+            <Text style={styles.muted}>
+              <InterfaceText>{'No available worktrees for this project.'}</InterfaceText>
+            </Text>
+          )}
+          {!worktrees && !worktreeAction.error && (
+            <Text style={styles.muted}>
+              <InterfaceText>{'Loading worktrees…'}</InterfaceText>
+            </Text>
+          )}
+        </View>
+      )}
+      {task.execution === 'worktree' && !task.pullRequest && !task.existingWorktreePath && (
+        <>
+          <Action
+            secondary
+            label={uiText('{value0}Include uncommitted changes', {
+              value0: task.worktreeIncludeChanges ? '✓ ' : '',
+            })}
+            disabled={busy || !connected}
+            onPress={() =>
+              act(() =>
+                patch({
+                  worktreeIncludeChanges: {
+                    before: task.worktreeIncludeChanges ?? null,
+                    after: !task.worktreeIncludeChanges,
+                  },
+                  worktreeBaseBranch: { before: task.worktreeBaseBranch ?? null, after: null },
+                }),
+              )
+            }
+          />
+          {task.worktreeIncludeChanges ? (
+            <Text style={styles.muted}>
+              <InterfaceText>
+                {'Starts from current files, including changes. Source stays unchanged.'}
+              </InterfaceText>
+            </Text>
+          ) : (
+            <WorktreeBasePicker
+              key={task.repositoryId}
+              repositoryId={task.repositoryId}
+              value={task.worktreeBaseBranch}
+              fromOrigin={task.worktreeFromOrigin}
+              onChange={(value) =>
+                act(() =>
+                  patch({
+                    worktreeBaseBranch: {
+                      before: task.worktreeBaseBranch ?? null,
+                      after: value,
+                    },
+                  }),
+                )
+              }
+            />
+          )}
+        </>
+      )}
+    </>
+  )
   const dockedStartDetails = showStartModes
-    ? targetSelector((project) => (
-        <StartThreadDetailsDrawer
-          task={task}
-          repository={repository}
-          snapshot={snapshot}
-          connected={connected}
-          focused={focused}
-          busy={startModeDisabled}
-          hasGit={hasGit}
-          checkoutLabel={checkoutLabel}
-          permissionLabel={composerAgent ? uiText(permissionPolicyLabel(composerAgent)) : undefined}
-          projectControl={project}
-          sheetRef={setupSheet}
-          onOpenLinkProjects={() => afterSetup(() => setLinkingProjects(true))}
-          onOpenCheckout={() => afterSetup(() => setCheckout(true))}
-          onOpenPermissions={
-            canDirectPermissions
-              ? () =>
-                  afterSetup(() => {
-                    setPermissionsError('')
-                    setPermissionsOpen(true)
-                  })
-              : undefined
-          }
-          onChangeAutoExecution={(value) =>
-            void checkoutAction.run(() =>
-              patch({
-                autoProjectExecution: {
-                  before: task.autoProjectExecution ?? null,
-                  after: value ?? null,
-                },
-              }),
-            )
-          }
-        />
-      ))
+    ? targetSelector(
+        (_project, _server, picker) => (
+          <StartThreadDetailsDrawer
+            task={task}
+            repository={repository}
+            snapshot={snapshot}
+            connected={connected}
+            focused={focused}
+            busy={startModeDisabled}
+            hasGit={hasGit}
+            computerName={machineName || undefined}
+            checkoutLabel={checkoutLabel}
+            picker={picker}
+            checkout={checkoutEditor}
+            linkedProjects={linkedProjectsEditor}
+            sandbox={
+              startSandboxSupported
+                ? {
+                    enabled: sandboxed,
+                    disabled: startModeDisabled || !connected,
+                    note:
+                      sandboxed && threadSandbox?.network === 'none'
+                        ? uiText(containerSandboxNetworkWarning)
+                        : undefined,
+                    alert:
+                      sandboxed && sandboxStatus && !sandboxStatus.available
+                        ? sandboxStatus.message
+                        : undefined,
+                    onChange: (enabled) =>
+                      act(() =>
+                        patch({
+                          containerSandbox: {
+                            before: task.containerSandbox ?? null,
+                            after: {
+                              ...(task.containerSandbox ??
+                                resolveScopedSettings(snapshot?.defaults, repository).taskDefaults
+                                  ?.containerSandbox ?? { mode: 'off' }),
+                              mode: enabled ? 'mise' : 'off',
+                            },
+                          },
+                        }),
+                      ),
+                  }
+                : undefined
+            }
+            permissions={
+              canDirectPermissions && composerAgent
+                ? {
+                    agent: composerAgent,
+                    agents: scopedAgents,
+                    label: uiText(permissionPolicyLabel(composerAgent)),
+                    sandboxed,
+                    disabled: permissionsDisabled,
+                    error: permissionsError,
+                    onChange: applyPermissions,
+                  }
+                : undefined
+            }
+            onChangeAutoExecution={(value) =>
+              void checkoutAction.run(() =>
+                patch({
+                  autoProjectExecution: {
+                    before: task.autoProjectExecution ?? null,
+                    after: value ?? null,
+                  },
+                }),
+              )
+            }
+          />
+        ),
+        'in-sheet',
+      )
     : null
   const setup =
     checkoutEditable ||
@@ -2123,11 +2177,13 @@ export function Composer({
                           ? uiText('Listening…')
                           : task.archivedAt
                             ? uiText('Restore this archived thread to continue')
-                            : firstMessage
-                              ? uiText('Send a message…')
-                              : actions.effectiveRunning
-                                ? uiText('Add a follow-up…')
-                                : uiText('Ask a follow-up…')
+                            : startingThread && !task.bot
+                              ? uiText('What would you like to work on?')
+                              : firstMessage
+                                ? uiText('Send a message…')
+                                : actions.effectiveRunning
+                                  ? uiText('Add a follow-up…')
+                                  : uiText('Ask a follow-up…')
                     }
                     value={draft.text}
                     revision={draft.revision}
@@ -2295,6 +2351,9 @@ export function Composer({
                     <ComposerAgentLine
                       summary={nextAgentSummary}
                       nextTurn={nextTurnOverride}
+                      accessAgent={
+                        startingThread && canDirectPermissions ? composerAgent : undefined
+                      }
                       issue={agentIssue}
                       disabled={!fieldEditable}
                       onPress={() => setDraftFocus(randomUUID())}
@@ -2578,7 +2637,7 @@ export function Composer({
           )}
         </Surface>
       </Animated.View>
-      {(active || startingThread) && !dictation.active && (
+      {active && !dictation.active && (
         <ComposerAgentTray
           summary={nextAgentSummary}
           nextTurn={nextTurnControls || !!pendingHarness}
@@ -2648,139 +2707,12 @@ export function Composer({
             onClose={() => setLinkingProjects(false)}
             busy={linkedProjectsAction.busy}
           >
-            <LinkedCheckoutEditor
-              value={task.linkedCheckouts ?? []}
-              disabled={busy || !connected}
-              onChange={(links) =>
-                void linkedProjectsAction.run(() =>
-                  patch({
-                    linkedCheckouts: { before: task.linkedCheckouts ?? null, after: links },
-                  }),
-                )
-              }
-            />
-            {!!linkedProjectsAction.error && (
-              <Text accessibilityRole="alert" style={styles.error}>
-                {linkedProjectsAction.error}
-              </Text>
-            )}
+            {linkedProjectsEditor}
           </Sheet>
         )}
       {checkout && checkoutEditable && hasGit && (
         <Sheet title={uiText('Checkout & branch')} onClose={() => setCheckout(false)}>
-          <CheckoutChoice
-            value={task.existingWorktreePath ? 'existing' : (task.execution ?? 'main')}
-            branch={
-              snapshot?.workspace.repositories.find((repo) => repo.id === task.repositoryId)?.branch
-            }
-            disabled={busy || !connected}
-            onChange={(execution) => {
-              if (execution === 'existing') {
-                loadWorktrees()
-                return
-              }
-              act(() =>
-                patch({
-                  execution: { before: task.execution ?? null, after: execution },
-                  existingWorktreePath: {
-                    before: task.existingWorktreePath ?? null,
-                    after: null,
-                  },
-                }),
-              )
-            }}
-          />
-          {choosingWorktree && (
-            <View style={{ gap: 8 }}>
-              <Text style={styles.muted}>
-                <InterfaceText>
-                  {
-                    'Choose a worktree on this computer. Threads using it share the same files, including uncommitted changes.'
-                  }
-                </InterfaceText>
-              </Text>
-              {!!worktreeAction.error && <Text style={styles.error}>{worktreeAction.error}</Text>}
-              {worktrees?.worktrees.map((item) => (
-                <Action
-                  key={item.path}
-                  secondary
-                  label={`${item.branch || item.path.split('/').at(-1)}${item.dirty ? uiText(' · Changed files') : ''}`}
-                  disabled={!connected || busy || worktreeAction.busy}
-                  onPress={() =>
-                    act(() =>
-                      patch({
-                        execution: { before: task.execution ?? null, after: 'worktree' },
-                        existingWorktreePath: {
-                          before: task.existingWorktreePath ?? null,
-                          after: item.path,
-                        },
-                        worktreeBaseBranch: {
-                          before: task.worktreeBaseBranch ?? null,
-                          after: null,
-                        },
-                      }).then(() => setChoosingWorktree(false)),
-                    )
-                  }
-                />
-              ))}
-              {worktrees && !worktrees.worktrees.length && (
-                <Text style={styles.muted}>
-                  <InterfaceText>{'No available worktrees for this project.'}</InterfaceText>
-                </Text>
-              )}
-              {!worktrees && !worktreeAction.error && (
-                <Text style={styles.muted}>
-                  <InterfaceText>{'Loading worktrees…'}</InterfaceText>
-                </Text>
-              )}
-            </View>
-          )}
-          {task.execution === 'worktree' && !task.pullRequest && !task.existingWorktreePath && (
-            <>
-              <Action
-                secondary
-                label={uiText('{value0}Include uncommitted changes', {
-                  value0: task.worktreeIncludeChanges ? '✓ ' : '',
-                })}
-                disabled={busy || !connected}
-                onPress={() =>
-                  act(() =>
-                    patch({
-                      worktreeIncludeChanges: {
-                        before: task.worktreeIncludeChanges ?? null,
-                        after: !task.worktreeIncludeChanges,
-                      },
-                      worktreeBaseBranch: { before: task.worktreeBaseBranch ?? null, after: null },
-                    }),
-                  )
-                }
-              />
-              {task.worktreeIncludeChanges ? (
-                <Text style={styles.muted}>
-                  <InterfaceText>
-                    {'Starts from current files, including changes. Source stays unchanged.'}
-                  </InterfaceText>
-                </Text>
-              ) : (
-                <WorktreeBasePicker
-                  key={task.repositoryId}
-                  repositoryId={task.repositoryId}
-                  value={task.worktreeBaseBranch}
-                  fromOrigin={task.worktreeFromOrigin}
-                  onChange={(value) =>
-                    act(() =>
-                      patch({
-                        worktreeBaseBranch: {
-                          before: task.worktreeBaseBranch ?? null,
-                          after: value,
-                        },
-                      }),
-                    )
-                  }
-                />
-              )}
-            </>
-          )}
+          {checkoutEditor}
         </Sheet>
       )}
       {showFork && !!turnSettings && (
@@ -2931,9 +2863,7 @@ export function Composer({
           task={task}
           agent={composerAgent}
           agents={scopedAgents}
-          sandboxed={containerSandboxEnabled(
-            taskContainerSandbox(task, snapshot?.defaults, repository),
-          )}
+          sandboxed={sandboxed}
           permissionPolicySupported={snapshot?.permissionPolicySupported === true}
           disabled={permissionsDisabled}
           error={permissionsError}
@@ -2942,23 +2872,6 @@ export function Composer({
             setPermissionsOpen(false)
             setPermissionsError('')
           }}
-        />
-      )}
-      {sandboxOpen && startSandboxSupported && (
-        <ThreadSandboxSheet
-          task={task}
-          disabled={startModeDisabled || !connected}
-          onChange={(containerSandbox) =>
-            act(() =>
-              patch({
-                containerSandbox: {
-                  before: task.containerSandbox ?? null,
-                  after: containerSandbox,
-                },
-              }),
-            )
-          }
-          onClose={() => setSandboxOpen(false)}
         />
       )}
     </FileDropTarget>
@@ -2971,7 +2884,7 @@ export function Composer({
   if (floatOverContent && renderAbove) {
     return (
       <View style={{ flex: 1, position: 'relative' }}>
-        {renderAbove(showStartModes ? null : setup, startModes, floatingHeight)}
+        {renderAbove(showStartModes ? null : setup, floatingHeight)}
         <View
           pointerEvents="box-none"
           onLayout={(event) => {
@@ -2994,7 +2907,7 @@ export function Composer({
   }
   return (
     <>
-      {renderAbove?.(showStartModes ? null : setup, startModes)}
+      {renderAbove?.(showStartModes ? null : setup)}
       {dock}
     </>
   )

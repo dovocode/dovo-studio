@@ -1,7 +1,8 @@
 import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useState } from 'react'
-import { ScrollView, View } from 'react-native'
+import { View } from 'react-native'
+import { AppScrollView as ScrollView } from '../ui/layout/scroll'
 import {
   SettingsAction as Action,
   SettingsChoice as Choice,

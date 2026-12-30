@@ -8,7 +8,7 @@ import {
   type StudioViewProps,
 } from '@dovo/studio-core'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { Button } from '@dovo/studio-ui'
+import { Badge, Button } from '@dovo/studio-ui'
 import { taskSources } from '../list/task-collection'
 import { settleInboxThread, taskActionClient, useTaskActionStore } from '../list/task-row-actions'
 import { UnifiedActivityInbox } from './activity-inbox'
@@ -225,6 +225,11 @@ export default function ActivityInboxView({ entityId, navigationKey }: StudioVie
     [host],
   )
 
+  // The deck lists every online computer, so its count covers the same computers.
+  const pendingDecisions = rawSources.reduce(
+    (sum, source) => sum + (source.online ? (source.snapshot?.pendingDecisionCount ?? 0) : 0),
+    0,
+  )
   const activeSource = sourceByRuntimeId.get(store.activeRuntimeId ?? 'local')
   return (
     <UnifiedActivityInbox
@@ -243,6 +248,15 @@ export default function ActivityInboxView({ entityId, navigationKey }: StudioVie
         >
           <ListChecks aria-hidden="true" className="size-3.5" />
           {uiText('Decide one by one')}
+          {pendingDecisions > 0 && (
+            <Badge
+              variant="secondary"
+              className="tabular-nums"
+              aria-label={uiText('{count} waiting', { count: pendingDecisions })}
+            >
+              {pendingDecisions}
+            </Badge>
+          )}
         </Button>
       }
       runtimes={runtimeInputs}

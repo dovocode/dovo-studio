@@ -41,6 +41,7 @@ export function PierreEditor({
   focusedLine,
   onFixFinding,
   headerActionsTarget,
+  split,
 }: {
   file: ChangedFile
   findings?: CodeFinding[]
@@ -50,6 +51,7 @@ export function PierreEditor({
   task: Task
   readOnly?: boolean
   headerActionsTarget?: HTMLElement | null
+  split: boolean
   comments: Task['messages']
   onComment: (
     body: string,
@@ -100,7 +102,6 @@ export function PierreEditor({
     [],
   )
   const diffs = useDiffOptions()
-  const [split, setSplit] = useApplicationState(diffs.defaultSplit)
   const [dirty, setDirty] = useApplicationState(false)
   useEffect(() => {
     onEditingChange?.(
@@ -285,16 +286,6 @@ export function PierreEditor({
           Add reference to composer
         </Button>
       )}
-      <Button
-        size="sm"
-        variant="ghost"
-        className={`h-7 px-2 text-xs ${split ? 'bg-surface-selection text-ink-primary hover:bg-surface-selection' : 'text-ink-secondary hover:text-ink-primary'}`}
-        aria-label="Split diff"
-        aria-pressed={split}
-        onClick={() => setSplit((v) => !v)}
-      >
-        Split
-      </Button>
       {!readOnly && editing && (
         <Button
           size="sm"

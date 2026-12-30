@@ -15,7 +15,7 @@ export function WorkspaceTypeBadge({ kind }: { kind: keyof typeof types }) {
       aria-hidden="true"
       title={label}
     >
-      <Icon strokeWidth={2} />
+      <Icon className="size-2.5" strokeWidth={2.25} />
     </span>
   )
 }

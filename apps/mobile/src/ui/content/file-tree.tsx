@@ -1,6 +1,7 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useMemo, useState } from 'react'
-import { Pressable, SectionList, View } from 'react-native'
+import { Pressable, View } from 'react-native'
+import { AppSectionList as SectionList } from '../layout/scroll'
 import {
   buildFileTree,
   fileIconKind,

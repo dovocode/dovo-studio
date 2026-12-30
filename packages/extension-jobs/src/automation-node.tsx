@@ -23,13 +23,13 @@ export function AutomationNodeView({ data, selected }: NodeProps<FlowNode>) {
   return (
     <div
       className={cn(
-        'w-60 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 p-4 shadow-xs',
-        selected && 'border-primary ring-1 ring-primary',
+        'automation-node w-56 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2 p-3',
+        selected && 'border-ink-accent',
       )}
     >
       {data.kind !== 'trigger' && <Handle type="target" position={Position.Left} />}
-      <div className="mb-2 flex items-center gap-2 text-xs text-muted-foreground">
-        <Icon size={14} />
+      <div className="mb-1.5 flex items-center gap-1.5 text-micro text-muted-foreground">
+        <Icon size={13} />
         {data.kind === 'task'
           ? data.botId
             ? 'Bot job'
@@ -38,13 +38,13 @@ export function AutomationNodeView({ data, selected }: NodeProps<FlowNode>) {
             ? 'CI'
             : data.kind}
       </div>
-      <div className="break-all text-sm font-medium">{data.label}</div>
+      <div className="break-all text-control font-medium">{data.label}</div>
       {data.kind === 'task' && data.botId && (
-        <p className="mt-1 truncate text-xs text-muted-foreground">
+        <p className="mt-0.5 truncate text-xs text-muted-foreground">
           {bot?.title || 'Unavailable Bot'}
         </p>
       )}
-      <p className="mt-2 truncate text-xs text-muted-foreground">
+      <p className="mt-1.5 truncate text-xs text-muted-foreground">
         {data.kind === 'trigger'
           ? data.trigger === 'once'
             ? `One time · ${data.runAt?.replace('T', ' ') ?? 'Choose a time'} · ${data.timezone}`
@@ -63,7 +63,7 @@ export function AutomationNodeView({ data, selected }: NodeProps<FlowNode>) {
               : 'Pause for your review'}
       </p>
       {data.runStep && (
-        <div className="mt-3 border-t pt-2">
+        <div className="mt-2.5 border-t border-border-hairline pt-2">
           <StepStatus
             step={data.runStep}
             needsInput={

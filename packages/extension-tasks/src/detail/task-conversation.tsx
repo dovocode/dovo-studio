@@ -5,7 +5,6 @@ import { InlineThreadSuggestions } from '../chat/thread-sharing'
 import { CodeReviewCard } from '../review/code-review-card'
 import type { CodeFinding } from '@dovo/protocol'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { createPortal } from 'react-dom'
 import { LoaderCircle } from 'lucide-react'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { useScopedError } from '@dovo/studio-core/scoped-error'
@@ -29,7 +28,6 @@ import { ActiveSessionGrantsBanner } from '../chat/approval-action-card'
 import { FloatingMiniComposer, SelectiveCompactionBanner } from '../chat/competitive-workspace-ui'
 import {
   ReasoningBudgetWarningBanner,
-  ThreadErgonomicsToolbar,
   ThreadMediaFilmstripDrawer,
   WorktreeCompareAndCherryPickPanel,
 } from '../chat/daily-ergonomics-ui'
@@ -58,7 +56,8 @@ import {
   type WorkspaceContextValue,
 } from '@dovo/studio-core'
 import { useSelectedWorkspace } from '../workspace-selector'
-import type { CheckpointReviewAction } from './checkpoint-review'
+import type { ConversationActions } from './thread-workspace-actions'
+import { useCommittedCallback } from './use-committed-callback'
 import type { EvidenceAction } from '../chat/thread/task-evidence'
 import { ChatThread } from '../chat/thread/chat-thread'
 import { Composer } from '../chat/composer/composer'
@@ -163,8 +162,7 @@ export function TaskConversation({
   onSelectRemote,
   onStartBackground,
   launch,
-  headerActionsTarget,
-  checkpointReview,
+  onWorkspaceActions,
 }: {
   task: Task
   temporary?: boolean
@@ -173,8 +171,8 @@ export function TaskConversation({
   onStartBackground?: (task: Task) => void
   /** Starters and onboarding, shown beneath the composer on Start Thread. */
   launch?: StartupLaunch
-  headerActionsTarget?: HTMLElement | null
-  checkpointReview?: CheckpointReviewAction | null
+  /** Reports what the header and panels around this conversation can offer, then null on close. */
+  onWorkspaceActions?: (actions: ConversationActions | null) => void
   historyLoaded?: boolean
   historyError?: string
   onRetryHistory?: () => void
@@ -259,7 +257,6 @@ export function TaskConversation({
   const [linkParentDialogOpen, setLinkParentDialogOpen] = useState(false)
   const [linkParentBusy, setLinkParentBusy] = useState(false)
   const [linkParentError, setLinkParentError] = useState('')
-  const [splitGridMode, setSplitGridMode] = useState(false)
   const [dismissedReasoningWarnTurn, setDismissedReasoningWarnTurn] = useState('')
   const viewerClientId = useRef(sharedViewerClientId)
   const [followRequest, setFollowRequest] = useState(0)
@@ -758,6 +755,77 @@ export function TaskConversation({
     !task.historyBefore &&
     !compactions?.length &&
     !historyError
+  const openMediaFilmstrip = useCommittedCallback(() => {
+    if (!mediaOpen) loadMediaPage()
+    setMediaOpen(!mediaOpen)
+  })
+  const groupUnderThread = useCommittedCallback(() => {
+    setLinkParentError('')
+    setLinkParentDialogOpen(true)
+  })
+  const spawnSharedWorktree = useCommittedCallback(() => {
+    void userAction.run('spawn-shared-worktree', 'start shared worktree thread', async () => {
+      const { taskId } = await request(
+        '/api/tasks/spawn-shared-worktree',
+        { sourceTaskId: task.id },
+        Schema.Struct({ taskId: Schema.String }),
+      )
+      host.navigate({ viewId: 'tasks', entityId: taskId })
+    })
+  })
+  const cancelWatch = useCommittedCallback((watchId: string) => {
+    void userAction.run(`cancel-watch:${watchId}`, 'cancel completion watch', async () => {
+      await request('/api/tasks/completion-watch/cancel', { watchId }, Schema.Unknown)
+      setCompletionWatches((prev) => prev.filter((watch) => watch.id !== watchId))
+    })
+  })
+  const reportsActions = !temporary && !welcome
+  // A pending question or approval replaces the area where these panels and dialogs open.
+  const canOpenPanels = reportsActions && !hasBlockingInput
+  const canOpenMedia = canOpenPanels && threadMediaIndexSupported && (connected || mediaOpen)
+  const canCompare =
+    canOpenPanels && connected && !!siblingCompareTaskId && worktreeCherryPickSupported
+  const canGroup = canOpenPanels && connected && threadParentLinkingSupported && !task.groupedParent
+  const canSpawnSharedWorktree =
+    reportsActions &&
+    connected &&
+    sharedWorktreeThreadSupported &&
+    (!!task.existingWorktreePath || task.execution === 'worktree')
+  const workspaceActions = useMemo<ConversationActions | null>(
+    () =>
+      reportsActions
+        ? {
+            mediaOpen,
+            onOpenMediaFilmstrip: canOpenMedia ? openMediaFilmstrip : undefined,
+            evidenceAction,
+            onOpenWorktreeCompare: canCompare ? openCompare : undefined,
+            onSpawnSharedWorktree: canSpawnSharedWorktree ? spawnSharedWorktree : undefined,
+            onGroupUnderThread: canGroup ? groupUnderThread : undefined,
+            activeWatches: completionWatches,
+            onCancelWatch: cancelWatch,
+          }
+        : null,
+    [
+      reportsActions,
+      mediaOpen,
+      canOpenMedia,
+      openMediaFilmstrip,
+      evidenceAction,
+      canCompare,
+      openCompare,
+      canSpawnSharedWorktree,
+      spawnSharedWorktree,
+      canGroup,
+      groupUnderThread,
+      completionWatches,
+      cancelWatch,
+    ],
+  )
+  useEffect(() => {
+    if (!onWorkspaceActions || !workspaceActions) return
+    onWorkspaceActions(workspaceActions)
+    return () => onWorkspaceActions(null)
+  }, [onWorkspaceActions, workspaceActions])
   const viewed = useTaskViewed(task, visible && loaded && !temporary)
   const preparation = taskPreparation(task)
   const budget = taskBudgetUsage(task)
@@ -943,85 +1011,6 @@ export function TaskConversation({
             </div>
           )}
           <RunControls task={task} showFailure={!preparation?.failed} mode="non-approvals" />
-          {!temporary &&
-            !welcome &&
-            (() => {
-              const ergonomicsMenu = (
-                <div className="flex items-center gap-1">
-                  <ThreadErgonomicsToolbar
-                    checkpointReview={checkpointReview}
-                    evidenceAction={evidenceAction}
-                    taskId={task.id}
-                    runtimeId={connection?.runtimeId}
-                    activeWatches={completionWatches}
-                    splitGridMode={splitGridMode}
-                    canSpawnSharedWorktree={
-                      Boolean(task.existingWorktreePath || task.execution === 'worktree') &&
-                      sharedWorktreeThreadSupported
-                    }
-                    onToggleSplitGrid={() => {
-                      const next = !splitGridMode
-                      setSplitGridMode(next)
-                      window.dispatchEvent(
-                        new CustomEvent('dovo:open-split-thread', {
-                          detail: { taskId: task.id, mode: next ? 'grid' : 'focus' },
-                        }),
-                      )
-                    }}
-                    onOpenMediaFilmstrip={() => {
-                      const next = !mediaOpen
-                      setMediaOpen(next)
-                      if (next) loadMediaPage()
-                    }}
-                    onOpenWorktreeCompare={
-                      siblingCompareTaskId && worktreeCherryPickSupported ? openCompare : undefined
-                    }
-                    onSpawnSharedWorktree={() => {
-                      if (!connected) return
-                      void userAction.run(
-                        'spawn-shared-worktree',
-                        'start shared worktree thread',
-                        () =>
-                          request(
-                            '/api/tasks/spawn-shared-worktree',
-                            { sourceTaskId: task.id },
-                            Schema.Unknown,
-                          ),
-                      )
-                    }}
-                    onGroupUnderThread={
-                      threadParentLinkingSupported && !task.groupedParent && connected
-                        ? () => {
-                            setLinkParentError('')
-                            setLinkParentDialogOpen(true)
-                          }
-                        : undefined
-                    }
-                    onCancelWatch={(watchId) => {
-                      void userAction.run(
-                        `cancel-watch:${watchId}`,
-                        'cancel completion watch',
-                        () =>
-                          request(
-                            '/api/tasks/completion-watch/cancel',
-                            { watchId },
-                            Schema.Unknown,
-                          ).then(() =>
-                            setCompletionWatches((prev) => prev.filter((w) => w.id !== watchId)),
-                          ),
-                      )
-                    }}
-                  />
-                </div>
-              )
-              return headerActionsTarget ? (
-                createPortal(ergonomicsMenu, headerActionsTarget)
-              ) : (
-                <div className="pointer-events-none absolute top-2 right-2 z-10">
-                  <div className="pointer-events-auto">{ergonomicsMenu}</div>
-                </div>
-              )
-            })()}
           {(() => {
             const rankedNotices: Array<{ key: string; node: ReactNode }> = []
             if (task.spendPause) {

@@ -52,12 +52,14 @@ export function ProjectsMenu({
   onChange,
   allDevices = false,
   compact = false,
+  triggerLabel = 'Filter threads by project',
   disabled = false,
 }: {
   value: string
   onChange: (id: string) => void
   allDevices?: boolean
   compact?: boolean
+  triggerLabel?: string
   disabled?: boolean
 }) {
   const uiText = useInterfaceText()
@@ -379,7 +381,7 @@ export function ProjectsMenu({
               compact ? 'size-7 shrink-0 px-0' : 'h-7 w-full justify-start gap-2 px-2 text-micro'
             }
             title={projectName ?? uiText('Projects')}
-            aria-label="Filter threads by project"
+            aria-label={triggerLabel}
             disabled={busy || disabled}
           >
             {project?.kind === 'scratch' ? (

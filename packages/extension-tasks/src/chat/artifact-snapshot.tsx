@@ -96,18 +96,14 @@ export function ArtifactSnapshot({
   return (
     <div
       ref={ref}
-      className="relative h-40 w-full shrink-0 overflow-hidden border-b border-border-hairline bg-surface-l2"
+      className="relative h-36 w-full shrink-0 overflow-hidden border-b border-border-hairline bg-surface-inset"
       aria-hidden="true"
     >
       {preview?.image ? (
-        <img
-          src={preview.image}
-          alt=""
-          className="h-full w-full object-cover object-top motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-[1.02]"
-        />
+        <img src={preview.image} alt="" className="h-full w-full object-cover object-top" />
       ) : preview?.excerpt ? (
-        <div className="relative h-full w-full bg-surface-l2/80 px-3.5 pt-3.5">
-          <div className="relative h-full overflow-hidden rounded-t-[var(--radius-sm)] border border-b-0 border-border-hairline bg-surface-l3 px-3.5 py-3 shadow-2xs">
+        <div className="relative h-full w-full bg-surface-inset px-3 pt-3">
+          <div className="relative h-full overflow-hidden rounded-t-[var(--radius-sm)] border border-b-0 border-border-hairline bg-surface-l2 px-3 py-2.5">
             <pre
               className={
                 artifact.format === 'code'
@@ -125,7 +121,7 @@ export function ArtifactSnapshot({
       {(!connected || current?.error) && (
         <span
           title={connected ? current?.error : undefined}
-          className="absolute bottom-2 right-2 rounded-full border border-border-hairline bg-surface-l4/90 px-2 py-0.5 text-micro font-medium text-ink-secondary shadow-2xs backdrop-blur-sm"
+          className="absolute bottom-2 right-2 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2 px-1.5 py-0.5 text-micro font-medium text-ink-secondary"
         >
           {!connected
             ? connecting

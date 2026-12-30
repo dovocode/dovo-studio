@@ -1,14 +1,7 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import {
-  ActivityIndicator,
-  Alert,
-  AppState,
-  Image,
-  Pressable,
-  ScrollView,
-  View,
-} from 'react-native'
+import { ActivityIndicator, Alert, AppState, Image, Pressable, View } from 'react-native'
+import { AppScrollView as ScrollView } from '../layout/scroll'
 import WebView from 'react-native-webview'
 import {
   taskFileShareSchema,

@@ -31,7 +31,12 @@ export const useStudioHost=()=>({appInfo:{version:'0.0.7',channel:window.headerS
 const Scope=createContext(null);export const useWorkspace=()=>useContext(Scope)||window.runtime;export const useWorkspaceSelector=(select)=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));
 export const WorkspaceScope=({profile,children})=>{const source=window.sources.find(source=>source.profile.id===profile.id);return <Scope.Provider value={{...window.runtime,...source,snapshot:source.snapshot,workspace:source.snapshot.workspace}}>{children}</Scope.Provider>};`
 const ui = `
+export * as DropdownMenu from '${root}/packages/studio-ui/src/components/ui/dropdown-menu.tsx';
 export * as Popover from '${root}/packages/studio-ui/src/components/ui/popover';
+export {MenuContent,MenuItem,MenuSeparator} from '${root}/packages/studio-ui/src/components/ui/menu.tsx';
+export {EmptyState} from '${root}/packages/studio-ui/src/components/empty-state.tsx';
+export {IconButton} from '${root}/packages/studio-ui/src/components/icon-button.tsx';
+export {cn} from '${root}/packages/studio-ui/src/lib/utils.ts';
 export * from '${root}/packages/studio-ui/src/sidebar-header.tsx';
 export * from '${root}/packages/studio-ui/src/components/ui/dialog.tsx';
 export * from '${root}/packages/studio-ui/src/components/ui/tooltip.tsx';
@@ -53,6 +58,7 @@ export {HostSettingsPage} from '${root}/packages/studio-ui/src/host-settings-pag
 export {SettingsScopePage} from '${root}/packages/studio-ui/src/settings-scope-page.tsx';
 export {TaskDefaultSettings} from '${root}/packages/studio-ui/src/task-default-settings.tsx';
 export {TaskBehaviorSettings} from '${root}/packages/studio-ui/src/task-behavior-settings.tsx';
+export {useSidebarKeyboard} from '${root}/packages/studio-ui/src/use-sidebar-keyboard.ts';
 export * from '${root}/packages/studio-ui/src/settings-layout.tsx';`
 const mocks = {
   '@dovo/studio-core':

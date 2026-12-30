@@ -53,6 +53,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  Textarea,
 } from '@dovo/studio-ui'
 import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 import {
@@ -426,81 +427,51 @@ export function SkinStudioEditor({
   const slotTemplates = customSkinSvgTemplates.filter((item) => item.slot === activeSvgSlot)
 
   return (
-    <div
-      className="mt-3 space-y-3 rounded-xl border border-primary/35 bg-background/80 p-3.5 shadow-sm"
-      data-testid="skin-studio-editor"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-2.5">
-        <div className="flex items-center gap-2">
-          <Sparkles className="size-4 text-primary" aria-hidden="true" />
-          <div>
-            <h4 className="text-xs font-semibold text-foreground">
-              {isEditing ? `Edit skin · ${initial.name}` : 'Skin Studio'}
-            </h4>
-            <p className="text-micro text-muted-foreground">
-              Customize palettes, fonts, controls, frames, patterns, particles, and safe SVGs.
-            </p>
-          </div>
+    <div className="space-y-3" data-testid="skin-studio-editor">
+      {/* Identity + live preview row */}
+      <div className="flex flex-wrap items-end justify-between gap-2.5 border-t border-border-hairline pt-3">
+        <div className="grid min-w-0 flex-1 gap-2.5 sm:grid-cols-2">
+          <label className="space-y-1 text-micro">
+            <span className="font-medium text-foreground">Skin name</span>
+            <Input
+              aria-label="Skin name"
+              value={draft.name}
+              maxLength={64}
+              onChange={(event) => updateDraft((c) => ({ ...c, name: event.target.value }))}
+            />
+          </label>
+          <label className="space-y-1 text-micro">
+            <span className="font-medium text-foreground">{uiText('Description')}</span>
+            <Input
+              aria-label="Skin description"
+              value={draft.description}
+              maxLength={200}
+              onChange={(event) => updateDraft((c) => ({ ...c, description: event.target.value }))}
+            />
+          </label>
         </div>
-        <div className="flex items-center gap-1.5">
-          <Button
-            type="button"
-            size="sm"
-            variant={livePreview ? 'default' : 'outline'}
-            className="h-7 gap-1 px-2 text-micro"
-            aria-pressed={livePreview}
-            onClick={() => setLivePreview((enabled) => !enabled)}
-          >
-            {livePreview ? (
-              <Eye className="size-3" aria-hidden="true" />
-            ) : (
-              <EyeOff className="size-3" aria-hidden="true" />
-            )}
-            {livePreview ? uiText('Live preview') : 'Preview off'}
-          </Button>
-          <Button
-            type="button"
-            size="icon"
-            variant="ghost"
-            className="size-7"
-            aria-label="Close Skin Studio"
-            onClick={() => {
-              setSkinPreviewOverride(null)
-              onCancel()
-            }}
-          >
-            <X className="size-3.5" aria-hidden="true" />
-          </Button>
-        </div>
-      </div>
-
-      {/* Identity row */}
-      <div className="grid gap-2.5 sm:grid-cols-2">
-        <label className="space-y-1 text-micro">
-          <span className="font-medium text-foreground">Skin name</span>
-          <Input
-            aria-label="Skin name"
-            value={draft.name}
-            maxLength={64}
-            onChange={(event) => updateDraft((c) => ({ ...c, name: event.target.value }))}
-          />
-        </label>
-        <label className="space-y-1 text-micro">
-          <span className="font-medium text-foreground">{uiText('Description')}</span>
-          <Input
-            aria-label="Skin description"
-            value={draft.description}
-            maxLength={200}
-            onChange={(event) => updateDraft((c) => ({ ...c, description: event.target.value }))}
-          />
-        </label>
+        <Button
+          type="button"
+          size="sm"
+          variant={livePreview ? 'secondary' : 'outline'}
+          className="h-8 shrink-0 gap-1.5 px-2.5 text-xs"
+          aria-pressed={livePreview}
+          onClick={() => setLivePreview((enabled) => !enabled)}
+        >
+          {livePreview ? (
+            <Eye className="size-3.5" aria-hidden="true" />
+          ) : (
+            <EyeOff className="size-3.5" aria-hidden="true" />
+          )}
+          {livePreview ? uiText('Live preview') : 'Preview off'}
+        </Button>
       </div>
 
       {/* Editor section tabs */}
       <div
         role="tablist"
         aria-label="Skin Studio sections"
-        className="flex flex-wrap gap-1 border-b border-border/60 pb-2"
+        className="flex flex-wrap gap-1 border-y border-border-hairline py-1.5"
       >
         {(
           [
@@ -516,13 +487,10 @@ export function SkinStudioEditor({
             key={id}
             type="button"
             role="tab"
+            data-active={tab === id || undefined}
             aria-selected={tab === id}
             onClick={() => setTab(id)}
-            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
-              tab === id
-                ? 'bg-primary text-primary-foreground'
-                : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-            }`}
+            className="studio-pane-tab inline-flex h-7.5 items-center gap-1.5 px-2.5 text-xs text-muted-foreground transition-colors data-[active]:text-foreground"
           >
             <IconComponent className="size-3.5" aria-hidden="true" />
             {label}
@@ -534,15 +502,17 @@ export function SkinStudioEditor({
       {tab === 'palette' && (
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="inline-flex rounded-md border border-border p-0.5">
+            <div className="studio-segmented inline-flex items-center gap-0.5 border border-border-hairline p-0.5">
               {(['dark', 'light'] as const).map((m) => (
                 <button
                   key={m}
                   type="button"
+                  role="radio"
+                  aria-checked={paletteMode === m}
                   onClick={() => setPaletteMode(m)}
-                  className={`rounded px-2.5 py-1 text-xs font-medium capitalize ${
+                  className={`inline-flex h-6.5 items-center rounded-[var(--radius-sm)] border border-transparent px-2.5 text-xs capitalize ${
                     paletteMode === m
-                      ? 'bg-primary text-primary-foreground'
+                      ? 'font-medium text-foreground'
                       : 'text-muted-foreground hover:text-foreground'
                   }`}
                 >
@@ -607,7 +577,7 @@ export function SkinStudioEditor({
               return (
                 <label
                   key={key}
-                  className="flex items-center justify-between gap-2 rounded-md border border-border/70 bg-background/60 px-2 py-1.5 text-micro"
+                  className="flex items-center justify-between gap-2 rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset px-2.5 py-1.5 text-micro"
                 >
                   <span className="truncate font-medium">{label}</span>
                   <span className="flex items-center gap-1.5">
@@ -618,14 +588,16 @@ export function SkinStudioEditor({
                       onChange={(event) => updatePaletteField(paletteMode, key, event.target.value)}
                       className="size-5 cursor-pointer rounded border-0 bg-transparent p-0"
                     />
-                    <code className="font-mono text-micro text-muted-foreground">{value}</code>
+                    <code className="font-mono text-micro text-muted-foreground tabular-nums">
+                      {value}
+                    </code>
                   </span>
                 </label>
               )
             })}
           </div>
 
-          <div className="space-y-2 rounded-lg border border-border/60 bg-muted/20 p-2.5">
+          <div className="space-y-2 border-t border-border-hairline pt-3">
             <div className="flex items-center justify-between gap-2">
               <span className="text-micro font-semibold text-foreground">
                 Deep surface overrides ({paletteMode}, optional)
@@ -652,7 +624,7 @@ export function SkinStudioEditor({
                 return (
                   <div
                     key={key}
-                    className="flex items-center justify-between gap-1.5 rounded-md border border-border/60 bg-background/70 px-2 py-1 text-micro"
+                    className="flex items-center justify-between gap-1.5 rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset px-2.5 py-1 text-micro"
                   >
                     <span className="truncate text-muted-foreground">{label}</span>
                     <div className="flex items-center gap-1">
@@ -886,7 +858,7 @@ export function SkinStudioEditor({
           </div>
 
           {/* Embedded font faces */}
-          <div className="space-y-2 rounded-lg border border-border/60 bg-muted/20 p-2.5">
+          <div className="space-y-2 border-t border-border-hairline pt-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <p className="text-micro font-semibold">Embedded custom font files (offline)</p>
@@ -925,11 +897,11 @@ export function SkinStudioEditor({
               </p>
             )}
             {(draft.fonts?.fontFaces ?? []).length > 0 && (
-              <div className="space-y-1.5">
+              <div className="divide-y divide-border-hairline rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset">
                 {(draft.fonts?.fontFaces ?? []).map((face, index) => (
                   <div
                     key={`${face.family}-${index}`}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/60 bg-background px-2.5 py-1.5 text-xs"
+                    className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 text-xs"
                   >
                     <span className="font-medium">{face.family}</span>
                     <div className="flex flex-wrap items-center gap-1">
@@ -1557,7 +1529,7 @@ export function SkinStudioEditor({
       {/* TAB 5: CUSTOM SVGS */}
       {tab === 'svgs' && (
         <div className="space-y-2.5">
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap gap-1">
             {svgSlotMeta.map(({ slot, label }) => {
               const hasSvg =
                 slot === 'pattern' ? Boolean(draft.pattern?.svg) : Boolean(draft.svg?.[slot])
@@ -1565,12 +1537,9 @@ export function SkinStudioEditor({
                 <button
                   key={slot}
                   type="button"
+                  data-active={activeSvgSlot === slot || undefined}
                   onClick={() => selectSvgSlot(slot)}
-                  className={`rounded-full border px-2.5 py-1 text-micro font-medium transition-colors ${
-                    activeSvgSlot === slot
-                      ? 'border-primary bg-primary/15 text-foreground'
-                      : 'border-border/70 text-muted-foreground hover:text-foreground'
-                  }`}
+                  className="studio-pane-tab inline-flex h-7 items-center px-2.5 text-micro text-muted-foreground transition-colors data-[active]:text-foreground"
                 >
                   {label}
                   {hasSvg ? ' ●' : ''}
@@ -1579,7 +1548,7 @@ export function SkinStudioEditor({
             })}
           </div>
 
-          <div className="rounded-lg border border-border/70 bg-muted/20 p-2.5 space-y-2">
+          <div className="space-y-2 border-t border-border-hairline pt-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <p className="text-xs font-medium text-foreground">
@@ -1633,7 +1602,7 @@ export function SkinStudioEditor({
                     key={template.id}
                     type="button"
                     onClick={() => setSlotSvg(activeSvgSlot, template.svg)}
-                    className="rounded border border-border/70 bg-background px-2 py-0.5 text-micro text-foreground hover:border-primary"
+                    className="rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset px-2 py-0.5 text-micro text-foreground hover:border-border-default hover:bg-control-hover"
                   >
                     {template.name}
                   </button>
@@ -1643,7 +1612,7 @@ export function SkinStudioEditor({
 
             {activeSvgMarkup && (
               <div
-                className="flex h-16 items-center justify-center overflow-hidden rounded-md border border-border/60 bg-background/80 p-2"
+                className="flex h-16 items-center justify-center overflow-hidden rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset p-2"
                 style={
                   {
                     '--skin-custom-accent': draft.dark.accent,
@@ -1807,7 +1776,7 @@ export function SkinStudioEditor({
                 />
               </label>
             )}
-            <textarea
+            <Textarea
               aria-label={`Custom SVG for ${activeSvgSlot}`}
               rows={4}
               value={svgRawInput}
@@ -1817,7 +1786,7 @@ export function SkinStudioEditor({
                 setSlotSvg(activeSvgSlot, raw, false)
               }}
               placeholder='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"><path d="..." stroke="var(--skin-custom-accent)" stroke-width="1.5"/></svg>'
-              className="w-full rounded-md border border-border bg-background px-2.5 py-2 font-mono text-micro focus-visible:outline-2 focus-visible:outline-ring"
+              className="font-mono text-micro"
             />
             <p className="text-micro text-muted-foreground">
               Safe SVG only (no scripts or external URLs). Supports <code>currentColor</code> and{' '}
@@ -1846,7 +1815,7 @@ export function SkinStudioEditor({
                   key={preset.id}
                   type="button"
                   onClick={() => applyStarterPreset(preset.skin)}
-                  className="flex flex-col gap-1.5 rounded-lg border border-border/70 bg-background/70 p-2.5 text-left transition-colors hover:border-primary hover:bg-muted/40"
+                  className="flex flex-col gap-1.5 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2 p-2.5 text-left transition-colors hover:border-border-default hover:bg-surface-l3"
                 >
                   <span className="flex items-center justify-between gap-2 text-xs font-medium text-foreground">
                     <span>{preset.name}</span>
@@ -1859,7 +1828,7 @@ export function SkinStudioEditor({
                       ].map((hex, i) => (
                         <span
                           key={i}
-                          className="size-2.5 rounded-full border border-border/60"
+                          className="size-2.5 rounded-full border border-border-hairline"
                           style={{ background: hex }}
                         />
                       ))}
@@ -1873,7 +1842,7 @@ export function SkinStudioEditor({
             </div>
           </div>
 
-          <div className="space-y-1.5 rounded-lg border border-border/60 bg-muted/20 p-2.5">
+          <div className="space-y-1.5 border-t border-border-hairline pt-3">
             <div className="flex items-center justify-between gap-2">
               <span className="text-micro font-semibold text-foreground">Live skin JSON</span>
               <Button
@@ -1887,7 +1856,7 @@ export function SkinStudioEditor({
                 {copiedDraftJson ? 'Copied JSON' : 'Copy JSON'}
               </Button>
             </div>
-            <pre className="max-h-40 overflow-auto rounded border border-border/60 bg-background p-2 font-mono text-micro text-muted-foreground">
+            <pre className="max-h-40 overflow-auto rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset p-2 font-mono text-micro text-muted-foreground">
               {JSON.stringify(draft, null, 2)}
             </pre>
           </div>
@@ -1900,7 +1869,7 @@ export function SkinStudioEditor({
         </p>
       )}
 
-      <div className="flex items-center justify-end gap-2 border-t border-border/60 pt-2.5">
+      <div className="flex items-center justify-end gap-2 border-t border-border-hairline pt-2.5">
         <Button
           type="button"
           size="sm"

@@ -4,6 +4,7 @@ import {
   matchesApplicationShortcut,
   readAppPreferences,
   responses,
+  shortcutBinding,
   threadCommands,
   useStudioExtensions,
   extensionComponentVersion,
@@ -25,6 +26,7 @@ import {
   type ThreadHandoffEvent,
 } from '@dovo/protocol'
 import { Schema } from 'effect'
+import { searchKnowledgeGlobal } from '@dovo/studio-core/fleet-client'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { studioThemeIds, type StudioThemeId } from '@dovo/studio-core/themes'
 import { AppInterfaceLanguage } from './interface-language'
@@ -60,6 +62,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -97,6 +100,7 @@ import {
   HeaderFallback,
   HeaderMainSlot,
   useCompactLayout,
+  useNavigationSidebar,
 } from '@dovo/studio-ui'
 import { SettingsNav } from './settings-nav'
 import { useConfirmSettingsNavigation, WorkspaceDraftScope } from '@dovo/studio-core'
@@ -107,9 +111,23 @@ import { useSkinAudioRuntime } from './skin-audio-runtime'
 import { useTaskNotifications, type NotificationTarget } from './task-notifications'
 import { TaskNotificationNotice } from './task-notice'
 import { createExtensionCatalog } from './extension-catalog'
-import { navigationViewVisible, paletteCommands } from './navigation-commands'
-import { ActivityBar, visibleWorkspaceTarget, workspaceModeVisible } from './activity-bar'
-import { RailViewsContext, visibleRailGroups } from './rail'
+import {
+  navigationViewVisible,
+  paletteCommands,
+  paletteThreadDestination,
+  serializeUnifiedWorkspaceHandoff,
+  threadCommandDestination,
+  UNIFIED_WORKSPACE_TABS_KEY,
+  type UnifiedWorkspaceHandoffTab,
+} from './navigation-commands'
+import {
+  desktopPinnedApps,
+  knowledgeCommands,
+  localToolCommands,
+  pendingDecisionTotal,
+} from './local-tool-commands'
+import { ActivityBar, normalWorkspaceModes, visibleWorkspaceTarget } from './activity-bar'
+import { EmbeddedViewsContext, RailViewsContext, visibleRailGroups } from './rail'
 import type { InputPreviewBridge, DesktopUpdateBridge, DesktopUpdateState } from '@dovo/protocol'
 const CommandPalette = lazy(() =>
   import('./command-palette').then((module) => ({ default: module.CommandPalette })),
@@ -118,6 +136,7 @@ const TaskLauncher = lazy(() =>
   import('./task-launcher').then((module) => ({ default: module.TaskLauncher })),
 )
 import { ReportProblem } from './report-problem/report-problem'
+import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 import { TitleBar, type DesktopPlatform } from './title-bar'
 import { useSelectedWorkspace, useWorkspaceLiveRef } from './workspace-selector'
 import { workbenchDiagnosticContext } from './workbench-diagnostics'
@@ -148,6 +167,40 @@ type NavigationOptions = {
   replace?: boolean
   fromUrl?: boolean
   runtimeId?: string | null
+  unifiedHandoff?: UnifiedWorkspaceHandoffTab | null
+}
+
+function readUnifiedTabsSnapshot(): string | null {
+  try {
+    return typeof sessionStorage === 'undefined'
+      ? null
+      : sessionStorage.getItem(UNIFIED_WORKSPACE_TABS_KEY)
+  } catch {
+    return null
+  }
+}
+
+function writeUnifiedTabsSnapshot(raw: string | null | undefined) {
+  if (raw === undefined) return
+  try {
+    if (typeof sessionStorage === 'undefined') return
+    if (raw === null) sessionStorage.removeItem(UNIFIED_WORKSPACE_TABS_KEY)
+    else sessionStorage.setItem(UNIFIED_WORKSPACE_TABS_KEY, raw)
+  } catch {
+    // Session storage is optional; Unified falls back to Home when unavailable.
+  }
+}
+
+function NavigationSidebarObserver({
+  onAvailableChange,
+}: {
+  onAvailableChange: (available: boolean) => void
+}) {
+  const available = useNavigationSidebar()?.collapsible ?? false
+  useLayoutEffect(() => {
+    onAvailableChange(available)
+  }, [available, onAvailableChange])
+  return null
 }
 
 type WorkbenchProps = {
@@ -354,7 +407,6 @@ function WorkbenchContent({
     showJira,
     browserWorkspaceEnabled,
     unifiedWorkspaceEnabled,
-    unifiedWorkspaceHideNormalModes,
     browserProfiles,
     skin = 'none',
     skinAudio = false,
@@ -364,7 +416,7 @@ function WorkbenchContent({
     threadDensity,
     syncAppearanceAcrossDevices,
   } = useAppPreferences()
-  const workspaceModes = { unifiedWorkspaceEnabled, unifiedWorkspaceHideNormalModes }
+  const workspaceModes = { unifiedWorkspaceEnabled, browserWorkspaceEnabled }
   useAppearance(windowColors)
   useSkinAudioRuntime()
   const [update, setUpdate] = useState<DesktopUpdateState>({ status: 'idle' })
@@ -435,6 +487,17 @@ function WorkbenchContent({
         pinnedExtensionPagesKey: pinnedPages.length
           ? pinnedPages.map((p) => `${p.extensionId}:${p.pageId}:${p.title}`).join('|')
           : '',
+        pinnedAppsKey: desktopPinnedApps(snapshot)
+          .map((app) => `${app.id}:${app.name}`)
+          .join('|'),
+        decisionDeckEnabled:
+          snapshot?.decisionDeckSupported === true ||
+          runtimes.some((runtime) => runtime.snapshot?.decisionDeckSupported === true),
+        pendingDecisions: pendingDecisionTotal(store),
+        knowledgeSearchEnabled:
+          store.connected &&
+          snapshot?.knowledgeBrainSupported === true &&
+          snapshot.knowledgeBrainGlobalSearchSupported === true,
         onlineCount: runtimes.filter((runtime) => runtime.connected).length,
         pendingSavedActions: runtimes.reduce(
           (sum, runtime) => sum + (store.mutationStatus?.(runtime.profile)?.pending ?? 0),
@@ -501,6 +564,10 @@ function WorkbenchContent({
     extensionCompVersion,
     studioExtensionMarketplaceSupported,
     pinnedExtensionPagesKey,
+    pinnedAppsKey,
+    decisionDeckEnabled,
+    pendingDecisions,
+    knowledgeSearchEnabled,
     onlineCount,
     pendingSavedActions,
     degradedSyncCount,
@@ -639,9 +706,17 @@ function WorkbenchContent({
   const botSelections = useRef(new Map<string | null, string>())
   const settingsNavigation = useRef({ target, settingsTarget, extensions })
   settingsNavigation.current = { target, settingsTarget, extensions }
-  const history = useRef<Array<{ target: StudioNavigation; runtimeId: string | null }>>([])
-  const forwardHistory = useRef<Array<{ target: StudioNavigation; runtimeId: string | null }>>([])
+  const history = useRef<
+    Array<{ target: StudioNavigation; runtimeId: string | null; unifiedState?: string | null }>
+  >([])
+  const forwardHistory = useRef<
+    Array<{ target: StudioNavigation; runtimeId: string | null; unifiedState?: string | null }>
+  >([])
   const closedViews = useRef<Array<{ target: StudioNavigation; runtimeId: string | null }>>([])
+  const [sidebarAvailable, setSidebarAvailable] = useState(false)
+  const sidebarAvailableRef = useRef(false)
+  sidebarAvailableRef.current = sidebarAvailable
+  const [workspaceSessionKey, setWorkspaceSessionKey] = useState(0)
   const navigationAttempt = useRef(0)
   const mounted = useRef(true)
   useEffect(() => {
@@ -801,20 +876,40 @@ function WorkbenchContent({
       const runtimeId =
         options?.runtimeId === undefined ? currentRuntime.current : options.runtimeId
       const profile = currentProfiles.current.find((profile) => profile.id === runtimeId)
-      if (next.viewId === 'tasks' && next.entityId) {
-        if (profile) prepareRuntimeTask(profile.connection, next.entityId)
+      const preparedThreadId =
+        next.viewId === 'tasks'
+          ? next.entityId
+          : next.viewId === 'workspace'
+            ? next.threadConnection?.threadId
+            : undefined
+      if (preparedThreadId && profile) {
+        prepareRuntimeTask(profile.connection, preparedThreadId)
       }
+      const previousUnifiedState =
+        options?.unifiedHandoff !== undefined ? readUnifiedTabsSnapshot() : undefined
       if (
         !browserHistory.current &&
         !options?.replace &&
         (target.viewId !== next.viewId ||
           target.entityId !== next.entityId ||
           JSON.stringify(target.pullTarget) !== JSON.stringify(next.pullTarget) ||
-          JSON.stringify(target.automationTarget) !== JSON.stringify(next.automationTarget))
+          JSON.stringify(target.automationTarget) !== JSON.stringify(next.automationTarget) ||
+          JSON.stringify(target.threadConnection) !== JSON.stringify(next.threadConnection) ||
+          options?.unifiedHandoff !== undefined)
       ) {
-        history.current.push({ target, runtimeId: currentRuntime.current })
+        history.current.push({
+          target,
+          runtimeId: currentRuntime.current,
+          ...(previousUnifiedState !== undefined ? { unifiedState: previousUnifiedState } : {}),
+        })
         if (history.current.length > 50) history.current.shift()
         forwardHistory.current.length = 0
+      }
+      if (options?.unifiedHandoff !== undefined) {
+        writeUnifiedTabsSnapshot(serializeUnifiedWorkspaceHandoff(options.unifiedHandoff))
+        if (target.viewId === 'workspace' && next.viewId === 'workspace') {
+          setWorkspaceSessionKey((key) => key + 1)
+        }
       }
       settingsNavigation.current.target = next
       updateTarget(next)
@@ -827,9 +922,15 @@ function WorkbenchContent({
         const owner = runtimeIdentity ? { runtimeIdentity } : runtimeId ? { runtimeId } : undefined
         const pullTarget = next.viewId === 'pulls' ? next.pullTarget : undefined
         const ownerScope = pullTarget && pullOwnerScope(pullTarget.runtimeId)
+        const historyThreadId =
+          next.viewId === 'tasks'
+            ? next.entityId
+            : next.viewId === 'workspace'
+              ? next.threadConnection?.threadId
+              : undefined
         const location: WorkbenchLocation =
-          next.viewId === 'tasks' && next.entityId && owner
-            ? { kind: 'thread', threadId: next.entityId, ...owner }
+          historyThreadId && owner
+            ? { kind: 'thread', threadId: historyThreadId, ...owner }
             : pullTarget && ownerScope
               ? { kind: 'pull', pullTarget, ownerScope }
               : { kind: 'section', viewId: next.viewId }
@@ -888,25 +989,37 @@ function WorkbenchContent({
       return true
     try {
       if (
-        previous.target.viewId === 'tasks' &&
+        (previous.target.viewId === 'tasks' || previous.target.viewId === 'workspace') &&
         previous.runtimeId &&
         previous.runtimeId !== currentRuntime.current
       ) {
         const previousProfile = currentProfiles.current.find(
           (entry) => entry.id === previous.runtimeId,
         )
-        if (previousProfile && previous.target.entityId)
-          prepareRuntimeTask(previousProfile.connection, previous.target.entityId)
+        const previousThreadId =
+          previous.target.entityId ?? previous.target.threadConnection?.threadId
+        if (previousProfile && previousThreadId)
+          prepareRuntimeTask(previousProfile.connection, previousThreadId)
         await switchRuntime(previous.runtimeId)
       }
       if (!mounted.current || attempt !== navigationAttempt.current) return true
       const currentEntry = {
         target: settingsNavigation.current.target,
         runtimeId: currentRuntime.current,
+        ...(previous.unifiedState !== undefined ? { unifiedState: readUnifiedTabsSnapshot() } : {}),
       }
       history.current.pop()
       forwardHistory.current.push(currentEntry)
       if (forwardHistory.current.length > 50) forwardHistory.current.shift()
+      if (previous.unifiedState !== undefined) {
+        writeUnifiedTabsSnapshot(previous.unifiedState)
+        if (
+          settingsNavigation.current.target.viewId === 'workspace' &&
+          previous.target.viewId === 'workspace'
+        ) {
+          setWorkspaceSessionKey((key) => key + 1)
+        }
+      }
       settingsNavigation.current.target = previous.target
       updateTarget(previous.target)
       setNavigationKey((key) => key + 1)
@@ -935,25 +1048,38 @@ function WorkbenchContent({
       return true
     try {
       if (
-        nextEntry.target.viewId === 'tasks' &&
+        (nextEntry.target.viewId === 'tasks' || nextEntry.target.viewId === 'workspace') &&
         nextEntry.runtimeId &&
         nextEntry.runtimeId !== currentRuntime.current
       ) {
         const nextProfile = currentProfiles.current.find(
           (entry) => entry.id === nextEntry.runtimeId,
         )
-        if (nextProfile && nextEntry.target.entityId)
-          prepareRuntimeTask(nextProfile.connection, nextEntry.target.entityId)
+        const nextThreadId =
+          nextEntry.target.entityId ?? nextEntry.target.threadConnection?.threadId
+        if (nextProfile && nextThreadId) prepareRuntimeTask(nextProfile.connection, nextThreadId)
         await switchRuntime(nextEntry.runtimeId)
       }
       if (!mounted.current || attempt !== navigationAttempt.current) return true
       const currentEntry = {
         target: settingsNavigation.current.target,
         runtimeId: currentRuntime.current,
+        ...(nextEntry.unifiedState !== undefined
+          ? { unifiedState: readUnifiedTabsSnapshot() }
+          : {}),
       }
       forwardHistory.current.pop()
       history.current.push(currentEntry)
       if (history.current.length > 50) history.current.shift()
+      if (nextEntry.unifiedState !== undefined) {
+        writeUnifiedTabsSnapshot(nextEntry.unifiedState)
+        if (
+          settingsNavigation.current.target.viewId === 'workspace' &&
+          nextEntry.target.viewId === 'workspace'
+        ) {
+          setWorkspaceSessionKey((key) => key + 1)
+        }
+      }
       settingsNavigation.current.target = nextEntry.target
       updateTarget(nextEntry.target)
       setNavigationKey((key) => key + 1)
@@ -997,14 +1123,45 @@ function WorkbenchContent({
       return true
     }
   }, [canLeave, commitNavigation, setSwitchError, switchRuntime])
-  // Hiding normal modes moves a section landing there to the unified workspace. Pop-out windows
-  // keep their dedicated view, and explicit item links still open.
-  const fallbackTarget =
+  // Moving between Separate and Unified transitions the main pane cleanly once Settings closes,
+  // and returning from Unified to Separate restores the active thread on this computer.
+  const previousUnifiedLayout = useRef(unifiedWorkspaceEnabled)
+  const rawFallbackTarget =
     browserWindowId || threadWindow ? target : visibleWorkspaceTarget(target, workspaceModes)
+  const fallbackTarget =
+    rawFallbackTarget !== target &&
+    rawFallbackTarget.viewId === 'tasks' &&
+    !rawFallbackTarget.entityId
+      ? {
+          ...rawFallbackTarget,
+          entityId: threadSelections.current.get(runtimeRegistry.activeId),
+        }
+      : rawFallbackTarget
   const settingsOpen = !!settingsTarget
   useEffect(() => {
-    if (!settingsOpen && fallbackTarget !== target) void navigate(fallbackTarget, { replace: true })
-  }, [fallbackTarget.viewId, target.viewId, settingsOpen])
+    if (settingsOpen) return
+    const switchedToUnified = !previousUnifiedLayout.current && unifiedWorkspaceEnabled
+    previousUnifiedLayout.current = unifiedWorkspaceEnabled
+    if (
+      !browserWindowId &&
+      !threadWindow &&
+      switchedToUnified &&
+      normalWorkspaceModes.has(target.viewId)
+    ) {
+      void navigate({ viewId: 'workspace' }, { replace: true })
+      return
+    }
+    if (fallbackTarget !== target) void navigate(fallbackTarget, { replace: true })
+  }, [
+    unifiedWorkspaceEnabled,
+    browserWorkspaceEnabled,
+    fallbackTarget.viewId,
+    fallbackTarget.entityId,
+    target.viewId,
+    settingsOpen,
+    browserWindowId,
+    threadWindow,
+  ])
   const compact = useCompactLayout()
   const [collapsedSections, setCollapsedSections] = useApplicationState<Record<string, boolean>>({})
   const sidebarCollapsed =
@@ -1080,6 +1237,36 @@ function WorkbenchContent({
         if (destination.runtimeId !== currentRuntime.current)
           await switchRuntime(destination.runtimeId)
         if (!mounted.current || attempt !== navigationAttempt.current) return
+        if (
+          destination.viewId === 'tasks' &&
+          destination.entityId &&
+          readAppPreferences().unifiedWorkspaceEnabled &&
+          !browserWindowId &&
+          !threadWindow
+        ) {
+          threadSelections.current.set(destination.runtimeId, destination.entityId)
+          commitNavigation(
+            {
+              viewId: 'workspace',
+              threadRequest: destination.threadRequest,
+              threadConnection: {
+                runtimeId: destination.runtimeId,
+                threadId: destination.entityId,
+                title: 'Thread',
+                threadRequest: destination.threadRequest,
+              },
+            },
+            {
+              runtimeId: destination.runtimeId,
+              unifiedHandoff: {
+                kind: 'thread',
+                runtimeId: destination.runtimeId,
+                id: destination.entityId,
+              },
+            },
+          )
+          return
+        }
         commitNavigation(
           {
             viewId: destination.viewId,
@@ -1148,9 +1335,41 @@ function WorkbenchContent({
           await switchRuntime(runtimeId)
         }
         if (!mounted.current || attempt !== navigationAttempt.current) return false
+        const useUnified =
+          readAppPreferences().unifiedWorkspaceEnabled && !browserWindowId && !threadWindow
         if (!browserHistory.current) {
-          history.current.push(previous)
+          history.current.push({
+            ...previous,
+            ...(useUnified && runtimeId ? { unifiedState: readUnifiedTabsSnapshot() } : {}),
+          })
           if (history.current.length > 50) history.current.shift()
+        }
+        if (useUnified) {
+          if (destination.threadId) threadSelections.current.set(runtimeId, destination.threadId)
+          return commitNavigation(
+            {
+              viewId: 'workspace',
+              messageId: destination.messageId,
+              threadParent: destination.parent,
+              nativeAgentKey: destination.nativeAgentKey,
+              threadRequest: destination.threadRequest,
+              threadConnection: destination,
+            },
+            {
+              replace: true,
+              fromUrl,
+              runtimeId,
+              ...(runtimeId
+                ? {
+                    unifiedHandoff: {
+                      kind: 'thread',
+                      runtimeId,
+                      id: destination.threadId,
+                    },
+                  }
+                : {}),
+            },
+          )
         }
         return commitNavigation(
           {
@@ -1399,11 +1618,7 @@ function WorkbenchContent({
         const { settingsTarget, target } = settingsNavigation.current
         if (!settingsTarget && (target.viewId === 'workspace' || target.viewId === 'browser'))
           return
-        if (target.viewId === 'workspace') {
-          void navigate({ viewId: 'workspace' })
-          return
-        }
-        if (unifiedWorkspaceEnabled && !browserWorkspaceEnabled) {
+        if (unifiedWorkspaceEnabled) {
           void navigate({ viewId: 'workspace' })
           return
         }
@@ -1452,8 +1667,6 @@ function WorkbenchContent({
     ...taskNotice.sectionIndicators,
     browser: browserIndicator,
   }
-  if (browserIndicator && sectionIndicators.workspace !== 'attention')
-    sectionIndicators.workspace = browserIndicator
   const [launcherOpen, setLauncherOpen] = useState(false)
   useEffect(
     () => taskLauncher?.studio?.onQuery((q) => setLauncherOpen(q.mode === 'search')),
@@ -1607,6 +1820,114 @@ function WorkbenchContent({
     views: readonly StudioView[]
     navigateSection: (viewId: string) => void
   }>({ views: [], navigateSection })
+  const standaloneWindow = Boolean(browserWindowId || threadWindow)
+  const defaultUnifiedRuntimeId = useCallback(
+    () => runtimeRegistry.activeId ?? workspaceRef.current.runtimes[0]?.profile.id ?? null,
+    [runtimeRegistry.activeId, workspaceRef],
+  )
+  const clickMountedUnifiedButton = useCallback((selector: string) => {
+    if (
+      settingsNavigation.current.target.viewId !== 'workspace' ||
+      settingsNavigation.current.settingsTarget
+    )
+      return false
+    const button = main.current?.querySelector<HTMLButtonElement>(
+      `section[aria-label="Unified workspace"] ${selector}`,
+    )
+    if (!button || button.disabled) return false
+    button.click()
+    return true
+  }, [])
+  const openWorkspaceHome = useCallback(() => {
+    if (clickMountedUnifiedButton('button[aria-label="Workspace home"]')) return
+    void navigate({ viewId: 'workspace' }, { unifiedHandoff: null })
+  }, [clickMountedUnifiedButton, navigate])
+  const openThreadCommand = useCallback(
+    (id: string) => {
+      const registered = commands.current.get(id)
+      if (registered) {
+        if (settingsNavigation.current.settingsTarget) {
+          void closeSettings().then((closed) => {
+            if (closed) commands.current.get(id)?.run()
+          })
+        } else {
+          registered.run()
+        }
+        return
+      }
+      const activeUnified = readAppPreferences().unifiedWorkspaceEnabled && !standaloneWindow
+      const selectedThread = threadSelections.current.get(runtimeRegistry.activeId)
+      const destination = threadCommandDestination({
+        commandId: id,
+        newThreadId: threadCommands.newThread.id,
+        unifiedWorkspaceEnabled: activeUnified,
+        standaloneWindow,
+        selectedThreadId: selectedThread,
+        runtimeId: defaultUnifiedRuntimeId(),
+      })
+      if (destination.navigation.viewId === 'workspace') {
+        const label = uiText('New thread')
+        const escaped =
+          typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+            ? CSS.escape(label)
+            : label.replace(/"/g, '\\"')
+        if (clickMountedUnifiedButton(`button[aria-label="${escaped}"]`)) {
+          if (id !== threadCommands.newThread.id) {
+            setPendingCommand({ viewId: 'workspace', id })
+          }
+          return
+        }
+      }
+      void (async () => {
+        const navigated = await navigate(
+          destination.navigation,
+          destination.unifiedTab ? { unifiedHandoff: destination.unifiedTab } : undefined,
+        )
+        if (
+          navigated &&
+          (destination.navigation.viewId === 'tasks' || id !== threadCommands.newThread.id)
+        ) {
+          setPendingCommand({ viewId: destination.navigation.viewId, id })
+        }
+      })()
+    },
+    [
+      closeSettings,
+      standaloneWindow,
+      runtimeRegistry.activeId,
+      defaultUnifiedRuntimeId,
+      uiText,
+      clickMountedUnifiedButton,
+      navigate,
+    ],
+  )
+  const openThreadCommandRef = useRef(openThreadCommand)
+  openThreadCommandRef.current = openThreadCommand
+  const openPaletteThread = useCallback(
+    (targetRuntimeId: string | null, threadId: string, title?: string) => {
+      if (threadId) threadSelections.current.set(targetRuntimeId, threadId)
+      const activeUnified = readAppPreferences().unifiedWorkspaceEnabled && !standaloneWindow
+      const resolvedRuntimeId = targetRuntimeId ?? defaultUnifiedRuntimeId()
+      const destination = paletteThreadDestination({
+        unifiedWorkspaceEnabled: activeUnified,
+        standaloneWindow,
+        runtimeId: resolvedRuntimeId,
+        threadId,
+        title,
+      })
+      const go = () =>
+        void navigate(
+          destination.navigation,
+          destination.unifiedTab ? { unifiedHandoff: destination.unifiedTab } : undefined,
+        )
+      if (targetRuntimeId && targetRuntimeId !== runtimeRegistry.activeId) {
+        void switchRuntime(targetRuntimeId).then(go)
+      } else {
+        go()
+      }
+    },
+    [standaloneWindow, defaultUnifiedRuntimeId, navigate, runtimeRegistry.activeId, switchRuntime],
+  )
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       const overrides = readAppPreferences().shortcutOverrides
@@ -1698,6 +2019,67 @@ function WorkbenchContent({
         return
       }
       if (
+        matchesApplicationShortcut(event, 'toggleSidebar', overrides) &&
+        sidebarAvailableRef.current &&
+        !settingsNavigation.current.settingsTarget &&
+        !event.defaultPrevented &&
+        !event.isComposing &&
+        !event.repeat &&
+        !(
+          event.target instanceof Element &&
+          event.target.closest(
+            '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
+          )
+        )
+      ) {
+        event.preventDefault()
+        setSidebarCollapsed((collapsed) => !collapsed)
+        return
+      }
+      if (
+        readAppPreferences().unifiedWorkspaceEnabled &&
+        !browserWindowId &&
+        !threadWindow &&
+        !settingsNavigation.current.settingsTarget &&
+        !event.defaultPrevented &&
+        !event.isComposing &&
+        !event.repeat &&
+        !(
+          event.target instanceof Element &&
+          event.target.closest(
+            '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
+          )
+        )
+      ) {
+        if (
+          !commands.current.has(threadCommands.newThread.id) &&
+          matchesApplicationShortcut(event, 'newThread', overrides)
+        ) {
+          event.preventDefault()
+          setPalette(false)
+          openThreadCommandRef.current(threadCommands.newThread.id)
+          return
+        }
+        if (
+          !commands.current.has(threadCommands.goToThread.id) &&
+          matchesApplicationShortcut(event, 'goToThread', overrides)
+        ) {
+          event.preventDefault()
+          setPalette(false)
+          openThreadCommandRef.current(threadCommands.goToThread.id)
+          return
+        }
+        if (
+          !commands.current.has(threadCommands.searchConversations.id) &&
+          matchesApplicationShortcut(event, 'searchAll', overrides)
+        ) {
+          event.preventDefault()
+          setPalette(false)
+          openThreadCommandRef.current(threadCommands.searchConversations.id)
+          return
+        }
+      }
+      if (
         (event.metaKey || event.ctrlKey) &&
         !event.altKey &&
         !event.shiftKey &&
@@ -1778,7 +2160,17 @@ function WorkbenchContent({
       window.removeEventListener('mouseup', onMouseNav)
       window.removeEventListener('keydown', onBracketNav)
     }
-  }, [palette, navigate, goBack, goForward, reopenClosedView, setPalette])
+  }, [
+    palette,
+    navigate,
+    goBack,
+    goForward,
+    reopenClosedView,
+    setPalette,
+    setSidebarCollapsed,
+    browserWindowId,
+    threadWindow,
+  ])
   useEffect(() => {
     const onStartPrompt = (event: Event) => {
       const prompt = (event as CustomEvent<{ prompt?: string }>).detail?.prompt?.trim()
@@ -1786,7 +2178,11 @@ function WorkbenchContent({
       queueAgentPrompt(prompt)
       setSettingsTarget(null)
       setPalette(false)
-      void navigate({ viewId: 'tasks' })
+      if (readAppPreferences().unifiedWorkspaceEnabled && !browserWindowId && !threadWindow) {
+        openThreadCommandRef.current(threadCommands.newThread.id)
+      } else {
+        void navigate({ viewId: 'tasks' })
+      }
       queueMicrotask(() => {
         window.dispatchEvent(
           new CustomEvent('dovo:append-draft', { detail: { startup: true, text: prompt } }),
@@ -1795,7 +2191,7 @@ function WorkbenchContent({
     }
     window.addEventListener('dovo:start-agent-prompt', onStartPrompt)
     return () => window.removeEventListener('dovo:start-agent-prompt', onStartPrompt)
-  }, [navigate, setPalette, setSettingsTarget])
+  }, [navigate, setPalette, setSettingsTarget, browserWindowId, threadWindow])
   const settingsViews = catalog.views.filter(
     (view) =>
       view.navigationGroup === 'settings' &&
@@ -1834,7 +2230,6 @@ function WorkbenchContent({
   const navigationAvailability = useMemo(
     () => ({
       unifiedWorkspaceEnabled,
-      unifiedWorkspaceHideNormalModes,
       botsOverviewEnabled,
       browserWorkspaceEnabled,
       artifactsEnabled,
@@ -1845,7 +2240,6 @@ function WorkbenchContent({
     }),
     [
       unifiedWorkspaceEnabled,
-      unifiedWorkspaceHideNormalModes,
       botsOverviewEnabled,
       browserWorkspaceEnabled,
       artifactsEnabled,
@@ -1870,6 +2264,30 @@ function WorkbenchContent({
           }))
         : [],
     [pageRuntimeId, pinnedExtensionPagesKey, workspaceRef],
+  )
+  const pinnedApps = useMemo(
+    () =>
+      desktopPinnedApps(workspaceRef.current.snapshot).map((app) => ({
+        viewId: 'sovereign-app-runner',
+        entityId: app.id,
+        title: app.name,
+      })),
+    [pageRuntimeId, pinnedAppsKey, workspaceRef],
+  )
+  const railPages = useMemo(
+    () => [...pinnedExtensionPages, ...pinnedApps],
+    [pinnedExtensionPages, pinnedApps],
+  )
+  const toolCommands = useMemo(
+    () =>
+      localToolCommands({
+        views: catalog.views,
+        pinnedApps,
+        pendingDecisions: decisionDeckEnabled ? pendingDecisions : undefined,
+        navigate,
+        uiText,
+      }),
+    [catalog.views, pinnedApps, decisionDeckEnabled, pendingDecisions, navigate, uiText],
   )
   const extensionCommands = useMemo(
     () => [
@@ -1915,6 +2333,37 @@ function WorkbenchContent({
       navigate,
     ],
   )
+  const searchKnowledge = useCallback(
+    async (query: string) => {
+      const { activeRuntimeId, snapshot, workspace } = workspaceRef.current
+      const result = await searchKnowledgeGlobal({ request, snapshot, uiText }, query, { limit: 5 })
+      return result.status === 'ready'
+        ? knowledgeCommands(result.data.hits, {
+            runtimeId: activeRuntimeId,
+            threadIds: new Set(workspace.tasks.map((task) => task.id)),
+            openThread: (entityId) => openPaletteThread(activeRuntimeId, entityId),
+            copy: copyTextToClipboard,
+            uiText,
+          })
+        : []
+    },
+    [request, uiText, openPaletteThread, workspaceRef],
+  )
+  const shortcutOverrides = readAppPreferences().shortcutOverrides
+  const toggleSidebarPaletteCommand = useMemo(
+    () =>
+      sidebarAvailable
+        ? {
+            title: uiText('Toggle sidebar'),
+            category: uiText('Layout'),
+            shortcut: shortcutBinding('toggleSidebar', shortcutOverrides)
+              ? applicationShortcutLabel('toggleSidebar', shortcutOverrides)
+              : undefined,
+            run: () => setSidebarCollapsed((collapsed) => !collapsed),
+          }
+        : undefined,
+    [sidebarAvailable, uiText, shortcutOverrides, setSidebarCollapsed],
+  )
   const launcherCommands = useMemo(
     () =>
       taskLauncher
@@ -1922,9 +2371,13 @@ function WorkbenchContent({
             views: catalog.views,
             availability: navigationAvailability,
             openSection: navigateSection,
+            openWorkspaceHome,
+            workspaceHomeTitle: uiText('Workspace home'),
+            toggleSidebar: toggleSidebarPaletteCommand,
             threadCommands: [],
             openThreadCommand: () => {},
             extra: [
+              ...toolCommands,
               ...extensionCommands,
               ...pinnedExtensionPages.map((page) => ({
                 id: 'extension:' + page.entityId,
@@ -1941,6 +2394,10 @@ function WorkbenchContent({
       catalog.views,
       navigationAvailability,
       navigateSection,
+      openWorkspaceHome,
+      uiText,
+      toggleSidebarPaletteCommand,
+      toolCommands,
       extensionCommands,
       pinnedExtensionPages,
       navigate,
@@ -1999,11 +2456,13 @@ function WorkbenchContent({
                   >
                     {SettingsView && (
                       <RailViewsContext.Provider value={railViews}>
-                        <SettingsView
-                          entityId={activeSettings.entityId}
-                          threadConnection={activeSettings.threadConnection}
-                          navigationKey={settingsNavigationKey}
-                        />
+                        <EmbeddedViewsContext.Provider value={views}>
+                          <SettingsView
+                            entityId={activeSettings.entityId}
+                            threadConnection={activeSettings.threadConnection}
+                            navigationKey={settingsNavigationKey}
+                          />
+                        </EmbeddedViewsContext.Provider>
                       </RailViewsContext.Provider>
                     )}
                   </Suspense>
@@ -2024,6 +2483,7 @@ function WorkbenchContent({
       <SidebarHeaderLayout
         collapsible={[
           'tasks',
+          'bots',
           'browser',
           'terminals',
           'workspace',
@@ -2050,6 +2510,7 @@ function WorkbenchContent({
           )
         }
       >
+        <NavigationSidebarObserver onAvailableChange={setSidebarAvailable} />
         <div className="studio" data-platform={desktopPlatform} data-thread-window={!!threadWindow}>
           <StudioSkinOverlay />
           <div className="studio-header-corner" aria-hidden="true" />
@@ -2076,7 +2537,7 @@ function WorkbenchContent({
                     const item = incomingHandoff
                     dismissedHandoffIds.current.add(item.id)
                     setIncomingHandoff(null)
-                    void navigate({ viewId: 'tasks', entityId: item.taskId })
+                    openPaletteThread(runtimeRegistry.activeId, item.taskId, item.title)
                   }}
                 >
                   {uiText('Open thread')}
@@ -2164,11 +2625,12 @@ function WorkbenchContent({
                 onCheckUpdates={updates ? () => void updates.check() : undefined}
                 views={railViews}
                 activeId={settingsTarget?.viewId ?? target.viewId}
-                extensionPages={pinnedExtensionPages}
+                extensionPages={railPages}
                 activeExtensionPage={
                   settingsTarget
                     ? undefined
-                    : target.viewId === 'studio-extension-page'
+                    : target.viewId === 'studio-extension-page' ||
+                        target.viewId === 'sovereign-app-runner'
                       ? target.entityId
                       : undefined
                 }
@@ -2274,25 +2736,18 @@ function WorkbenchContent({
                       title: anchor.textContent?.trim() || undefined,
                     }
                     void navigate(
-                      !browserWindowId &&
-                        !threadWindow &&
-                        !workspaceModeVisible('browser', workspaceModes)
-                        ? { viewId: 'workspace', browserTarget }
-                        : { viewId: 'browser', browserTarget },
+                      browserWindowId || threadWindow
+                        ? { viewId: 'browser', browserTarget }
+                        : visibleWorkspaceTarget(
+                            { viewId: 'browser', browserTarget },
+                            workspaceModes,
+                          ),
                     )
                     return
                   }
                   const threadId = internal.kind === 'thread' ? internal.threadId : internal.id
                   if (profile)
-                    void navigate({
-                      viewId: 'tasks',
-                      entityId: threadId,
-                      threadConnection: {
-                        runtimeId: profile.id,
-                        threadId,
-                        title: anchor.textContent ?? 'Thread',
-                      },
-                    })
+                    openPaletteThread(profile.id, threadId, anchor.textContent ?? 'Thread')
                   else setSwitchError('This thread’s computer is no longer paired.')
                   return
                 }
@@ -2327,9 +2782,7 @@ function WorkbenchContent({
                   subscribe={onOpenLink}
                   onOpen={(tabId) =>
                     navigate(
-                      !browserWindowId &&
-                        !threadWindow &&
-                        !workspaceModeVisible('browser', workspaceModes)
+                      !browserWindowId && !threadWindow && unifiedWorkspaceEnabled
                         ? { viewId: 'workspace', entityId: tabId }
                         : { viewId: 'browser' },
                     )
@@ -2341,7 +2794,14 @@ function WorkbenchContent({
               )}
               <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                 <WorkspaceDraftScope>
-                  <ErrorBoundary key={target.viewId} diagnosticContext={{ viewId: target.viewId }}>
+                  <ErrorBoundary
+                    key={
+                      target.viewId === 'workspace'
+                        ? `workspace:${workspaceSessionKey}`
+                        : target.viewId
+                    }
+                    diagnosticContext={{ viewId: target.viewId }}
+                  >
                     <Suspense
                       fallback={
                         <p className="p-6 text-xs text-muted-foreground">Loading extension…</p>
@@ -2416,11 +2876,13 @@ function WorkbenchContent({
                             >
                               {SettingsView && (
                                 <RailViewsContext.Provider value={railViews}>
-                                  <SettingsView
-                                    entityId={settingsTarget.entityId}
-                                    threadConnection={settingsTarget.threadConnection}
-                                    navigationKey={settingsNavigationKey}
-                                  />
+                                  <EmbeddedViewsContext.Provider value={views}>
+                                    <SettingsView
+                                      entityId={settingsTarget.entityId}
+                                      threadConnection={settingsTarget.threadConnection}
+                                      navigationKey={settingsNavigationKey}
+                                    />
+                                  </EmbeddedViewsContext.Provider>
                                 </RailViewsContext.Provider>
                               )}
                             </Suspense>
@@ -2498,25 +2960,19 @@ function WorkbenchContent({
               <CommandPalette
                 open={palette}
                 onOpenChange={setPalette}
+                searchKnowledge={knowledgeSearchEnabled ? searchKnowledge : undefined}
                 commands={paletteCommands({
                   views: catalog.views,
                   availability: navigationAvailability,
                   openSection: navigateSection,
+                  openWorkspaceHome,
+                  workspaceHomeTitle: uiText('Workspace home'),
+                  toggleSidebar: toggleSidebarPaletteCommand,
                   threadCommands: Object.values(threadCommands).map((command) => ({
                     ...command,
                     title: uiText(command.title),
                   })),
-                  openThreadCommand: (id) =>
-                    void runViewCommand(
-                      {
-                        viewId: 'tasks',
-                        entityId:
-                          id === threadCommands.newThread.id
-                            ? undefined
-                            : threadSelections.current.get(runtimeRegistry.activeId),
-                      },
-                      id,
-                    ),
+                  openThreadCommand,
                   extra: [
                     {
                       id: 'dovo.open.needs-you',
@@ -2529,6 +2985,7 @@ function WorkbenchContent({
                       aliases: ['inbox', 'triage', 'approvals', 'attention'],
                       run: () => navigate({ viewId: 'activity-inbox', entityId: 'needs-you' }),
                     },
+                    ...toolCommands,
                     ...(closedViews.current.length > 0
                       ? [
                           {
@@ -2571,7 +3028,13 @@ function WorkbenchContent({
                       category: uiText('Models'),
                       aliases: ['race', 'best of n', 'compare models', 'parallel', 'worktree'],
                       run: () => {
-                        navigateSection('tasks')
+                        if (unifiedWorkspaceEnabled && !standaloneWindow) {
+                          if (!commands.current.has(threadCommands.newThread.id)) {
+                            openThreadCommand(threadCommands.newThread.id)
+                          }
+                        } else {
+                          navigateSection('tasks')
+                        }
                         queueMicrotask(() =>
                           window.dispatchEvent(new Event('dovo:open-model-race')),
                         )
@@ -2583,7 +3046,13 @@ function WorkbenchContent({
                       category: uiText('Agents'),
                       aliases: ['subagent', 'delegate', 'worker', 'parallel', 'spawn'],
                       run: () => {
-                        navigateSection('tasks')
+                        if (unifiedWorkspaceEnabled && !standaloneWindow) {
+                          if (!commands.current.has(threadCommands.newThread.id)) {
+                            openThreadCommand(threadCommands.newThread.id)
+                          }
+                        } else {
+                          navigateSection('tasks')
+                        }
                         queueMicrotask(() =>
                           window.dispatchEvent(new Event('dovo:open-spawn-subagent')),
                         )
@@ -2869,18 +3338,18 @@ function WorkbenchContent({
                                   ].filter(Boolean),
                                   run: () => {
                                     rememberJump(commandId)
-                                    if (runtimeId !== runtimeRegistry.activeId) {
-                                      void switchRuntime(runtimeId).then(() =>
-                                        navigate({ viewId: 'tasks', entityId: task.id }),
-                                      )
-                                    } else {
-                                      navigate({ viewId: 'tasks', entityId: task.id })
-                                    }
+                                    openPaletteThread(runtimeId, task.id, task.title)
                                   },
                                   runSecondary: () => {
                                     rememberJump(commandId)
                                     const openSplit = () => {
-                                      navigate({ viewId: 'tasks' })
+                                      if (unifiedWorkspaceEnabled && !standaloneWindow) {
+                                        if (!commands.current.has(threadCommands.newThread.id)) {
+                                          openThreadCommand(threadCommands.newThread.id)
+                                        }
+                                      } else {
+                                        void navigate({ viewId: 'tasks' })
+                                      }
                                       queueMicrotask(() =>
                                         window.dispatchEvent(
                                           new CustomEvent('dovo:open-split-thread', {
@@ -2984,13 +3453,7 @@ function WorkbenchContent({
                                     ].filter(Boolean),
                                     run: () => {
                                       rememberJump(commandId)
-                                      if (runtimeId !== runtimeRegistry.activeId) {
-                                        void switchRuntime(runtimeId).then(() =>
-                                          navigate({ viewId: 'tasks', entityId: task.id }),
-                                        )
-                                      } else {
-                                        navigate({ viewId: 'tasks', entityId: task.id })
-                                      }
+                                      openPaletteThread(runtimeId, task.id, task.title)
                                     },
                                   }
                                 })
@@ -3013,12 +3476,16 @@ function WorkbenchContent({
                                   ].filter(Boolean),
                                   run: () => {
                                     rememberJump(commandId)
+                                    const targetView =
+                                      unifiedWorkspaceEnabled && !standaloneWindow
+                                        ? { viewId: 'workspace' }
+                                        : { viewId: 'tasks' }
                                     if (runtimeId !== runtimeRegistry.activeId) {
-                                      void switchRuntime(runtimeId).then(() =>
-                                        navigate({ viewId: 'tasks' }),
+                                      void switchRuntime(runtimeId).then(
+                                        () => void navigate(targetView),
                                       )
                                     } else {
-                                      navigate({ viewId: 'tasks' })
+                                      void navigate(targetView)
                                     }
                                   },
                                 }
@@ -3052,13 +3519,43 @@ function WorkbenchContent({
                                   ].filter(Boolean),
                                   run: () => {
                                     rememberJump(commandId)
-                                    const targetNav = standalone
-                                      ? { viewId: 'terminals', entityId: session.id }
-                                      : { viewId: 'tasks', entityId: session.taskId }
+                                    if (!standalone) {
+                                      openPaletteThread(
+                                        runtimeId,
+                                        session.taskId,
+                                        owningTask?.title,
+                                      )
+                                      return
+                                    }
+                                    if (unifiedWorkspaceEnabled && !standaloneWindow) {
+                                      const openTerminalInUnified = () =>
+                                        void navigate(
+                                          { viewId: 'workspace' },
+                                          {
+                                            unifiedHandoff: {
+                                              kind: 'terminal',
+                                              runtimeId,
+                                              id: session.id,
+                                            },
+                                          },
+                                        )
+                                      if (runtimeId !== runtimeRegistry.activeId) {
+                                        void switchRuntime(runtimeId).then(openTerminalInUnified)
+                                      } else {
+                                        openTerminalInUnified()
+                                      }
+                                      return
+                                    }
+                                    const targetNav = {
+                                      viewId: 'terminals',
+                                      entityId: JSON.stringify({ runtimeId, id: session.id }),
+                                    }
                                     if (runtimeId !== runtimeRegistry.activeId) {
-                                      void switchRuntime(runtimeId).then(() => navigate(targetNav))
+                                      void switchRuntime(runtimeId).then(
+                                        () => void navigate(targetNav),
+                                      )
                                     } else {
-                                      navigate(targetNav)
+                                      void navigate(targetNav)
                                     }
                                   },
                                 }
@@ -3074,7 +3571,8 @@ function WorkbenchContent({
                             title: task.title,
                             category: uiText('Bot'),
                             aliases: [task.bot?.role ?? '', 'bot', 'assistant'].filter(Boolean),
-                            run: () => navigate({ viewId: 'tasks', entityId: task.id }),
+                            run: () =>
+                              openPaletteThread(runtimeRegistry.activeId, task.id, task.title),
                           }))),
                     ...readAppPreferences().savedFilterViews.map((view) => ({
                       id: `saved-view.${view.id}`,

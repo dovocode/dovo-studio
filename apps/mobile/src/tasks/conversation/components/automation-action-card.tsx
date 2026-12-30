@@ -1,7 +1,7 @@
 import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useRef, useState } from 'react'
-import { View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
 import { router } from 'expo-router'
 import { runClientEffect } from '@dovo/client-runtime'
 import {
@@ -34,6 +34,7 @@ import { Field } from '../../../ui/controls/field'
 import { useAction } from '../../../ui/controls/use-action'
 import { Text } from '../../../ui/content/text'
 import { Sheet, useSheetNavigation } from '../../../ui/layout/sheet'
+import { ActionNotice } from './response-action-card'
 import { useTheme } from '../../../ui/theme'
 
 type Snapshot = NonNullable<ThreadAction['automation']>
@@ -170,10 +171,9 @@ function SnapshotView({ snapshot }: { snapshot: Snapshot }) {
             })}
             style={{
               gap: 6,
-              padding: 10,
-              borderWidth: 1,
-              borderColor: colors.border,
-              borderRadius: 10,
+              paddingTop: 12,
+              borderTopWidth: StyleSheet.hairlineWidth,
+              borderTopColor: colors.border,
             }}
           >
             <Text style={{ fontWeight: '600' }}>
@@ -232,7 +232,7 @@ function AutomationActionBody({
     runtimeProvider,
     selectAutomationActionBodyRuntime,
   )
-  const { styles, colors } = useTheme()
+  const { styles } = useTheme()
   const navigateAfterSheet = useSheetNavigation()
   const { act, busy, error } = useAction()
   const [reviewing, setReviewing] = useState(false)
@@ -325,64 +325,60 @@ function AutomationActionBody({
     })
   }
   return (
-    <View
-      style={{ padding: 12, borderWidth: 1, borderColor: colors.border, borderRadius: 12, gap: 8 }}
-    >
-      <Text style={styles.title}>{current.title}</Text>
-      <Text style={styles.muted}>
-        <InterfaceText values={{ value0: snapshot.workflow.name }}>
-          {'Automation · {value0}'}
-        </InterfaceText>
-      </Text>
-      <Text numberOfLines={4}>{current.prompt}</Text>
-      <Text style={styles.muted}>
-        {sent
+    <ActionNotice
+      icon="jobs"
+      title={current.title}
+      detail={uiText('Automation · {value0}', { value0: snapshot.workflow.name })}
+      body={current.prompt}
+      note={
+        sent
           ? uiText('Started')
-          : uiText('Review the saved workflow, agents, projects and access before Start.')}
-      </Text>
-      {!!error && !reviewing && (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {error}
-        </Text>
-      )}
-      {sent ? (
-        <Action
-          label={uiText('Open automation run')}
-          secondary
-          onPress={() => {
-            if (profile)
-              navigateAfterSheet(() =>
-                router.push(automationHref(profile.id, snapshot.automationId, sent.runId)),
-              )
-          }}
-        />
-      ) : (
-        <>
-          <Action
-            label={uiText('Review automation')}
-            disabled={!connected || busy}
-            onPress={() => setReviewing(true)}
-          />
-          <Action
-            label={uiText('Dismiss automation action')}
-            secondary
-            disabled={!connected || busy}
-            onPress={() => {
-              const target = key
-              act(async () => {
-                const result = await runClientEffect(
-                  callEffect(
-                    '/api/thread-actions/dismiss',
-                    { sourceTaskId: task.id, actionId: action.id },
-                    threadActionResultSchema,
-                  ),
-                )
-                if (live.current === target) setReceipt({ key: target, action: result.action })
-              })
-            }}
-          />
-        </>
-      )}
+          : uiText('Review the saved workflow, agents, projects and access before Start.')
+      }
+      error={reviewing ? undefined : error}
+      actions={
+        sent
+          ? [
+              {
+                label: uiText('Open'),
+                accessibilityLabel: uiText('Open automation run'),
+                onPress: () => {
+                  if (profile)
+                    navigateAfterSheet(() =>
+                      router.push(automationHref(profile.id, snapshot.automationId, sent.runId)),
+                    )
+                },
+              },
+            ]
+          : [
+              {
+                label: uiText('Review'),
+                accessibilityLabel: uiText('Review automation'),
+                disabled: !connected || busy,
+                onPress: () => setReviewing(true),
+              },
+              {
+                label: uiText('Dismiss'),
+                accessibilityLabel: uiText('Dismiss automation action'),
+                quiet: true,
+                disabled: !connected || busy,
+                onPress: () => {
+                  const target = key
+                  act(async () => {
+                    const result = await runClientEffect(
+                      callEffect(
+                        '/api/thread-actions/dismiss',
+                        { sourceTaskId: task.id, actionId: action.id },
+                        threadActionResultSchema,
+                      ),
+                    )
+                    if (live.current === target) setReceipt({ key: target, action: result.action })
+                  })
+                },
+              },
+            ]
+      }
+    >
       {reviewing && current.state === 'prepared' && !sent && (
         <Sheet
           title={uiText('Start {value0}', { value0: snapshot.workflow.name })}
@@ -457,6 +453,6 @@ function AutomationActionBody({
           </View>
         </Sheet>
       )}
-    </View>
+    </ActionNotice>
   )
 }

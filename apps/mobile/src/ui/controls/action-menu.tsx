@@ -2,15 +2,8 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { designTokens } from '@dovo/design'
 import { useEffect, useRef } from 'react'
 import { FullWindowOverlay } from 'react-native-screens'
-import {
-  Keyboard,
-  Modal,
-  Platform,
-  Pressable,
-  ScrollView,
-  View,
-  useWindowDimensions,
-} from 'react-native'
+import { Keyboard, Modal, Platform, Pressable, View, useWindowDimensions } from 'react-native'
+import { AppScrollView as ScrollView } from '../layout/scroll'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Icon, type IconName } from './icon'
 import { Text } from '../content/text'

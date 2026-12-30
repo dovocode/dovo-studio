@@ -66,7 +66,10 @@ export function RunAudit({ runId, replayEnabled }: { runId: string; replayEnable
     }
   }
   return (
-    <section className="grid gap-2 border-t p-4 text-xs" aria-label="Run audit">
+    <section
+      className="grid gap-2 border-y border-border-hairline p-4 text-xs"
+      aria-label="Run audit"
+    >
       <p>
         Run audit includes this run's workers. Usage is an estimate, not a subscription bill.
         Retained output loads only when requested.
@@ -133,7 +136,7 @@ export function RunAudit({ runId, replayEnabled }: { runId: string; replayEnable
       {error && <p role="alert">{error}</p>}
       {audit && (
         <>
-          <p>
+          <p className="tabular-nums">
             {audit.tokens} reported tokens ·{' '}
             {audit.threads.some((thread) =>
               thread.turns.some((turn) => turn.estimatedCostUsd === undefined),
@@ -142,7 +145,7 @@ export function RunAudit({ runId, replayEnabled }: { runId: string; replayEnable
               : `$${audit.estimatedCostUsd.toFixed(4)} estimated`}
             {audit.usageIncomplete ? ' · Some usage is unavailable' : ''}
           </p>
-          <p>
+          <p className="tabular-nums">
             Page {Math.floor(offset / 100) + 1}
             {audit.nextOffset !== undefined ? ' · More events available' : ''}. Select and copy this
             JSON to export this page.
@@ -150,7 +153,7 @@ export function RunAudit({ runId, replayEnabled }: { runId: string; replayEnable
           <textarea
             readOnly
             aria-label="Run audit JSON"
-            className="h-64 w-full rounded border bg-background p-2 font-mono text-xs"
+            className="h-64 w-full rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset p-2 font-mono text-xs"
             value={JSON.stringify(audit, null, 2)}
           />
         </>

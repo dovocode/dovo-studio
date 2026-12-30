@@ -3,6 +3,7 @@ import type Database from 'better-sqlite3'
 import {
   formatProofSummary,
   resolveRevisionChecks,
+  type LinkedCheckout,
   type SignedProofLedgerCheckDigest,
   type RevisionCheckRecord,
   type RevisionCheckRerunPolicy,
@@ -18,6 +19,9 @@ type RevisionCheckRow = {
   log_ref: string | null
   verified_at: string
 }
+
+const matchingFailures = `FROM check_failure_paths p JOIN revision_checks c ON c.id=p.check_id
+  WHERE p.project=? AND p.path IN (SELECT value FROM json_each(?)) AND c.status='failed'`
 
 function mapRevisionCheckRow(row: RevisionCheckRow): RevisionCheckRecord {
   return {
@@ -65,6 +69,13 @@ export class RevisionCheckStore {
     db.exec(
       'CREATE TABLE IF NOT EXISTS revision_check_outputs(check_id TEXT PRIMARY KEY REFERENCES revision_checks(id) ON DELETE CASCADE,digest TEXT NOT NULL)',
     )
+    // Older runtimes treat all revision_checks as evidence for the primary checkout.
+    db.exec(`CREATE TABLE IF NOT EXISTS linked_proof_checks (
+      task_id TEXT NOT NULL, checkout_id TEXT NOT NULL, repository_id TEXT NOT NULL,
+      revision TEXT NOT NULL, command TEXT NOT NULL, status TEXT NOT NULL,
+      exit_code INTEGER NOT NULL, digest TEXT NOT NULL, verified_at TEXT NOT NULL,
+      PRIMARY KEY(task_id, checkout_id, repository_id, revision, command)
+    )`)
     db.exec(
       'CREATE INDEX IF NOT EXISTS idx_revision_checks_task ON revision_checks (task_id, verified_at DESC)',
     )
@@ -76,7 +87,40 @@ export class RevisionCheckStore {
   recordOutput(checkId: string, digest: string) {
     this.db.prepare('INSERT INTO revision_check_outputs VALUES(?,?)').run(checkId, digest)
   }
-  proofDigests(taskId: string, revision: string): SignedProofLedgerCheckDigest[] {
+  recordLinkedProofCheck(
+    taskId: string,
+    link: LinkedCheckout,
+    revision: string,
+    check: SignedProofLedgerCheckDigest,
+  ) {
+    this.db
+      .prepare('INSERT OR REPLACE INTO linked_proof_checks VALUES(?,?,?,?,?,?,?,?,?)')
+      .run(
+        taskId,
+        link.id,
+        link.repositoryId,
+        revision,
+        check.command,
+        check.status,
+        check.exitCode,
+        check.outputSha256,
+        check.verifiedAt,
+      )
+  }
+  proofDigests(
+    taskId: string,
+    revision: string,
+    link?: LinkedCheckout,
+  ): SignedProofLedgerCheckDigest[] {
+    if (link)
+      return this.db
+        .prepare<[string, string, string, string], SignedProofLedgerCheckDigest>(
+          `SELECT command, status, exit_code AS exitCode, digest AS outputSha256, verified_at AS verifiedAt
+           FROM linked_proof_checks
+           WHERE task_id=? AND checkout_id=? AND repository_id=? AND revision=?
+           ORDER BY verified_at DESC, rowid DESC`,
+        )
+        .all(taskId, link.id, link.repositoryId, revision)
     const digest = this.db.prepare<[string], { digest: string }>(
       'SELECT digest FROM revision_check_outputs WHERE check_id=?',
     )
@@ -95,6 +139,7 @@ export class RevisionCheckStore {
     })
   }
   deleteByTask(taskId: string) {
+    this.db.prepare('DELETE FROM linked_proof_checks WHERE task_id=?').run(taskId)
     this.db
       .prepare(
         'DELETE FROM revision_check_outputs WHERE check_id IN (SELECT id FROM revision_checks WHERE task_id=?)',
@@ -152,11 +197,19 @@ export class RevisionCheckStore {
         { path: string; command: string; count: number; lastFailure: string }
       >(
         `SELECT p.path,c.command,count(*) AS count,max(c.verified_at) AS lastFailure
-       FROM check_failure_paths p JOIN revision_checks c ON c.id=p.check_id
-       WHERE p.project=? AND p.path IN (SELECT value FROM json_each(?)) AND c.status='failed'
+       ${matchingFailures}
        GROUP BY p.path,c.command ORDER BY count DESC,lastFailure DESC,p.path,c.command LIMIT 20`,
       )
       .all(project, JSON.stringify(paths))
+  }
+
+  countPriorFailures(project: string, paths: readonly string[]) {
+    if (!project || !paths.length) return 0
+    return this.db
+      .prepare<[string, string], { count: number }>(
+        `SELECT count(DISTINCT p.check_id) AS count ${matchingFailures}`,
+      )
+      .get(project, JSON.stringify(paths))!.count
   }
 
   listForTask(taskId: string, limit: number | null = 20): RevisionCheckRecord[] {

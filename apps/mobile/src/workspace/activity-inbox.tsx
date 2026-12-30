@@ -5,7 +5,8 @@ import {
 } from '../runtime/preferences/app-preferences'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { FlatList, Platform, Pressable, ScrollView, View } from 'react-native'
+import { Platform, Pressable, View } from 'react-native'
+import { AppScrollView as ScrollView, AppFlatList as FlatList } from '../ui/layout/scroll'
 import {
   attentionDetail,
   inboxStateSyncSchema,
@@ -32,6 +33,7 @@ import { EmptyState } from '../ui/content/empty-state'
 import { formatShortDate } from '../ui/content/format-date'
 import { Text } from '../ui/content/text'
 import { Action } from '../ui/controls/action'
+import { Chip } from '../ui/controls/chip'
 import { Icon, type IconName } from '../ui/controls/icon'
 import { useTheme, type MobileColors } from '../ui/theme'
 
@@ -54,13 +56,17 @@ function entryVisual(
     case 'spend-limit-hold':
       return { icon: 'error', color: colors.warning, label: uiText('Spend limit') }
     case 'plan':
+      return { icon: 'skill', color: colors.accent, label: uiText('Plan ready') }
     case 'waiting-feedback':
+      return { icon: 'chat', color: colors.warning, label: uiText('Waiting') }
     case 'bot-wakeup':
     case 'routine-review':
     case 'reviewed-action-card':
       return { icon: 'jobs', color: colors.accent, label: uiText('Review') }
     case 'thread-failure':
+      return { icon: 'error', color: colors.error, label: uiText('Run failed') }
     case 'ci-failure':
+      return { icon: 'error', color: colors.error, label: uiText('CI failed') }
     case 'routine-failure':
       return { icon: 'error', color: colors.error, label: uiText('Failed') }
     case 'pr-ready':
@@ -285,58 +291,26 @@ export function MobileActivityInbox({
       >
         <ScrollView
           horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ gap: 4, paddingHorizontal: 4, alignItems: 'center' }}
+          persistentScrollbar={false}
+          accessibilityRole="tablist"
+          contentContainerStyle={{ gap: 6, paddingHorizontal: 4, alignItems: 'center' }}
           style={{ flex: 1 }}
         >
           {filters.map((item) => {
-            const active = filter === item.id
             const count = counts[item.id]
             return (
-              <Pressable
+              <Chip
                 key={item.id}
-                accessibilityRole="button"
-                accessibilityState={{ selected: active }}
+                role="tab"
+                label={item.label}
+                accessibilityLabel={count > 0 ? `${item.label}, ${count}` : item.label}
+                count={count > 0 ? count : undefined}
+                selected={filter === item.id}
                 onPress={() => {
                   setSelectedKeys([])
                   setFilter(item.id)
                 }}
-                style={({ pressed }) => ({
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 5,
-                  minHeight: 44,
-                  paddingHorizontal: 10,
-                  borderRadius: 8,
-                  backgroundColor: active
-                    ? colors.selection
-                    : pressed
-                      ? colors.elevated
-                      : 'transparent',
-                })}
-              >
-                <Text
-                  style={{
-                    fontSize: 13,
-                    fontWeight: active ? '600' : '500',
-                    color: active ? colors.text : colors.muted,
-                  }}
-                >
-                  {item.label}
-                </Text>
-                {count > 0 && (
-                  <Text
-                    style={{
-                      fontSize: 12,
-                      fontWeight: '600',
-                      color: active ? colors.accent : colors.muted,
-                      fontVariant: ['tabular-nums'],
-                    }}
-                  >
-                    {count}
-                  </Text>
-                )}
-              </Pressable>
+              />
             )
           })}
         </ScrollView>
@@ -417,9 +391,6 @@ export function MobileActivityInbox({
         </View>
       )}
 
-      {dismissedKeys.length > 0 && (
-        <Action secondary label={uiText('Restore dismissed items')} onPress={restoreDismissed} />
-      )}
       {!!notice && (
         <Text style={[styles.muted, { paddingHorizontal: 6, fontSize: 12 }]}>{notice}</Text>
       )}
@@ -452,14 +423,23 @@ export function MobileActivityInbox({
           windowSize={5}
           removeClippedSubviews={Platform.OS === 'android'}
           contentContainerStyle={{ paddingBottom: 24 }}
+          ListFooterComponent={
+            dismissedKeys.length > 0 ? (
+              <View style={{ alignItems: 'center', paddingTop: 12 }}>
+                <Action
+                  secondary
+                  label={uiText('Restore dismissed items')}
+                  onPress={restoreDismissed}
+                />
+              </View>
+            ) : undefined
+          }
           ListEmptyComponent={
             sources.some((source) => !source.offline) ? (
               <EmptyState
                 icon="checkCircle"
                 title={uiText('All caught up')}
-                description={uiText(
-                  'All caught up. Approvals, Bot decisions, and finished threads appear here.',
-                )}
+                description={uiText('Approvals, Bot decisions, and finished threads appear here.')}
               />
             ) : (
               <EmptyState

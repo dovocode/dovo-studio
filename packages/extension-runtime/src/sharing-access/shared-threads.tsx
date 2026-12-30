@@ -168,7 +168,8 @@ export function SharedThreads({ runtimes }: { runtimes: readonly RuntimeOverview
             </Button>
             <Button
               size="sm"
-              variant="destructive"
+              variant="ghost"
+              className="text-muted-foreground hover:text-destructive"
               disabled={busy}
               aria-label={uiText('Stop sharing {value0}', { value0: title(row) })}
               onClick={() => void stop([row])}
@@ -180,7 +181,13 @@ export function SharedThreads({ runtimes }: { runtimes: readonly RuntimeOverview
       ))}
       {!!rows && rows.length > 1 && (
         <div className="px-4 py-2.5">
-          <Button size="sm" variant="ghost" disabled={busy} onClick={() => void stop(rows)}>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="text-muted-foreground hover:text-destructive"
+            disabled={busy}
+            onClick={() => void stop(rows)}
+          >
             {uiText('Stop sharing all {value0} threads', { value0: rows.length })}
           </Button>
         </div>

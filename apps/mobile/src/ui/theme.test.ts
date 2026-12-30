@@ -4,7 +4,7 @@ import { resolveCodeTheme } from '@dovo/studio-core/code-themes'
 import { statusColors } from '@dovo/studio-core/accessibility'
 
 vi.mock('react-native', () => ({
-  StyleSheet: { create: (styles: unknown) => styles, hairlineWidth: 1 },
+  StyleSheet: { create: (styles: unknown) => styles, hairlineWidth: 0.5 },
 }))
 
 import { createMobileTheme } from './theme'
@@ -145,4 +145,30 @@ it('applies deep custom skin surface overrides, typography, and geometry while p
   })
   expect(accessible.colors.background).toBe('#000000')
   expect(accessible.colors.text).toBe('#ffffff')
+})
+
+it('keeps in-card headings, inputs and toned cards on one quiet recipe', () => {
+  const regular = createMobileTheme('dovo', 'dark')
+  expect(regular.styles.sectionTitle).toMatchObject({
+    color: regular.colors.text,
+    fontSize: 15,
+    fontWeight: '600',
+  })
+  expect(regular.styles.title.fontSize).toBe(19)
+  expect(regular.styles.input.borderWidth).toBe(0.5)
+
+  // The default skin draws no card border, so a toned card must carry its tone as a fill.
+  expect(regular.styles.card.borderWidth).toBe(0)
+  for (const [style, color] of [
+    [regular.styles.toneAccent, regular.colors.accent],
+    [regular.styles.toneSuccess, regular.colors.success],
+    [regular.styles.toneWarning, regular.colors.warning],
+    [regular.styles.toneError, regular.colors.error],
+  ] as const) {
+    expect(style).toEqual({ backgroundColor: `${color}1f`, borderColor: color })
+    expect(style.backgroundColor).not.toBe(regular.styles.card.backgroundColor)
+  }
+
+  const accessible = createMobileTheme('dovo', 'dark', undefined, { highContrast: true })
+  expect(accessible.styles.input.borderWidth).toBe(1)
 })

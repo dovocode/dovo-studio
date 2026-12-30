@@ -942,7 +942,7 @@ export function TaskFiles({
                       role="tab"
                       aria-selected={isActive}
                       title={
-                        tab.pinned ? tab.path : `${tab.path} (preview — double-click to keep open)`
+                        tab.pinned ? tab.path : `${tab.path} (Preview. Double-click to keep open.)`
                       }
                       className={`min-w-0 truncate text-left ${tab.pinned ? '' : 'italic'}`}
                       onClick={() => openFileTab(tab.path, tab.pinned)}
@@ -1202,8 +1202,8 @@ export function TaskFiles({
             !treeVisible
               ? 'hidden'
               : selected
-                ? 'order-first flex min-h-0 flex-col border-r bg-background'
-                : 'order-first flex min-h-0 flex-1 flex-col bg-background'
+                ? 'order-first flex min-h-0 flex-col border-r border-border-hairline'
+                : 'order-first flex min-h-0 flex-1 flex-col'
           }
         >
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[inherit]">

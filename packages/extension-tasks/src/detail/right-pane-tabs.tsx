@@ -1,43 +1,11 @@
-import { useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react'
-import { Check, ChevronRight, Plus, X } from 'lucide-react'
+import { Fragment, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react'
+import { Check, ChevronRight, PanelRightClose, PanelRightOpen, Plus, X } from 'lucide-react'
 import { DropdownMenu, IconButton, cn } from '@dovo/studio-ui'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import type { TaskSurface } from './task-header'
-import { RightPaneTabIcon } from './tool-icons'
+import { RightPaneTabIcon, isToolId, toolCatalogue, type ToolId } from './tool-icons'
 
-const labels = {
-  changes: 'Changes',
-  files: 'Files',
-  browser: 'Browser',
-  terminal: 'Terminal',
-  'side-chats': 'Side chats',
-  'linked-pulls': 'Linked PRs',
-  'pull-preview': 'Pull request',
-  agents: 'Agents',
-  projects: 'Linked projects',
-  devices: 'Devices',
-  artifacts: 'Artifacts',
-  brief: 'Brief',
-  'bot-settings': 'Bot settings',
-  'bot-mcp': 'MCP servers',
-  'bot-skills': 'Skills',
-  'bot-memory': 'Memory',
-  'bot-routines': 'Routines',
-} satisfies Record<Exclude<TaskSurface, 'chat'>, string>
-
-export type RightPaneTab = keyof typeof labels
-export const rightPaneTabsToAdd = [
-  'changes',
-  'files',
-  'brief',
-  'browser',
-  'terminal',
-  'side-chats',
-] as const satisfies readonly RightPaneTab[]
-
-function isRightPaneTab(value: unknown): value is RightPaneTab {
-  return typeof value === 'string' && Object.hasOwn(labels, value)
-}
+export type RightPaneTab = ToolId
 
 export function reorderRightPaneTabs(
   tabs: readonly RightPaneTab[],
@@ -56,10 +24,17 @@ export type RightPaneFile = { path: string; line?: number; checkoutId?: string }
 type RightPaneLayout = {
   tabs: readonly RightPaneTab[]
   active: TaskSurface
+  /** The tab that a hidden pane shows when it opens again. */
+  lastActive?: RightPaneTab
   dismissed?: boolean
   file?: RightPaneFile
   width?: number
   sideThread?: string
+}
+
+/** Layouts from older versions have no last active tab, so they open the last tab. */
+export function tabToRestore({ tabs, lastActive }: Pick<RightPaneLayout, 'tabs' | 'lastActive'>) {
+  return lastActive && tabs.includes(lastActive) ? lastActive : tabs.at(-1)
 }
 
 function layoutKey(key: string) {
@@ -70,12 +45,14 @@ export function readRightPaneLayout(key: string): RightPaneLayout {
   try {
     const saved: unknown = JSON.parse(sessionStorage.getItem(layoutKey(key)) ?? 'null')
     if (saved && typeof saved === 'object' && 'tabs' in saved && Array.isArray(saved.tabs)) {
-      const tabs = [...new Set(saved.tabs.filter(isRightPaneTab))]
+      const tabs = [...new Set(saved.tabs.filter(isToolId))]
       const active = 'active' in saved ? saved.active : undefined
+      const lastActive = 'lastActive' in saved ? saved.lastActive : undefined
       const file = 'file' in saved ? saved.file : undefined
       return {
         tabs,
-        active: isRightPaneTab(active) && tabs.includes(active) ? active : 'chat',
+        active: isToolId(active) && tabs.includes(active) ? active : 'chat',
+        lastActive: isToolId(lastActive) && tabs.includes(lastActive) ? lastActive : undefined,
         dismissed: 'dismissed' in saved && saved.dismissed === true,
         sideThread:
           'sideThread' in saved && typeof saved.sideThread === 'string'
@@ -249,20 +226,18 @@ export function RightPaneTabs({
               tabIndex={tab === active ? 0 : -1}
               className={cn(
                 'flex items-center gap-1.5 rounded-md px-2 py-1 text-xs outline-none transition-colors focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring',
-                tab === active
-                  ? 'font-medium text-foreground'
-                  : 'text-muted-foreground hover:text-foreground',
+                tab === active ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
               )}
               onClick={() => select(tab)}
               onKeyDown={(event) => keyboard(event, tab)}
-              title={uiText(tabLabels?.[tab] ?? labels[tab])}
+              title={uiText(tabLabels?.[tab] ?? toolCatalogue[tab].label)}
             >
               <RightPaneTabIcon tab={tab} />
-              {uiText(tabLabels?.[tab] ?? labels[tab])}
+              {uiText(tabLabels?.[tab] ?? toolCatalogue[tab].label)}
             </button>
             <IconButton
               label={uiText('Close {value0} tab', {
-                value0: uiText(tabLabels?.[tab] ?? labels[tab]),
+                value0: uiText(tabLabels?.[tab] ?? toolCatalogue[tab].label),
               })}
               className={cn('size-5 shrink-0', tab !== active && 'studio-tab-reveal')}
               tabIndex={-1}
@@ -293,7 +268,7 @@ export function RightPaneTabs({
       {actions && <div className="flex shrink-0 items-center">{actions}</div>}
       {actionsRef && <div ref={actionsRef} className="flex shrink-0 items-center" />}
       <IconButton label={uiText('Hide right pane')} className="size-7 shrink-0" onClick={onHide}>
-        <X size={14} />
+        <PanelRightClose size={15} />
       </IconButton>
     </div>
   )
@@ -304,6 +279,7 @@ export function PaneAddMenu({
   icon,
   addable,
   open = [],
+  pane,
   onAdd,
   onDevTools,
   onNewThread,
@@ -315,6 +291,8 @@ export function PaneAddMenu({
   addable: readonly RightPaneTab[]
   /** Tools that already have a pane tab. Choosing one shows that tab again. */
   open?: readonly RightPaneTab[]
+  /** The pane that holds the tabs. The menu shows its state and can hide or show it. */
+  pane?: { expanded: boolean; shortcut?: string; onToggle: () => void }
   onAdd?: (tab: RightPaneTab) => void
   onDevTools?: () => void
   onNewThread?: () => void
@@ -322,15 +300,34 @@ export function PaneAddMenu({
   tabLabels?: Partial<Record<RightPaneTab, string>>
 }) {
   const uiText = useInterfaceText()
+  const paneState = pane?.expanded ? 'open' : pane && open.length ? 'hidden-tabs' : undefined
+  const PaneIcon = pane?.expanded ? PanelRightClose : PanelRightOpen
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild>
         <IconButton
           label={uiText(label)}
-          className="size-7 shrink-0"
+          aria-description={
+            paneState === 'open'
+              ? uiText('Open')
+              : paneState && uiText('{value0} hidden', { value0: open.length })
+          }
+          className="relative size-7 shrink-0"
           disabled={!addable.length && !onDevTools && !onNewThread && !actions.length}
         >
           {icon ?? <Plus size={15} />}
+          {paneState && (
+            <span
+              data-tools-pane-state={paneState}
+              aria-hidden="true"
+              className={cn(
+                'pointer-events-none absolute right-1 top-1 size-1.5 rounded-full',
+                paneState === 'open'
+                  ? 'bg-primary'
+                  : 'border border-muted-foreground bg-background',
+              )}
+            />
+          )}
         </IconButton>
       </DropdownMenu.Trigger>
       <DropdownMenu.Content
@@ -338,6 +335,26 @@ export function PaneAddMenu({
         sideOffset={5}
         className="studio-menu-surface z-50 min-w-32 rounded-xl border bg-popover p-1 text-xs text-popover-foreground"
       >
+        {pane && (
+          <>
+            <DropdownMenu.Item
+              aria-label={pane.expanded ? 'Hide tools pane' : 'Show tools pane'}
+              className="flex cursor-default items-center gap-2 rounded-md px-2 py-1.5 outline-none focus:bg-accent"
+              onSelect={pane.onToggle}
+            >
+              <PaneIcon size={14} aria-hidden="true" className="shrink-0 text-muted-foreground" />
+              <span className="min-w-0 flex-1 truncate">
+                {pane.expanded ? 'Hide tools pane' : 'Show tools pane'}
+              </span>
+              {pane.shortcut && (
+                <span aria-hidden="true" className="shrink-0 text-micro text-muted-foreground">
+                  {pane.shortcut}
+                </span>
+              )}
+            </DropdownMenu.Item>
+            <DropdownMenu.Separator className="my-1 h-px bg-border/70" />
+          </>
+        )}
         {onNewThread && (
           <DropdownMenu.Item
             className="cursor-default rounded-md px-2 py-1.5 outline-none focus:bg-accent"
@@ -346,31 +363,35 @@ export function PaneAddMenu({
             {uiText('New thread')}
           </DropdownMenu.Item>
         )}
-        {addable.map((tab) => (
-          <DropdownMenu.Item
-            key={tab}
-            // Keep the tool name stable for assistive technology and announce the tab state.
-            aria-label={uiText(tabLabels?.[tab] ?? labels[tab])}
-            aria-description={open.includes(tab) ? uiText('Open') : undefined}
-            className="flex cursor-default items-center gap-2 rounded-md px-2 py-1.5 outline-none focus:bg-accent"
-            onSelect={() => onAdd?.(tab)}
-          >
-            <span className="text-muted-foreground">
-              <RightPaneTabIcon tab={tab} size={14} />
-            </span>
-            <span className="min-w-0 flex-1 truncate">
-              {uiText(tabLabels?.[tab] ?? labels[tab])}
-            </span>
-            {open.includes(tab) && (
-              <span
-                aria-hidden="true"
-                className="flex shrink-0 items-center gap-1 text-micro text-muted-foreground"
-              >
-                <Check size={12} aria-hidden="true" />
-                {uiText('Open')}
-              </span>
+        {addable.map((tab, index) => (
+          <Fragment key={tab}>
+            {index > 0 && toolCatalogue[tab].group !== toolCatalogue[addable[index - 1]!].group && (
+              <DropdownMenu.Separator className="my-1 h-px bg-border/70" />
             )}
-          </DropdownMenu.Item>
+            <DropdownMenu.Item
+              // Keep the tool name stable for assistive technology and announce the tab state.
+              aria-label={uiText(tabLabels?.[tab] ?? toolCatalogue[tab].label)}
+              aria-description={open.includes(tab) ? uiText('Open') : undefined}
+              className="flex cursor-default items-center gap-2 rounded-md px-2 py-1.5 outline-none focus:bg-accent"
+              onSelect={() => onAdd?.(tab)}
+            >
+              <span className="text-muted-foreground">
+                <RightPaneTabIcon tab={tab} size={14} />
+              </span>
+              <span className="min-w-0 flex-1 truncate">
+                {uiText(tabLabels?.[tab] ?? toolCatalogue[tab].label)}
+              </span>
+              {open.includes(tab) && (
+                <span
+                  aria-hidden="true"
+                  className="flex shrink-0 items-center gap-1 text-micro text-muted-foreground"
+                >
+                  <Check size={12} aria-hidden="true" />
+                  {uiText('Open')}
+                </span>
+              )}
+            </DropdownMenu.Item>
+          </Fragment>
         ))}
         {actions.map(({ label, onSelect }) => (
           <DropdownMenu.Item

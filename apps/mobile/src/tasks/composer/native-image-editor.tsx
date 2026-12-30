@@ -5,10 +5,10 @@ import {
   PixelRatio,
   Platform,
   Pressable,
-  ScrollView,
   View,
   type GestureResponderEvent,
 } from 'react-native'
+import { AppScrollView as ScrollView } from '../../ui/layout/scroll'
 import {
   Pencil,
   Highlighter,
@@ -276,7 +276,7 @@ export function NativeImageEditor({
       </View>
       <ScrollView
         horizontal
-        showsHorizontalScrollIndicator={false}
+        persistentScrollbar={false}
         style={{ flexGrow: 0 }}
         contentContainerStyle={{ paddingHorizontal: 8 }}
       >

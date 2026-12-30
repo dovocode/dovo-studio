@@ -100,12 +100,20 @@ export const verificationCommandSchema = mutableStruct({
   revision: Schema.optional(Schema.String),
 })
 export type VerificationCommand = typeof verificationCommandSchema.Type
+export const taskReviewSummarySchema = mutableStruct({
+  recordedFailuresCount: Schema.Number,
+  activeRulesCount: Schema.Number,
+  proofStatus: Schema.Literals(['verified', 'failed', 'stale', 'not_run']),
+  proofCommitSha: Schema.optional(Schema.String),
+})
+export type TaskReviewSummary = typeof taskReviewSummarySchema.Type
 export const taskReviewReportSchema = mutableStruct({
   reviews: mutableArray(codeReviewSchema),
   commands: mutableArray(verificationCommandSchema),
   current: Schema.Boolean,
   evidenceLimited: Schema.Boolean,
   approved: Schema.Boolean,
+  summary: Schema.optional(taskReviewSummarySchema),
 })
 export type TaskReviewReport = typeof taskReviewReportSchema.Type
 export const taskReviewReadSchema = strictStruct({ taskId: id })

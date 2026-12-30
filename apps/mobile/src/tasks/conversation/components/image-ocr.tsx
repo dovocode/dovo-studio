@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Image, Pressable, ScrollView, TextInput, View } from 'react-native'
+import { ActivityIndicator, Image, Pressable, TextInput, View } from 'react-native'
+import { AppScrollView as ScrollView } from '../../../ui/layout/scroll'
 import { runClientEffect } from '@dovo/client-runtime'
 import { attachmentReadSchema, attachmentOcrResultSchema, type Attachment } from '@dovo/protocol'
 import * as runtimeProvider from '../../../runtime/connection/provider'

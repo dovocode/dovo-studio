@@ -43,9 +43,11 @@ const mocks = {
     export const formatDateTime=value=>value;
   `,
   '@dovo/studio-ui': `export {BotAvatar} from '../studio-ui/src/bot-avatar';
+export {EmptyState} from '../studio-ui/src/components/empty-state';
 export {Card} from '@dovo/web-ui/card';
 export {ConversationHistory,useConversationHistory} from '../studio-ui/src/components/ai-elements/conversation';
 export {SearchField} from './src/search-field';
+export const useSidebarKeyboard=()=>({searchRef:{current:null},onKeyDown:()=>{}});
 export {permissionPolicyUIIssue} from './src/permission-policy-fields';
 export * as Popover from '../studio-ui/src/components/ui/popover';
 export * as DropdownMenu from '../studio-ui/src/components/ui/dropdown-menu';

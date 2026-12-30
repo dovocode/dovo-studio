@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Schema } from 'effect'
 import { databaseSpaceSchema, databaseSpaceRecoverySchema } from '@dovo/protocol'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { Button } from '@dovo/studio-ui'
+import { Button, Disclosure, SettingRow, SettingsGroup } from '@dovo/studio-ui'
 import { useSelectedWorkspace } from './workspace-selector'
 
 const mb = (value: number) => `${(value / 1024 / 1024).toFixed(1)} MB`
@@ -56,56 +56,62 @@ export function DatabaseSpace() {
     }
   }
   return (
-    <section
-      aria-label={uiText('Database space')}
-      className="space-y-2 rounded-md border p-3 text-xs"
+    <SettingsGroup
+      title={uiText('Database space')}
+      description={
+        space && `${uiText('Database')}: ${mb(space.fileBytes)} · WAL: ${mb(space.walBytes)}`
+      }
     >
-      <h3 className="font-medium">{uiText('Database space')}</h3>
-      {space && (
-        <>
-          <p>
-            {uiText('Database')}: {mb(space.fileBytes)} · WAL: {mb(space.walBytes)}
-          </p>
-          <p>
-            {uiText('Reclaimable pages')}: {mb(space.reclaimableBytes)} · {uiText('Disk free')}:{' '}
-            {space.freeBytes === null ? uiText('Unavailable') : mb(space.freeBytes)}
-          </p>
-        </>
-      )}
-      <p className="text-muted-foreground">
-        {uiText(
-          'Recover unused pages without deleting history, settings or pairings. A verified backup needs extra disk space. Finish active work first. Requests pause briefly during recovery.',
+      <SettingRow
+        label={uiText('Recover database space')}
+        description={
+          space &&
+          `${uiText('Reclaimable pages')}: ${mb(space.reclaimableBytes)} · ${uiText('Disk free')}: ${
+            space.freeBytes === null ? uiText('Unavailable') : mb(space.freeBytes)
+          }`
+        }
+      >
+        {review ? (
+          <div
+            role="group"
+            aria-label={uiText('Confirm space recovery')}
+            className="flex flex-wrap gap-2"
+          >
+            <Button size="sm" onClick={() => void recover()} disabled={busy || !connected}>
+              {uiText('Create backup and recover')}
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => setReview(false)}>
+              {uiText('Cancel')}
+            </Button>
+          </div>
+        ) : (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!connected || busy || !space?.persistent || !space.reclaimableBytes}
+            onClick={() => setReview(true)}
+          >
+            {uiText(busy ? 'Recovering space…' : 'Recover database space')}
+          </Button>
         )}
-      </p>
-      {review ? (
-        <div role="group" aria-label={uiText('Confirm space recovery')} className="flex gap-2">
-          <Button size="sm" onClick={() => void recover()} disabled={busy || !connected}>
-            {uiText('Create backup and recover')}
-          </Button>
-          <Button size="sm" variant="outline" onClick={() => setReview(false)}>
-            {uiText('Cancel')}
-          </Button>
-        </div>
-      ) : (
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={!connected || busy || !space?.persistent || !space.reclaimableBytes}
-          onClick={() => setReview(true)}
-        >
-          {uiText(busy ? 'Recovering space…' : 'Recover database space')}
-        </Button>
-      )}
+      </SettingRow>
+      <Disclosure className="px-4 py-2.5 text-xs" title={uiText('Database space')}>
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          {uiText(
+            'Recover unused pages without deleting history, settings or pairings. A verified backup needs extra disk space. Finish active work first. Requests pause briefly during recovery.',
+          )}
+        </p>
+      </Disclosure>
       {status && (
-        <p role="status" className="break-all">
+        <p role="status" className="px-4 py-2.5 text-xs break-all">
           {status}
         </p>
       )}
       {error && (
-        <p role="alert" className="text-destructive">
+        <p role="alert" className="px-4 py-2.5 text-xs text-destructive">
           {error}
         </p>
       )}
-    </section>
+    </SettingsGroup>
   )
 }

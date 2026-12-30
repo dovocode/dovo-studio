@@ -558,7 +558,7 @@ export function WorktreeCompareAndCherryPickPanel({
   )
 }
 
-/** Compact top-right menu for Command Center split mode, Media, worktree compare/spawn, completion watches, and copy panel link. */
+/** @deprecated Unused. The title menu, Thread tools and Thread info show these actions. */
 export function ThreadErgonomicsToolbar({
   taskId,
   runtimeId,

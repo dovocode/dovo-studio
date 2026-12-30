@@ -1,4 +1,4 @@
-import { ThreadRowStatus } from './thread-row-status'
+import { requestLabels, ThreadRowStatus, threadRequest } from './thread-row-status'
 import { useWorkspaceRowLayout } from '@dovo/studio-core/preferences'
 import { WorkspaceRowContent, type WorkspaceRowValues } from '@dovo/studio-ui'
 import { threadInputLabel, useInterfaceText } from '@dovo/studio-core/interface-language'
@@ -174,8 +174,14 @@ function TaskRowView({
             ? 'text-status-done/75'
             : 'text-muted-foreground'
   const badgeClass = cn(
-    'shrink-0 rounded-full bg-muted',
-    singleLine ? 'size-4' : comfortable ? 'size-6' : 'size-5',
+    'shrink-0 bg-muted',
+    workspaceType
+      ? singleLine
+        ? 'size-4 rounded-[5px]'
+        : comfortable
+          ? 'size-7 rounded-[8px]'
+          : 'size-6 rounded-[7px]'
+      : cn('rounded-full', singleLine ? 'size-4' : comfortable ? 'size-6' : 'size-5'),
   )
   const projectIcon = task.bot ? (
     <Bot className={cn(badgeClass, 'p-0.5')} aria-hidden="true" />
@@ -234,6 +240,7 @@ function TaskRowView({
         (needsInput ? uiText('Needs input') : '')
       : ''
   const waitingFor = inputLabel && thread ? threadInputText(thread) : undefined
+  const request = inputLabel ? threadRequest(thread, needsInput) : undefined
   const status = offline ? 'Offline · Cached' : inputLabel || presentation.label
   const checkpointBadge = task.statusCheckpoint && (
     <span
@@ -262,6 +269,7 @@ function TaskRowView({
             : status
         }
         age={presentation.age}
+        request={request}
         tone={offline ? 'neutral' : inputLabel ? 'attention' : presentation.tone}
         format={layout ? (layout.statusFormat ?? 'icon-label-time') : undefined}
       />
@@ -498,6 +506,7 @@ function TaskRowView({
       data-settled-action={(task.archived && editable && !task.bot) || undefined}
       data-row-actions={editable || undefined}
       data-highlighted={highlighted || undefined}
+      data-request={request}
       className="studio-thread-row group/task relative w-full min-w-0"
     >
       <div className="relative">
@@ -521,13 +530,13 @@ function TaskRowView({
               className={cn(
                 'studio-thread-card mb-0 h-auto w-full min-w-0 flex-row gap-2 whitespace-normal rounded-xl border border-transparent pl-2.5 pr-2 text-left font-normal',
                 singleLine
-                  ? 'min-h-9 items-center gap-2 py-1.5'
+                  ? cn(
+                      'items-center gap-2',
+                      workspaceType && minimal ? 'min-h-[34px] py-1' : 'min-h-9 py-1.5',
+                    )
                   : comfortable
                     ? 'studio-thread-row-two-line studio-thread-row-comfortable items-start gap-2.5 py-2.5'
                     : 'studio-thread-row-two-line items-center',
-                highlighted
-                  ? 'border-transparent bg-accent/70 hover:bg-accent/80 group-hover/task:bg-accent/80'
-                  : 'hover:bg-accent/40 group-hover/task:bg-accent/40',
               )}
               draggable={!disabled}
               onDragStart={(event) => {
@@ -604,6 +613,16 @@ function TaskRowView({
                     {singleLine && statusBadge}
                     {!singleLine && (
                       <span className="studio-thread-card-context flex min-w-0 items-center gap-1 text-xs leading-4">
+                        {request && (
+                          <span className="studio-row-request" data-request-label={request}>
+                            {uiText(requestLabels[request])}
+                          </span>
+                        )}
+                        {task.bot?.state === 'paused' && (
+                          <span className="shrink-0 text-micro text-muted-foreground">
+                            {uiText('Paused')}
+                          </span>
+                        )}
                         {waitingFor ? (
                           <span
                             className="min-w-0 flex-1 truncate text-left"
@@ -648,7 +667,9 @@ function TaskRowView({
                             />
                           </>
                         )}
-                        {task.pinned && <Pin aria-label="Pinned" className="size-3 shrink-0" />}
+                        {task.pinned && !workspaceType && (
+                          <Pin aria-label="Pinned" className="size-3 shrink-0" />
+                        )}
                         <span className="ml-auto inline-flex shrink-0 items-center gap-1">
                           {pullIndicators && (
                             <span className="studio-thread-pr-anchor inline-flex shrink-0">
@@ -657,7 +678,14 @@ function TaskRowView({
                           )}
                           {subthreadIndicator}
                           {terminalIndicator}
-                          {!waitingFor && executionIcons}
+                          {!waitingFor && !workspaceType && executionIcons}
+                          {workspaceType && showComputer && (
+                            <RuntimeIcon
+                              icon={owner.runtimeIcon}
+                              className="size-3 shrink-0"
+                              aria-label={host ?? 'Unknown host'}
+                            />
+                          )}
                         </span>
                       </span>
                     )}

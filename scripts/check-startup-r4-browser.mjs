@@ -95,7 +95,7 @@ const desktopBuilt = await build({
           <TooltipProvider>
             <WorkspaceHarness value={value}>
               <div style={{ height: '100vh', display: 'flex', flexDirection: 'column', background: 'var(--surface-l0-canvas, var(--background))', color: 'var(--ink-primary, var(--foreground))' }}>
-                <StartupDraft onProject={() => {}} onCommit={() => {}} onStartRace={() => {}} />
+                <StartupDraft onProject={() => {}} onCommit={() => {}} onStartRace={() => { window.races = (window.races ?? 0) + 1 }} />
               </div>
             </WorkspaceHarness>
           </TooltipProvider>
@@ -192,6 +192,8 @@ const flat = (style) => {
 export const View = ({ children, style, testID }) => <div data-testid={testID} style={{ display: 'flex', flexDirection: 'column', boxSizing: 'border-box', ...flat(style) }}>{children}</div>;
 export const Surface = ({ children, style, testID, glass, borderRadius }) => <div data-testid={testID} data-glass={glass ? 'true' : undefined} style={{ display: 'flex', flexDirection: 'column', boxSizing: 'border-box', border: '1px solid #2a2d35', background: 'rgba(24,26,31,0.78)', ...(typeof borderRadius === 'number' ? { borderRadius } : {}), ...flat(style) }}>{children}</div>;
 export const ScrollView = ({ children, style, contentContainerStyle, accessibilityLabel }) => <div aria-label={accessibilityLabel} style={{ display: 'flex', flexDirection: 'column', overflowY: 'auto', ...flat(style) }}><div style={{ display: 'flex', flexDirection: 'column', ...flat(contentContainerStyle) }}>{children}</div></div>;
+export const AppScrollView = ScrollView;
+export const Switch = ({ value, onValueChange, disabled, accessibilityLabel, testID }) => <input type="checkbox" role="switch" data-testid={testID} aria-label={accessibilityLabel} checked={Boolean(value)} disabled={disabled} onChange={(e) => onValueChange?.(e.target.checked)} />;
 export const Keyboard = { dismiss: () => {} };
 export const Image = ({ source, style }) => <img src={source.uri} style={flat(style)} alt="" />;
 export const Pressable = ({ children, onPress, disabled, accessibilityLabel, accessibilityRole, accessibilityState, testID, style }) => {
@@ -199,7 +201,7 @@ export const Pressable = ({ children, onPress, disabled, accessibilityLabel, acc
   return <button type="button" data-testid={testID} role={accessibilityRole === 'radio' ? 'radio' : 'button'} aria-label={accessibilityLabel} aria-expanded={accessibilityState?.expanded} aria-checked={accessibilityState?.checked} aria-pressed={accessibilityState?.selected} disabled={disabled} onClick={onPress} style={{ display: 'flex', alignItems: 'center', border: 'none', background: 'transparent', cursor: 'pointer', fontFamily: 'inherit', color: 'inherit', padding: 0, ...flat(s) }}>{children}</button>;
 };
 export const Text = ({ children, accessibilityRole, style }) => <span role={accessibilityRole} style={{ ...flat(style) }}>{children}</span>;
-export const Icon = ({ name, size = 16, color }) => <span aria-hidden data-icon={name} style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: size, height: size, fontSize: Math.max(10, size - 2), color: color ?? '#9aa0a6', fontFamily: 'monospace' }}>{({ scope: '◎', noProject: '◌', folder: '▤', changes: '⎇', down: '▾', next: '▸', check: '✓', lock: '🔒', lockOpen: '🔓', edit: '✎', skill: '✦', preview: '◉', add: '+', sandbox: '▣' })[name] ?? '•'}</span>;
+export const Icon = ({ name, size = 16, color }) => <span aria-hidden data-icon={name} style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: size, height: size, fontSize: Math.max(10, size - 2), color: color ?? '#9aa0a6', fontFamily: 'monospace' }}>{({ scope: '◎', noProject: '◌', folder: '▤', changes: '⎇', down: '▾', next: '▸', back: '‹', check: '✓', lock: '🔒', lockOpen: '🔓', edit: '✎', skill: '✦', preview: '◉', add: '+', sandbox: '▣', link: '⛓', desktop: '🖥', laptop: '💻', server: '🖥' })[name] ?? '•'}</span>;
 export const Action = ({ label, onPress, disabled, secondary }) => <button type="button" disabled={disabled} onClick={onPress} style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid #2b2d31', background: secondary ? '#1c1e22' : '#3b82f6', color: '#f3f4f6', fontSize: 13, cursor: 'pointer', textAlign: 'left' }}>{label}</button>;
 export const SearchField = ({ label, value, onChangeText, placeholder }) => <input aria-label={label} placeholder={placeholder} value={value} onChange={(e) => onChangeText(e.target.value)} style={{ width: '100%', boxSizing: 'border-box', padding: '10px 12px', borderRadius: 10, border: '1px solid #2b2d31', background: '#141518', color: '#f3f4f6', fontSize: 13 }} />;
 export const Sheet = ({ title, children, onClose, headerAction }) => (
@@ -224,6 +226,7 @@ export const useTheme = () => ({
     text: { color: '#f3f4f6', fontSize: 14 },
     muted: { color: '#9ca3af', fontSize: 12 },
     error: { color: '#ef4444', fontSize: 12 },
+    separator: { height: 1, backgroundColor: '#2a2d35' },
   },
 });
 `
@@ -291,42 +294,17 @@ const mobileBuilt = await build({
         return (
           <div style={{ width: 390, height: 844, background: '#0e1013', color: '#f3f4f6', fontFamily: '-apple-system, BlinkMacSystemFont, system-ui, sans-serif', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', padding: 14, boxSizing: 'border-box', overflow: 'hidden' }}>
             <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <TaskEmptyState
-                startModes={
-                  <FolderPicker
-                    prominent={false}
-                    repositories={repos}
-                    value={repoId}
-                    autoProject={autoProject}
-                    openServersRef={openServersRef}
-                    onAuto={async () => { setAutoProject(true); setRepoId('scratch'); }}
-                    onChange={(id, _r, _rt, preserve) => { if (!preserve) setAutoProject(false); setRepoId(id); }}
-                    renderControls={(_project, _server, scope) => (
-                      <div style={{ width: '100%', maxWidth: 420, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
-                        {scope}
-                        <div data-testid="Start thread runtime controls" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
-                          <button type="button" aria-label="Task server" onClick={() => openServersRef.current?.()} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, minHeight: 34, padding: '0 12px', borderRadius: 999, border: '1px solid #2a2d35', background: '#181a1f', color: '#9ca3af', fontSize: 12, fontWeight: 500, cursor: 'pointer' }}>
-                            🖥 cod ▾
-                          </button>
-                          <button type="button" aria-label="Container sandbox" onClick={() => setSandboxOpen(true)} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, minHeight: 34, padding: '0 12px', borderRadius: 999, border: '1px solid #2a2d35', background: '#181a1f', color: sandboxMode === 'mise' ? '#60a5fa' : '#9ca3af', fontSize: 12, fontWeight: 500, cursor: 'pointer' }}>
-                            {sandboxMode === 'mise' ? '▣ Sandbox ▾' : '🖥 Host ▾'}
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                  />
-                }
-              />
+              <TaskEmptyState />
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <FolderPicker
-                prominent={false}
+                present="in-sheet"
                 repositories={repos}
                 value={repoId}
                 autoProject={autoProject}
                 onAuto={async () => { setAutoProject(true); setRepoId('scratch'); }}
                 onChange={(id, _r, _rt, preserve) => { if (!preserve) setAutoProject(false); setRepoId(id); }}
-                renderControls={(project) => (
+                renderControls={(_project, _server, picker) => (
                   <StartThreadDetailsDrawer
                     task={task}
                     repository={repository}
@@ -335,12 +313,24 @@ const mobileBuilt = await build({
                     focused={focused}
                     busy={false}
                     hasGit={Boolean(repository && !repository.kind)}
+                    computerName="cod"
                     checkoutLabel={'Local checkout · ' + (repository?.branch || 'main')}
-                    permissionLabel={permissionPolicyLabel(agent)}
-                    projectControl={project}
-                    onOpenLinkProjects={() => {}}
-                    onOpenCheckout={() => {}}
-                    onOpenPermissions={() => setPermOpen(true)}
+                    picker={picker}
+                    checkout={null}
+                    linkedProjects={null}
+                    sandbox={{
+                      enabled: sandboxMode === 'mise',
+                      disabled: false,
+                      onChange: (enabled) => setSandboxMode(enabled ? 'mise' : 'off'),
+                    }}
+                    permissions={{
+                      agent,
+                      agents: [],
+                      label: permissionPolicyLabel(agent),
+                      sandboxed: sandboxMode === 'mise',
+                      disabled: false,
+                      onChange: (next) => setAgent(next),
+                    }}
                     onChangeAutoExecution={() => {}}
                   />
                 )}
@@ -405,13 +395,16 @@ const mobileBuilt = await build({
           '../../ui/content/text': mobileControls,
           '../../ui/controls/action': mobileControls,
           '../../ui/controls/icon': mobileControls,
+          '../../ui/controls/switch': mobileControls,
           '../controls/icon': mobileControls,
           '../../ui/controls/field': mobileControls,
           '../../ui/layout/sheet': mobileControls,
+          '../../ui/layout/scroll': mobileControls,
           '../../ui/layout/surface': mobileControls,
           '../../ui/theme': mobileControls,
           '../ui/content/text': mobileControls,
           '../ui/controls/icon': mobileControls,
+          '../ui/layout/scroll': mobileControls,
           '../ui/controls/choice': `export const Choice = () => null;`,
           '../ui/theme': mobileControls,
           '../../ui/content/runtime-icon': `export const RuntimeIcon = () => <span aria-hidden>🖥</span>;`,
@@ -551,6 +544,37 @@ try {
   )
   if (outDir) await dPage.screenshot({ path: outDir + '/desktop-r4-default-dark.png' })
 
+  const shelf = dPage.getByRole('group', { name: 'Starter prompts' })
+  const shortcuts = shelf.getByRole('button')
+  assert.deepEqual(await shortcuts.allTextContents(), [
+    'Map codebase',
+    'Review changes',
+    'Performance wins',
+    'Race models…',
+  ])
+  const shortcutRows = await shortcuts.evaluateAll((items) =>
+    items.map((button) => {
+      const box = button.getBoundingClientRect()
+      return { top: box.y, height: box.height, title: button.title }
+    }),
+  )
+  assert.ok(
+    shortcutRows.every(
+      ({ top, height, title }) => top === shortcutRows[0].top && height <= 30 && title.length > 0,
+    ),
+  )
+  await shortcuts.first().focus()
+  await dPage.keyboard.press('ArrowLeft')
+  await dPage.keyboard.press('Enter')
+  assert.equal(await dPage.evaluate(() => window.races), 1)
+  const editor = dPage.getByRole('textbox', { name: 'Message thread' })
+  const composerTop = async () => (await dPage.locator('.studio-composer').boundingBox()).y
+  const beforeTyping = await composerTop()
+  await editor.fill('Keep this draft')
+  await dPage.locator('.startup-shelf[inert]').waitFor({ state: 'attached' })
+  assert.equal(await composerTop(), beforeTyping)
+  await editor.fill('')
+  await shelf.waitFor()
   await autoScopeBtn.click()
   assert.equal(await autoScopeBtn.getAttribute('aria-pressed'), 'true')
   assert.equal(await noProjectBtn.getAttribute('aria-pressed'), 'false')
@@ -588,6 +612,10 @@ try {
   async function checkLayout(width, scope) {
     const composerBox = await surface.boundingBox()
     const destBox = await destination.boundingBox()
+    const pickerBox = await scopePicker.boundingBox()
+    if (width >= 640) {
+      assert.ok(Math.abs(destBox.y - pickerBox.y) < 1, 'Scope and checkout share a row at ' + width)
+    }
     const runtimeBox = await runtimeControls.boundingBox()
     assert.ok(
       destBox.y + destBox.height <= composerBox.y + 1,
@@ -668,33 +696,21 @@ try {
   const drawerToggle = mPage.getByTestId('Start thread details toggle')
   await drawerToggle.waitFor()
   assert.equal(await drawerToggle.getAttribute('aria-expanded'), 'false')
-  assert.doesNotMatch(await drawerToggle.innerText(), /\bcod\b|Sandbox/i)
-  const mScope = mPage.getByTestId('Thread scope')
-  const mRuntimeControls = mPage.getByTestId('Start thread runtime controls')
+  assert.match(await drawerToggle.innerText(), /No project/i)
+  assert.match(await drawerToggle.innerText(), /\bcod\b/i)
   const mTray = mPage.getByTestId('Composer AI tray')
-  await mScope.waitFor()
-  assert.equal(await mScope.getAttribute('data-glass'), 'true')
-  await mRuntimeControls.waitFor()
   await mTray.waitFor()
-  await mRuntimeControls.getByRole('button', { name: 'Task server', exact: true }).waitFor()
-  await mRuntimeControls.getByRole('button', { name: 'Container sandbox', exact: true }).waitFor()
   assert.equal(await mTray.getByRole('button', { name: 'Task server', exact: true }).count(), 0)
   assert.equal(
     await mTray.getByRole('button', { name: 'Container sandbox', exact: true }).count(),
     0,
   )
-  const mScopeBox = await mScope.boundingBox()
-  const mRuntimeBox = await mRuntimeControls.boundingBox()
   const mDrawerBox = await mPage.getByTestId('Start thread details drawer').boundingBox()
   const mSurfaceBox = await mPage.getByTestId('Composer input surface').boundingBox()
   const mTrayBox = await mTray.boundingBox()
   assert.ok(
-    mRuntimeBox.y >= mScopeBox.y + mScopeBox.height - 1,
-    'Mobile server and sandbox controls sit beneath the glass scope bar',
-  )
-  assert.ok(
     mDrawerBox.y + mDrawerBox.height <= mSurfaceBox.y + 1,
-    'Mobile project drawer sits above the rounded composer',
+    'Mobile context row sits above the rounded composer',
   )
   assert.ok(
     mTrayBox.y >= mSurfaceBox.y + mSurfaceBox.height - 1,
@@ -702,33 +718,30 @@ try {
   )
   if (outDir) await mPage.screenshot({ path: outDir + '/mobile-r4-m4-collapsed.png' })
 
-  await mRuntimeControls.getByRole('button', { name: 'Container sandbox', exact: true }).click()
-  const sandboxSheet = mPage.getByRole('dialog', { name: 'Environment', exact: true })
-  await sandboxSheet.waitFor()
-  if (outDir) await mPage.screenshot({ path: outDir + '/mobile-r4-m4-sandbox.png' })
-  await sandboxSheet.getByRole('radio', { name: 'Mise sandbox', exact: true }).click()
-  await sandboxSheet.waitFor({ state: 'hidden' })
+  await drawerToggle.click()
+  assert.equal(await drawerToggle.getAttribute('aria-expanded'), 'true')
+  const setupSheet = mPage.getByRole('dialog', { name: 'Setup', exact: true })
+  await setupSheet.waitFor()
+  if (outDir) await mPage.screenshot({ path: outDir + '/mobile-r4-m4-expanded.png' })
+
+  await setupSheet.getByRole('switch', { name: 'Container sandbox', exact: true }).click()
   assert.equal(await mPage.evaluate(() => window.state.sandboxMode), 'mise')
   assert.equal(await mPage.evaluate(() => window.state.draft), 'Keep mobile draft safe')
 
-  await mRuntimeControls.getByRole('button', { name: 'Task server', exact: true }).click()
-  const serverSheet = mPage.getByRole('dialog', { name: 'Server', exact: true })
+  await setupSheet.getByRole('button', { name: 'Computer', exact: true }).click()
+  const serverSheet = mPage.getByRole('dialog', { name: 'Computer', exact: true })
   await serverSheet.waitFor()
-  await serverSheet.getByRole('button', { name: 'Done', exact: true }).click()
-  await serverSheet.waitFor({ state: 'hidden' })
+  await serverSheet.getByRole('button', { name: 'Back', exact: true }).click()
+  await setupSheet.waitFor()
 
-  await drawerToggle.click()
-  assert.equal(await drawerToggle.getAttribute('aria-expanded'), 'true')
-  if (outDir) await mPage.screenshot({ path: outDir + '/mobile-r4-m4-expanded.png' })
-
-  await mPage.getByRole('button', { name: 'Folder', exact: true }).click()
+  await setupSheet.getByRole('button', { name: 'Project', exact: true }).click()
   const sheet = mPage.getByRole('dialog', { name: 'Project', exact: true })
   await sheet.waitFor()
   assert.equal(await sheet.getByText('Dovo', { exact: true }).count(), 0)
   await sheet.getByRole('button', { name: 'Sort projects', exact: true }).click()
   await sheet.getByText('Dovo', { exact: true }).waitFor()
   await sheet.getByRole('button', { name: 'dovo-studio', exact: true }).click()
-  await sheet.waitFor({ state: 'hidden' })
+  await setupSheet.waitFor()
   assert.equal(await mPage.evaluate(() => window.state.repoId), 'dovo-studio')
   assert.equal(await mPage.evaluate(() => window.state.draft), 'Keep mobile draft safe')
 

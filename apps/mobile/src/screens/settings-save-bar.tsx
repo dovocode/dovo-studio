@@ -11,7 +11,8 @@ import {
   useEffect,
 } from 'react'
 import type { SettingsChange } from '@dovo/protocol'
-import { View, ScrollView, Pressable } from 'react-native'
+import { View, Pressable } from 'react-native'
+import { AppScrollView as ScrollView } from '../ui/layout/scroll'
 import { SettingsAction } from './settings-controls'
 import { SettingsFooterContext } from './settings-footer-context'
 import { Text } from '../ui/content/text'

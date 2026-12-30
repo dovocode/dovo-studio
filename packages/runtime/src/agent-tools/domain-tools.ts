@@ -73,7 +73,7 @@ export const domainTools = [
       'Inspect and verify signed Git notes offline or sign recorded revision checks for a commit.',
     endpoint: '/api/agent/proof-ledger',
     devicePath: '/api/proof-ledger',
-    readOnlyActions: ['list', 'verify', 'inspect'],
+    readOnlyActions: ['list', 'verify', 'inspect', 'resolve'],
     capabilityFlag: 'signedProofLedgerSupported',
   },
   {

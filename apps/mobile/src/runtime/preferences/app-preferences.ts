@@ -139,8 +139,6 @@ const schema = mutableStruct({
   browserWorkspaceEnabled: Schema.Boolean,
   terminalWorkspaceEnabled: Schema.Boolean,
   unifiedWorkspaceEnabled: Schema.Boolean,
-  unifiedWorkspaceActive: Schema.Boolean,
-  hideNormalWorkspaceModes: Schema.Boolean,
   browserProfiles: browserProfilesSchema,
   ...browserTabCleanupSettingsFields,
   computerRefresh: Schema.Literals(['normal', 'reduced', 'manual']),
@@ -253,8 +251,6 @@ const defaults: MobilePreferences = {
   browserWorkspaceEnabled: true,
   terminalWorkspaceEnabled: true,
   unifiedWorkspaceEnabled: false,
-  unifiedWorkspaceActive: false,
-  hideNormalWorkspaceModes: false,
   browserProfiles: [
     { id: 'default', name: 'Default' },
     { id: 'device', name: 'Device' },

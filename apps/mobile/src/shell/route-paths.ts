@@ -13,13 +13,13 @@ export const collectionPaths = {
 
 export type WorkbenchTab = keyof typeof collectionPaths
 
-/** The path for a navigation view. An unknown view and the retired workspace open Threads. */
+/** The path for a navigation view. An unknown view opens Threads. */
 export function collectionPath(view: string) {
   const tab = (Object.keys(collectionPaths) as WorkbenchTab[]).find((id) => id === view)
-  return !tab || tab === 'workspace' ? collectionPaths.tasks : collectionPaths[tab]
+  return tab ? collectionPaths[tab] : collectionPaths.tasks
 }
 
-/** True when settings or car mode hide this tab. Old workspace routes redirect by themselves. */
+/** True when settings or car mode hide this tab. Workspace routes redirect by themselves while Unified is off. */
 export function hiddenWorkbenchTab(
   tab: WorkbenchTab,
   settings: {

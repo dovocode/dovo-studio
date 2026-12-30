@@ -49,6 +49,7 @@ import {
   Brain,
   Workflow,
   Phone,
+  Check,
 } from 'lucide-react'
 import {
   HeaderContent,
@@ -70,6 +71,11 @@ import { TaskPullStatus } from './task-pull-status'
 import { taskPullLinks } from './task-pull-links'
 import { useThreadInfoContext } from './thread-info-context'
 import { BotTitle } from './bot-title'
+import {
+  threadToolActions,
+  type ThreadToolAction,
+  type ThreadWorkspaceActions,
+} from './thread-workspace-actions'
 const sideAttentionTargetHook =
   'useSideThreadAttentionTarget' in sideThreadsPanel &&
   typeof sideThreadsPanel.useSideThreadAttentionTarget === 'function'
@@ -101,6 +107,24 @@ export type TaskSurface =
   | 'projects'
   | 'artifacts'
   | 'brief'
+
+const noActions: ThreadWorkspaceActions = {}
+const compactToolClass =
+  'flex cursor-default items-center gap-2 rounded-lg px-2.5 py-2 text-xs outline-none data-[highlighted]:bg-accent/65'
+/** A plain accent fill looks the same as hover, so the open state adds the accent color. */
+const openThreadInfoClass =
+  'border border-primary/35 bg-primary/10 text-foreground hover:bg-primary/15'
+const compactToolLabelClass = 'px-2.5 py-1.5 text-micro font-medium text-muted-foreground'
+
+function CompactToolActions({ actions }: { actions: readonly ThreadToolAction[] }) {
+  return actions.map(({ id, label, Icon, pressed, run }) => (
+    <DropdownMenu.Item key={id} className={compactToolClass} onSelect={run}>
+      <Icon aria-hidden="true" className="size-3.5 text-muted-foreground" />
+      {label}
+      {pressed && <Check aria-hidden="true" className="ml-auto size-3.5" />}
+    </DropdownMenu.Item>
+  ))
+}
 
 function ThreadHeaderIcon({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -136,7 +160,7 @@ export function TaskHeader({
   onCreate,
   addControl,
   toolsControl,
-  extraActionsSlot,
+  workspaceActions = noActions,
   botWorkControl,
   onDeselect,
   onProjectDeleted,
@@ -147,7 +171,7 @@ export function TaskHeader({
   onCreate: () => void
   addControl?: ReactNode
   toolsControl?: ReactNode
-  extraActionsSlot?: (node: HTMLDivElement | null) => void
+  workspaceActions?: ThreadWorkspaceActions
   botWorkControl?: ReactNode
   onDeselect: () => void
   onProjectDeleted?: () => void
@@ -404,6 +428,8 @@ export function TaskHeader({
       (task.sideChats?.length ?? 0) + childThreads.length,
     ],
   ] as const
+  const toolActions = threadToolActions(workspaceActions, uiText)
+  const reviewActions = toolActions.filter(({ group }) => group === 'review')
   const titleMenu = (registerPalette = false) => (
     <TaskContextMenu
       key={task.id}
@@ -419,16 +445,15 @@ export function TaskHeader({
       onDeselect={onDeselect}
       onProjectDeleted={onProjectDeleted}
       onError={setMenuError}
+      workspaceActions={workspaceActions}
       toolsMenu={
         compact && (
           <>
-            <DropdownMenu.Label className="px-2.5 py-1.5 text-micro font-medium text-muted-foreground">
-              Tools
-            </DropdownMenu.Label>
+            <DropdownMenu.Label className={compactToolLabelClass}>Tools</DropdownMenu.Label>
             {surfaces.map(([id, label, Icon]) => (
               <DropdownMenu.Item
                 key={id}
-                className="flex cursor-default items-center gap-2 rounded-lg px-2.5 py-2 text-xs outline-none data-[highlighted]:bg-accent/65"
+                className={compactToolClass}
                 aria-current={surface === id ? 'page' : undefined}
                 onSelect={() => onSurface(id)}
               >
@@ -439,6 +464,17 @@ export function TaskHeader({
                 )}
               </DropdownMenu.Item>
             ))}
+            <CompactToolActions
+              actions={toolActions.filter(({ group }) => group === 'workspace')}
+            />
+            {reviewActions.length > 0 && (
+              <DropdownMenu.Group aria-label={uiText('Review & checks')}>
+                <DropdownMenu.Label aria-hidden="true" className={compactToolLabelClass}>
+                  {uiText('Review & checks')}
+                </DropdownMenu.Label>
+                <CompactToolActions actions={reviewActions} />
+              </DropdownMenu.Group>
+            )}
             <DropdownMenu.Separator className="my-1 h-px bg-border/70" />
           </>
         )
@@ -490,7 +526,7 @@ export function TaskHeader({
           aria-expanded={projectPanelOpen}
           aria-controls={threadInfo?.panelId}
           onClick={onProjectPanel}
-          className={cn('size-7', projectPanelOpen && 'bg-accent text-accent-foreground')}
+          className={cn('size-7', projectPanelOpen && openThreadInfoClass)}
         >
           <Info size={15} />
         </IconButton>
@@ -508,7 +544,7 @@ export function TaskHeader({
           data-thread-info-trigger
           className={cn(
             'h-7 min-w-0 shrink-0 gap-2 rounded-full border border-border-hairline bg-control-bg/70 px-3 text-xs font-normal text-muted-foreground hover:bg-control-hover',
-            projectPanelOpen && 'bg-accent text-accent-foreground',
+            projectPanelOpen && openThreadInfoClass,
           )}
         >
           <GitBranch size={13} className="shrink-0" aria-hidden="true" />
@@ -563,6 +599,22 @@ export function TaskHeader({
             {botWorkControl}
             {!task.bot && (
               <div className="studio-thread-header-context items-center gap-2 text-micro text-muted-foreground">
+                {runningSubagents > 0 && (
+                  <button
+                    type="button"
+                    data-header-running-agents=""
+                    className="inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full bg-accent/70 px-2 text-micro font-medium text-foreground transition-colors hover:bg-accent"
+                    aria-label={uiText('{count} running workers', { count: runningSubagents })}
+                    onClick={() => onSurface('agents')}
+                  >
+                    <span className="size-1.5 animate-pulse rounded-full bg-primary" aria-hidden />
+                    <span className="tabular-nums">
+                      {runningSubagents === 1
+                        ? uiText('1 worker')
+                        : uiText('{count} workers', { count: runningSubagents })}
+                    </span>
+                  </button>
+                )}
                 {orchestratorBadges}
                 {pullContext}
                 {harnessContext}
@@ -585,10 +637,6 @@ export function TaskHeader({
             )}
             {actions}
             {toolsControl}
-            <div
-              ref={extraActionsSlot}
-              className="inline-flex shrink-0 items-center gap-1 empty:hidden"
-            />
           </header>
         </HeaderContent>
       )}
@@ -730,12 +778,6 @@ export function TaskHeader({
             </div>
           )}
           {compact && actions}
-          {compact && (
-            <div
-              ref={extraActionsSlot}
-              className="inline-flex shrink-0 items-center gap-1 empty:hidden"
-            />
-          )}
         </div>
         {compact && botWorkControl && (
           <div className="flex w-full justify-end">{botWorkControl}</div>

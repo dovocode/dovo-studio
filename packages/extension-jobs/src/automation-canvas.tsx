@@ -69,7 +69,6 @@ export function AutomationCanvas({
         }))}
         isValidConnection={(connection) => canConnect(flow, connection.source, connection.target)}
         nodeTypes={nodeTypes}
-        forceColorMode="dark"
         fitViewOptions={fitViewOptions}
         onNodesChange={(changeset) => {
           const changes = changeset.toArray()

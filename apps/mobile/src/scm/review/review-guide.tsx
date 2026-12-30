@@ -1,7 +1,8 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import type { ReviewGuide } from '@dovo/protocol'
 import { useState } from 'react'
-import { ScrollView, View } from 'react-native'
+import { View } from 'react-native'
+import { AppScrollView as ScrollView } from '../../ui/layout/scroll'
 import { Action } from '../../ui/controls/action'
 import { Text } from '../../ui/content/text'
 import { useTheme } from '../../ui/theme'
@@ -80,17 +81,19 @@ export function MobileReviewGuide({
                   {'{value0}:{value1}–{value2} · {value3} version'}
                 </InterfaceText>
               </Text>
-              <ScrollView horizontal style={{ maxHeight: 220 }}>
-                <Text
-                  selectable
-                  style={{
-                    color: colors.text,
-                    fontFamily: typography?.monospaceFontFamily,
-                    fontSize: 12,
-                  }}
-                >
-                  {excerpt.text}
-                </Text>
+              <ScrollView style={{ maxHeight: 220, flexGrow: 0 }}>
+                <ScrollView horizontal contentContainerStyle={{ minWidth: '100%' }}>
+                  <Text
+                    selectable
+                    style={{
+                      color: colors.text,
+                      fontFamily: typography?.monospaceFontFamily,
+                      fontSize: 12,
+                    }}
+                  >
+                    {excerpt.text}
+                  </Text>
+                </ScrollView>
               </ScrollView>
             </View>
           ))}

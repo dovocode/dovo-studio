@@ -40,6 +40,11 @@ const ON_SATURATED_INK = oklchToHex({ l: 0.99, c: 0.004, h: 250 })
 const SCRIM_COLOR = `${compiledThemes.dovo.dark.hex.background}80`
 const SHADOW_COLOR = `${compiledThemes.dovo.dark.hex.background}30`
 
+/** A quiet fill in a status color. Custom skins may supply colors that take no alpha suffix. */
+function toneFill(color: string, fallback: string): string {
+  return /^#[0-9a-f]{6}$/i.test(color) ? `${color}1f` : fallback
+}
+
 function createMobileColors(
   palette: StudioThemeId,
   mode: StudioThemeMode,
@@ -317,7 +322,32 @@ function createStyles(
       boxShadow: 'none',
       gap: 8,
     },
+    /** A card whose state matters shows it as a fill. The default skin draws no card border. */
+    toneAccent: {
+      backgroundColor: toneFill(colors.accent, colors.selection),
+      borderColor: colors.accent,
+    },
+    toneSuccess: {
+      backgroundColor: toneFill(colors.success, colors.selection),
+      borderColor: colors.success,
+    },
+    toneWarning: {
+      backgroundColor: toneFill(colors.warning, colors.selection),
+      borderColor: colors.warning,
+    },
+    toneError: {
+      backgroundColor: toneFill(colors.error, colors.selection),
+      borderColor: colors.error,
+    },
+    /** Names a screen or a sheet. Headings inside a card use `sectionTitle`. */
     title: { color: colors.text, fontSize: 19, fontWeight: '700', letterSpacing: -0.3 },
+    sectionTitle: {
+      color: colors.text,
+      fontSize: 15,
+      lineHeight: 20,
+      fontWeight: '600',
+      letterSpacing: -0.1,
+    },
     largeTitle: { color: colors.text, fontSize: 30, fontWeight: '700', letterSpacing: -0.6 },
     separator: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border },
     sheetFooter: {
@@ -345,7 +375,7 @@ function createStyles(
     input: {
       color: colors.text,
       borderColor: colors.border,
-      borderWidth: 1,
+      borderWidth: highContrast ? 1 : StyleSheet.hairlineWidth,
       borderRadius: skin === 'terminal' ? 2 : designTokens.radius.control,
       paddingHorizontal: 10,
       paddingVertical: 8,

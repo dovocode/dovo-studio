@@ -4,7 +4,7 @@ import { randomUUID, responses } from '@dovo/protocol'
 import { questionAnswerPayload, useStudioHost, useWorkspace } from '@dovo/studio-core'
 import { resolveDecision } from '@dovo/studio-core/fleet-client'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { Badge, Button, EmptyState, Kbd, PageHeader, cn } from '@dovo/studio-ui'
+import { Button, EmptyState, Kbd, PageHeader, cn } from '@dovo/studio-ui'
 import { taskSources } from '../list/task-collection'
 import { DecisionCard, decisionLabels, kindLabels } from './decision-card'
 import {
@@ -160,7 +160,7 @@ export default function DecisionDeckView() {
               }
             />
           ) : queue.length > 0 ? (
-            <p role="status" className="rounded-xl border border-border p-4 text-sm">
+            <p role="status" className="text-xs text-muted-foreground">
               {state.removedElsewhere
                 ? uiText('Another device resolved this item. Press J to continue.')
                 : uiText('Press J to open the first item.')}
@@ -177,7 +177,7 @@ export default function DecisionDeckView() {
           {queue.length > 0 && (
             <>
               <DeckKeys />
-              <ol aria-label={uiText('Decision queue')} className="grid gap-1">
+              <ol aria-label={uiText('Decision queue')} className="grid gap-px">
                 {queue.map((entry) => (
                   <li key={entry.key}>
                     <button
@@ -185,13 +185,22 @@ export default function DecisionDeckView() {
                       aria-current={entry.key === state.activeKey || undefined}
                       onClick={() => dispatch({ type: 'selected', key: entry.key })}
                       className={cn(
-                        'flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs hover:bg-control-hover focus-visible:outline-2 focus-visible:outline-ring',
-                        entry.key === state.activeKey && 'bg-surface-selection/65',
+                        'flex h-8 w-full items-center gap-2 px-3 text-left text-xs focus-visible:outline-2 focus-visible:outline-ring',
+                        entry.key === state.activeKey
+                          ? 'studio-nav-selected'
+                          : 'rounded-[var(--radius-control)] hover:bg-control-hover',
                       )}
                     >
-                      <Badge variant={entry.item.urgency === 'critical' ? 'danger' : 'secondary'}>
+                      <span
+                        className={cn(
+                          'w-20 shrink-0 truncate',
+                          entry.item.urgency === 'critical'
+                            ? 'text-status-danger'
+                            : 'text-muted-foreground',
+                        )}
+                      >
                         {uiText(kindLabels[entry.item.kind])}
-                      </Badge>
+                      </span>
                       <span className="min-w-0 flex-1 truncate font-medium">
                         {entry.item.title}
                       </span>
@@ -273,7 +282,7 @@ function DeckReceipts({ receipts }: { receipts: readonly DeckReceipt[] }) {
   if (!receipts.length) return null
   return (
     <section aria-label={uiText('Decided just now')} className="grid gap-1">
-      <h2 className="text-xs font-semibold text-muted-foreground">{uiText('Decided just now')}</h2>
+      <h2 className="text-xs font-medium text-muted-foreground">{uiText('Decided just now')}</h2>
       <ul className="grid gap-1 text-xs">
         {receipts.map((receipt) => (
           <li key={receipt.requestId} className="flex flex-wrap items-baseline gap-x-2 px-3 py-1">

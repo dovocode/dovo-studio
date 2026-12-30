@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Schema } from 'effect'
-import { ExternalLink, Users } from 'lucide-react'
 import {
   botRoomDispatchSchema,
   botRoomMessageSchema,
@@ -12,7 +11,7 @@ import {
 } from '@dovo/protocol'
 import { useStudioHost } from '@dovo/studio-core'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { Badge, Button, Input } from '@dovo/studio-ui'
+import { Button, Input } from '@dovo/studio-ui'
 import { frameAge } from '../live-view-model'
 import { openWorkerThread } from '../orchestrator/orchestrator-panel'
 import { useFleetSources } from '../orchestrator/use-orchestrator'
@@ -84,25 +83,27 @@ export function BotRoomsPanel({ rooms }: { rooms: readonly BotRoom[] }) {
     }
   }
   return (
-    <section
-      aria-label={uiText('Bot Rooms')}
-      className="flex flex-col gap-3 rounded-lg border border-border bg-card p-3 text-xs"
-    >
+    <section aria-label={uiText('Bot Rooms')} className="flex flex-col gap-2.5 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 font-semibold">
-          <Users aria-hidden="true" className="size-4 text-primary" />
-          {uiText('Bot Rooms')} ({open.length})
-        </div>
+        <h3 className="flex items-baseline gap-1.5 font-medium">
+          {uiText('Bot Rooms')}
+          <span className="text-micro font-normal tabular-nums text-muted-foreground">
+            {open.length}
+          </span>
+        </h3>
         <div className="flex items-center gap-1.5">
           <Input
             value={title}
             onChange={(event) => setTitle(event.target.value)}
+            aria-label={uiText('New Bot Room name…')}
             placeholder={uiText('New Bot Room name…')}
-            className="h-7 w-44 text-xs"
+            className="h-7.5 w-44 text-xs"
             disabled={!connected || busy}
           />
           <Button
             size="sm"
+            variant="outline"
+            className="h-7.5 px-2.5 text-xs"
             disabled={!connected || busy || !title.trim()}
             onClick={() => void createRoom()}
           >
@@ -116,13 +117,14 @@ export function BotRoomsPanel({ rooms }: { rooms: readonly BotRoom[] }) {
         </p>
       )}
       {open.length > 1 && (
-        <div role="group" aria-label={uiText('Choose a room')} className="flex flex-wrap gap-1">
+        <div role="group" aria-label={uiText('Choose a room')} className="flex flex-wrap gap-0.5">
           {open.map((entry) => (
-            <Button
+            <button
               key={entry.id}
-              size="sm"
-              variant={entry.id === room?.id ? 'secondary' : 'ghost'}
+              type="button"
               aria-pressed={entry.id === room?.id}
+              data-active={entry.id === room?.id || undefined}
+              className="studio-pane-tab inline-flex h-7.5 items-center gap-1.5 px-2.5 text-xs text-muted-foreground transition-colors focus-visible:outline-2 focus-visible:outline-ring data-[active]:text-foreground"
               onClick={() => setSelectedId(entry.id)}
             >
               {entry.title}
@@ -130,10 +132,10 @@ export function BotRoomsPanel({ rooms }: { rooms: readonly BotRoom[] }) {
                 <span
                   role="img"
                   aria-label={uiText('Unread')}
-                  className="size-1.5 rounded-full bg-primary"
+                  className="size-1.5 rounded-full bg-status-info"
                 />
               )}
-            </Button>
+            </button>
           ))}
         </div>
       )}
@@ -204,16 +206,18 @@ function RoomConversation({ room }: { room: BotRoom }) {
       {content && (
         <ol
           aria-label={uiText('Messages in {value0}', { value0: room.title })}
-          className="flex max-h-72 flex-col gap-2 overflow-y-auto"
+          className="flex max-h-72 flex-col divide-y divide-border-hairline overflow-y-auto border-y border-border-hairline"
         >
           {content.messages.map((message) => (
-            <li key={message.id} className="space-y-1 rounded-md bg-muted/40 px-2.5 py-1.5">
+            <li key={message.id} className="space-y-0.5 py-2">
               <div className="flex items-center gap-2 text-micro text-muted-foreground">
                 {message.authorBotId ? (
                   <button
                     type="button"
                     className="font-medium text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring"
-                    title={uiText('Open the thread of {value0}', { value0: message.authorLabel })}
+                    aria-label={uiText('Open the thread of {value0}', {
+                      value0: message.authorLabel,
+                    })}
                     onClick={() => openAuthor(message)}
                   >
                     {message.authorLabel}
@@ -226,10 +230,7 @@ function RoomConversation({ room }: { room: BotRoom }) {
               <p className="whitespace-pre-wrap break-words">
                 {roomTextParts(message.text, room.members).map((part, index) =>
                   part.member ? (
-                    <span
-                      key={index}
-                      className="rounded bg-primary/10 px-1 font-medium text-primary"
-                    >
+                    <span key={index} className="font-medium text-status-info">
                       {part.text}
                     </span>
                   ) : (
@@ -237,9 +238,9 @@ function RoomConversation({ room }: { room: BotRoom }) {
                   ),
                 )}
               </p>
-              <div className="flex flex-wrap gap-1 empty:hidden">
+              <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-micro empty:hidden">
                 {roomClaims(message, content.dispatches, room.members).map((claim) => (
-                  <ClaimBadge
+                  <ClaimStatus
                     key={claim.dispatchId}
                     claim={claim}
                     onOpen={claim.taskId ? () => openClaim(claim) : undefined}
@@ -249,7 +250,9 @@ function RoomConversation({ room }: { room: BotRoom }) {
             </li>
           ))}
           {!content.messages.length && (
-            <li className="text-muted-foreground">{uiText('No messages in this room yet.')}</li>
+            <li className="py-2 text-muted-foreground">
+              {uiText('No messages in this room yet.')}
+            </li>
           )}
         </ol>
       )}
@@ -258,33 +261,28 @@ function RoomConversation({ room }: { room: BotRoom }) {
   )
 }
 
-const claimVariants = {
-  active: 'info',
-  done: 'success',
-  problem: 'warning',
-  waiting: 'secondary',
-} satisfies Record<RoomClaim['tone'], 'info' | 'success' | 'warning' | 'secondary'>
+const claimTones = {
+  active: 'text-status-info',
+  done: 'text-status-success',
+  problem: 'text-status-warning',
+  waiting: 'text-muted-foreground',
+} satisfies Record<RoomClaim['tone'], string>
 
-function ClaimBadge({ claim, onOpen }: { claim: RoomClaim; onOpen?: () => void }) {
+function ClaimStatus({ claim, onOpen }: { claim: RoomClaim; onOpen?: () => void }) {
   const uiText = useInterfaceText()
   const label = uiText(claim.label, { value0: claim.member })
-  const badge = (
-    <Badge variant={claimVariants[claim.tone]} title={claim.error}>
-      {label}
-      {onOpen && <ExternalLink aria-hidden="true" className="size-3" />}
-    </Badge>
-  )
+  const text = claim.error ? `${label} · ${claim.error}` : label
   return onOpen ? (
     <button
       type="button"
-      aria-label={uiText('{value0}. Open thread', { value0: label })}
-      className="rounded-full focus-visible:outline-2 focus-visible:outline-ring"
+      aria-label={uiText('{value0}. Open thread', { value0: text })}
+      className={`underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring ${claimTones[claim.tone]}`}
       onClick={onOpen}
     >
-      {badge}
+      {text}
     </button>
   ) : (
-    badge
+    <span className={claimTones[claim.tone]}>{text}</span>
   )
 }
 
@@ -362,7 +360,7 @@ function RoomComposer({ room, onError }: { room: BotRoom; onError: (error: strin
             key={`${member.runtimeId}:${member.botId}`}
             type="button"
             aria-pressed={mentioned.includes(member)}
-            className="rounded-full bg-muted px-2 py-0.5 text-micro transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring aria-pressed:bg-primary/15 aria-pressed:text-primary"
+            className="studio-tool-row px-1.5 py-0.5 text-micro text-muted-foreground transition-colors focus-visible:outline-2 focus-visible:outline-ring aria-pressed:text-foreground"
             onClick={() => {
               if (mentioned.includes(member)) return input.current?.focus()
               const start = text.length && !/\s$/.test(text) ? `${text} ` : text

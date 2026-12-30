@@ -92,7 +92,7 @@ type KindMeta = {
 }
 
 const KIND_META: Record<InboxItemKind, KindMeta> = {
-  approval: { label: 'Approval', icon: ShieldAlert, tone: 'accent' },
+  approval: { label: 'Approval', icon: ShieldAlert, tone: 'warning' },
   question: { label: 'Question', icon: HelpCircle, tone: 'accent' },
   plan: { label: 'Plan ready', icon: ClipboardList, tone: 'accent' },
   'ci-failure': { label: 'CI failed', icon: AlertTriangle, tone: 'danger' },
@@ -644,6 +644,7 @@ export function UnifiedActivityInbox({
     const Icon = meta.icon
     const selected = selectedKeys.includes(item.key)
     const active = activeKey === item.key
+    const isUrgentPrompt = (item.kind === 'approval' || item.kind === 'question') && !item.dismissed
 
     const timestamp = formatRelativeTime(item.updatedAt)
     const canInlineReply =
@@ -657,12 +658,17 @@ export function UnifiedActivityInbox({
         key={item.key}
         onMouseEnter={() => setActiveKey(item.key)}
         className={cn(
-          'group relative flex flex-col gap-1.5 px-2.5 py-2.5 motion-safe:transition-colors',
+          'group relative flex flex-col gap-1.5 px-3 py-2.5 motion-safe:transition-colors',
+          isUrgentPrompt && 'border-l-2 border-l-status-warning',
           selected
             ? 'bg-surface-selection/65'
             : active
-              ? 'bg-control-hover/65'
-              : 'hover:bg-control-hover/45',
+              ? isUrgentPrompt
+                ? 'bg-status-warning-soft/55'
+                : 'bg-control-hover/65'
+              : isUrgentPrompt && !item.read
+                ? 'bg-status-warning-soft/35 hover:bg-status-warning-soft/55'
+                : 'hover:bg-control-hover/45',
           item.dismissed && 'opacity-60',
         )}
       >
@@ -685,7 +691,10 @@ export function UnifiedActivityInbox({
                 {!item.read && !item.dismissed && (
                   <span
                     aria-label="Unread"
-                    className="absolute -right-1 -top-1 size-1.5 rounded-full bg-ink-accent"
+                    className={cn(
+                      'absolute -right-1 -top-1 size-1.5 rounded-full',
+                      isUrgentPrompt ? 'bg-status-warning' : 'bg-ink-accent',
+                    )}
                   />
                 )}
               </span>
@@ -1165,9 +1174,9 @@ export function UnifiedActivityInbox({
                   )}
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-hairline pb-2">
                   <div
-                    className="flex min-w-0 max-w-full items-center gap-0.5 overflow-x-auto [scrollbar-width:none]"
+                    className="flex min-w-0 max-w-full flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none]"
                     aria-label={uiText('Inbox filters')}
                   >
                     {filters.map((entry) => (
@@ -1176,12 +1185,15 @@ export function UnifiedActivityInbox({
                         size="sm"
                         variant="ghost"
                         pressed={filter === entry.id}
-                        className="studio-list-quick-filter h-7 shrink-0 px-2"
+                        className="studio-list-quick-filter h-7 shrink-0 gap-1.5 rounded-[var(--radius-control)] px-2.5 text-xs"
                         onPressedChange={() => setFilter(entry.id)}
                       >
                         {entry.label}
                         {entry.count > 0 && (
-                          <span aria-hidden="true" className="studio-list-filter-count">
+                          <span
+                            aria-hidden="true"
+                            className="studio-list-filter-count tabular-nums"
+                          >
                             {entry.count}
                           </span>
                         )}
@@ -1191,7 +1203,7 @@ export function UnifiedActivityInbox({
                   {orderedVisible.length > 0 && (
                     <button
                       type="button"
-                      className="rounded-[var(--radius-sm)] px-1.5 py-0.5 text-micro text-ink-tertiary hover:bg-control-hover hover:text-ink-primary"
+                      className="inline-flex h-7 shrink-0 items-center rounded-[var(--radius-control)] px-2 text-micro font-medium text-ink-tertiary transition-colors hover:bg-control-hover hover:text-ink-primary"
                       onClick={() =>
                         setSelectedKeys(
                           allVisibleSelected ? [] : orderedVisible.map((item) => item.key),
@@ -1444,7 +1456,10 @@ export function UnifiedActivityInbox({
                 <div className="space-y-4">
                   <div className="space-y-1.5">
                     <div className="flex items-center gap-1.5 px-1">
-                      <span className="size-1.5 rounded-full bg-ink-accent" aria-hidden="true" />
+                      <span
+                        className="size-1.5 rounded-full bg-status-warning"
+                        aria-hidden="true"
+                      />
                       <h2 className="text-xs font-medium text-ink-tertiary">
                         {uiText('Needs your action')}
                       </h2>
@@ -1490,9 +1505,7 @@ export function UnifiedActivityInbox({
                     <span
                       className={cn(
                         'size-1.5 rounded-full',
-                        scopedRunning.length > 0
-                          ? 'bg-ink-accent motion-safe:animate-pulse'
-                          : 'bg-ink-tertiary/50',
+                        scopedRunning.length > 0 ? 'bg-status-success' : 'bg-ink-tertiary/50',
                       )}
                       aria-hidden="true"
                     />

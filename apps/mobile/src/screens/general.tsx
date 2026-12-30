@@ -313,6 +313,13 @@ export default function GeneralScreen() {
             updateMobilePreferences({ terminalWorkspaceEnabled })
           }
         />
+        <SettingsSwitchRow
+          label={uiText('Unified workspace')}
+          value={preferences.unifiedWorkspaceEnabled}
+          onValueChange={(unifiedWorkspaceEnabled) =>
+            updateMobilePreferences({ unifiedWorkspaceEnabled })
+          }
+        />
       </SettingsGroup>
       <SettingsGroup title={uiText('Related settings')}>
         <SettingsRow

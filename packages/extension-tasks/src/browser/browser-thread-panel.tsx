@@ -22,11 +22,14 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  cn,
 } from '@dovo/studio-ui'
 
 const EMPTY_THREAD_PROJECT = '__empty__'
 import { ArrowUpRight, X } from 'lucide-react'
 import { collectTasks, taskSources } from '../list/task-collection'
+import { ConversationToolsMenu } from '../detail/thread-tools-menu'
+import type { ConversationActions } from '../detail/thread-workspace-actions'
 import type { BrowserTab } from './shared-browser-tabs'
 import { websiteCustomizationProposal } from '@dovo/protocol'
 const Conversation = lazy(() =>
@@ -34,6 +37,10 @@ const Conversation = lazy(() =>
 )
 
 type Insert = { id: string; text: string }
+
+/** Beside a web page the panel needs its own surface. In the tools pane it uses the pane's. */
+const panelClass = (terminal: BrowserThreadPanelProps['terminal'], className: string) =>
+  cn('flex h-full flex-col', !terminal && 'border-l border-border-hairline bg-card', className)
 export function BrowserThreadPanel({
   runtimeId,
   ...props
@@ -53,7 +60,7 @@ export function BrowserThreadPanel({
   return (
     <aside
       aria-label={props.terminal ? label : 'Browser tab thread'}
-      className="flex h-full flex-col gap-3 border-l p-3 text-sm"
+      className={panelClass(props.terminal, 'gap-3 p-3 text-sm')}
     >
       <div className="flex items-center justify-between">
         <span>{label}</span>
@@ -234,10 +241,10 @@ function OwnedBrowserThreadPanel({
   return (
     <aside
       aria-label={terminal ? 'Side thread' : 'Browser tab thread'}
-      className="flex h-full min-h-0 flex-col border-l bg-background"
+      className={panelClass(terminal, 'min-h-0')}
     >
-      <header className="flex h-11 shrink-0 items-center gap-2 border-b px-2">
-        <span className="min-w-0 flex-1 truncate text-sm font-medium">
+      <header className="studio-thread-tools-header flex shrink-0 items-center gap-2 border-b border-border-hairline px-3 py-2 text-xs">
+        <span className="min-w-0 flex-1 truncate font-medium">
           {terminal ? 'Side thread' : 'Thread for this tab'}
         </span>
         {matchingThread && (
@@ -344,6 +351,7 @@ function ThreadConversation({
     }),
   )
   const host = useStudioHost()
+  const [actions, setActions] = useState<ConversationActions | null>(null)
   const { task, loaded, error, retry, retrying, retryError, unauthorized } = useCachedTask(rawTask)
   useEffect(() => {
     if (connection) return watchRuntimeTask(connection, id)
@@ -359,13 +367,14 @@ function ThreadConversation({
     host.openThread?.({ threadId: task.id, runtimeId: activeRuntimeId, title: task.title })
   return (
     <>
-      <div className="flex shrink-0 items-center gap-2 border-b px-3 py-1">
+      <div className="flex shrink-0 items-center gap-2 border-b border-border-hairline px-3 py-1">
         <span className="min-w-0 flex-1 truncate text-xs">{task.title || 'Untitled thread'}</span>
         {proposal && (
           <Button size="sm" variant="outline" onClick={() => onProposal?.(proposal)}>
             Review website changes
           </Button>
         )}
+        <ConversationToolsMenu title={task.title || 'Untitled thread'} actions={actions} />
         <IconButton label="Open full thread" onClick={open}>
           <ArrowUpRight size={14} />
         </IconButton>
@@ -385,6 +394,7 @@ function ThreadConversation({
             onArtifact={open}
             onTerminal={open}
             onBrowser={onBrowser}
+            onWorkspaceActions={setActions}
             composerInsert={insert}
             onComposerInsertApplied={onInserted}
           />

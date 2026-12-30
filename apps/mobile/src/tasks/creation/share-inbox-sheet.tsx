@@ -6,7 +6,8 @@ import { randomUUID } from 'expo-crypto'
 import { File } from 'expo-file-system'
 import { Effect } from 'effect'
 import { useMemo, useRef } from 'react'
-import { Image, Pressable, ScrollView, TextInput, View } from 'react-native'
+import { Image, Pressable, TextInput, View } from 'react-native'
+import { AppScrollView as ScrollView } from '../../ui/layout/scroll'
 import { CreationTarget } from '../../runtime/connection/creation-target'
 import { useRuntime } from '../../runtime/connection/provider'
 import { useApplicationState } from '../../runtime/state/application-state'
@@ -381,11 +382,7 @@ export function ShareInboxSheet({
         }}
       >
         {files.length > 0 && (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={{ gap: 8, alignItems: 'center' }}
-          >
+          <ScrollView horizontal contentContainerStyle={{ gap: 8, alignItems: 'center' }}>
             {files.map((file) => {
               const isImg = isImageAttachment({
                 id: file.id,

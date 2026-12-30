@@ -27,7 +27,7 @@ const mocks = {
   `,
   '@dovo/studio-ui': `export {cn} from './src/lib/utils';
 export {ConversationHistory,useConversationHistory,Conversation,ConversationContent,ConversationScrollButton} from '../studio-ui/src/components/ai-elements/conversation';
-export const SidebarHeader=()=>null;export const BotAvatar=()=>null;
+export const SidebarHeader=()=>null;export const BotAvatar=()=>null;export const useSidebarKeyboard=()=>({searchRef:{current:null},onKeyDown:()=>{}});
 
     export const Button=({children,onClick,disabled})=><button disabled={disabled} onClick={onClick}>{children}</button>;
     export const Dialog=({open,children})=>open?<div>{children}</div>:null;

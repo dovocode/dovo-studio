@@ -133,16 +133,17 @@ export function AgentEditor({
       {creating && (
         <ol
           aria-label="Setup progress"
-          className="mb-4 grid grid-cols-3 gap-1 rounded-lg border border-border/50 bg-background/50 p-1"
+          className="mb-4 grid grid-cols-3 gap-1 rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset p-1"
         >
           {['Provider', 'Profile', 'Model & behavior'].map((label, index) => (
             <li
               key={label}
+              data-active={step === index || undefined}
               aria-current={step === index ? 'step' : undefined}
-              className={`flex items-center gap-2 rounded-md border px-2 py-1.5 text-xs ${step === index ? 'border-primary/30 bg-[var(--studio-selected-fill)] text-foreground [background-image:var(--studio-selected-gradient)] [box-shadow:var(--studio-glow)]' : 'border-transparent text-muted-foreground'}`}
+              className={`studio-pane-tab flex items-center gap-2 px-2 py-1.5 text-xs ${step === index ? 'text-foreground' : 'text-muted-foreground'}`}
             >
               <span
-                className={`flex size-5 shrink-0 items-center justify-center rounded-full border text-micro ${step >= index ? 'border-primary text-primary' : ''}`}
+                className={`flex size-5 shrink-0 items-center justify-center rounded-full border text-micro ${step >= index ? 'border-primary text-primary' : 'border-border-hairline'}`}
               >
                 {step > index ? <Check className="size-3" /> : index + 1}
               </span>
@@ -224,9 +225,9 @@ export function AgentEditor({
           {topContent}
           <fieldset
             disabled={busy || !connected}
-            className={inline ? 'min-w-0 divide-y divide-border/50' : 'min-w-0 space-y-5'}
+            className={inline ? 'min-w-0 divide-y divide-border-hairline' : 'min-w-0 space-y-5'}
           >
-            <div className={inline ? 'divide-y divide-border/50' : 'space-y-5'}>
+            <div className={inline ? 'divide-y divide-border-hairline' : 'space-y-5'}>
               {creating && step === 0 && (
                 <section className="space-y-4">
                   <div>
@@ -243,7 +244,7 @@ export function AgentEditor({
                           key={id}
                           type="button"
                           variant="outline"
-                          className={`h-auto min-h-10 justify-start gap-2 whitespace-normal p-3 text-left ${agent.provider === id ? 'studio-nav-selected' : 'border-border/60 bg-background/60'}`}
+                          className={`h-auto min-h-10 justify-start gap-2 whitespace-normal p-3 text-left ${agent.provider === id ? 'studio-nav-selected' : 'border-border-hairline bg-surface-l2'}`}
                           aria-pressed={agent.provider === id}
                           onClick={() => setAgent(changeAgentProvider(agent, id))}
                         >
@@ -261,12 +262,7 @@ export function AgentEditor({
                 </section>
               )}
               {(step === 1 || !creating) && (
-                <section className={inline ? 'divide-y divide-border/50' : 'space-y-4'}>
-                  {inline && (
-                    <div className="bg-muted/20 px-5 py-2">
-                      <h4 className="text-xs font-medium text-muted-foreground">Profile</h4>
-                    </div>
-                  )}
+                <section className={inline ? 'divide-y divide-border-hairline' : 'space-y-4'}>
                   {!creating && !inline && <h3 className="text-sm font-semibold">Profile</h3>}
                   <div className={inline ? 'px-5 py-3' : undefined}>
                     <FormField layout="settings" label={uiText('Name')}>
@@ -333,7 +329,7 @@ export function AgentEditor({
                               }
                               className="peer sr-only"
                             />
-                            <span className="flex size-8 items-center justify-center rounded-md border border-transparent peer-checked:border-primary/40 peer-checked:bg-[var(--studio-selected-fill)] peer-checked:text-foreground peer-checked:[background-image:var(--studio-selected-gradient)] peer-checked:[box-shadow:var(--studio-glow)] peer-focus-visible:ring-2 peer-focus-visible:ring-ring hover:bg-muted">
+                            <span className="flex size-8 items-center justify-center rounded-[var(--radius-control)] border border-transparent hover:bg-control-hover peer-checked:bg-[color-mix(in_oklch,var(--ink-accent)_7%,var(--surface-selection))] peer-checked:text-foreground peer-checked:[box-shadow:inset_0_0_0_1px_color-mix(in_oklch,var(--ink-accent)_32%,transparent)] peer-focus-visible:ring-2 peer-focus-visible:ring-ring">
                               <Icon size={15} />
                             </span>
                           </label>
@@ -346,15 +342,12 @@ export function AgentEditor({
               {step === 2 && (
                 <>
                   <section
-                    className={inline ? 'divide-y divide-border/50' : 'space-y-4 border-t pt-5'}
+                    className={
+                      inline
+                        ? 'divide-y divide-border-hairline'
+                        : 'space-y-4 border-t border-border-hairline pt-5'
+                    }
                   >
-                    {inline && (
-                      <div className="bg-muted/20 px-5 py-2">
-                        <h4 className="text-xs font-medium text-muted-foreground">
-                          Model & behavior
-                        </h4>
-                      </div>
-                    )}
                     {agent.provider === 'acp' && (
                       <div className={inline ? 'px-5 py-3' : undefined}>
                         <AcpRegistry agent={agent} onChange={setAgent} showRegistry={false} />
@@ -475,7 +468,7 @@ export function AgentEditor({
                         <Textarea
                           aria-label={uiText('Instructions')}
                           rows={6}
-                          className="min-h-36 font-normal leading-relaxed text-foreground max-md:text-base!"
+                          className="min-h-36 font-normal leading-relaxed text-foreground"
                           value={agent.instructions}
                           placeholder="Optional. Added to every thread that uses this profile…"
                           onChange={(event) =>
@@ -489,7 +482,7 @@ export function AgentEditor({
                     <Disclosure title={<> {uiText('Connection & account')} </>}>
                       <div className="mt-4 space-y-4">
                         {shared && (
-                          <p className="rounded-lg border border-border/60 bg-muted/30 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
+                          <p className="rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset px-3 py-2 text-xs leading-relaxed text-muted-foreground">
                             {uiText(
                               'Shared profiles use each computer’s installation and login. Use environment-variable names for credentials. Save local paths and literal values at Computer or Project on computer.',
                             )}
@@ -629,7 +622,7 @@ export function AgentEditor({
           data-settings-sticky-actions={
             inline && (creating || dirty || busy || error) ? '' : undefined
           }
-          className={`min-w-0 shrink-0 ${inline ? 'border-t border-border/50 px-5 py-3' : 'studio-scroll-gutter-match -mx-1 -mb-1 px-1 pb-1 pt-3'} ${inline && (creating || dirty || busy || error) ? 'studio-settings-sticky-footer' : ''}`}
+          className={`min-w-0 shrink-0 ${inline ? 'border-t border-border-hairline px-5 py-3' : 'studio-scroll-gutter-match -mx-1 -mb-1 px-1 pb-1 pt-3'} ${inline && (creating || dirty || busy || error) ? 'studio-settings-sticky-footer' : ''}`}
         >
           <fieldset
             disabled={busy || !connected}

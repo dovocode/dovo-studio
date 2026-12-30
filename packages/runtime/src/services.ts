@@ -170,6 +170,7 @@ import {
   mutableArray,
   nextScheduleTime,
   type LockedUseEnrolledDevice,
+  type TaskSummary,
 } from '@dovo/protocol'
 import { BrowserTransferStorage } from './previews/browser-transfer-storage.js'
 import { errorMessage, HttpError } from './errors.js'
@@ -299,6 +300,7 @@ export function createServices(
     (fn) => store.transaction(fn),
   )
   const mutations = new MutationReceipts(db)
+  const studioChanged = () => store.bumpRevision()
   // Devices may expire during construction, before the peer service exists. Once started,
   // revocation closes encrypted streams synchronously rather than waiting for the reaper.
   let peerConnections: PeerConnections | undefined
@@ -355,13 +357,6 @@ export function createServices(
       db.memory ? undefined : dirname(resolve(db.name)),
     ),
     pulls: ForgePullRequests = new ForgePullRequests(git, forges, store),
-    terminals = new Terminals(
-      () => commands.get(),
-      activity,
-      (id) => threadServers.environment(id, 'terminal'),
-      db.name === ':memory:' ? undefined : new TerminalRecovery(db),
-      { whenActive },
-    ),
     agents = new AgentRegistry(
       () => commands.get(),
       (id) => acpInstallations.launch(id),
@@ -378,16 +373,18 @@ export function createServices(
     revisionChecks = new RevisionCheckStore(db),
     runtimeRecords = new RuntimeRecordStore(db),
     proofSigner = new RuntimeSigner(runtimeRecords),
-    egressProxy = new EgressProxy(runtimeRecords, (ref) =>
-      /^[A-Z][A-Z0-9_]*$/.test(ref) ? process.env['DOVO_EGRESS_' + ref] : undefined,
+    decisionDeck = new DecisionDeck(runtimeRecords, runtimeId, studioChanged),
+    egressProxy = new EgressProxy(
+      runtimeRecords,
+      (ref) => (/^[A-Z][A-Z0-9_]*$/.test(ref) ? process.env['DOVO_EGRESS_' + ref] : undefined),
+      (prompt) => decisionDeck.enqueueEgress(prompt),
     ),
-    capabilityLeases = new CapabilityLeases(runtimeRecords),
-    knowledgeBrain = new KnowledgeBrain(runtimeRecords),
-    sovereignApps = new SovereignApps(runtimeRecords),
+    capabilityLeases = new CapabilityLeases(runtimeRecords, studioChanged),
+    knowledgeBrain = new KnowledgeBrain(runtimeRecords, { onLessonsChanged: studioChanged }),
+    sovereignApps = new SovereignApps(runtimeRecords, studioChanged),
     clientVaults = new ClientVaults(runtimeRecords),
     missions = new Missions(runtimeRecords, proofSigner),
     bugCapsules = new BugCapsules(runtimeRecords),
-    decisionDeck = new DecisionDeck(runtimeRecords, runtimeId),
     frontierWorkflows = new Frontier(runtimeRecords),
     tacticCommons = new TacticCommons(runtimeRecords, proofSigner, runtimeId),
     counterfactualSovereignty = new CounterfactualSovereignty(runtimeRecords),
@@ -503,6 +500,21 @@ export function createServices(
     repoConfigs,
   )
   const memoryReaddGuard = new BotMemoryReaddGuard(db)
+  const terminals = new Terminals(
+    () => commands.get(),
+    activity,
+    (id) => threadServers.environment(id, 'terminal'),
+    db.name === ':memory:' ? undefined : new TerminalRecovery(db),
+    {
+      whenActive,
+      hostEnvironment: ({ taskId, checkoutId, repositoryId }) =>
+        clientVaults.shellEnvForRepository(
+          store.get().tasks.some((task) => task.id === taskId)
+            ? checkouts.executionRepository(taskId, checkoutId).id
+            : repositoryId,
+        ),
+    },
+  )
   const providerAccounts = new ProviderAccountStore(
     db,
     db.name === ':memory:'
@@ -916,12 +928,23 @@ export function createServices(
   )
   tasks.setSecureInputs(secureInputs)
   const pullCodeReviews = new PullCodeReviews(db, { store, pulls, titles, activity, git })
-  const taskReviews = new TaskReviews(db, { store, tasks, git, checkouts, activity })
+  const taskReviews = new TaskReviews(db, {
+    store,
+    tasks,
+    git,
+    checkouts,
+    activity,
+    revisionChecks,
+    counterfactualSovereignty,
+  })
   tasks.setMcpApps(mcpApps)
   tasks.setMcpGateway(mcpGateway, () => preferences.get().enableMcpGateway)
   mcpApps.setConnectionPooling(mcpGateway, () => preferences.get().enableMcpConnectionPooling)
   tasks.setServerEnvironment(
-    (id) => threadServers.environment(id, 'agent'),
+    (id, sandboxed) => ({
+      ...threadServers.environment(id, 'agent'),
+      ...(!sandboxed && clientVaults.shellEnvForRepository(checkouts.executionRepository(id).id)),
+    }),
     (id, child) => {
       if (!child.pid || child.exitCode !== null || child.signalCode !== null) return
       const unregister = threadServers.registerProcess(id, child.pid, 'agent')
@@ -1348,9 +1371,45 @@ export function createServices(
       runAutoWaitReconcile()
     }
   }
+  const indexCompletedTurn = async (task: TaskSummary, turnId: string) => {
+    if (task.example || task.replica) return
+    const repo = store.get().repositories.find((item) => item.id === task.repositoryId)
+    if (!repo || repo.kind || repo.archived) return
+    const scope = clientVaults.scope(task.repositoryId)
+    if (task.delegation) {
+      const checkout = checkouts.executionRepository(task.id)
+      if (clientVaults.scope(checkout.id).vaultId !== scope.vaultId) return
+    }
+    const turn = store.taskTurn(task.id, turnId)
+    if (turn && turn.status !== 'completed') return
+    const reply = turn
+      ? store.taskMessage(task.id, turn.assistantId)
+      : store
+          .historyPage(task.id, undefined, false)
+          ?.messages.slice()
+          .reverse()
+          .find((m) => m.turnId === turnId && m.role === 'assistant')
+    await knowledgeBrain.indexTurn(
+      scope,
+      {
+        taskId: task.id,
+        turnId,
+        title: task.title,
+        text: reply?.role === 'assistant' ? reply.text : '',
+        paths: (turn?.checkpoint?.files ?? task.files).slice(0, 12).map((file) => file.path),
+      },
+      (value) => secretScrubber.scrub(value, true),
+    )
+  }
   tasks.onTurnCompleted = async (id, turnId) => {
     try {
       const completedTask = store.taskWithFiles(id)
+      setImmediate(() => {
+        if (db.open)
+          void indexCompletedTurn(completedTask, turnId).catch(() =>
+            console.warn('Could not index completed turn', id, turnId),
+          )
+      })
       decisionDeck.record(id, undefined, completedTask.history.latestTurn?.estimatedCostUsd)
       const model = completedTask.harness?.model
       for (const f of completedTask.files) {

@@ -36,7 +36,8 @@ import { Markdown } from '../../../ui/content/markdown'
 import { router } from 'expo-router'
 import { pipelineRunsHref } from '../../../shell/source-route'
 import { type ComponentRef, useEffect, useRef, useState } from 'react'
-import { Alert, Pressable, RefreshControl, ScrollView, View } from 'react-native'
+import { Alert, Pressable, RefreshControl, View } from 'react-native'
+import { AppScrollView as ScrollView, type AppScrollViewRef } from '../../../ui/layout/scroll'
 import { Text } from '../../../ui/content/text'
 import { pullState, forgeLabels } from '@dovo/protocol'
 import { useRuntime } from '../../../runtime/connection/provider'
@@ -141,7 +142,7 @@ export function PullDetail({
       active = false
     }
   }, [readEffect, repositoryId, connected])
-  const body = useRef<ComponentRef<typeof ScrollView>>(null)
+  const body = useRef<AppScrollViewRef>(null)
   const [bodyHeight, setBodyHeight] = useState<number>()
   const content = useRef<ComponentRef<typeof View>>(null)
   const navigateAfterSheet = useSheetNavigation()

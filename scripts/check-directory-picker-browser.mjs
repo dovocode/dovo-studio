@@ -33,6 +33,7 @@ async function bundle(isMobile) {
     'react-native': native,
     '../../runtime/state/application-state': `export {useState as useApplicationState} from 'react';`,
     '../../runtime/connection/provider': `export const useRuntime=()=>window.runtime;export const useRuntimeSelector=(select)=>select(useRuntime());export const sameRuntimeFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));`,
+    '../../ui/layout/scroll': `export { ScrollView as AppScrollView } from 'react-native';`,
     ...Object.fromEntries(
       [
         '../../ui/content/text',

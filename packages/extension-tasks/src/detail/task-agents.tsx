@@ -1105,7 +1105,7 @@ export function TaskAgents({
           )}
         </div>
       )}
-      <footer className="sticky bottom-0 mt-4 flex gap-3 border-t border-border-hairline bg-background px-4 py-3 text-micro text-muted-foreground">
+      <footer className="sticky bottom-0 mt-4 flex gap-3 border-t border-border-hairline bg-card px-4 py-3 text-micro text-muted-foreground">
         <span className={working ? 'text-status-info' : ''}>{working} working</span>
         <span>{agents.length + remote.length} total</span>
         {hidden > 0 && <span>{hidden} hidden</span>}

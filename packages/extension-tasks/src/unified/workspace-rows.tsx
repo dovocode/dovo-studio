@@ -111,6 +111,14 @@ function RowFrame({
   )
 }
 
+/** Unified groups settled terminals under Later. The Terminals view has only Settled. */
+export function useTerminalSettleHint(inUnified: boolean) {
+  const uiText = useInterfaceText()
+  return inUnified
+    ? uiText('Moves to Later. Running commands keep running.')
+    : uiText('Moves to Settled. Running commands keep running.')
+}
+
 /**
  * The thread list's own row, with its existing project, status and terminal identity.
  */
@@ -141,8 +149,14 @@ export const WorkspaceThreadRow = memo(function WorkspaceThreadRow({
   actionDisabled,
   settleDisabled,
   thread,
+  density = 'compact',
+  hideProject = false,
+  showComputer = true,
 }: {
   rowKey: string
+  density?: 'minimal' | 'compact' | 'comfortable'
+  hideProject?: boolean
+  showComputer?: boolean
   commands: WorkspaceThreadCommands
   title: string
   selected: boolean
@@ -158,6 +172,10 @@ export const WorkspaceThreadRow = memo(function WorkspaceThreadRow({
   terminals: number
   thread?: NestedThread
 }) {
+  const uiText = useInterfaceText()
+  const settleHint = settleDisabled
+    ? uiText('Available when this run finishes.')
+    : uiText('Moves to Later.')
   const onSelect = useCallback(() => commands.open(rowKey), [commands, rowKey])
   const actions = useMemo<WorkspaceResourceMenuProps>(
     () => ({
@@ -167,11 +185,22 @@ export const WorkspaceThreadRow = memo(function WorkspaceThreadRow({
       snoozedUntil,
       disabled: actionDisabled,
       settleDisabled,
+      settleHint,
       onPin: () => commands.pin(rowKey),
       onSettle: () => commands.settle(rowKey),
       onSnooze: (until) => commands.snooze(rowKey, until),
     }),
-    [commands, rowKey, title, pinned, settled, snoozedUntil, actionDisabled, settleDisabled],
+    [
+      commands,
+      rowKey,
+      title,
+      pinned,
+      settled,
+      snoozedUntil,
+      actionDisabled,
+      settleDisabled,
+      settleHint,
+    ],
   )
   const menu = useMemo(
     () => ({
@@ -215,6 +244,9 @@ export const WorkspaceThreadRow = memo(function WorkspaceThreadRow({
         thread={thread}
         editable={false}
         disabled={disabled}
+        density={density}
+        hideProject={hideProject}
+        showComputer={showComputer}
       />
     </RowFrame>
   )
@@ -247,7 +279,7 @@ export function WorkspacePageRow({
     const node = element.current
     if (!node) return
     registerTabTarget(
-      { key, tabId: page.id, element: node, pinnedTile: pinnedPage, active: selected, disabled },
+      { key, tabId: page.id, element: node, singleLine: pinnedPage, active: selected, disabled },
       node,
     )
     return () => registerTabTarget(null, node)
@@ -288,6 +320,8 @@ export function WorkspaceTerminalRow({
   actions,
   menu,
   density = 'compact',
+  hideProject = false,
+  showComputer = true,
 }: RowShell & {
   menu: TerminalContextActions
   project: string
@@ -305,9 +339,12 @@ export function WorkspaceTerminalRow({
   pinned: boolean
   offline: boolean
   density?: 'minimal' | 'compact' | 'comfortable'
+  hideProject?: boolean
+  showComputer?: boolean
 }) {
   const uiText = useInterfaceText()
 
+  const settleHint = useTerminalSettleHint(!!workspaceType)
   const layout = useWorkspaceRowLayout('terminal')
   const minimal = density === 'minimal'
   const comfortable = density === 'comfortable'
@@ -318,12 +355,33 @@ export function WorkspaceTerminalRow({
     success: 'text-status-success',
     error: 'text-destructive',
   }[offline ? 'muted' : stateTone]
+  const { activity, exited, dormant } = menu.session
+  const minimalChildAttention = minimal && !offline && !!childAttention && stateTone === 'muted'
+  /** A running shell with nothing to report needs no visible status text. */
+  const quiet =
+    !!workspaceType &&
+    !offline &&
+    !exited &&
+    !dormant &&
+    stateTone === 'muted' &&
+    !minimalChildAttention
+  /** Settled and snoozed shells stay quiet. */
+  const request =
+    offline || status !== 'active'
+      ? undefined
+      : activity?.state === 'blocked' && activity.kind === 'permission'
+        ? 'approval'
+        : activity?.state === 'blocked' && activity.kind === 'question'
+          ? 'question'
+          : childAttention || stateTone === 'warning'
+            ? 'input'
+            : undefined
   return (
     <RowFrame
       kind="Terminal"
       title={title}
       selected={selected}
-      actions={actions}
+      actions={{ ...actions, settleHint }}
       contextMenu={(row, lifecycle) => (
         <TerminalContextMenu
           {...menu}
@@ -338,6 +396,7 @@ export function WorkspaceTerminalRow({
     >
       <div
         className="studio-thread-row relative w-full min-w-0"
+        data-request={request}
         data-highlighted={selected || undefined}
       >
         <button
@@ -353,9 +412,8 @@ export function WorkspaceTerminalRow({
             minimal
               ? 'min-h-[34px] items-center gap-2 px-2.5 py-1'
               : comfortable
-                ? 'studio-thread-row-two-line studio-thread-row-comfortable items-start gap-3 px-3 py-2.5'
-                : 'studio-thread-row-two-line items-center gap-2.5 px-2.5',
-            selected ? 'bg-accent/70 hover:bg-accent/80' : 'hover:bg-accent/40',
+                ? 'studio-thread-row-two-line studio-thread-row-comfortable items-start gap-2.5 py-2.5 pl-2.5 pr-2'
+                : 'studio-thread-row-two-line items-center gap-2 pl-2.5 pr-2',
           )}
         >
           {layout ? (
@@ -397,7 +455,7 @@ export function WorkspaceTerminalRow({
                     </>
                   ),
                 },
-                project: { text: project },
+                project: hideProject ? undefined : { text: project },
                 branch: {
                   text: checkout,
                   keepIcon: !checkoutIsBranch,
@@ -407,10 +465,12 @@ export function WorkspaceTerminalRow({
                     <FolderOpen className="size-3 shrink-0" />
                   ),
                 },
-                computer: {
-                  text: computer,
-                  icon: <RuntimeIcon icon={runtimeIcon} className="size-3 shrink-0" />,
-                },
+                computer: showComputer
+                  ? {
+                      text: computer,
+                      icon: <RuntimeIcon icon={runtimeIcon} className="size-3 shrink-0" />,
+                    }
+                  : undefined,
                 directory: {
                   text: menu.session.directory,
                   icon: menu.session.directory && <FolderOpen className="size-3 shrink-0" />,
@@ -432,7 +492,7 @@ export function WorkspaceTerminalRow({
                 )}
                 title={project}
               >
-                {repository ? (
+                {repository && !(workspaceType && minimal) ? (
                   <ProjectIcon
                     repository={repository}
                     className={cn(
@@ -480,19 +540,24 @@ export function WorkspaceTerminalRow({
                   <LifecycleMark status={status} />
                   <span
                     data-terminal-status=""
-                    title={stateDetail}
+                    title={minimalChildAttention ? childAttention : (stateDetail ?? state)}
                     className={cn(
-                      'min-w-0 max-w-[56%] shrink-0 truncate font-normal',
-                      comfortable
-                        ? 'rounded-full bg-secondary/75 px-2 py-0.5 text-micro font-medium leading-tight'
-                        : 'text-micro',
-                      toneClass,
-                      !offline && state === 'Idle' && 'opacity-65',
+                      quiet ? 'sr-only' : 'min-w-0 max-w-[56%] shrink-0 truncate font-normal',
+                      quiet
+                        ? undefined
+                        : comfortable
+                          ? 'rounded-full bg-secondary/75 px-2 py-0.5 text-micro font-medium leading-tight'
+                          : 'text-micro',
+                      minimalChildAttention ? 'text-status-warning' : toneClass,
+                      !offline && !minimalChildAttention && state === 'Idle' && 'opacity-65',
                     )}
                   >
-                    {offline ? uiText('Offline') : state}
+                    {offline ? uiText('Offline') : minimalChildAttention ? childAttention : state}
                   </span>
-                  {minimal && (
+                  {quiet && !request && (
+                    <span className="studio-row-live" title={state} aria-hidden="true" />
+                  )}
+                  {minimal && showComputer && (
                     <RuntimeIcon
                       icon={runtimeIcon}
                       className="size-3 shrink-0 text-muted-foreground"
@@ -518,7 +583,7 @@ export function WorkspaceTerminalRow({
                       comfortable ? 'gap-1.5' : 'gap-1',
                     )}
                   >
-                    {project !== checkout && (
+                    {!hideProject && project !== checkout && (
                       <>
                         <span className="studio-thread-checkout-project truncate" title={project}>
                           {project}
@@ -531,20 +596,20 @@ export function WorkspaceTerminalRow({
                         </span>
                       </>
                     )}
-                    {checkoutIsBranch ? (
-                      <GitBranch className="size-2.5 shrink-0 opacity-70" />
-                    ) : (
-                      <FolderOpen className="size-3 shrink-0 opacity-65" />
-                    )}
+                    {!checkoutIsBranch && <FolderOpen className="size-3 shrink-0 opacity-65" />}
                     <span className="min-w-0 flex-1 truncate" title={checkout}>
                       {checkout}
                     </span>
-                    {pinned && <Pin aria-label="Pinned" className="size-3 shrink-0" />}
-                    <RuntimeIcon
-                      icon={runtimeIcon}
-                      className="size-3 shrink-0 opacity-70"
-                      aria-label={computer}
-                    />
+                    {pinned && !workspaceType && (
+                      <Pin aria-label="Pinned" className="size-3 shrink-0" />
+                    )}
+                    {showComputer && (
+                      <RuntimeIcon
+                        icon={runtimeIcon}
+                        className="size-3 shrink-0 opacity-70"
+                        aria-label={computer}
+                      />
+                    )}
                   </span>
                 )}
               </span>

@@ -2,6 +2,7 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import type { WorkspaceControls } from '../chat/composer/composer-workspace'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Schema } from 'effect'
+import { ChevronRight } from 'lucide-react'
 import {
   createTask,
   defaultTaskProjectSelection,
@@ -19,6 +20,8 @@ import { Composer } from '../chat/composer/composer'
 import type { SelectRemoteProject } from '../chat/composer/composer-project'
 import { StartupShelf } from './startup-shelf'
 import { TaskEmptyState } from './task-empty-state'
+import { WorkHomeDesk } from './work-home-desk'
+import { buildWorkHomeStarters } from '@dovo/studio-core/work-home'
 import type { TaskSource } from '../list/task-collection'
 import type { Repository } from '@dovo/studio-core'
 import {
@@ -80,6 +83,9 @@ export function StartupDraft({
   onDraftChange,
   onBackgroundStarted,
   onStartRace,
+  onOpenThread,
+  onReviewThread,
+  onSplitThread,
   restoredDraft,
   renderThread,
 }: {
@@ -89,6 +95,9 @@ export function StartupDraft({
   onDraftChange?: (task: Task | null, runtimeId: string | null) => void
   onBackgroundStarted?: () => void
   onStartRace?: (initialPrompt?: string, initialRepositoryId?: string) => void
+  onOpenThread?: (runtimeId: string, taskId: string, isBot?: boolean) => void
+  onReviewThread?: (runtimeId: string, taskId: string) => void
+  onSplitThread?: (runtimeId: string, taskId: string) => void
   restoredDraft?: { runtimeId: string | null; taskId: string; repositoryId: string } | null
   renderThread?: (
     task: Task,
@@ -198,6 +207,9 @@ export function StartupDraft({
         onProject={onProject}
         onDraftChange={onDraftChange}
         onStartRace={onStartRace}
+        onOpenThread={onOpenThread}
+        onReviewThread={onReviewThread}
+        onSplitThread={onSplitThread}
         onSelectLocalRepository={(repositoryId) =>
           setSelection({
             runtimeId: store.activeRuntimeId,
@@ -259,6 +271,9 @@ function StartupComposer({
   onSelectRemote,
   onDraftChange,
   onStartRace,
+  onOpenThread,
+  onReviewThread,
+  onSplitThread,
   renderThread,
   temporary,
   onStartBackground,
@@ -275,6 +290,9 @@ function StartupComposer({
   ) => ReactNode
   onDraftChange?: (task: Task | null, runtimeId: string | null) => void
   onStartRace?: (initialPrompt?: string, initialRepositoryId?: string) => void
+  onOpenThread?: (runtimeId: string, taskId: string, isBot?: boolean) => void
+  onReviewThread?: (runtimeId: string, taskId: string) => void
+  onSplitThread?: (runtimeId: string, taskId: string) => void
   onStartBackground: (task: Task) => void
   onBrowse?: () => void
   onProject: () => void
@@ -294,9 +312,9 @@ function StartupComposer({
   const store = useWorkspace()
   const [switching, setSwitching] = useState(false)
   const [starterInsert, setStarterInsert] = useState<StarterInsert | null>(null)
-  const [dismissedQuickStart, setDismissedQuickStart] = useState(() => {
+  const [quickStartOpen, setQuickStartOpen] = useState(() => {
     try {
-      return window.localStorage.getItem(QUICK_START_DISMISSED_KEY) === '1'
+      return window.localStorage.getItem(QUICK_START_DISMISSED_KEY) === '0'
     } catch {
       return false
     }
@@ -353,7 +371,7 @@ function StartupComposer({
     availability.available.size === 0
   const canDiscoverLocal =
     needsProject &&
-    !dismissedQuickStart &&
+    quickStartOpen &&
     store.snapshot?.localRepoDiscoverySupported === true &&
     store.snapshot?.owner === true
   useEffect(() => {
@@ -374,11 +392,10 @@ function StartupComposer({
       cancelled = true
     }
   }, [canDiscoverLocal, store.activeRuntimeId, store.request])
-  const toggleQuickStart = (dismissed: boolean) => {
-    setDismissedQuickStart(dismissed)
+  const toggleQuickStart = () => {
+    setQuickStartOpen(!quickStartOpen)
     try {
-      if (dismissed) window.localStorage.setItem(QUICK_START_DISMISSED_KEY, '1')
-      else window.localStorage.removeItem(QUICK_START_DISMISSED_KEY)
+      window.localStorage.setItem(QUICK_START_DISMISSED_KEY, quickStartOpen ? '1' : '0')
     } catch {
       // Storage unavailable.
     }
@@ -419,10 +436,15 @@ function StartupComposer({
       {access}
     </ComposerWorkspace>
   )
-  const showQuickStart = (needsProject || noAvailableHarnesses) && !dismissedQuickStart
   const hasMigrationCandidate = discoveredRepos.some((repo) => repo.hasOrca || repo.hasConductor)
   const insertStarter = (text: string) =>
     setStarterInsert({ id: randomUUID(), text, replaceKey: 'startup-starter-prompt' })
+  const selectedRepo = store.workspace.repositories.find((repo) => repo.id === task.repositoryId)
+  const hasGitRepositories = realRepositories.some((repo) => repo.kind !== 'folder')
+  const starters = buildWorkHomeStarters({
+    hasGitRepositories,
+    selectedRepositoryKind: selectedRepo?.kind,
+  })
   const canRace =
     onStartRace && store.snapshot?.modelRaceSupported === true && realRepositories.length > 0
   const launch: StartupLaunch = {
@@ -432,12 +454,13 @@ function StartupComposer({
       <>
         <StartupShelf
           hidden={!!task.draft.trim()}
+          starters={starters}
           onPrompt={insertStarter}
           onRace={
             canRace
               ? () =>
                   onStartRace(
-                    undefined,
+                    task.draft.trim() || undefined,
                     realRepositories.some((repo) => repo.id === task.repositoryId)
                       ? task.repositoryId
                       : realRepositories[0]?.id,
@@ -445,140 +468,138 @@ function StartupComposer({
               : undefined
           }
         />
-        {showQuickStart && (
-          <section aria-label={uiText('Quick start')} className="startup-quick-start">
-            <div className="rounded-xl border border-border/70 bg-card/60 p-3.5 text-xs">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-medium text-foreground">{uiText('Quick start')}</span>
-                  <span className="text-micro text-muted-foreground">
-                    {!noAvailableHarnesses ? '✓' : '1.'} {uiText('Agent')} ·{' '}
-                    {!needsProject ? '✓' : '2.'} {uiText('Project')} · 3. {uiText('First prompt')}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => toggleQuickStart(true)}
-                  className="text-muted-foreground hover:text-foreground"
-                >
-                  {uiText('Dismiss')}
-                </button>
-              </div>
-              {noAvailableHarnesses && (
-                <div className="mt-2.5 space-y-2 rounded-[var(--radius-control)] border border-status-warning-border bg-status-warning-soft px-3 py-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-muted-foreground">
-                      {uiText(
-                        'No coding agent CLI was detected on this computer yet. Install or sign in directly in a Dovo terminal, then re-check.',
-                      )}
-                    </span>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Button size="sm" variant="ghost" onClick={() => availability.refresh()}>
-                        {uiText('Re-check')}
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => host.navigate({ viewId: 'agents' })}
-                      >
-                        {uiText('Set up an agent')}
-                      </Button>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {QUICK_START_CLI_COMMANDS.map((entry) => (
-                      <div key={entry.id} className="inline-flex items-center gap-1">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="secondary"
-                          className="h-7 px-2 text-micro"
-                          disabled={installingCli !== ''}
-                          onClick={() => void runCliSetupInTerminal(entry)}
-                        >
-                          {installingCli === entry.id
-                            ? uiText('Opening terminal…')
-                            : uiText(`Install ${entry.label} in terminal`)}
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          className="h-7 px-2 text-micro"
-                          onClick={() => copyInstallCommand(entry)}
-                        >
-                          {copiedCli === entry.id ? uiText('Copied') : uiText('Copy')}
-                        </Button>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-              {needsProject && (
-                <div className="mt-2.5 space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-muted-foreground">
-                      {discoveredRepos.length
-                        ? uiText('Add a local Git repository in one click:')
-                        : uiText('Add a project folder to run agents against your codebase.')}
-                    </span>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {scratchRepository && (
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => {
-                            onSelectLocalRepository(scratchRepository.id)
-                            insertStarter(SCRATCH_SANDBOX_PROMPT)
-                          }}
-                        >
-                          {uiText('Try in Scratch Sandbox')}
-                        </Button>
-                      )}
-                      <Button size="sm" variant="outline" onClick={onProject}>
-                        {uiText('Choose folder')}
-                      </Button>
-                      {(hasMigrationCandidate || store.snapshot?.workspaceMigrationSupported) && (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => host.navigate({ viewId: 'projects' })}
-                        >
-                          {uiText('Import Orca / Conductor')}
-                        </Button>
-                      )}
-                    </div>
-                  </div>
-                  {discoveredRepos.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {discoveredRepos.slice(0, 4).map((repo) => (
-                        <Button
-                          key={repo.path}
-                          size="sm"
-                          variant="secondary"
-                          disabled={addingRepoPath !== ''}
-                          onClick={() => void quickAddRepository(repo)}
-                        >
-                          {addingRepoPath === repo.path ? uiText('Adding…') : `+ ${repo.name}`}
-                        </Button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          </section>
-        )}
-        {!showQuickStart && (needsProject || noAvailableHarnesses) && (
-          <div className="mt-3 text-center">
+        <WorkHomeDesk
+          onOpenThread={onOpenThread}
+          onReviewThread={onReviewThread}
+          onSplitThread={onSplitThread}
+        />
+        {(needsProject || noAvailableHarnesses) && (
+          <section aria-label={uiText('Quick start')} className="startup-quick-start text-xs">
             <button
               type="button"
-              onClick={() => toggleQuickStart(false)}
-              className="text-xs text-muted-foreground hover:text-foreground"
+              className="mx-auto flex min-h-7 max-w-full items-center gap-1.5 rounded-[var(--radius-control)] px-2 text-muted-foreground hover:bg-control-hover hover:text-foreground"
+              aria-expanded={quickStartOpen}
+              onClick={toggleQuickStart}
             >
-              {uiText('Show quick start')}
+              <span className={noAvailableHarnesses ? 'text-status-warning' : undefined}>
+                {noAvailableHarnesses ? uiText('No coding agent available') : uiText('No project')}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="font-medium text-foreground">
+                {noAvailableHarnesses ? uiText('Set up agent') : uiText('Choose a project')}
+              </span>
+              <ChevronRight
+                className={quickStartOpen ? 'size-3.5 rotate-90' : 'size-3.5'}
+                aria-hidden="true"
+              />
             </button>
-          </div>
+            {quickStartOpen && (
+              <div className="divide-y divide-border-hairline border-t border-border-hairline">
+                {noAvailableHarnesses && (
+                  <div className="space-y-2 py-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-muted-foreground">
+                        {uiText(
+                          'No coding agent CLI was detected on this computer yet. Install or sign in directly in a Dovo terminal, then re-check.',
+                        )}
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Button size="sm" variant="ghost" onClick={() => availability.refresh()}>
+                          {uiText('Re-check')}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => host.navigate({ viewId: 'agents' })}
+                        >
+                          {uiText('Set up an agent')}
+                        </Button>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {QUICK_START_CLI_COMMANDS.map((entry) => (
+                        <div key={entry.id} className="inline-flex items-center gap-1">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            className="h-7 px-2 text-micro"
+                            disabled={installingCli !== ''}
+                            onClick={() => void runCliSetupInTerminal(entry)}
+                          >
+                            {installingCli === entry.id
+                              ? uiText('Opening terminal…')
+                              : uiText(`Install ${entry.label} in terminal`)}
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 px-2 text-micro"
+                            onClick={() => copyInstallCommand(entry)}
+                          >
+                            {copiedCli === entry.id ? uiText('Copied') : uiText('Copy')}
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {needsProject && (
+                  <div className="space-y-2 py-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-muted-foreground">
+                        {discoveredRepos.length
+                          ? uiText('Add a local Git repository in one click:')
+                          : uiText('Add a project folder to run agents against your codebase.')}
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {scratchRepository && (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => {
+                              onSelectLocalRepository(scratchRepository.id)
+                              insertStarter(SCRATCH_SANDBOX_PROMPT)
+                            }}
+                          >
+                            {uiText('Try in Scratch Sandbox')}
+                          </Button>
+                        )}
+                        <Button size="sm" variant="outline" onClick={onProject}>
+                          {uiText('Choose folder')}
+                        </Button>
+                        {(hasMigrationCandidate || store.snapshot?.workspaceMigrationSupported) && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => host.navigate({ viewId: 'projects' })}
+                          >
+                            {uiText('Import Orca / Conductor')}
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                    {discoveredRepos.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {discoveredRepos.slice(0, 4).map((repo) => (
+                          <Button
+                            key={repo.path}
+                            size="sm"
+                            variant="secondary"
+                            disabled={addingRepoPath !== ''}
+                            onClick={() => void quickAddRepository(repo)}
+                          >
+                            {addingRepoPath === repo.path ? uiText('Adding…') : `+ ${repo.name}`}
+                          </Button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
         )}
       </>
     ),

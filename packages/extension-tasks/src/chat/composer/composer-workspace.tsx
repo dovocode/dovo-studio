@@ -119,7 +119,7 @@ export function ComposerWorkspace({
       )
   }
   const itemClass =
-    'flex cursor-default items-center justify-between gap-4 rounded-md px-3 py-2 text-xs outline-none focus:bg-accent data-[checked]:bg-accent'
+    'flex cursor-default items-center gap-2 rounded-[var(--radius-control)] px-2 py-1.5 text-xs outline-none focus:bg-control-hover data-[checked]:bg-surface-selection'
   const act = async (operation: () => Promise<Schema.Schema.Type<typeof branchesSchema>>) => {
     setBusy(true)
     setError('')
@@ -374,14 +374,14 @@ export function ComposerWorkspace({
               value={mode}
               data-value={mode}
               disabled={disabled}
-              className={`${itemClass} my-1 min-h-20 justify-start gap-3 border border-transparent data-[checked]:border-border`}
+              className={itemClass}
             >
               {mode === 'main' ? (
-                <Folder className="size-5 shrink-0" />
+                <Folder className="size-4 shrink-0" />
               ) : (
-                <GitFork className="size-5 shrink-0" />
+                <GitFork className="size-4 shrink-0" />
               )}
-              <span className="flex-1 space-y-1">
+              <span className="flex-1">
                 <span className="block font-medium text-foreground">
                   {mode === 'main' ? 'Local checkout' : 'New worktree'}
                 </span>
@@ -396,13 +396,9 @@ export function ComposerWorkspace({
               </DropdownMenu.ItemIndicator>
             </DropdownMenu.RadioItem>
           ))}
-          <DropdownMenu.RadioItem
-            value="existing"
-            disabled={disabled}
-            className={`${itemClass} my-1 min-h-16 justify-start gap-3 border border-transparent data-[checked]:border-border`}
-          >
-            <GitFork className="size-5 shrink-0" />
-            <span className="flex-1 space-y-1">
+          <DropdownMenu.RadioItem value="existing" disabled={disabled} className={itemClass}>
+            <GitFork className="size-4 shrink-0" />
+            <span className="flex-1">
               <span className="block font-medium text-foreground">Existing worktree</span>
               <span className="block text-micro leading-relaxed text-muted-foreground">
                 Use its current branch and uncommitted files.

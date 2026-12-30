@@ -36,8 +36,10 @@ export function MobileMeshwareChannelCard({
   if (!supported) {
     return (
       <View style={[styles.card, { gap: 6 }]}>
-        <Text style={[styles.text, { fontWeight: '600' }]}>{uiText('Meshware channels')}</Text>
-        <Text style={styles.muted}>{uiText('Update this computer to use Meshware channels.')}</Text>
+        <Text style={[styles.text, { fontWeight: '600' }]}>{uiText('Peer sharing')}</Text>
+        <Text style={styles.muted}>
+          {uiText('Update this computer to use peer sharing channels.')}
+        </Text>
       </View>
     )
   }
@@ -54,7 +56,7 @@ export function MobileMeshwareChannelCard({
           gap: 8,
         }}
       >
-        <Text style={[styles.text, { fontWeight: '600' }]}>{uiText('Meshware channels')}</Text>
+        <Text style={[styles.text, { fontWeight: '600' }]}>{uiText('Peer sharing')}</Text>
         <Action
           label={busy ? uiText('Loading…') : uiText('Refresh')}
           secondary
@@ -82,7 +84,7 @@ export function MobileMeshwareChannelCard({
       )}
       {summary.channelCount === 0 && (
         <Text style={[styles.muted, { fontSize: 12 }]}>
-          {uiText('No Meshware channels registered on this computer yet.')}
+          {uiText('No peer sharing channels registered on this computer yet.')}
         </Text>
       )}
     </View>

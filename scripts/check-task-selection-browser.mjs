@@ -31,7 +31,7 @@ window.store=store;export const useWorkspace = () => store;
 export const useWorkspaceSelector = select => select(store);
 export const sameWorkspaceFields = () => false;`,
   '@dovo/studio-ui': `export {cn} from './src/lib/utils';
-export const SidebarHeader=()=>null;export const BotAvatar=()=>null;
+export const SidebarHeader=()=>null;export const BotAvatar=()=>null;export const useSidebarKeyboard=()=>({searchRef:{current:null},onKeyDown:()=>{}});
 
 import React from 'react';
 export * as ContextMenu from '../studio-ui/src/components/ui/context-menu';

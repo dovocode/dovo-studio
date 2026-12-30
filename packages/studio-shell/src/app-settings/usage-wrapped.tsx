@@ -97,7 +97,7 @@ function Breakdown({ wrapped, group }: { wrapped: Wrapped; group: WrappedGroup }
         </thead>
         <tbody>
           {rows.map((row) => (
-            <tr key={row.key} className="border-t border-border/60">
+            <tr key={row.key} className="border-t border-border-hairline">
               <th scope="row" className="max-w-64 py-1.5 pr-2 text-left font-normal">
                 <span className="block truncate" title={row.name}>
                   {row.name}
@@ -116,7 +116,7 @@ function Breakdown({ wrapped, group }: { wrapped: Wrapped; group: WrappedGroup }
         </tbody>
         {group !== 'bots' && (
           <tfoot>
-            <tr className="border-t font-medium">
+            <tr className="border-t border-border-hairline font-medium">
               <th scope="row" className="py-1.5 text-left font-medium">
                 {uiText('Total')}
               </th>
@@ -221,7 +221,7 @@ export function UsageWrapped({ computer }: { computer: string }) {
       )}
       {wrapped && (
         <>
-          <dl className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 sm:grid-cols-3">
+          <dl className="grid grid-cols-1 overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 [&>*]:border-border-hairline [&>*+*]:border-t min-[360px]:grid-cols-2 min-[360px]:[&>*:nth-child(2)]:border-t-0 min-[360px]:[&>*:nth-child(even)]:border-l sm:grid-cols-3 sm:[&>*:nth-child(3)]:border-t-0 sm:[&>*:nth-child(even)]:border-l-0 sm:[&>*:not(:nth-child(3n+1))]:border-l">
             {[
               { label: uiText('Turns'), value: wrapped.turns.toLocaleString() },
               { label: uiText('Tokens'), value: formatUsageTokens(wrapped.tokens) },
@@ -252,11 +252,13 @@ export function UsageWrapped({ computer }: { computer: string }) {
                 detail: manyComputers ? wrapped.streak?.computer : undefined,
               },
             ].map(({ label, value, detail }) => (
-              <div key={label} className="min-w-0 rounded-lg border bg-card p-3 break-words">
+              <div key={label} className="min-w-0 px-3.5 py-2.5 break-words">
                 <dt className="text-xs text-muted-foreground">{label}</dt>
-                <dd className="mt-2 text-xl font-semibold tabular-nums">{value}</dd>
+                <dd className="mt-1 text-base font-semibold tracking-tight tabular-nums">
+                  {value}
+                </dd>
                 {detail && (
-                  <dd className="mt-1 text-xs leading-4 text-muted-foreground">{detail}</dd>
+                  <dd className="mt-0.5 text-micro leading-4 text-muted-foreground">{detail}</dd>
                 )}
               </div>
             ))}

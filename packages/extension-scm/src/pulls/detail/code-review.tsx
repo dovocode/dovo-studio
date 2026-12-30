@@ -2,8 +2,7 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { ReviewActivity } from './review-activity'
 import { PullPatch } from './patch'
 import { useCallback, useEffect, useId, useRef, useState, type RefObject } from 'react'
-import { Check, ChevronDown, FileSearch, ShieldCheck } from 'lucide-react'
-import { prReviewIllustration } from '@dovo/studio-core/pull-code-review'
+import { Check, ChevronDown, FileSearch } from 'lucide-react'
 import {
   defaultTaskHarness,
   acpHarnessChoiceId,
@@ -171,11 +170,12 @@ function LocalPullCodeReviewPanel({
   const imageInput = useRef<HTMLInputElement>(null)
   const reviewers = [agent, ...(additional ?? [])]
   const setReviewer = (index: number, value: Agent) => {
+    setSettings(true)
     if (index === 0) setAgent(value)
     else
       setAdditional((items) => (items ?? []).map((item, at) => (at === index - 1 ? value : item)))
   }
-  const [settings, setSettings] = useState(false)
+  const [settings, setSettings] = useState<boolean>()
   const settingsId = useId()
   useEffect(() => {
     if (configurationRequest) setSettings(true)
@@ -212,8 +212,8 @@ function LocalPullCodeReviewPanel({
   }, [additional, review.report, agents])
   const current = review.review
   const completed = current?.status === 'completed'
-  const showReviewerFields =
-    settings || (!completed && reviewers.some((reviewer) => !reviewer?.model))
+  const configuring =
+    settings ?? (!!review.report && !completed && reviewers.some((reviewer) => !reviewer?.model))
   const draft = review.draft
   const stale =
     !!current &&
@@ -324,78 +324,89 @@ function LocalPullCodeReviewPanel({
       ))}
     </ChoicePicker>
   )
-  const reviewAgain = (
-    <Button size="sm" variant="outline" disabled={!!blocked || !ready} onClick={() => start()}>
-      {stale ? uiText('Review latest revision') : uiText('Review again')}
-    </Button>
-  )
+  // The settings start closed, so this line names every choice that changes the run.
+  const setup = agent?.model
+    ? [
+        reviewers.length > 1
+          ? uiText('{value0} reviewers', { value0: reviewers.length })
+          : agent.model,
+        uiText(pullReviewDepths[review.depth].label),
+        fullStack && uiText('Full stack · {value0} PRs', { value0: detail.stack?.size ?? 0 }),
+        review.depth !== 'quick' && review.runChecks && uiText('Run project checks'),
+        ...review.images.map((image) => image.name),
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : uiText('Choose a reviewer model to start.')
   return (
-    <section
-      aria-label={uiText('Agent PR review')}
-      className="@container/review overflow-hidden rounded-xl border bg-card text-sm"
-    >
-      <div className="flex items-center justify-between gap-3 border-b px-4 py-3">
-        <div className="flex items-center gap-2 font-medium">
-          <ShieldCheck className="size-4 text-status-success" />
-          {uiText('Agent review')}
-        </div>
+    <section aria-label={uiText('Agent PR review')} className="@container/review min-w-0 text-sm">
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 border-b border-border-hairline pb-2.5">
+        <h3 className="font-medium text-ink-primary">{uiText('Agent review')}</h3>
+        <p className="min-w-0 flex-1 basis-40 break-words text-xs text-ink-secondary">{setup}</p>
         <Button
           variant="ghost"
           size="sm"
+          className="h-7 gap-1 px-2 text-xs text-ink-secondary hover:text-ink-primary"
+          aria-label={uiText('Configure agent review')}
           aria-controls={settingsId}
-          aria-expanded={completed ? settings : showReviewerFields}
-          onClick={() => setSettings((open) => !open)}
+          aria-expanded={configuring}
+          onClick={() => setSettings(!configuring)}
         >
-          {completed
-            ? uiText('Configure agent review')
-            : reviewers.length > 1
-              ? uiText('{value0} reviewers', { value0: reviewers.length })
-              : agent?.model || uiText('Choose reviewer')}
-          <ChevronDown aria-hidden className="size-3 shrink-0" />
+          {uiText('Configure')}
+          <ChevronDown
+            aria-hidden
+            className={`size-3 shrink-0 motion-safe:transition-transform ${configuring ? 'rotate-180' : ''}`}
+          />
+        </Button>
+        <Button
+          size="sm"
+          variant={current ? 'outline' : 'default'}
+          className="h-7 px-2.5 text-xs"
+          disabled={!!blocked || !ready}
+          onClick={() => start()}
+        >
+          {!current
+            ? uiText('Start agent review')
+            : stale
+              ? uiText('Review latest revision')
+              : uiText('Review again')}
         </Button>
       </div>
       {(review.busy || (rowReviewRun && connected && !review.report && !review.error)) && (
-        <div className="p-4">
+        <div className="py-3">
           <ReviewActivity reviewers={reviewers.length} />
         </div>
       )}
-      {!current && (
-        <div className="flex items-center gap-5 border-b bg-muted/40 px-5 py-4 text-foreground">
-          <img
-            src={prReviewIllustration}
-            alt=""
-            className="hidden w-40 shrink-0 rounded-lg border border-border/60 sm:block"
-          />
-          <div className="space-y-2">
-            <h3 className="font-medium">{uiText('A second look before you review')}</h3>
-            <p className="max-w-md text-xs leading-5 text-muted-foreground">
+      <div id={settingsId} hidden={!configuring}>
+        {configuring && (
+          <div className="divide-y divide-border-hairline border-b border-border-hairline">
+            <p className="py-2.5 text-xs text-ink-secondary">
               {uiText(
                 'Find concrete bugs in this PR. Read the findings, check the evidence, and choose what to share.',
               )}
+              {review.report && (
+                <>
+                  {' '}
+                  {review.report.oneRunSettingsSupported
+                    ? uiText('These settings apply to this run. Saved defaults stay unchanged.')
+                    : uiText(
+                        'This runtime saves reviewer settings as defaults when you start a run.',
+                      )}
+                </>
+              )}
             </p>
-          </div>
-        </div>
-      )}
-      <div id={settingsId} hidden={completed && !settings}>
-        {showReviewerFields && (
-          <div className="space-y-3 border-b p-4">
-            {review.report && (
-              <p className="text-xs text-muted-foreground">
-                {review.report.oneRunSettingsSupported
-                  ? uiText('These settings apply to this run. Saved defaults stay unchanged.')
-                  : uiText(
-                      'This runtime saves reviewer settings as defaults when you start a run.',
-                    )}
-              </p>
-            )}
             {reviewers.map((reviewer, index) => (
-              <div key={index} className="space-y-3 rounded-lg border p-3">
-                <div className="flex items-center justify-between text-xs">
+              <div
+                key={index}
+                className="grid items-start gap-x-4 gap-y-2 py-2.5 @2xl/review:grid-cols-[8rem_minmax(0,1fr)_minmax(0,1fr)]"
+              >
+                <div className="flex min-h-7 items-center justify-between gap-2 text-xs @2xl/review:justify-start">
                   <span>{uiText('Reviewer {value0}', { value0: index + 1 })}</span>
                   {index > 0 && (
                     <Button
                       variant="ghost"
                       size="sm"
+                      className="h-7 px-2 text-xs text-ink-secondary hover:text-ink-primary"
                       onClick={() =>
                         setAdditional((items) => items?.filter((_, at) => at !== index - 1))
                       }
@@ -404,9 +415,6 @@ function LocalPullCodeReviewPanel({
                     </Button>
                   )}
                 </div>
-                <label className="block text-xs text-muted-foreground">
-                  {uiText('Reviewer provider')}
-                </label>
                 <ChoicePicker
                   aria-label={uiText('Reviewer provider')}
                   value={
@@ -487,196 +495,185 @@ function LocalPullCodeReviewPanel({
               </div>
             ))}
 
-            <p className="text-xs text-muted-foreground">
-              {uiText(
-                'Find concrete bugs in this PR. Read the findings, check the evidence, and choose what to share.',
-              )}
-            </p>
-          </div>
-        )}
-        <div className="border-b px-4 py-2">
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={!!blocked || reviewers.length >= MAX_PULL_REVIEWERS}
-            onClick={() =>
-              setAdditional((items) => [
-                ...(items ?? []),
-                { ...defaultTaskHarness('claude'), id: 'pr-review', name: 'Claude' },
-              ])
-            }
-          >
-            {uiText('Add reviewer')}
-          </Button>
-        </div>
-        <div className="space-y-3 border-b px-4 py-3">
-          {detail.stack && (
-            <label className="flex flex-wrap items-center gap-3 text-xs">
-              {uiText('Review scope')}
-              <ChoicePicker
-                aria-label={uiText('Review scope')}
-                value={fullStack ? 'stack' : 'pull'}
-                disabled={!!blocked}
-                onValueChange={(value) => setFullStack(value === 'stack')}
-              >
-                <option value="pull">{uiText('This PR')}</option>
-                <option value="stack" disabled={!detail.stack.complete}>
-                  {uiText('Full stack · {value0} PRs', { value0: detail.stack.size })}
-                </option>
-              </ChoicePicker>
-            </label>
-          )}
-          {fullStack && (
-            <p className="text-xs text-muted-foreground">
-              {uiText(
-                'Review each PR in dependency order. Findings and drafts stay with their source PR.',
-              )}
-            </p>
-          )}
-          <div className="flex flex-wrap items-center gap-3">
-            <label className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap text-xs">
-              {uiText('Review depth')}
-              <ChoicePicker
-                className="w-36 flex-none"
-                aria-label={uiText('Review depth')}
-                value={review.depth}
-                disabled={!!blocked}
-                onValueChange={(value) => {
-                  const depth = pullReviewDepthSchema.literals.find((item) => item === value)
-                  if (depth) {
-                    review.setDepth(depth)
-                    if (depth === 'quick') review.setRunChecks(false)
-                  }
-                }}
-              >
-                {pullReviewDepthSchema.literals.map((depth) => (
-                  <option key={depth} value={depth}>
-                    {uiText(pullReviewDepths[depth].label)}
-                  </option>
-                ))}
-              </ChoicePicker>
-            </label>
-            <label className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap text-xs">
-              <Checkbox
-                checked={review.depth !== 'quick' && review.runChecks}
-                disabled={!!blocked || review.depth === 'quick'}
-                onCheckedChange={(checked) => review.setRunChecks(checked === true)}
-              />
-              {uiText('Run project checks')}
-            </label>
-          </div>
-          <p className="text-xs text-muted-foreground">
-            {uiText(pullReviewDepths[review.depth].description)}
-          </p>
-          {review.runChecks && (
-            <p className="text-xs text-muted-foreground">
-              {uiText(
-                'Installs dependencies and runs project scripts. Use only for code you trust. This runs on your computer without a security sandbox.',
-              )}
-            </p>
-          )}
-        </div>
-        <div className="space-y-2 border-b px-4 py-3">
-          <input
-            ref={imageInput}
-            type="file"
-            accept="image/png,image/jpeg,image/webp,image/gif"
-            multiple
-            hidden
-            aria-label={uiText('Review images')}
-            onChange={(event) => {
-              const files = Array.from(event.target.files ?? [])
-              event.target.value = ''
-              setImageError('')
-              setImageBusy(true)
-              void Promise.all(
-                files.map(async (file) => {
-                  if (file.size > MAX_ATTACHMENT_BYTES)
-                    throw new Error('Use images up to 5 MB each.')
-                  const data = await new Promise<string>((resolve, reject) => {
-                    const reader = new FileReader()
-                    reader.onload = () =>
-                      typeof reader.result === 'string'
-                        ? resolve(reader.result.slice(reader.result.indexOf(',') + 1))
-                        : reject(new Error('Could not read image.'))
-                    reader.onerror = () => reject(new Error('Could not read image.'))
-                    reader.readAsDataURL(file)
-                  })
-                  return {
-                    name: file.name,
-                    data,
-                    mime: ['image/png', 'image/jpeg', 'image/webp', 'image/gif'].find(
-                      (mime): mime is 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif' =>
-                        mime === file.type,
-                    ),
-                  }
-                }),
-              )
-                .then(review.addImages)
-                .catch((error) =>
-                  setImageError(error instanceof Error ? error.message : String(error)),
-                )
-                .finally(() => setImageBusy(false))
-            }}
-          />
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={!!blocked || imageBusy || review.images.length >= 3}
-            onClick={() => imageInput.current?.click()}
-          >
-            {uiText(imageBusy ? 'Loading images…' : 'Add images')}
-          </Button>
-          <p className="text-xs text-muted-foreground">
-            {uiText(
-              'Optional screenshots or designs. Each reviewer must support image input. Up to three images.',
-            )}
-          </p>
-          {review.images.map((image, index) => (
-            <div key={index} className="flex items-center justify-between gap-2 text-xs">
-              <img
-                alt={image.name}
-                src={`data:${image.mime ?? 'image/png'};base64,${image.data}`}
-                className="size-14 shrink-0 rounded border object-contain"
-              />
-              <span className="min-w-0 flex-1 truncate">{image.name}</span>
+            <div className="py-1.5">
               <Button
-                size="sm"
                 variant="ghost"
-                disabled={!!blocked}
-                onClick={() => review.setImages(review.images.filter((_, at) => at !== index))}
+                size="sm"
+                className="-ml-2 h-7 px-2 text-xs text-ink-secondary hover:text-ink-primary"
+                disabled={!!blocked || reviewers.length >= MAX_PULL_REVIEWERS}
+                onClick={() =>
+                  setAdditional((items) => [
+                    ...(items ?? []),
+                    { ...defaultTaskHarness('claude'), id: 'pr-review', name: 'Claude' },
+                  ])
+                }
               >
-                {uiText('Remove')}
+                {uiText('Add reviewer')}
               </Button>
             </div>
-          ))}
-          {imageError && (
-            <p role="alert" className="text-xs text-destructive">
-              {imageError}
-            </p>
-          )}
-        </div>
+            <div className="space-y-2 py-2.5">
+              <div className="flex flex-wrap items-center gap-3">
+                {detail.stack && (
+                  <label className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap text-xs">
+                    {uiText('Review scope')}
+                    <ChoicePicker
+                      className="w-44 flex-none"
+                      aria-label={uiText('Review scope')}
+                      value={fullStack ? 'stack' : 'pull'}
+                      disabled={!!blocked}
+                      onValueChange={(value) => setFullStack(value === 'stack')}
+                    >
+                      <option value="pull">{uiText('This PR')}</option>
+                      <option value="stack" disabled={!detail.stack.complete}>
+                        {uiText('Full stack · {value0} PRs', { value0: detail.stack.size })}
+                      </option>
+                    </ChoicePicker>
+                  </label>
+                )}
+                <label className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap text-xs">
+                  {uiText('Review depth')}
+                  <ChoicePicker
+                    className="w-36 flex-none"
+                    aria-label={uiText('Review depth')}
+                    value={review.depth}
+                    disabled={!!blocked}
+                    onValueChange={(value) => {
+                      const depth = pullReviewDepthSchema.literals.find((item) => item === value)
+                      if (depth) {
+                        review.setDepth(depth)
+                        if (depth === 'quick') review.setRunChecks(false)
+                      }
+                    }}
+                  >
+                    {pullReviewDepthSchema.literals.map((depth) => (
+                      <option key={depth} value={depth}>
+                        {uiText(pullReviewDepths[depth].label)}
+                      </option>
+                    ))}
+                  </ChoicePicker>
+                </label>
+                <label className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap text-xs">
+                  <Checkbox
+                    checked={review.depth !== 'quick' && review.runChecks}
+                    disabled={!!blocked || review.depth === 'quick'}
+                    onCheckedChange={(checked) => review.setRunChecks(checked === true)}
+                  />
+                  {uiText('Run project checks')}
+                </label>
+              </div>
+              {fullStack && (
+                <p className="text-xs text-muted-foreground">
+                  {uiText(
+                    'Review each PR in dependency order. Findings and drafts stay with their source PR.',
+                  )}
+                </p>
+              )}
+              <p className="text-xs text-muted-foreground">
+                {uiText(pullReviewDepths[review.depth].description)}
+              </p>
+              {review.runChecks && (
+                <p className="text-xs text-muted-foreground">
+                  {uiText(
+                    'Installs dependencies and runs project scripts. Use only for code you trust. This runs on your computer without a security sandbox.',
+                  )}
+                </p>
+              )}
+            </div>
+            <div className="space-y-2 py-2.5">
+              <input
+                ref={imageInput}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif"
+                multiple
+                hidden
+                aria-label={uiText('Review images')}
+                onChange={(event) => {
+                  const files = Array.from(event.target.files ?? [])
+                  event.target.value = ''
+                  setImageError('')
+                  setImageBusy(true)
+                  void Promise.all(
+                    files.map(async (file) => {
+                      if (file.size > MAX_ATTACHMENT_BYTES)
+                        throw new Error('Use images up to 5 MB each.')
+                      const data = await new Promise<string>((resolve, reject) => {
+                        const reader = new FileReader()
+                        reader.onload = () =>
+                          typeof reader.result === 'string'
+                            ? resolve(reader.result.slice(reader.result.indexOf(',') + 1))
+                            : reject(new Error('Could not read image.'))
+                        reader.onerror = () => reject(new Error('Could not read image.'))
+                        reader.readAsDataURL(file)
+                      })
+                      return {
+                        name: file.name,
+                        data,
+                        mime: ['image/png', 'image/jpeg', 'image/webp', 'image/gif'].find(
+                          (mime): mime is 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif' =>
+                            mime === file.type,
+                        ),
+                      }
+                    }),
+                  )
+                    .then(review.addImages)
+                    .catch((error) =>
+                      setImageError(error instanceof Error ? error.message : String(error)),
+                    )
+                    .finally(() => setImageBusy(false))
+                }}
+              />
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!!blocked || imageBusy || review.images.length >= 3}
+                onClick={() => imageInput.current?.click()}
+              >
+                {uiText(imageBusy ? 'Loading images…' : 'Add images')}
+              </Button>
+              <p className="text-xs text-muted-foreground">
+                {uiText(
+                  'Optional screenshots or designs. Each reviewer must support image input. Up to three images.',
+                )}
+              </p>
+              {review.images.map((image, index) => (
+                <div key={index} className="flex items-center justify-between gap-2 text-xs">
+                  <img
+                    alt={image.name}
+                    src={`data:${image.mime ?? 'image/png'};base64,${image.data}`}
+                    className="size-14 shrink-0 rounded border object-contain"
+                  />
+                  <span className="min-w-0 flex-1 truncate">{image.name}</span>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={!!blocked}
+                    onClick={() => review.setImages(review.images.filter((_, at) => at !== index))}
+                  >
+                    {uiText('Remove')}
+                  </Button>
+                </div>
+              ))}
+              {imageError && (
+                <p role="alert" className="text-xs text-destructive">
+                  {imageError}
+                </p>
+              )}
+            </div>
+          </div>
+        )}
       </div>
-      {!current && (
-        <div className="space-y-2 border-b p-4">
-          {!agent?.model && (
-            <p className="text-xs text-muted-foreground">
-              {uiText('Choose a reviewer model to start.')}
-            </p>
-          )}
-          <Button size="sm" disabled={!!blocked || !ready} onClick={() => start()}>
-            {uiText('Start agent review')}
-          </Button>
-        </div>
-      )}
       {!target.expectedDestination && (
-        <p role="alert" className="p-4 text-xs text-destructive">
+        <p role="alert" className="py-2.5 text-xs text-destructive">
           {uiText('Refresh this PR to verify its account before starting a review.')}
         </p>
       )}
       {review.report?.stacks?.slice(0, 1).map((stack) => (
-        <div key={stack.id} className="space-y-3 border-b p-4" aria-label={uiText('Stack review')}>
-          <div className="flex items-center justify-between gap-3">
+        <div
+          key={stack.id}
+          className="divide-y divide-border-hairline border-b border-border-hairline"
+          aria-label={uiText('Stack review')}
+        >
+          <div className="flex min-h-9 items-center justify-between gap-3 py-1.5">
             <span className="text-xs font-medium">
               {uiText('Stack review')} · {uiText(pullReviewerStatusLabels[stack.status])} ·{' '}
               {stack.members.filter((member) => member.status === 'completed').length}/
@@ -686,6 +683,7 @@ function LocalPullCodeReviewPanel({
               <Button
                 size="sm"
                 variant="outline"
+                className="h-7 px-2.5 text-xs"
                 disabled={!connected || review.busy}
                 onClick={() =>
                   void review.command('stop', { reviewId: stack.id, stackId: stack.id })
@@ -696,32 +694,33 @@ function LocalPullCodeReviewPanel({
             )}
           </div>
           {stack.members.map((member) => (
-            <div key={member.target.number} className="space-y-1 rounded-lg border p-3 text-xs">
-              <div className="flex items-center justify-between gap-3">
-                <span>
+            <div key={member.target.number} className="py-2 text-xs">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="min-w-0 flex-1 basis-48 [overflow-wrap:anywhere]">
                   #{member.target.number} · {member.title}
                 </span>
-                <span>
+                {member.reviewId && (
+                  <span className="tabular-nums text-ink-tertiary">
+                    {uiText('Patch supplied: {value0}/{value1} · {value2} findings', {
+                      value0: member.suppliedFiles ?? 0,
+                      value1: member.totalFiles ?? 0,
+                      value2: member.findings ?? 0,
+                    })}
+                  </span>
+                )}
+                <span className="text-ink-secondary">
                   {uiText(
                     member.status === 'queued'
                       ? pullReviewerStatusLabels.pending
                       : pullReviewerStatusLabels[member.status],
                   )}
                 </span>
-              </div>
-              {member.reviewId && (
-                <>
-                  <p className="text-muted-foreground">
-                    {uiText('Patch supplied: {value0}/{value1} · {value2} findings', {
-                      value0: member.suppliedFiles ?? 0,
-                      value1: member.totalFiles ?? 0,
-                      value2: member.findings ?? 0,
-                    })}
-                  </p>
-                  {onOpenStackReview ? (
+                {member.reviewId &&
+                  (onOpenStackReview ? (
                     <Button
                       size="sm"
                       variant="ghost"
+                      className="h-7 px-2 text-xs text-ink-secondary hover:text-ink-primary"
                       onClick={() => onOpenStackReview(member, activeRuntimeId ?? '')}
                     >
                       {uiText('Open review for PR #{value0}', { value0: member.target.number })}
@@ -730,9 +729,8 @@ function LocalPullCodeReviewPanel({
                     <a href={member.url} target="_blank" rel="noreferrer" className="underline">
                       {uiText('Open PR')}
                     </a>
-                  )}
-                </>
-              )}
+                  ))}
+              </div>
               {member.error && (
                 <p role="alert" className="text-destructive">
                   {member.error}
@@ -743,7 +741,10 @@ function LocalPullCodeReviewPanel({
         </div>
       ))}
       {review.error && (
-        <div role="alert" className="space-y-2 border-b p-4 text-xs text-destructive">
+        <div
+          role="alert"
+          className="my-2.5 space-y-2 border-l-2 border-l-status-error py-1 pl-3 text-xs text-destructive"
+        >
           <p>{review.error}</p>
           <Button
             variant="outline"
@@ -763,7 +764,10 @@ function LocalPullCodeReviewPanel({
         </div>
       )}
       {review.draftConflict && (
-        <div role="alert" className="space-y-2 border-b p-4 text-xs">
+        <div
+          role="alert"
+          className="my-2.5 space-y-2 border-l-2 border-l-status-warning py-1 pl-3 text-xs"
+        >
           <p>{uiText('A saved draft from another client is newer. Your edits are kept.')}</p>
           <details>
             <summary>{uiText('Compare the saved draft')}</summary>
@@ -778,28 +782,30 @@ function LocalPullCodeReviewPanel({
         </div>
       )}
       {review.notice && (
-        <p role="status" className="border-b p-4 text-xs text-muted-foreground">
+        <p
+          role="status"
+          className="border-b border-border-hairline py-2.5 text-xs text-ink-secondary"
+        >
           {review.notice}
         </p>
       )}
       {completed && (
-        <header className="space-y-2 px-4 pt-4">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h3 className="text-lg font-semibold">
+        <header className="space-y-1 pt-3">
+          <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+            <h3 className="text-sm font-semibold text-ink-primary">
               {current.findings.length === 1
                 ? uiText('1 finding')
                 : uiText('{value0} findings', { value0: current.findings.length })}
             </h3>
-            {reviewAgain}
+            <p className="text-xs text-ink-tertiary">
+              {uiText('Commit {value0}', { value0: current.headSha.slice(0, 7) })}
+            </p>
           </div>
           {current.summary && <p className="leading-relaxed">{current.summary}</p>}
-          <p className="text-xs text-muted-foreground">
-            {uiText('Commit {value0}', { value0: current.headSha.slice(0, 7) })}
-          </p>
         </header>
       )}
       {current && (
-        <div className="space-y-2 border-b p-4 text-xs">
+        <div className="space-y-1.5 border-b border-border-hairline py-2.5 text-xs">
           {completed ? (
             <p className="text-muted-foreground">
               {uiText('{value0} of {value1} file patches supplied in this pass', {
@@ -836,7 +842,7 @@ function LocalPullCodeReviewPanel({
                 )}
               </p>
               {current.checks.map((check, index) => (
-                <details key={index} className="border-t py-2">
+                <details key={index} className="border-t border-border-hairline py-2">
                   <summary className="cursor-pointer">
                     {check.command || check.name} · {uiText(pullReviewCheckLabels[check.status])}
                   </summary>
@@ -854,18 +860,10 @@ function LocalPullCodeReviewPanel({
       )}
       {current && (
         <div className="grid min-w-0 @3xl/review:grid-cols-[minmax(0,1fr)_minmax(320px,0.85fr)]">
-          <div className="min-w-0 space-y-4 p-4">
-            {!completed && (
-              <div className="flex flex-wrap items-center gap-2">
-                {historyPicker}
-                {reviewAgain}
-              </div>
-            )}
+          <div className="min-w-0 space-y-3.5 py-3.5 @3xl/review:pl-5">
+            {!completed && historyPicker}
             {stale && (
-              <p
-                role="status"
-                className="rounded-lg border border-status-warning/30 bg-status-warning/5 p-3 text-xs"
-              >
+              <p role="status" className="border-l-2 border-l-status-warning py-1 pl-3 text-xs">
                 {uiText(
                   'This PR has new changes. This report and its draft are kept. Review the latest revision before publishing.',
                 )}
@@ -891,16 +889,16 @@ function LocalPullCodeReviewPanel({
                   })}
               </p>
             ) : null}
-            <div className="divide-y">
+            <div className="divide-y divide-border-hairline">
               {current.findings.map((finding) => {
                 const dismissed = draft?.dismissed.includes(finding.id)
                 const added = draft?.selected.includes(finding.id)
                 return (
                   <article
                     key={finding.id}
-                    className={`space-y-2 py-4 first:pt-0 last:pb-0 ${dismissed ? 'opacity-60' : ''}`}
+                    className={`space-y-1.5 py-3.5 first:pt-0 last:pb-0 ${dismissed ? 'opacity-60' : ''}`}
                   >
-                    <h4 className="text-base font-semibold">{finding.title}</h4>
+                    <h4 className="text-sm font-semibold text-ink-primary">{finding.title}</h4>
                     <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
                       <span
                         className={`text-xs capitalize ${finding.severity === 'high' ? 'text-status-error' : 'text-status-warning'}`}
@@ -949,7 +947,7 @@ function LocalPullCodeReviewPanel({
                         <summary className="cursor-pointer">
                           {uiText('Evidence and finding check')}
                         </summary>
-                        <pre className="mt-2 overflow-auto whitespace-pre-wrap rounded border p-2">
+                        <pre className="mt-2 overflow-auto whitespace-pre-wrap border-l-2 border-l-border-default pl-3">
                           {finding.evidence}
                         </pre>
                         <p className="mt-2">{finding.verification}</p>
@@ -961,10 +959,11 @@ function LocalPullCodeReviewPanel({
                         </p>
                       </details>
                     )}
-                    <div className="mt-3 flex flex-wrap gap-2">
+                    <div className="flex flex-wrap gap-1.5 pt-1">
                       <Button
                         variant="outline"
                         size="sm"
+                        className="h-7 px-2.5 text-xs"
                         disabled={!editable || (!!dismissed && !added)}
                         onClick={() => review.add(finding)}
                       >
@@ -980,6 +979,7 @@ function LocalPullCodeReviewPanel({
                       <Button
                         variant="ghost"
                         size="sm"
+                        className="h-7 px-2 text-xs text-ink-secondary hover:text-ink-primary"
                         disabled={!editable}
                         onClick={() => {
                           if (!dismissed && added) review.add(finding)
@@ -995,6 +995,7 @@ function LocalPullCodeReviewPanel({
                       <Button
                         variant="ghost"
                         size="sm"
+                        className="h-7 px-2 text-xs text-ink-secondary hover:text-ink-primary"
                         disabled={stale}
                         onClick={() =>
                           onAsk({
@@ -1011,7 +1012,7 @@ function LocalPullCodeReviewPanel({
               })}
             </div>
             {current.status === 'completed' && !current.findings.length && (
-              <div className="flex gap-2 rounded-lg bg-muted/40 p-4 text-xs">
+              <div className="flex gap-2 text-xs text-ink-secondary">
                 <FileSearch className="size-4 shrink-0" />
                 {uiText(
                   'No supported bug findings in this pass. Inspect the coverage limits before deciding.',
@@ -1117,7 +1118,10 @@ function LocalPullCodeReviewPanel({
                   )}
                 </p>
                 {current.analysis.contextFiles.map((file) => (
-                  <details key={file.ref + file.path} className="my-2 rounded border p-2">
+                  <details
+                    key={file.ref + file.path}
+                    className="border-t border-border-hairline py-2"
+                  >
                     <summary className="cursor-pointer break-all">
                       {file.path} · {file.ref.slice(0, 7)}
                     </summary>
@@ -1129,7 +1133,7 @@ function LocalPullCodeReviewPanel({
               </details>
             )}
             {draft && current.status === 'completed' && (
-              <div className="space-y-3 border-t pt-4">
+              <div className="space-y-3 border-t border-border-hairline pt-3.5">
                 <div className="flex items-center justify-between">
                   <h4 ref={draftHeading} tabIndex={-1} className="font-medium">
                     {uiText('Your review draft')}
@@ -1262,8 +1266,8 @@ function LocalPullCodeReviewPanel({
               </div>
             )}
           </div>
-          <div className="min-w-0 border-t bg-background @3xl/review:-order-1 @3xl/review:border-t-0 @3xl/review:border-r">
-            <div className="flex items-center gap-2 border-b p-3">
+          <div className="min-w-0 border-t border-border-hairline @3xl/review:-order-1 @3xl/review:border-r @3xl/review:border-t-0 @3xl/review:pr-5">
+            <div className="flex items-center gap-2 py-2.5">
               <FileSearch className="size-4 shrink-0 text-muted-foreground" />
               <ChoicePicker
                 className="min-w-0 flex-1"
@@ -1280,7 +1284,7 @@ function LocalPullCodeReviewPanel({
                   ))}
               </ChoicePicker>
             </div>
-            <p className="border-b px-4 py-2 text-micro text-muted-foreground">
+            <p className="border-b border-border-hairline pb-2 text-micro text-ink-tertiary">
               {uiText('Captured evidence · {value0} · {value1}', {
                 value0: current.headSha.slice(0, 7),
                 value1: selectedPatch?.path,
@@ -1560,10 +1564,7 @@ function RemotePullCodeReviewPanel(props: PanelProps) {
           onRefresh={source.refresh}
         />
       ) : (
-        <div
-          role="status"
-          className="space-y-2 rounded-xl border p-4 text-xs text-muted-foreground"
-        >
+        <div role="status" className="space-y-2 text-xs text-ink-secondary">
           <p>
             {!connected
               ? uiText('Reconnect this computer to review.')

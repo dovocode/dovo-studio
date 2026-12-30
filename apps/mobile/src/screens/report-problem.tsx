@@ -1,6 +1,7 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useMemo, useRef } from 'react'
-import { Platform, ScrollView, View, useWindowDimensions } from 'react-native'
+import { Platform, View, useWindowDimensions } from 'react-native'
+import { AppScrollView as ScrollView } from '../ui/layout/scroll'
 import Constants from 'expo-constants'
 import * as Clipboard from 'expo-clipboard'
 import { randomUUID } from 'expo-crypto'

@@ -21,8 +21,11 @@ import {
   type TaskTurn,
 } from '@dovo/protocol'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
+import { TurnProof } from './turn-proof'
 
 export type ProofReceiptCardProps = {
+  /** Without a thread, the card shows its evidence but cannot verify or sign it. */
+  taskId?: string
   turn: TaskTurn
   tools: ReturnType<typeof recentTools>
   assistantText?: string
@@ -58,7 +61,7 @@ export function buildProofReceiptCardModel({
   proofSummary,
   recordedChecks,
   rerunPolicy,
-}: Omit<ProofReceiptCardProps, 'defaultExpanded'>): ProofReceiptCardModel | null {
+}: Omit<ProofReceiptCardProps, 'defaultExpanded' | 'taskId'>): ProofReceiptCardModel | null {
   if (turn.status === 'running') return null
 
   const trustedRecorded = recordedChecks ?? []
@@ -125,6 +128,7 @@ export function buildProofReceiptCardModel({
 }
 
 export const ProofReceiptCard = memo(function ProofReceiptCard({
+  taskId,
   turn,
   tools,
   assistantText,
@@ -347,6 +351,7 @@ export const ProofReceiptCard = memo(function ProofReceiptCard({
               ))}
             </ul>
           )}
+          {taskId && receipt.revision && <TurnProof taskId={taskId} treeOid={receipt.revision} />}
         </div>
       )}
     </div>

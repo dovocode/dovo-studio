@@ -44,13 +44,14 @@ import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
-  ScrollView,
+  type ScrollView as RNScrollView,
   View,
 } from 'react-native'
 import { Text } from '../content/text'
 import { IconButton } from '../controls/icon-button'
 import type { IconName } from '../controls/icon'
 import { useTheme } from '../theme'
+import { AppScrollView as ScrollView } from './scroll'
 const SheetContext = createContext(false)
 const SheetNavigationContext = createContext<(navigate: () => void) => void>((navigate) =>
   navigate(),
@@ -89,7 +90,7 @@ export function Sheet({
   size?: 'full' | 'half'
   validationAttempt?: number
   scrollViewProps?: Pick<
-    React.ComponentPropsWithRef<typeof ScrollView>,
+    React.ComponentPropsWithRef<typeof RNScrollView>,
     'ref' | 'onLayout' | 'onScroll' | 'scrollEventThrottle' | 'onContentSizeChange'
   >
   footer?: ReactNode
@@ -263,6 +264,7 @@ export function Sheet({
                     {scrollable ? (
                       <ScrollView
                         {...scrollViewProps}
+                        style={{ flex: 1 }}
                         keyboardDismissMode="interactive"
                         keyboardShouldPersistTaps="handled"
                         contentContainerStyle={[
@@ -388,6 +390,7 @@ export function Sheet({
         {scrollable ? (
           <ScrollView
             {...scrollViewProps}
+            style={{ flex: 1 }}
             keyboardDismissMode="on-drag"
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={[

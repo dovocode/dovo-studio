@@ -6,7 +6,8 @@ import {
   type DecisionDeckResolution,
 } from '@dovo/protocol'
 import { useMemo, useRef, useState } from 'react'
-import { Animated, PanResponder, Pressable, ScrollView, View } from 'react-native'
+import { Animated, PanResponder, Pressable, View } from 'react-native'
+import { AppScrollView as ScrollView } from '../ui/layout/scroll'
 import { Text } from '../ui/content/text'
 import { Action } from '../ui/controls/action'
 import { useTheme } from '../ui/theme'
@@ -52,11 +53,7 @@ export function MobileCapabilityLeaseBadges({
       <Text style={[styles.muted, { fontSize: 12 }]}>
         {uiText('Active capability leases ({value0})', { value0: String(active.length) })}
       </Text>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ gap: 8 }}
-      >
+      <ScrollView horizontal contentContainerStyle={{ gap: 8 }}>
         {active.map((lease) => (
           <View
             key={lease.id}

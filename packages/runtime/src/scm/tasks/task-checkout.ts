@@ -196,25 +196,22 @@ export class TaskCheckout {
     return ''
   }
   /** Delegated runs keep primary-project defaults but may execute in a linked project. */
-  executionRepository(id: string) {
+  executionRepository(id: string, checkoutId?: string) {
     let task = this.store.taskSummary(id)
     const visited = new Set<string>()
-    while (task.delegation && !task.delegation.isolatedWorktree) {
+    while (task.delegation && (checkoutId || !task.delegation.isolatedWorktree)) {
       if (visited.has(task.id)) throw new HttpError(400, 'Invalid child agent ancestry')
       visited.add(task.id)
-      const parent = this.store.taskSummary(task.delegation.parentTaskId)
-      if (task.delegation.checkoutId) {
-        const link = parent.linkedCheckouts?.find((item) => item.id === task.delegation?.checkoutId)
-        if (!link) throw new HttpError(404, 'Linked checkout not found')
-        const repository = this.store
-          .get()
-          .repositories.find((item) => item.id === link.repositoryId)
-        if (!repository) throw new HttpError(404, 'Repository not found')
-        return repository
-      }
-      task = parent
+      checkoutId ??= task.delegation.checkoutId
+      task = this.store.taskSummary(task.delegation.parentTaskId)
     }
-    const repository = this.store.get().repositories.find((item) => item.id === task.repositoryId)
+    const link = checkoutId
+      ? task.linkedCheckouts?.find((item) => item.id === checkoutId)
+      : undefined
+    if (checkoutId && !link) throw new HttpError(404, 'Linked checkout not found')
+    const repository = this.store
+      .get()
+      .repositories.find((repo) => repo.id === (link?.repositoryId ?? task.repositoryId))
     if (!repository) throw new HttpError(404, 'Repository not found')
     return repository
   }

@@ -41,7 +41,7 @@ export function PastedSecretsBar({
     <div
       role="region"
       aria-label="Pasted secrets review"
-      className="rounded-xl border border-status-warning/35 bg-status-warning/8 px-3 py-2 text-xs"
+      className="border-l-2 border-status-warning px-2.5 py-1.5 text-xs"
     >
       <div className="flex flex-wrap items-center gap-2">
         <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
@@ -61,12 +61,12 @@ export function PastedSecretsBar({
                 aria-expanded={selected}
                 onClick={() => setActiveId(selected ? null : secret.id)}
                 className={cn(
-                  'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-micro transition-colors',
+                  'inline-flex min-h-6 items-center gap-1.5 rounded-[var(--radius-control)] px-1.5 font-mono text-micro transition-colors',
                   isDup
-                    ? 'border-destructive/60 bg-destructive/10 text-destructive'
+                    ? 'bg-destructive/10 text-destructive'
                     : selected
-                      ? 'border-primary bg-primary/12 text-foreground'
-                      : 'border-border-default bg-background/80 text-foreground hover:bg-muted',
+                      ? 'bg-surface-selection text-foreground'
+                      : 'text-foreground hover:bg-control-hover',
                 )}
               >
                 <span>{secret.name || 'Unnamed'}</span>
@@ -122,7 +122,7 @@ export function PastedSecretsBar({
             className="h-7 w-48 font-mono text-xs"
             placeholder="SECRET_NAME"
           />
-          <code className="max-w-56 truncate rounded bg-muted/60 px-2 py-1 font-mono text-micro text-foreground">
+          <code className="max-w-56 truncate px-1 py-1 font-mono text-micro text-foreground">
             {revealedIds.has(active.id) ? active.value : maskSecretValue(active.value)}
           </code>
           <Button

@@ -4,7 +4,8 @@ import { RuntimeIcon } from '../../ui/content/runtime-icon'
 import { useRef } from 'react'
 import { runtimeComputerName } from '@dovo/protocol'
 import { useApplicationState } from '../state/application-state'
-import { Pressable, ScrollView, View } from 'react-native'
+import { Pressable, View } from 'react-native'
+import { AppScrollView as ScrollView } from '../../ui/layout/scroll'
 import { Text } from '../../ui/content/text'
 import { aggregateRuntimeTasks, runtimeReachability, type RuntimeOverview } from '@dovo/protocol'
 import { useNavigation } from '../../shell/navigation'
@@ -14,24 +15,37 @@ import { Sheet, type SheetHandle, useSheetNavigation } from '../../ui/layout/she
 import { formatDateTime } from '../../ui/content/format-date'
 import { Action } from '../../ui/controls/action'
 import { useConnectionTypes } from './connection-type'
-function status(entry: RuntimeOverview) {
+type InterfaceTextLookup = ReturnType<typeof useInterfaceText>
+
+function status(entry: RuntimeOverview, uiText: InterfaceTextLookup) {
   const reachability = runtimeReachability(entry)
   return reachability === 'online'
-    ? 'Online'
+    ? uiText('Online')
     : reachability === 'offline'
-      ? 'Offline'
-      : 'Connecting…'
+      ? uiText('Offline')
+      : uiText('Connecting…')
 }
-function activity(entry: RuntimeOverview) {
-  if (!entry.snapshot) return entry.error ? 'Activity unavailable' : 'Loading activity…'
+function activity(entry: RuntimeOverview, uiText: InterfaceTextLookup) {
+  if (!entry.snapshot)
+    return entry.error ? uiText('Activity unavailable') : uiText('Loading activity…')
   const tasks = aggregateRuntimeTasks([entry])
-  const input = tasks.filter((item) => item.needsInput).length
+  const needsYou = tasks.filter((item) => item.needsInput).length
   const working = tasks.filter((item) => item.task.status === 'running').length
   return [
-    input ? `${input} need input` : '',
-    working ? `${working} ${entry.connected ? 'working' : 'last seen working'}` : '',
-    !input && !working ? `${tasks.length} active` : '',
-    entry.pulls?.needsAttention ? `${entry.pulls.needsAttention} PRs need action` : '',
+    needsYou === 1
+      ? uiText('1 needs you')
+      : needsYou
+        ? uiText('{count} need you', { count: needsYou })
+        : '',
+    !working
+      ? ''
+      : entry.connected
+        ? uiText('{value0} working', { value0: working })
+        : uiText('{value0} last seen working', { value0: working }),
+    !needsYou && !working ? uiText('{value0} active', { value0: tasks.length }) : '',
+    entry.pulls?.needsAttention
+      ? uiText('{value0} PRs need action', { value0: entry.pulls.needsAttention })
+      : '',
   ]
     .filter(Boolean)
     .join(' · ')
@@ -68,12 +82,15 @@ export function FleetOverview({
   const compactSummary = sourceEntry
     ? [
         runtimeComputerName(sourceEntry),
-        status(sourceEntry),
+        status(sourceEntry, uiText),
         connectionType(sourceEntry.profile.connection, sourceEntry.connected)?.name,
       ]
         .filter(Boolean)
         .join(' · ')
-    : `${entries.length} computers · ${entries.filter((entry) => entry.connected).length} online`
+    : uiText('{value0} computers · {value1} online', {
+        value0: entries.length,
+        value1: entries.filter((entry) => entry.connected).length,
+      })
   if (!entries.length) return null
   const summary = (entry: RuntimeOverview, compact: boolean) => (
     <Pressable
@@ -82,13 +99,13 @@ export function FleetOverview({
       accessibilityRole="button"
       accessibilityLabel={[
         runtimeComputerName(entry),
-        status(entry),
+        status(entry, uiText),
         connectionType(entry.profile.connection, entry.connected)?.label,
-        activity(entry),
+        activity(entry, uiText),
       ]
         .filter(Boolean)
         .join(', ')}
-      accessibilityHint={uiText('Show device activity and connection details.')}
+      accessibilityHint={uiText('Show computer activity and connection details.')}
       onPress={() => setSelected(entry.profile.id)}
       style={({ pressed }) => ({
         width: compact ? undefined : Math.min(248, viewportWidth || 248),
@@ -135,7 +152,7 @@ export function FleetOverview({
             },
           ]}
         >
-          {status(entry)}
+          {status(entry, uiText)}
         </Text>
         <Icon name="next" size={11} color={colors.muted} />
       </View>
@@ -154,7 +171,7 @@ export function FleetOverview({
             },
           ]}
         >
-          {activity(entry)}
+          {activity(entry, uiText)}
         </Text>
       )}
     </Pressable>
@@ -165,7 +182,7 @@ export function FleetOverview({
         <Pressable
           testID="Device overview"
           accessibilityRole="button"
-          accessibilityLabel={uiText('Device overview')}
+          accessibilityLabel={uiText('Computer overview')}
           accessibilityValue={{
             text: compactSummary,
           }}
@@ -200,7 +217,6 @@ export function FleetOverview({
       ) : (
         <ScrollView
           horizontal
-          showsHorizontalScrollIndicator={false}
           contentContainerStyle={{
             gap: 8,
           }}
@@ -219,7 +235,7 @@ export function FleetOverview({
         >
           {!detail && (
             <Action
-              label={uiText('Show all devices')}
+              label={uiText('Show all computers')}
               secondary
               onPress={() => {
                 onSelectSource('all')
@@ -235,9 +251,9 @@ export function FleetOverview({
                 accessibilityRole="button"
                 accessibilityLabel={[
                   runtimeComputerName(entry),
-                  status(entry),
+                  status(entry, uiText),
                   connectionType(entry.profile.connection, entry.connected)?.label,
-                  activity(entry),
+                  activity(entry, uiText),
                 ]
                   .filter(Boolean)
                   .join(', ')}
@@ -268,9 +284,9 @@ export function FleetOverview({
                   <Text style={styles.text}>{runtimeComputerName(entry)}</Text>
                   <Text style={styles.muted}>
                     {[
-                      status(entry),
+                      status(entry, uiText),
                       connectionType(entry.profile.connection, entry.connected)?.name,
-                      activity(entry),
+                      activity(entry, uiText),
                     ]
                       .filter(Boolean)
                       .join(' · ')}
@@ -302,9 +318,9 @@ export function FleetOverview({
                   size={22}
                   color={detail.connected ? colors.accent : colors.muted}
                 />
-                <Text style={styles.text}>{status(detail)}</Text>
+                <Text style={styles.text}>{status(detail, uiText)}</Text>
               </View>
-              <Text style={styles.text}>{activity(detail)}</Text>
+              <Text style={styles.text}>{activity(detail, uiText)}</Text>
               {!detail.connected && detail.snapshot && (
                 <Text style={styles.muted}>
                   <InterfaceText>{'Showing saved activity'}</InterfaceText>
@@ -370,7 +386,7 @@ export function FleetOverview({
               )}
               <View style={styles.separator} />
               <Action
-                label={uiText('View tasks on this device')}
+                label={uiText('View threads on this computer')}
                 secondary
                 onPress={() => {
                   onSelectSource(detail.profile.id)

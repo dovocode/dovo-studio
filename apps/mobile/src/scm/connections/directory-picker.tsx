@@ -4,8 +4,9 @@ import { nativeEffect } from '../../runtime/state/native-effect'
 import { Effect } from 'effect'
 import { useApplicationState } from '../../runtime/state/application-state'
 import { clientScopeKey, RequestScope, runClientEffect } from '@dovo/client-runtime'
-import { type ComponentRef, useEffect, useRef } from 'react'
-import { Pressable, ScrollView, View } from 'react-native'
+import { useEffect, useRef } from 'react'
+import { Pressable, View } from 'react-native'
+import { AppScrollView as ScrollView, type AppScrollViewRef } from '../../ui/layout/scroll'
 import { Text } from '../../ui/content/text'
 import { createdDirectorySchema, directoryPageSchema, type DirectoryPage } from '@dovo/protocol'
 import { useRuntime } from '../../runtime/connection/provider'
@@ -43,7 +44,7 @@ function DirectoryBrowser({ initialPath, onSelect, onClose }: Props) {
   const { read, connected, profile, snapshot, readEffect, callEffect } = useRuntime()
   const requests = useRef(new RequestScope())
   const editingPath = useRef(false)
-  const breadcrumbScroll = useRef<ComponentRef<typeof ScrollView>>(null)
+  const breadcrumbScroll = useRef<AppScrollViewRef>(null)
   const [location, setLocation] = useApplicationState<Location>({
     path: initialPath,
     hidden: false,
@@ -232,7 +233,7 @@ function DirectoryBrowser({ initialPath, onSelect, onClose }: Props) {
               })
             }
             horizontal
-            showsHorizontalScrollIndicator={false}
+            persistentScrollbar={false}
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={{
               alignItems: 'center',

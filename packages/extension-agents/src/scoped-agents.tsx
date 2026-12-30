@@ -2,7 +2,7 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useAppPreferences, updateAppPreferences, useConfirmation } from '@dovo/studio-core'
 import { Disclosure } from '@dovo/studio-ui'
 import { useEffect } from 'react'
-import { Copy, Star, Plus, Search, RotateCcw, Trash2 } from 'lucide-react'
+import { Copy, Star, Plus, RotateCcw, Trash2 } from 'lucide-react'
 import { useApplicationState } from '@dovo/studio-core/state'
 import {
   acpHarnessName,
@@ -22,7 +22,8 @@ import {
   type SettingsScope,
 } from '@dovo/protocol'
 import { useWorkspace, providers } from '@dovo/studio-core'
-import { AgentAvatar, Button, ChoicePicker, Input, SettingSource } from '@dovo/studio-ui'
+import { AgentAvatar, Button, ChoicePicker, SettingSource } from '@dovo/studio-ui'
+import { SearchField } from '@dovo/studio-ui/search-field'
 import { AgentEditor } from './agent-editor'
 import { ProviderCheck } from './provider-check'
 export function ScopedAgents({
@@ -105,7 +106,7 @@ export function ScopedAgents({
     return (
       <div
         role="status"
-        className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/30 px-4 py-3 text-xs text-muted-foreground"
+        className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2 px-4 py-3 text-xs text-muted-foreground"
       >
         <p>
           Update Dovo on{' '}
@@ -256,22 +257,16 @@ export function ScopedAgents({
       </div>
       <div className="studio-agents-layout">
         <nav aria-label="Provider configurations" className="studio-agents-navigation min-w-0">
-          <div className="shrink-0 border-b border-border/50 px-3 py-2.5">
-            <div className="relative">
-              <Search
-                aria-hidden="true"
-                className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
-              />
-              <Input
-                aria-label="Search agent profiles"
-                className="h-8 pl-8 text-xs"
-                placeholder="Find an agent…"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-              />
-            </div>
+          <div className="shrink-0 border-b border-border-hairline px-2.5 py-2">
+            <SearchField
+              aria-label="Search agent profiles"
+              className="h-7.5 rounded-[var(--radius-control)] text-xs"
+              placeholder="Find an agent…"
+              value={query}
+              onValueChange={setQuery}
+            />
           </div>
-          <div className="studio-agents-navigation-list divide-y divide-border/50">
+          <div className="studio-agents-navigation-list space-y-0.5 p-1.5">
             {filtered.map((agent) => {
               const isCustomizedHere = own.some((entry) => entry.id === agent.id)
               const entryOrigin = origins.find((entry) => entry.agent.id === agent.id)?.scope
@@ -301,8 +296,8 @@ export function ScopedAgents({
                   aria-pressed={isSelected}
                   disabled={busy}
                   onClick={() => void selectProfile(agent.id)}
-                  className={`flex min-h-14 w-full items-center gap-2.5 rounded-none px-3.5 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${
-                    isSelected ? 'studio-nav-selected rounded-none!' : 'hover:bg-muted/35'
+                  className={`flex min-h-10 w-full items-center gap-2 rounded-[var(--radius-control)] px-2.5 py-1.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${
+                    isSelected ? 'studio-nav-selected' : 'hover:bg-control-hover'
                   }`}
                 >
                   <AgentAvatar
@@ -471,7 +466,7 @@ export function ScopedAgents({
                 computerName={settingsScopeLabels[scope]}
                 notice={notice}
                 topContent={
-                  <div className="divide-y divide-border/50 border-b border-border/50">
+                  <div className="divide-y divide-border-hairline border-b border-border-hairline">
                     <ProviderCheck
                       key={JSON.stringify(selected)}
                       agent={selected}

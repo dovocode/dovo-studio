@@ -1,4 +1,5 @@
-import { ScrollView, View } from 'react-native'
+import { View } from 'react-native'
+import { AppScrollView as ScrollView } from '../ui/layout/scroll'
 import { Text } from '../ui/content/text'
 import { Action } from '../ui/controls/action'
 import { useState } from 'react'
@@ -91,7 +92,7 @@ export function MobileHunkStageBar({
           onPress={() => onToggleStagedOnly(!stagedOnly)}
         />
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+      <ScrollView horizontal>
         <View style={{ flexDirection: 'row', gap: 8 }}>
           {Array.from({ length: hunkCount }, (_, idx) => (
             <View

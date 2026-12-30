@@ -23,12 +23,26 @@ terminates it and forgets its recovery record.
 ## Tools beside a thread
 
 On desktop and web, open **Thread tools** at the top right of a thread to choose a tool. Use **+**
-in the pane header to add another tool. Select a tab to switch tools, drag tabs to reorder them, or
-close a tab when you finish with it. Drag the pane's left edge to change its width. Dovo remembers
-the tabs and width for each thread in the current window.
+in the pane header to add another tool. The menu lists every tool that this thread can open. Select
+a tab to switch tools, drag tabs to reorder them, or close a tab when you finish with it. Drag the
+pane's left edge to change its width. Dovo remembers the tabs, the last selected tab and the width
+for each thread in the current window.
+
+Press `Mod+Shift+B` (`⌘⇧B` on a Mac, `Ctrl+Shift+B` elsewhere) to hide or show the tools pane. The
+pane opens on the tab you used last in that thread, or on **Files** for a new thread. The shortcut
+also works while you type in a terminal or an editor. You can find the same action in the command
+palette as **Show or hide the tools pane**, and change the shortcut under **Settings → Keyboard
+shortcuts**.
 
 On a new setup, the thread list starts narrow and the tools pane gets more room for code and
-previews. Drag either divider to adjust the layout. Saved widths still apply.
+previews. The tools pane starts at 510 pixels. It can be 260 to 960 pixels wide, up to 60% of the
+space that it shares with the conversation. Drag either divider to adjust the layout. Saved widths
+still apply.
+
+The conversation keeps at least 640 pixels while both panes fit. If you make the window too narrow,
+the open tools pane hides until there is space again. This does not count as closing it, so the same
+tab returns. If you open the tools pane in a narrow window, it stays open and the conversation gets
+less space.
 
 Desktop pane frames use the canvas gap for separation. Resize handles and control focus outlines
 remain visible. Pull requests, Issues, Jira and Bots use the same layout. Their lists sit on the
@@ -41,12 +55,14 @@ The terminal opens below the conversation by default. Its toolbar lets you move 
 and back. Moving the terminal keeps the shell running. These controls also work inside a thread
 opened in Unified Workspace.
 
-Unified Home, Browser and open terminals have a **Workspace tools** button at the top right. In
-Terminal, use it to open Browser, a side thread, or device previews beside the shell. A terminal in
-a project also offers read-only **Files** and, for Git checkouts, **Changes**. Both read the
-terminal's original checkout, including a linked worktree. Devices use the terminal's computer. New
-side threads start with the terminal's project selected. Files, worktree changes and device previews
-require an updated runtime. Older runtimes can still show changes for the project's main checkout.
+Unified Home, Browser and open terminals have a **Workspace tools** button at the top right. A
+filled dot on the button means that the tools pane is open. An outlined dot means that hidden tabs
+are waiting. `Mod+Shift+B` hides or shows this pane too. In Terminal, use it to open Browser, a side
+thread, or device previews beside the shell. A terminal in a project also offers read-only **Files**
+and, for Git checkouts, **Changes**. Both read the terminal's original checkout, including a linked
+worktree. Devices use the terminal's computer. New side threads start with the terminal's project
+selected. Files, worktree changes and device previews require an updated runtime. Older runtimes can
+still show changes for the project's main checkout.
 
 **Changes** lists the changed files as a tree with added and removed line counts, and opens the
 first file. Use the up and down arrows in the header to move to the previous or next file in tree
@@ -59,13 +75,17 @@ checkout changes, **Changes** starts again at the first file.
 In Browser, **Thread for this tab** can create a thread in **No Project**. The new thread belongs to
 the tab's computer. You can choose a different project on that computer before creating it.
 
-Each pane has one header row. The selected tab has bright text. Other tabs have dimmed text. Each
-tab and each tool menu item has the same icon as the tool in **Thread tools**. Tool menus mark tools
-that already have a tab with **Open**. Choosing one switches to its tab. The thread's Files tab
-shows the open file's name, with **Edit**, file tree, refresh and expand controls in the same row.
-With a mouse, the terminal's split, move and location controls and the tab's rename button appear
-when you point at the header or move keyboard focus into it. On touch screens they always show.
-Point at a terminal tab to see its computer and checkout. Exit and offline notices always show.
+Each pane has one header row. The selected tab has bright text, a tinted fill and a thin accent
+outline. Other tabs have dimmed text. The text weight stays the same, so tabs do not move when you
+switch. The active tool in **Thread tools** has the same fill and outline. Each tab and each tool
+menu item has the same icon as the tool in **Thread tools**. Tool menus mark tools that already have
+a tab with **Open**. Choosing one switches to its tab. **Agents** shows how many delegated threads
+are running beside the total. An amber dot on the **Thread tools** button means that a side chat
+waits for an approval or an answer. The thread's Files tab shows the open file's name, with
+**Edit**, file tree, refresh and expand controls in the same row. With a mouse, the terminal's
+split, move and location controls and the tab's rename button appear when you point at the header or
+move keyboard focus into it. On touch screens they always show. Point at a terminal tab to see its
+computer and checkout. Exit and offline notices always show.
 
 In the desktop app, choose **DevTools** from the right pane's **+** menu to inspect the current
 local browser page in Chrome DevTools. The inspector opens below the page in the same pane.
@@ -212,19 +232,28 @@ arbitrary pane commands. Herdr's `--keep` replaces a lost program with a fresh s
 recover an agent conversation by itself. Dovo's direct agent integrations provide exact conversation
 recovery.
 
-Enable **Unified workspace** under **Settings → General → Experimental** to show **Workspace** in
-navigation above the normal Threads, Browser and Terminals modes. These remain independent choices.
-An additional **Hide normal modes** preference can hide those choices while Unified is enabled; it
-is off by default. Disabling Unified restores the normal modes. Its sidebar mixes browser pages,
-threads and standalone terminals, with search, computer and type filters under **Filter workspace**.
+Switch **Workspace layout** under **Settings → General → Navigation & shortcuts** to **Unified
+workspace** to combine Threads, Browser, and Terminals under one **Workspace** navigation entry.
+Switching back to **Separate sections** restores the individual modes without losing drafts, tabs,
+or open threads. Its sidebar mixes browser pages, threads, and standalone terminals, with
+single-line type pills (`All`, `Threads`, `Pages`, `Terminals`), search (`/`), project filter,
+display options (density, section order, working section, and row layouts), a live focus filter
+popover for Needs you and Working counts, and an inline computer filter when more than one computer
+is paired. When no bots exist yet, the **New Bot** trigger sits compactly beside Search so pinned
+work starts near the top. Press **⌘+B** (or **Ctrl+B**) to collapse or restore the sidebar, and use
+Arrow keys, Home, End, and Escape to move through sidebar rows and clear search. Command Palette
+thread commands (**Go to thread…**, **New thread**, and **Workspace home**) stay inside Unified
+workspace when enabled.
+
 Threads render the same `TaskRow` component as Threads, with its project icon, title, branch and
 status icon. A short age such as `14h` precedes the icon when the turn has a timestamp. Screen
 readers announce the full status. On desktop, hover over the icon to read it. Pages render the
 Browser workspace's `BrowserTabRow` with the same title weight and row spacing as Threads. It shows
 the favicon, title, site and linked project or profile, unread badge and media indicators. Unified
-adds a type badge to the leading icon of a thread, page or terminal. Standalone terminals share
-their row with Terminals. Pinned pages use the same browser tile component and selection styling as
-Browser, with the type badge on the favicon.
+adds a type badge to the leading icon of a thread, page or terminal in the mixed `All` view (hidden
+in single-type filters and minimal density). Standalone terminals share their row with Terminals.
+Pinned pages render as compact labeled single-line rows in the **Pinned** section so every pinned
+page remains readable by title.
 
 A small icon beside the terminal count shows how many subthreads belong to the parent. Open **Thread
 info** to see them. On desktop and web, each child shows its age before the status icon. Hover over
@@ -236,17 +265,18 @@ Settled desktop rows stay on one line. Hover or focus the row to show Reopen in 
 On iPhone the thread list and open conversation measure the space below the native header. The
 three-dot menu sits on the title line above the last metadata icon.
 
-The overview uses the same row components; pinned pages use a normal tab row there. The overview
-centers the routing input, with compact creation actions. The shared input appears only on
-**Workspace home**, which shows a mixed **Continue working** list and retains open views and drafts.
-Select a thread, page, or terminal in the sidebar to open it. Use the sidebar controls to create an
-item. Workspace home and each open terminal fill one pane. In a narrow sidebar, the house button
-opens **Workspace home**. Hidden threads and terminals retain their UI state and pause their
-effects. Browser cleanup and tab synchronization continue while its page surface is hidden. Open
-workspace references restore when the window reloads. Hiding an item leaves its underlying page,
-thread or terminal available in the sidebar. Opening a thread selects its owning computer; remote
-terminal and browser connections remain scoped to their owners. Remote terminals use existing
-pairing, rather than direct SSH connections.
+The overview uses the same row components; pinned pages use a normal tab row there. **Workspace
+home** pairs the one-step **Thread | Browser | Terminal** input with the calm **Work Home** desk.
+Typing a standalone URL in Thread mode offers a one-click **Open in Browser** hint without hijacking
+submit. Select a thread, page, or terminal in the sidebar to open it, or click **Home** to return to
+Workspace home. Use **New thread** or the **+** menu to create a browser page, terminal, or brief.
+Workspace home and each open terminal fill one pane. A silent six-pane LRU warm cache keeps recent
+threads and terminals ready in memory so switching stays instant without exposing a tab bar or Hide
+buttons; hidden threads and terminals retain their UI state and pause their effects, and browser
+cleanup and tab synchronization continue while its page surface is hidden. Only the active item
+restores when the window reloads. Opening a thread selects its owning computer; remote terminal and
+browser connections remain scoped to their owners. Remote terminals use existing pairing, rather
+than direct SSH connections.
 
 Unified uses the full Browser and Thread right-click menus. BrowserPane renders its own tab rows
 into Unified, so native window actions, home URL controls and dialogs use the same handlers. Pinned
@@ -256,11 +286,13 @@ delete actions. Terminals and Unified share a terminal menu with rename, split, 
 working directory, copy terminal ID and close actions. Close asks for confirmation. Split and close
 use the session’s owning computer, without changing the active thread’s computer. Other rows also
 show direct lifecycle actions on hover or keyboard focus and on touch screens. Status sections keep
-all resource types mixed. Within each section, threads use their latest real prompt time and pages
-use their latest visit time, newest first. Streamed output does not move a thread. Pinned page tiles
-keep their saved order. Terminals have no activity timestamp and keep their existing order after
-timed items. Desktop and mobile use this shared activity rule. Desktop also follows the saved thread
-section order. Pinned items appear first, and settled or snoozed items remain available to reopen or
+all resource types mixed across **Pinned**, **Needs you**, **Open**, optional **Working** (when the
+Working section setting is enabled), and collapsed **Later** (combining snoozed and settled items,
+flattened to a single list when only one category is present). Within each section, threads use
+their latest real prompt time and pages use their latest visit time, newest first. Streamed output
+does not move a thread. Pinned page rows keep their saved order. Terminals have no activity
+timestamp and keep their existing order after timed items. Desktop and mobile use this shared
+activity rule. Pinned items appear first, and settled or snoozed items remain available to reopen or
 unsnooze. Settling a thread follows the existing thread rules. Settling or snoozing a terminal keeps
 working, blocked and unreported jobs running. A remembered agent with an exact recovery target may
 release its PTY once the program explicitly reports **Idle** or **Done** through a supported

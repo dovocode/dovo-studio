@@ -19,7 +19,8 @@ import { GithubConnectionStatus } from './github-connection-status'
 import { SecretReferenceFields } from './secret-reference-fields'
 import { useEffect, useRef } from 'react'
 import { clientScopeKey, runClientEffect } from '@dovo/client-runtime'
-import { ScrollView, View } from 'react-native'
+import { View } from 'react-native'
+import { AppScrollView as ScrollView } from '../../ui/layout/scroll'
 import { Schema, Effect } from 'effect'
 import {
   forgeLabels,

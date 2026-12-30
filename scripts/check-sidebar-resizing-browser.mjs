@@ -8,7 +8,7 @@ const built = await build({
 import { createRoot } from 'react-dom/client';
 import { useState } from 'react';
 import { ApplicationStateProvider } from '@dovo/studio-core/state';
-import { readAppPreferences } from '@dovo/studio-core';
+import { readAppPreferences, updateAppPreferences } from '@dovo/studio-core';
 import { TooltipProvider, ResizablePanel, ResizablePanelGroup } from '@dovo/studio-ui';
 import { ResizableSidebar } from '../extension-tasks/src/detail/resizable-sidebar.tsx';
 import { TaskFiles } from '../extension-tasks/src/detail/task-files.tsx';
@@ -16,6 +16,7 @@ import { FileTree } from '../extension-tasks/src/review/file-tree.tsx';
 import { TaskTools } from '../extension-tasks/src/detail/task-tools.tsx';
 import { TaskLinkedPullPanel } from '../extension-tasks/src/detail/task-linked-pull-panel.tsx';
 const root=createRoot(document.getElementById('app'));
+updateAppPreferences({threadListWidth:260});
 window.saved=()=>readAppPreferences();
 function Fixture(){
  const [project,setProject]=useState(false);window.toggleProject=()=>setProject(v=>!v);
@@ -176,12 +177,15 @@ try {
   await page.getByTestId('right').waitFor({ state: 'hidden' })
   await page.evaluate(() => window.toggleRight())
   await expectWidth('right', 440)
-  await page.getByRole('separator', { name: 'Resize thread sidebar' }).dblclick()
-  await expectWidth('left', 260)
+  await threadResize.press('ArrowRight')
+  await expectWidth('left', 298)
+  await threadResize.dblclick()
+  await expectWidth('left', 288)
+  await page.waitForFunction(() => window.saved().threadListWidth === 288)
   await page.getByRole('separator', { name: 'Resize tools sidebar' }).dblclick()
   await expectWidth('right', 510)
   await page.setViewportSize({ width: 900, height: 800 })
-  await expectWidth('left', 260)
+  await expectWidth('left', 288)
   const remaining = await page
     .getByTestId('right')
     .evaluate((element) => element.parentElement.clientWidth)

@@ -14,6 +14,7 @@ import {
   type DecisionDeckToolInput,
 } from '@dovo/protocol'
 import type { Services } from '../services.js'
+import { egressPromptSchema, type EgressPrompt } from '../policy/egress-proxy.js'
 import { HttpError } from '../errors.js'
 import { now, required, sha256, type RuntimeRecordStore } from '../storage/runtime-records.js'
 import { workStats } from '../vaults/client-vaults.js'
@@ -30,16 +31,19 @@ export class DecisionDeck {
   private loops
   private budgets
   private pending
+  private egressPrompts
   private pauses
   constructor(
     private store: RuntimeRecordStore,
     private runtimeId: string,
+    private onChange?: () => void,
   ) {
     this.resolutions = store.collection('resolution', decisionDeckResolutionSchema)
     this.loops = store.collection('loop', loopSchema)
     this.budgets = store.collection('budget', autopilotBudgetSchema)
     this.pauses = store.collection('pause_history', decisionDeckItemSchema)
     this.pending = store.collection('pending', decisionDeckItemSchema)
+    this.egressPrompts = store.collection('egress_prompt', egressPromptSchema)
   }
   budget() {
     return this.budgets.get('runtime') ?? { active: true, maxRepeatedErrorCount: 3 }
@@ -48,11 +52,13 @@ export class DecisionDeck {
     const old = this.budget()
     if (cmd.maxSpendUsd !== undefined && cmd.maxSpendUsd < 0)
       throw new HttpError(400, 'Negative budget')
-    return this.budgets.put('runtime', {
+    const budget = this.budgets.put('runtime', {
       active: active ?? old.active,
       maxSpendUsd: cmd.maxSpendUsd ?? old.maxSpendUsd,
       maxRepeatedErrorCount: cmd.maxRepeatedErrorCount ?? old.maxRepeatedErrorCount,
     })
+    this.onChange?.()
+    return budget
   }
   paused(taskId: string) {
     return this.budget().active && !!this.loops.get(taskId)?.paused
@@ -71,7 +77,7 @@ export class DecisionDeck {
     this.store.db.transaction(() => {
       this.loops.put(taskId, { errors, paused, updatedAt: now() })
       if (paused) {
-        const item = this.enqueue(
+        const item = this.addPending(
           'budget_pause',
           taskId,
           exceeded ? 'Spend ceiling reached' : 'Repeated verification error',
@@ -80,14 +86,51 @@ export class DecisionDeck {
         this.pauses.put(item.id, item)
       }
     })()
+    if (paused) this.onChange?.()
     return paused
   }
   enqueue(
-    kind: 'budget_pause' | 'bot_takeover' | 'egress_prompt',
+    kind: 'budget_pause' | 'bot_takeover',
     taskId: string,
     title: string,
     actionChoices = choices('takeover', 'deny'),
     botId?: string,
+  ) {
+    const item = this.addPending(kind, taskId, title, actionChoices, botId)
+    this.onChange?.()
+    return item
+  }
+  enqueueEgress(prompt: EgressPrompt) {
+    const { scopeKind, scopeId, host } = prompt
+    if (
+      this.egressPrompts
+        .list()
+        .some((p) => p.scopeKind === scopeKind && p.scopeId === scopeId && p.host === host)
+    )
+      return
+    this.store.db.transaction(() => {
+      const item = this.addPending(
+        'egress_prompt',
+        undefined,
+        `Allow access to ${host}?`,
+        [
+          { id: 'approve', label: 'Approve (Allow domain)', style: 'primary' },
+          { id: 'deny', label: 'Deny', style: 'secondary' },
+        ],
+        scopeKind === 'bot' ? scopeId : undefined,
+        `The ${scopeKind} ${scopeId} requested outbound access to ${host}.`,
+      )
+      this.egressPrompts.put(item.id, prompt)
+    })()
+    this.onChange?.()
+  }
+  private addPending(
+    kind: 'budget_pause' | 'bot_takeover' | 'egress_prompt',
+    taskId: string | undefined,
+    title: string,
+    actionChoices: DecisionDeckItem['actionChoices'],
+    botId?: string,
+    summary = title,
   ) {
     const id = randomUUID()
     return this.pending.put(id, {
@@ -98,7 +141,7 @@ export class DecisionDeck {
       runtimeId: this.runtimeId,
       runtimeName: this.runtimeId,
       title,
-      summary: title,
+      summary,
       urgency: 'high',
       createdAt: now(),
       actionChoices,
@@ -153,6 +196,7 @@ export class DecisionDeck {
           actionChoices: choices('approve', 'deny', 'snooze'),
         })),
     ]
+    if (!items.length) return []
     const snoozed = new Set(
       this.resolutions
         .list()
@@ -247,7 +291,7 @@ export class DecisionDeck {
       if (concurrent) return concurrent
       if (!this.list(s).some((i) => i.id === item.id)) throw new HttpError(409, 'Already resolved')
     }
-    return this.store.db.transaction(() => {
+    const resolution = this.store.db.transaction(() => {
       if (decision === 'pause_all') {
         for (const t of s.store.get().tasks)
           if (t.status === 'running') s.tasks.cancel(t.id, t.activeRunId)
@@ -289,6 +333,11 @@ export class DecisionDeck {
           })
         }
         if (item.kind === 'budget_pause' && item.taskId) this.loops.remove(item.taskId)
+        if (item.kind === 'egress_prompt') {
+          if (decision === 'approve')
+            s.egressProxy.approveDomain(this.egressPrompts.require(item.id))
+          this.egressPrompts.remove(item.id)
+        }
         this.pending.remove(itemId)
       }
       return this.resolutions.put(requestId, {
@@ -300,6 +349,8 @@ export class DecisionDeck {
         resolvedAt: now(),
       })
     })()
+    this.onChange?.()
+    return resolution
   }
   brief(s: Services, periodHours = 24, taskId?: string) {
     const periodStart = new Date(Date.now() - periodHours * 3600000).toISOString()

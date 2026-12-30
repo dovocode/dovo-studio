@@ -1,7 +1,8 @@
 import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useState } from 'react'
-import { Pressable, ScrollView, View } from 'react-native'
+import { Pressable, View } from 'react-native'
+import { AppScrollView as ScrollView } from '../../../ui/layout/scroll'
 import { nativeTodoSummary, type Task } from '@dovo/protocol'
 import {
   ActivityIconColumn,

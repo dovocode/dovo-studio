@@ -58,6 +58,8 @@ window.renderBrowser=()=>root.render(<TooltipProvider><Fixture/></TooltipProvide
         // Keep UnifiedWorkspace, BrowserPane and Effect state real. Isolate unrelated thread,
         // terminal and composer surfaces so this checks the actual controlled-tab integration.
         const unifiedBoundaries = {
+          '@dovo/extension-scm/projects': 'export const ProjectsMenu=()=>null;',
+          '../list/thread-display-options': 'export const ThreadDisplayOptions=()=>null;',
           '../detail/mini-player': 'export const MiniPlayerHost=()=>null;',
           '../bots/bot-strip': 'export const BotStrip=()=>null;',
           '../view': 'export default function Thread(){return <div>Thread surface</div>}',
@@ -68,7 +70,8 @@ window.renderBrowser=()=>root.render(<TooltipProvider><Fixture/></TooltipProvide
           '../terminal/terminal-workspace': `import {useWorkspace} from '@dovo/studio-core';export const useWorkspaceComputers=()=>[...useWorkspace().runtimes];export const NewWorkspaceTerminal=()=>null;export const WorkspaceTerminalSurface=()=>null;export const terminalContext=()=>''`,
           './workspace-input':
             'export const WorkspaceInput=()=> <textarea aria-label="Workspace draft"/>',
-          './workspace-resource-menu': 'export const WorkspaceResourceMenu=()=>null',
+          './workspace-resource-menu':
+            "export const workspaceMenuClass='';export const workspaceMenuItemClass=''",
           './workspace-rows':
             'export const WorkspacePageRow=({title,onSelect})=><button onClick={onSelect}>{title}</button>;export const WorkspaceThreadRow=WorkspacePageRow;export const WorkspaceTerminalRow=WorkspacePageRow',
         }
@@ -193,7 +196,7 @@ const frameListeners=new Map();window.frameSubscriptions=()=>[...frameListeners.
 window.studioCommands=new Map();const registerCommand=command=>{window.studioCommands.set(command.id,command);return ()=>window.studioCommands.delete(command.id)};
 const HostContext=createContext(null);export const StudioHostProvider=({api,children})=>createElement(HostContext.Provider,{value:api},children);
 export const useStudioHost=()=>useContext(HostContext)||({registerCommand,browser,browserFrames,browserExtensions,onBrowserWorkspaceFocus,onBrowserContextAction:listener=>{window.contextListeners.add(listener);return ()=>window.contextListeners.delete(listener)},browserPageOnly:!!window.fixturePageOnly,browserWindowId:window.fixtureThreadWindow||window.testMainDraft||window.fixtureGate||(window.fixtureHeader&&!window.fixtureDetached)?undefined:'main',threadWindow:!!window.fixtureThreadWindow,navigate:(target,options)=>{window.calls.push({navigate:target,options});if(window.unmountOnDetach&&target.viewId==='tasks'){window.fixtureNavigatedAway=true;window.renderBrowser()}},openBrowserWindow:async()=>{window.calls.push({openBrowserWindow:true})},openThread:target=>window.calls.push({openThread:target})});
-const preferenceListeners=new Set();let appPreferences={shortcutOverrides:{},savedFilterViews:[],browserWorkspaceEnabled:false,browserProfiles:[{id:'default',name:'Local Default'},{id:'local-work',name:'Local Work'}],browserProfileByThread:{},browserAgentAccess:{},browserAutoSettleMinutes:0,browserCloseSettledMinutes:0};window.setCleanup=change=>{appPreferences={...appPreferences,...change};for(const listener of preferenceListeners)listener()};
+const preferenceListeners=new Set();let appPreferences={shortcutOverrides:{},savedFilterViews:[],hiddenNavSections:[],navSectionOrder:[],browserWorkspaceEnabled:false,browserProfiles:[{id:'default',name:'Local Default'},{id:'local-work',name:'Local Work'}],browserProfileByThread:{},browserAgentAccess:{},browserAutoSettleMinutes:0,browserCloseSettledMinutes:0};window.setCleanup=change=>{appPreferences={...appPreferences,...change};for(const listener of preferenceListeners)listener()};
 window.setExperimental=enabled=>{appPreferences={...appPreferences,browserWorkspaceEnabled:enabled};for(const listener of preferenceListeners)listener()};
 export const useAppPreferences=()=>useSyncExternalStore(listener=>{preferenceListeners.add(listener);return ()=>preferenceListeners.delete(listener)},()=>appPreferences);
 export {useRemoteBrowserProfiles} from '${root}packages/studio-core/src/browser-profiles.ts';
@@ -687,7 +690,8 @@ async function checkRealUnifiedBrowserIntegration() {
     await page.waitForFunction(() =>
       window.calls.some((call) => call.action === 'show' && call.tabId === 'existing'),
     )
-    await workspace.getByRole('button', { name: 'New browser', exact: true }).first().click()
+    await workspace.getByRole('button', { name: 'New item', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Browser page', exact: true }).click()
     await page.waitForFunction(
       () => JSON.parse(localStorage.getItem('dovo.shared-browser-tabs.v1')).tabs.length === 2,
     )
@@ -717,6 +721,25 @@ async function checkRealUnifiedBrowserIntegration() {
       await syncCount(),
       before,
       'Controlled tabs stop publishing once selection has settled',
+    )
+    // The pane picks a neighbor for a closed page. Unified must show Home, not open that neighbor.
+    await workspace.getByRole('region', { name: 'Page: Existing page', exact: true }).waitFor()
+    await page.keyboard.press('Control+w')
+    await page.waitForFunction(
+      () =>
+        !JSON.parse(localStorage.getItem('dovo.shared-browser-tabs.v1')).tabs.some(
+          (tab) => tab.id === 'existing',
+        ),
+    )
+    await page.waitForFunction(
+      () => JSON.parse(sessionStorage.getItem('dovo.unified-workspace.v1')).active === '',
+    )
+    assert.equal(
+      await workspace
+        .getByRole('button', { name: 'Workspace home', exact: true })
+        .getAttribute('aria-current'),
+      'page',
+      'Closing the open page returns to Home',
     )
     assert.deepEqual(
       errors,

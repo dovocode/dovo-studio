@@ -25,15 +25,19 @@ export function TaskEmptyState({
     return (
       <section
         data-thread-start=""
-        className="mx-auto my-6 grid w-[min(90%,30rem)] justify-items-center gap-2 rounded-[var(--radius-card)] border border-border-hairline bg-card px-6 py-5 text-center"
+        className="mx-auto my-4 grid w-[min(90%,30rem)] justify-items-center gap-1.5 px-4 py-2 text-center"
         aria-label="Bot introduction"
       >
-        <Bot className="size-8 rounded-lg bg-accent p-1.5 text-foreground" aria-hidden="true" />
-        <h2 className="max-w-full break-words text-xl font-semibold tracking-tight">
-          {task.title}
-        </h2>
-        <p className="text-sm text-muted-foreground">{task.bot.role}</p>
-        <p className="text-sm text-muted-foreground">
+        <Bot className="size-5 text-muted-foreground" aria-hidden="true" />
+        <div className="max-w-full space-y-1">
+          <h2 className="max-w-full break-words text-base font-medium tracking-tight text-foreground">
+            {task.title}
+          </h2>
+          {task.bot.role && (
+            <p className="text-micro font-medium text-muted-foreground">{task.bot.role}</p>
+          )}
+        </div>
+        <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">
           Send a message to start working with your Bot.
         </p>
       </section>
@@ -45,7 +49,7 @@ export function TaskEmptyState({
           variant="ghost"
           size="sm"
           onClick={onBrowse}
-          className="h-7 rounded-full px-2.5 text-xs font-normal text-muted-foreground hover:text-foreground"
+          className="h-7 gap-1.5 px-2 text-xs font-normal text-muted-foreground hover:text-foreground"
         >
           <History className="size-3.5" aria-hidden="true" />
           Browse threads

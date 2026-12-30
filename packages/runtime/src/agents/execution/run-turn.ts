@@ -171,7 +171,7 @@ export function resolveCompactTaskTools(
 
 export class TaskTurnRunner {
   computerUseBroker?: ComputerUseBroker
-  serverEnvironment: (taskId: string) => Record<string, string> = () => ({})
+  serverEnvironment: (taskId: string, sandboxed?: boolean) => Record<string, string> = () => ({})
   serverProcessTracker?: (taskId: string, child: import('node:child_process').ChildProcess) => void
   private commandListeners = new Set<(event: CompletedCommand) => void>()
   onCommandCompleted(listener: (event: CompletedCommand) => void) {
@@ -2008,7 +2008,11 @@ export class TaskTurnRunner {
                   ...agent,
                   env: orchestrator
                     ? {}
-                    : { ...agent.env, ...githubEnvironment, ...this.serverEnvironment(id) },
+                    : {
+                        ...agent.env,
+                        ...githubEnvironment,
+                        ...this.serverEnvironment(id, !!sandboxes),
+                      },
                   instructions: providerInstructions,
                 },
                 cwd,

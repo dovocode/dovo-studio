@@ -5,11 +5,13 @@ import { availableParallelism } from 'node:os'
 import { InferenceSession, Tensor } from 'onnxruntime-node'
 import {
   decode,
+  detectSecretLeak,
   episodicLessonSchema,
   federatedMemorySyncPolicySchema,
   knowledgeDocumentSchema,
   isEpisodicLessonStale,
   rankHybridKnowledgeScore,
+  redactCredentialText,
   type KnowledgeDocument,
   type EpisodicLesson,
   type FederatedMemorySyncPolicy,
@@ -207,10 +209,16 @@ export class KnowledgeBrain {
   private embedder?: KnowledgeEmbedder
   private embedderPromise?: Promise<KnowledgeEmbedder | undefined>
   private readonly onnxModelPath?: string
+  private readonly onLessonsChanged?: () => void
   constructor(
     private store: RuntimeRecordStore,
-    options?: { embedder?: KnowledgeEmbedder; onnxModelPath?: string },
+    options?: {
+      embedder?: KnowledgeEmbedder
+      onnxModelPath?: string
+      onLessonsChanged?: () => void
+    },
   ) {
+    this.onLessonsChanged = options?.onLessonsChanged
     this.embedder = options?.embedder
     this.onnxModelPath = options?.onnxModelPath ?? process.env.DOVO_KNOWLEDGE_ONNX_MODEL
     this.lessons = store.collection('lesson', episodicLessonSchema)
@@ -306,6 +314,28 @@ export class KnowledgeBrain {
     const vector = activeEmbedder ? await activeEmbedder.embed(text) : embed(text)
     return this.storeIndexedDocument(scope, doc, vector)
   }
+  async indexTurn(
+    scope: MemoryScope,
+    turn: { taskId: string; turnId: string; title: string; text: string; paths: string[] },
+    scrub: (text: string) => string,
+  ) {
+    const text = turn.text.trim()
+    if (!turn.paths.length && (!/[\p{L}\p{N}]/u.test(text) || /^(ok|done)[.!]?$/i.test(text)))
+      return
+    const files = turn.paths.length ? 'Changed files: ' + turn.paths.join(', ') : ''
+    if (detectSecretLeak([turn.title, text, files].join('\n'))) return
+    const clean = (value: string) => redactCredentialText(scrub(value))
+    const content = [clean(text).slice(0, 1400), clean(files).slice(0, 500)]
+      .filter(Boolean)
+      .join('\n')
+    await this.indexAsync(scope, {
+      id: `turn:${turn.taskId}:${turn.turnId}`,
+      kind: 'thread_summary',
+      title: clean(turn.title).trim().slice(0, 400) || 'Completed turn',
+      sourceRef: turn.taskId,
+      content,
+    })
+  }
   indexMemories(scope: MemoryScope, memory: Memory) {
     const { repositoryId } = scope
     return this.store.db.transaction(() => {
@@ -378,20 +408,33 @@ export class KnowledgeBrain {
     fixesOnly = false,
     includeMemory = true,
   ) {
+    return this.searchProjects([{ scope, root }], query, limit, fixesOnly, includeMemory)
+  }
+  async searchProjects(
+    projects: readonly { scope: MemoryScope; root: string }[],
+    query: string,
+    limit: number,
+    fixesOnly = false,
+    includeMemory = true,
+  ) {
+    if (!projects.length) return []
     const activeEmbedder = await this.resolveEmbedder()
     const vector = activeEmbedder ? await activeEmbedder.embed(query) : embed(query)
     const minVectorScore =
       activeEmbedder?.backend === 'onnx' ? ONNX_MIN_VECTOR_SCORE : HASH_MIN_VECTOR_SCORE
-    return this.searchWithVector(
-      scope,
-      query,
-      vector,
-      root,
-      limit,
-      fixesOnly,
-      includeMemory,
-      minVectorScore,
+    const hits = projects.flatMap(({ scope, root }) =>
+      this.searchWithVector(
+        scope,
+        query,
+        vector,
+        root,
+        limit,
+        fixesOnly,
+        includeMemory,
+        minVectorScore,
+      ),
     )
+    return hits.sort((a, b) => b.score - a.score).slice(0, limit)
   }
   private searchWithVector(
     scope: MemoryScope,
@@ -461,7 +504,7 @@ export class KnowledgeBrain {
     if (!paths.length) throw new HttpError(400, 'Cite at least one changed file')
     const createdAt = now(),
       id = randomUUID()
-    return this.lessons.put(id, {
+    const lesson = this.lessons.put(id, {
       ...input,
       ...scope,
       id,
@@ -471,6 +514,8 @@ export class KnowledgeBrain {
       hitCount: 0,
       status: 'proposed',
     })
+    this.onLessonsChanged?.()
+    return lesson
   }
   refresh(scope: MemoryScope, id: string, root: string, status?: EpisodicLesson['status']) {
     const lesson = this.lessons.require(id)
@@ -483,7 +528,7 @@ export class KnowledgeBrain {
     const next =
       stale && (status ?? lesson.status) !== 'dismissed' ? 'stale' : (status ?? lesson.status)
     if (lesson.status === next) return lesson
-    return this.store.db.transaction(() => {
+    const result = this.store.db.transaction(() => {
       const updated = this.lessons.put(id, { ...lesson, status: next, updatedAt: now() })
       if (next === 'accepted')
         this.index(scope, {
@@ -495,6 +540,9 @@ export class KnowledgeBrain {
         })
       return updated
     })()
+    if (!this.store.db.inTransaction && (lesson.status === 'proposed' || next === 'proposed'))
+      this.onLessonsChanged?.()
+    return result
   }
   sync(scope: MemoryScope, remote: string, policy?: FederatedMemorySyncPolicy) {
     const canonicalRemoteUrl = canonicalRemote(remote)

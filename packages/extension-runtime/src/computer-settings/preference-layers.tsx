@@ -45,13 +45,13 @@ export function PreferenceLayers({ field, label }: { field: PreferenceField; lab
         <Popover.Content
           sideOffset={6}
           align="start"
-          className="studio-menu-surface z-50 max-h-[min(480px,70vh)] w-80 max-w-[calc(100vw-24px)] overflow-y-auto rounded-2xl border bg-[var(--studio-floating-fill)] p-3 text-xs text-popover-foreground"
+          className="studio-menu-surface z-50 max-h-[min(480px,70vh)] w-80 max-w-[calc(100vw-24px)] overflow-y-auto rounded-[var(--radius-overlay)] border border-border-hairline p-3 text-xs text-popover-foreground"
         >
           <p className="font-semibold">{label}</p>
           <p className="mt-1 text-muted-foreground">
             {uiText('Each computer keeps its own value.')}
           </p>
-          <ul className="my-3 grid gap-1">
+          <ul className="my-3 divide-y divide-border-hairline overflow-hidden rounded-[var(--radius-control)] border border-border-hairline">
             {computers.map(({ profile, name, connected }) => {
               const editing = profile.id === activeRuntimeId
               const row = preferenceComputerValue(
@@ -63,7 +63,7 @@ export function PreferenceLayers({ field, label }: { field: PreferenceField; lab
               return (
                 <li
                   key={profile.id}
-                  className={`flex items-start gap-2 rounded px-2 py-1.5 ${editing ? 'bg-primary/10' : ''}`}
+                  className={`flex items-start gap-2 px-2.5 py-1.5 ${editing ? 'studio-nav-selected rounded-none' : ''}`}
                 >
                   <span className="mt-0.5 w-3 shrink-0">
                     {editing && <Check aria-hidden className="size-3 text-primary" />}

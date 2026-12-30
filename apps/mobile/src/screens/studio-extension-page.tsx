@@ -1,4 +1,5 @@
-import { ScrollView, View } from 'react-native'
+import { View } from 'react-native'
+import { AppScrollView as ScrollView } from '../ui/layout/scroll'
 import { useStudioExtensionPage } from '@dovo/studio-core'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { RuntimeScope, useRuntime } from '../runtime/connection/provider'

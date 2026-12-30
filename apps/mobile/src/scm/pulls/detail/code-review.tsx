@@ -1,17 +1,16 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { runtimeIconName } from '../../../runtime/connection/runtime-icon-name'
-import type { IconName } from '../../../ui/controls/icon'
 import { ReviewActivity } from './review-activity'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react'
 import * as ImagePicker from 'expo-image-picker'
 import { File } from 'expo-file-system'
 import { optimizeAttachmentImage } from '../../../tasks/composer/optimize-attachment-image'
-import { Image, Linking, ScrollView, View } from 'react-native'
+import { Image, Linking, Pressable, StyleSheet, View, type ScrollView } from 'react-native'
+import { designTokens } from '@dovo/design'
 import {
   createPullReviewDraftStorage,
   pullReviewDraftScope,
-  prReviewIllustration,
   usePullCodeReview,
   usePullReviewSource,
 } from '@dovo/studio-core/pull-code-review'
@@ -52,6 +51,7 @@ import { harnessNames } from '../../../tasks/creation/harness-choices'
 import { Action } from '../../../ui/controls/action'
 import { Choice } from '../../../ui/controls/choice'
 import { Field } from '../../../ui/controls/field'
+import { Icon, type IconName } from '../../../ui/controls/icon'
 import { Text } from '../../../ui/content/text'
 import { Sheet } from '../../../ui/layout/sheet'
 import { useTheme } from '../../../ui/theme'
@@ -272,58 +272,50 @@ function LocalMobilePullCodeReview({
       }
     }
   })
+  const reviewStatus = current
+    ? uiText('{value0} · {value1} findings{value2}', {
+        value0: current.status,
+        value1: current.findings.length,
+        value2: stale ? uiText(' · older revision') : '',
+      })
+    : uiText('A second look before you review.')
   return (
     <>
-      <View style={[styles.card, { gap: 10 }]}>
-        <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
-          {!current && (
-            <Image
-              source={{ uri: prReviewIllustration }}
-              accessibilityIgnoresInvertColors
-              style={{ width: 84, height: 60, borderRadius: 8 }}
-            />
-          )}
-          <View style={{ flex: 1, gap: 4 }}>
-            <Text style={[styles.text, { fontWeight: '600' }]}>{uiText('Agent review')}</Text>
-            <Text style={[styles.muted, { fontSize: 12 }]}>
-              {current
-                ? uiText('{value0} · {value1} findings{value2}', {
-                    value0: current.status,
-                    value1: current.findings.length,
-                    value2: stale ? uiText(' · older revision') : '',
-                  })
-                : uiText('A second look before you review.')}
-            </Text>
-          </View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={
+          running
+            ? uiText('View review run')
+            : current
+              ? uiText('Open agent review')
+              : uiText('Set up agent review')
+        }
+        accessibilityValue={{ text: reviewStatus }}
+        onPress={() => {
+          setSettings(!running && !current && (!!blocked || !ready))
+          restoreOffset.current = current ? scrollOffset.current : 0
+          setOpen(true)
+        }}
+        style={({ pressed }) => [
+          styles.card,
+          {
+            minHeight: designTokens.touchTarget,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 10,
+          },
+          pressed && { backgroundColor: colors.selection },
+        ]}
+      >
+        <Icon name="scope" size={16} color={colors.muted} />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={styles.sectionTitle}>{uiText('Agent review')}</Text>
+          <Text numberOfLines={2} style={[styles.muted, { fontSize: 13, lineHeight: 18 }]}>
+            {reviewStatus}
+          </Text>
         </View>
-        <Action
-          label={
-            running
-              ? uiText('View review run')
-              : current
-                ? uiText('Open agent review')
-                : !blocked && ready
-                  ? uiText('Run agent review')
-                  : uiText('Set up agent review')
-          }
-          onPress={() => {
-            setSettings(!running && !current && (!!blocked || !ready))
-            restoreOffset.current = current ? scrollOffset.current : 0
-            setOpen(true)
-            if (!current && !blocked && ready) start()
-          }}
-        />
-        <Action
-          secondary
-          label={uiText('Configure this run')}
-          disabled={!!blocked}
-          onPress={() => {
-            setSettings(true)
-            restoreOffset.current = 0
-            setOpen(true)
-          }}
-        />
-      </View>
+        <Icon name="next" size={16} color={colors.muted} />
+      </Pressable>
       {!open && current?.status === 'running' && <ReviewActivity review={current} />}
       {open && (
         <Sheet
@@ -1076,7 +1068,7 @@ function LocalMobilePullCodeReview({
                         style={{
                           gap: 8,
                           paddingVertical: 12,
-                          borderTopWidth: 1,
+                          borderTopWidth: StyleSheet.hairlineWidth,
                           borderTopColor: colors.border,
                           opacity: dismissed ? 0.6 : 1,
                         }}
@@ -1312,7 +1304,7 @@ function LocalMobilePullCodeReview({
                     <View
                       style={{
                         gap: 12,
-                        borderTopWidth: 1,
+                        borderTopWidth: StyleSheet.hairlineWidth,
                         borderColor: colors.border,
                         paddingTop: 16,
                       }}

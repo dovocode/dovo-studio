@@ -51,10 +51,9 @@ import {
 import { readingPositionOffset, type ConversationReadingPosition } from '@dovo/protocol'
 import {
   ActivityIndicator,
-  FlatList,
+  type FlatList as RNFlatList,
   Platform,
   Pressable,
-  ScrollView,
   View,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
@@ -79,6 +78,7 @@ import {
 import { ThreadMarkdown } from './components/thread-markdown'
 import { MessageAttachments } from './components/message-attachments'
 import { useTheme } from '../../ui/theme'
+import { AppFlatList as FlatList, AppScrollView as ScrollView } from '../../ui/layout/scroll'
 import { useChromeInsets, visibleFill } from '../../ui/layout/chrome-insets'
 import { ClearScrollEdge } from '../../ui/layout/clear-scroll-edge'
 import { Icon } from '../../ui/controls/icon'
@@ -873,7 +873,7 @@ export function Conversation({
     !history.cacheError &&
     !activityError
   const newestFirst = useMemo(() => [...messageIds].reverse(), [messageIds])
-  const list = useRef<FlatList<string>>(null)
+  const list = useRef<RNFlatList<string>>(null)
   const viewportView = useRef<ComponentRef<typeof View>>(null)
   const viewport = useMemo(
     () =>
@@ -1534,7 +1534,7 @@ export function Conversation({
       {!!bookmarks.length && (
         <ScrollView
           horizontal
-          showsHorizontalScrollIndicator={false}
+          persistentScrollbar={false}
           style={{ flexGrow: 0, flexShrink: 0 }}
           accessibilityLabel={uiText('Bookmarked replies')}
           contentContainerStyle={{ gap: 6, paddingHorizontal: 12, paddingVertical: 5 }}
@@ -1600,6 +1600,10 @@ export function Conversation({
               testID="Conversation messages"
               keyboardShouldPersistTaps="handled"
               contentInsetAdjustmentBehavior="automatic"
+              scrollIndicatorInsets={{
+                bottom: Math.max(0, bottomInset - chrome.bottom),
+                right: 1,
+              }}
               style={{ flex: 1 }}
               contentContainerStyle={{
                 ...visibleFill({ top: topInset, bottom: chrome.bottom }),
@@ -1661,7 +1665,7 @@ export function Conversation({
                   contentInsetAdjustmentBehavior="never"
                   automaticallyAdjustContentInsets={false}
                   automaticallyAdjustsScrollIndicatorInsets={false}
-                  scrollIndicatorInsets={{ top: bottomInset, bottom: topInset }}
+                  scrollIndicatorInsets={{ top: bottomInset, bottom: topInset, right: 1 }}
                   ListEmptyComponent={listEmpty}
                   ListFooterComponent={listFooter}
                   ListHeaderComponent={listHeader}

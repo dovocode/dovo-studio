@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
-import { Pressable, ScrollView, View } from 'react-native'
+import { Pressable, View } from 'react-native'
+import { AppScrollView as ScrollView } from '../ui/layout/scroll'
 import { formatDateTime } from '../ui/content/format-date'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { runClientEffect } from '@dovo/client-runtime'
@@ -374,11 +375,7 @@ export function BotWakeupsSection({ task }: { task: Task }) {
             </View>
           )}
           {suggestedChecks.length > 0 && (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ gap: 8 }}
-            >
+            <ScrollView horizontal persistentScrollbar={false} contentContainerStyle={{ gap: 8 }}>
               {suggestedChecks.slice(0, 6).map((check) => (
                 <Pressable
                   key={check.id}
@@ -410,11 +407,7 @@ export function BotWakeupsSection({ task }: { task: Task }) {
           )}
           {adding && (
             <View style={[styles.card, { gap: 10 }]}>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={{ gap: 8 }}
-              >
+              <ScrollView horizontal persistentScrollbar={false} contentContainerStyle={{ gap: 8 }}>
                 {[...botWakeupPresets, { id: 'custom', label: uiText('Custom cron') }].map(
                   (item) => {
                     const active = presetId === item.id

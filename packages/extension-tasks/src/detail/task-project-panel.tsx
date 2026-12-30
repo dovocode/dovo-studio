@@ -5,6 +5,9 @@ import { ChatTerminalHandoffBanner } from '../bots/usage-roster-and-handoff'
 import { ThreadSharing } from '../chat/thread-sharing'
 import { useRepositoryOpen } from '@dovo/studio-core/repository-open'
 import { ExecutionGraphPanel } from './execution-graph-panel'
+import { ProjectMemoryCard } from './project-memory-card'
+import { CompletionWatches } from './completion-watches'
+import { threadToolActions, type ThreadWorkspaceActions } from './thread-workspace-actions'
 import { TaskAgentLineage } from './task-agent-lineage'
 import { taskPullStatusFor } from '@dovo/protocol'
 import {
@@ -140,6 +143,8 @@ function GitActionsScrollArea({
   )
 }
 
+const noActions: ThreadWorkspaceActions = {}
+
 export function TaskProjectPanel({
   task,
   active = true,
@@ -147,9 +152,14 @@ export function TaskProjectPanel({
   onTerminal,
   onSurface,
   onBrowser,
+  workspaceActions = noActions,
+  onClose,
 }: {
   task: Task
   active?: boolean
+  workspaceActions?: ThreadWorkspaceActions
+  /** Closes the panel, so that it does not cover the tool it opened. */
+  onClose?: () => void
   onPullLink?: (url: string) => boolean
   onTerminal?: (terminalId: string) => void
   onSurface: (surface: TaskSurface) => void
@@ -428,6 +438,7 @@ export function TaskProjectPanel({
       ),
     [task.files],
   )
+  const toolActions = threadToolActions(workspaceActions, uiText)
   const gitActions = (
     <div className="grid gap-2">
       {!show('project') && (
@@ -680,6 +691,9 @@ export function TaskProjectPanel({
                 {task.existingWorktreePath || repo.path}
               </p>
             </div>
+          )}
+          {show('project') && repo && !repo.kind && (
+            <ProjectMemoryCard key={repo.id} repositoryId={repo.id} />
           )}
         </div>
       </>
@@ -971,6 +985,31 @@ export function TaskProjectPanel({
               )}
             </Button>
           )}
+          {show('changes') && toolActions.length > 0 && (
+            <div
+              role="group"
+              aria-label={uiText('Review & checks')}
+              className="flex flex-wrap gap-1 pt-1"
+            >
+              {toolActions.map(({ id, label, shortLabel, Icon, pressed, run }) => (
+                <Button
+                  key={id}
+                  variant="ghost"
+                  size="sm"
+                  className="h-6 gap-1 px-1.5 text-micro text-muted-foreground hover:text-foreground aria-pressed:bg-accent"
+                  title={label}
+                  aria-pressed={pressed}
+                  onClick={() => {
+                    onClose?.()
+                    run()
+                  }}
+                >
+                  <Icon className="size-3" aria-hidden="true" />
+                  {shortLabel}
+                </Button>
+              ))}
+            </div>
+          )}
         </div>
       </>
     ),
@@ -978,6 +1017,14 @@ export function TaskProjectPanel({
       <>
         <TaskAgentLineage task={task} onManageAgents={() => onSurface('agents')} />
         <ExecutionGraphPanel task={task} />
+        {!!workspaceActions.activeWatches?.length && (
+          <div className="pt-1.5">
+            <CompletionWatches
+              watches={workspaceActions.activeWatches}
+              onCancel={workspaceActions.onCancelWatch}
+            />
+          </div>
+        )}
       </>
     ),
   } satisfies Record<ThreadInfoSectionId, ReactNode>

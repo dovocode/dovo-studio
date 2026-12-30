@@ -8,6 +8,7 @@ const tabSchema = Schema.Struct({
 })
 const stateSchema = Schema.Struct({ tabs: Schema.Array(Schema.Unknown), active: Schema.String })
 export type WorkspaceTab = Schema.Schema.Type<typeof tabSchema>
+/** `active` is the selected item, or '' for Home. `tabs` lists open items, least recent first. */
 export type WorkspaceTabs = { tabs: WorkspaceTab[]; active: string }
 export const workspaceTabKey = (tab: WorkspaceTab) =>
   JSON.stringify([tab.kind, tab.runtimeId, tab.id])
@@ -16,7 +17,24 @@ function validWorkspaceTab(tab: WorkspaceTab) {
     ? tab.runtimeId === '' && !!tab.id
     : !!tab.runtimeId && (tab.kind === 'thread' || tab.kind === 'brief' || !!tab.id)
 }
-/** Home is a selection, not a request to discard mounted tabs. */
+
+/** Recent panes stay mounted so switching back is instant. Older ones mount again when opened. */
+export const warmPaneLimit = 6
+/** One BrowserPane serves every page, so an open page costs no pane of its own. */
+const hasOwnPane = (tab: WorkspaceTab) => tab.kind !== 'browser'
+function keepWarm(tabs: WorkspaceTab[]): WorkspaceTab[] {
+  const evicted = new Set(tabs.filter(hasOwnPane).slice(0, -warmPaneLimit))
+  return evicted.size ? tabs.filter((tab) => !evicted.has(tab)) : tabs
+}
+/** Mount order ignores recency: moving a pane in the DOM resets its scroll and reloads frames. */
+export function mountedPanes(state: WorkspaceTabs): { key: string; tab: WorkspaceTab }[] {
+  return state.tabs
+    .filter(hasOwnPane)
+    .map((tab) => ({ key: workspaceTabKey(tab), tab }))
+    .sort((a, b) => (a.key < b.key ? -1 : 1))
+}
+
+/** Home is a selection, not a request to discard mounted panes. */
 export function showWorkspaceOverview(state: WorkspaceTabs): WorkspaceTabs {
   return state.active === '' ? state : { ...state, active: '' }
 }
@@ -25,25 +43,15 @@ export function openWorkspaceTab(state: WorkspaceTabs, tab: WorkspaceTab): Works
   const active = workspaceTabKey(tab)
   if (state.active === active && state.tabs.some((item) => workspaceTabKey(item) === active))
     return state
-  return {
-    tabs: state.tabs.some((item) => workspaceTabKey(item) === active)
-      ? state.tabs
-      : [...state.tabs, tab],
-    active,
-  }
+  const others = state.tabs.filter((item) => workspaceTabKey(item) !== active)
+  return { tabs: keepWarm([...others, tab]), active }
 }
+/** Losing the selected item shows Home. It never selects something the user did not choose. */
 export function closeWorkspaceTab(state: WorkspaceTabs, key: string): WorkspaceTabs {
-  const index = state.tabs.findIndex((tab) => workspaceTabKey(tab) === key)
-  if (index === -1) return state
-  const tabs = state.tabs.filter((tab) => workspaceTabKey(tab) !== key)
+  if (!state.tabs.some((tab) => workspaceTabKey(tab) === key)) return state
   return {
-    tabs,
-    active:
-      state.active === key
-        ? tabs[Math.max(0, index - 1)]
-          ? workspaceTabKey(tabs[Math.max(0, index - 1)])
-          : ''
-        : state.active,
+    tabs: state.tabs.filter((tab) => workspaceTabKey(tab) !== key),
+    active: state.active === key ? '' : state.active,
   }
 }
 /** missing requires positive ineligibility or an explicit close event, never snapshot absence. */
@@ -60,54 +68,37 @@ export function reconcileWorkspaceTabs(
     seen.add(key)
     return true
   })
-  let active = state.active
-  if (active && !tabs.some((tab) => workspaceTabKey(tab) === active)) {
-    // Use the same left-neighbor rule as explicit close, even when several tabs disappear.
-    const index = state.tabs.findIndex((tab) => workspaceTabKey(tab) === active)
-    const neighbor =
-      index < 0
-        ? undefined
-        : ([...state.tabs.slice(0, index)].reverse().find((tab) => tabs.includes(tab)) ?? tabs[0])
-    active = neighbor ? workspaceTabKey(neighbor) : ''
-  }
+  const active = seen.has(state.active) ? state.active : ''
   return tabs.length === state.tabs.length && active === state.active ? state : { tabs, active }
 }
 const storageKey = 'dovo.unified-workspace.v1'
+/** A reload restores only the selected item, including from older saves that list every tab. */
 export function readWorkspaceTabs(key = storageKey): { state: WorkspaceTabs; error?: string } {
-  const empty: WorkspaceTabs = { tabs: [], active: '' }
+  const home: WorkspaceTabs = { tabs: [], active: '' }
+  const unusable = {
+    state: home,
+    error: 'The last open item could not be restored. Open it from the sidebar to continue.',
+  }
   try {
     const raw = sessionStorage.getItem(key)
-    if (!raw) return { state: empty }
-    const result = decodeResult(stateSchema, JSON.parse(raw))
-    if (!result.success) throw new Error('Invalid saved workspace tabs')
-    const restored = result.data.tabs.flatMap((value) => {
+    if (!raw) return { state: home }
+    const saved = decodeResult(stateSchema, JSON.parse(raw))
+    if (!saved.success) return unusable
+    const { tabs, active } = saved.data
+    if (active === '') return { state: home }
+    for (const value of tabs) {
       const tab = decodeResult(tabSchema, value)
-      return tab.success && validWorkspaceTab(tab.data) ? [tab.data] : []
-    })
-    const tabs = [...new Map(restored.map((tab) => [workspaceTabKey(tab), tab])).values()]
-    return {
-      ...(restored.length < result.data.tabs.length
-        ? { error: 'Some saved workspace tabs were invalid and could not be restored.' }
-        : {}),
-      state: {
-        tabs,
-        active:
-          result.data.active === '' ||
-          tabs.some((tab) => workspaceTabKey(tab) === result.data.active)
-            ? result.data.active
-            : '',
-      },
+      if (tab.success && validWorkspaceTab(tab.data) && workspaceTabKey(tab.data) === active)
+        return { state: { tabs: [tab.data], active } }
     }
+    return unusable
   } catch {
-    return {
-      state: empty,
-      error: 'Saved workspace tabs could not be restored. Open items from the sidebar to continue.',
-    }
+    return unusable
   }
 }
 export function saveWorkspaceTabs(state: WorkspaceTabs, key = storageKey) {
+  const selected = state.tabs.find((tab) => workspaceTabKey(tab) === state.active)
   // The browser owns creation; a reload must not restore an unfinished navigation request.
-  const tabs = state.tabs.filter((tab) => tab.kind !== 'browser' || tab.id !== 'new')
-  const active = tabs.some((tab) => workspaceTabKey(tab) === state.active) ? state.active : ''
-  sessionStorage.setItem(key, JSON.stringify({ tabs, active }))
+  const tabs = selected && !(selected.kind === 'browser' && selected.id === 'new') ? [selected] : []
+  sessionStorage.setItem(key, JSON.stringify({ tabs, active: tabs.length ? state.active : '' }))
 }

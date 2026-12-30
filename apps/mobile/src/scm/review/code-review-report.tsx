@@ -1,21 +1,81 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
-import { useState } from 'react'
-import { Platform, Pressable, ScrollView, View } from 'react-native'
+import {
+  extractFailedCheckQuery,
+  formatPastFixPrompt,
+  formatTacticCapsuleLabel,
+  matchPastFixTactics,
+  summarizeReviewReadiness,
+} from '@dovo/studio-core/review-readiness'
+import { useRef, useState, type ComponentRef, type ReactNode } from 'react'
+import { Platform, Pressable, StyleSheet, View } from 'react-native'
+import { designTokens } from '@dovo/design'
 import { randomUUID } from 'expo-crypto'
 import {
   compareCodeReviews,
   supportsAccess,
   approvalIsCurrent,
+  knowledgeSearchHitSchema,
+  mutableArray,
+  mutableStruct,
+  tacticCapsuleSchema,
+  type KnowledgeSearchHit,
+  type TacticCapsule,
   type Task,
   type CodeFinding,
+  type VerificationCommand,
 } from '@dovo/protocol'
 import { useRuntime } from '../../runtime/connection/provider'
 import { useTheme } from '../../ui/theme'
 import { Text } from '../../ui/content/text'
+import { copyText } from '../../ui/content/clipboard'
 import { Action } from '../../ui/controls/action'
+import { ActionMenu, type MenuAction, type MenuAnchor } from '../../ui/controls/action-menu'
+import { Chip, chipRow } from '../../ui/controls/chip'
 import { Choice } from '../../ui/controls/choice'
+import { Icon } from '../../ui/controls/icon'
+import { IconButton } from '../../ui/controls/icon-button'
+import { AppScrollView as ScrollView } from '../../ui/layout/scroll'
+import { FindingSummary, SeverityDot } from './code-review-card'
 import type { TaskReviewController } from './use-task-review'
 export type ReviewTab = 'diff' | 'findings' | 'verification'
+
+const pastKnowledgeResponseSchema = mutableStruct({
+  hits: mutableArray(knowledgeSearchHitSchema),
+})
+
+const pastTacticsResponseSchema = mutableStruct({
+  capsules: mutableArray(tacticCapsuleSchema),
+})
+
+type PastFixState = {
+  loading: boolean
+  error: string
+  hits: KnowledgeSearchHit[]
+  capsules: TacticCapsule[]
+}
+/** The less common actions of one row. iOS shows the system menu. Other platforms anchor one. */
+function OverflowMenu({ label, actions }: { label: string; actions: MenuAction[] }) {
+  const { colors } = useTheme()
+  const trigger = useRef<ComponentRef<typeof View>>(null)
+  const [anchor, setAnchor] = useState<MenuAnchor | null>(null)
+  return (
+    <View ref={trigger} collapsable={false}>
+      <IconButton
+        icon="more"
+        label={label}
+        color={colors.muted}
+        menuActions={actions}
+        onPress={() =>
+          trigger.current?.measureInWindow((x, y, width, height) =>
+            setAnchor({ x, y, width, height }),
+          )
+        }
+      />
+      <ActionMenu label={label} anchor={anchor} actions={actions} onClose={() => setAnchor(null)} />
+    </View>
+  )
+}
+
 export function CodeReviewReport({
   task,
   review,
@@ -27,10 +87,12 @@ export function CodeReviewReport({
   scope = 'working',
   onScope,
   focusedFinding,
+  checksHeader,
 }: {
   scope?: 'working' | 'branch'
   onScope?: (scope: 'working' | 'branch') => void
   focusedFinding?: CodeFinding
+  checksHeader?: ReactNode
   task: Task
   review: TaskReviewController
   tab: ReviewTab
@@ -41,15 +103,77 @@ export function CodeReviewReport({
 }) {
   const uiText = useInterfaceText()
 
-  const { snapshot, connected } = useRuntime(),
+  const { snapshot, connected, call } = useRuntime(),
     { styles, colors, highContrast } = useTheme()
-  const hairline = highContrast ? 1 : 0.5
+  const hairline = highContrast ? 1 : StyleSheet.hairlineWidth
   const [agentId, setAgentId] = useState(''),
     [selectedId, setSelectedId] = useState(''),
     [expandedCommand, setExpandedCommand] = useState(''),
     [optionsOpen, setOptionsOpen] = useState(false),
-    [expandedFinding, setExpandedFinding] = useState('')
+    [expandedFinding, setExpandedFinding] = useState(''),
+    [pastFixes, setPastFixes] = useState<Record<string, PastFixState>>({}),
+    [copiedFixKey, setCopiedFixKey] = useState('')
   if (!snapshot?.codeReviewsEnabled) return null
+  const canRecallFixes =
+    snapshot.knowledgeBrainSupported === true || snapshot.tacticCommonsSupported === true
+  const taskRepo = snapshot.workspace?.repositories?.find((repo) => repo.id === task.repositoryId)
+  const canSearchKnowledge =
+    snapshot.knowledgeBrainSupported === true && Boolean(taskRepo && !taskRepo.kind)
+  const readiness = summarizeReviewReadiness({
+    report: review.report,
+    taskStatus: task.status,
+    fileCount: task.files.length,
+    reviewsSupported: snapshot.codeReviewsEnabled === true,
+    proofSupported: snapshot.signedProofLedgerSupported === true,
+    uiText,
+  })
+  const searchPastFixes = async (command: VerificationCommand) => {
+    if (!connected || !canRecallFixes) return
+    const query = extractFailedCheckQuery(command)
+    setPastFixes((prev) => ({
+      ...prev,
+      [command.id]: { loading: true, error: '', hits: [], capsules: [] },
+    }))
+    try {
+      const [knowledge, tactics] = await Promise.all([
+        canSearchKnowledge && query
+          ? call(
+              '/api/knowledge-brain/search',
+              { repositoryId: task.repositoryId, query, limit: 3 },
+              pastKnowledgeResponseSchema,
+            ).catch(() => ({ hits: [] as KnowledgeSearchHit[] }))
+          : Promise.resolve({ hits: [] as KnowledgeSearchHit[] }),
+        snapshot.tacticCommonsSupported === true && query
+          ? call('/api/tactic-commons', undefined, pastTacticsResponseSchema, 'GET').catch(() => ({
+              capsules: [] as TacticCapsule[],
+            }))
+          : Promise.resolve({ capsules: [] as TacticCapsule[] }),
+      ])
+      setPastFixes((prev) => ({
+        ...prev,
+        [command.id]: {
+          loading: false,
+          error: '',
+          hits: knowledge.hits,
+          capsules: matchPastFixTactics(tactics.capsules, query, 3),
+        },
+      }))
+    } catch (cause: unknown) {
+      setPastFixes((prev) => ({
+        ...prev,
+        [command.id]: {
+          loading: false,
+          error: cause instanceof Error ? cause.message : String(cause),
+          hits: [],
+          capsules: [],
+        },
+      }))
+    }
+  }
+  const copyFixPrompt = async (key: string, text: string) => {
+    await copyText(text)
+    setCopiedFixKey(key)
+  }
   const reports = review.report?.reviews ?? [],
     latest = reports[0],
     selected = reports.find((report) => report.id === selectedId) ?? latest
@@ -62,38 +186,74 @@ export function CodeReviewReport({
     selected?.findings.filter(
       (finding) => finding.status === 'open' || finding.status === 'addressed',
     ) ?? []
+  const reportSummary = review.report?.summary
+  const recordedFailuresCount = reportSummary?.recordedFailuresCount ?? 0
+  const activeRulesCount = reportSummary?.activeRulesCount ?? 0
+  const totalFindingsCount = open.length + recordedFailuresCount
+  const checksCount = review.report?.commands.length ?? 0
   const disabled =
     !connected ||
     review.busy ||
     editing ||
     task.status === 'running' ||
     latest?.status === 'running'
-  const chipStyle = (
-    pressed: boolean,
-    active = false,
-    tone: 'default' | 'accent' | 'primary' = 'default',
-    isDisabled = false,
-  ) => ({
-    flexShrink: 0,
-    minHeight: 30,
-    paddingHorizontal: 11,
-    paddingVertical: 5,
-    borderRadius: 999,
-    borderWidth: tone === 'primary' ? 0 : hairline,
-    borderColor: active || tone === 'accent' ? colors.accent : colors.border,
-    backgroundColor:
-      tone === 'primary'
-        ? colors.action
-        : active || pressed
-          ? colors.selection
-          : tone === 'accent'
-            ? (colors.elevated ?? colors.surface)
-            : colors.surface,
-    alignItems: 'center' as const,
-    justifyContent: 'center' as const,
-    opacity: isDisabled ? 0.45 : 1,
-    transform: [{ scale: !isDisabled && pressed ? 0.98 : 1 }],
-  })
+  const startReview = () => {
+    onTab('findings')
+    void review.run('start', {
+      requestId: randomUUID(),
+      agentId: agentId || undefined,
+      scope,
+    })
+  }
+  const startBlocked = disabled || (scope === 'working' && !task.files.length)
+  const optionsLabel = optionsOpen ? uiText('Hide review options') : uiText('Review options')
+  const sinceLabel = selected === latest ? uiText('Since last review') : uiText('Since this review')
+  const reviewMenu: MenuAction[] = [
+    {
+      title: optionsLabel,
+      label: optionsLabel,
+      icon: 'tune',
+      disabled: false,
+      onPress: () => setOptionsOpen(!optionsOpen),
+    },
+    ...(selected
+      ? [
+          {
+            title: sinceLabel,
+            label: sinceLabel,
+            icon: 'history' as const,
+            disabled: editing || review.busy,
+            onPress: () => onSince(selected.id),
+          },
+        ]
+      : []),
+    ...(selected?.status === 'completed'
+      ? [
+          approvalIsCurrent(selected)
+            ? {
+                title: uiText('Approved · Undo'),
+                label: uiText('Approved · Undo'),
+                icon: 'restore' as const,
+                disabled: review.busy || !connected || editing,
+                onPress: () =>
+                  void review.run('approve', { reviewId: selected.id, approved: false }),
+              }
+            : {
+                title: uiText('Approve changes'),
+                label: uiText('Approve changes'),
+                icon: 'checkCircle' as const,
+                disabled:
+                  review.busy ||
+                  !connected ||
+                  editing ||
+                  !!open.length ||
+                  !(selected === latest && review.report?.current),
+                onPress: () =>
+                  void review.run('approve', { reviewId: selected.id, approved: true }),
+              },
+        ]
+      : []),
+  ]
   const controls = (
     <View style={{ gap: 6, paddingHorizontal: 12, paddingTop: 4, paddingBottom: 4 }}>
       <View
@@ -112,10 +272,14 @@ export function CodeReviewReport({
           const active = tab === value
           const label =
             value === 'diff'
-              ? uiText('Diff & comments')
+              ? uiText('Diff')
               : value === 'findings'
-                ? uiText('Findings{value0}', { value0: selected ? ` (${open.length})` : '' })
-                : uiText('Verification')
+                ? totalFindingsCount > 0
+                  ? uiText('Findings ({value0})', { value0: totalFindingsCount })
+                  : uiText('Findings')
+                : checksCount > 0
+                  ? uiText('Checks ({value0})', { value0: checksCount })
+                  : uiText('Checks')
           return (
             <Pressable
               key={value}
@@ -158,206 +322,40 @@ export function CodeReviewReport({
           )
         })}
       </View>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        // The scroll view clips touches, so its bounds include the 44pt target of each chip.
-        style={{ marginVertical: -7 }}
-        contentContainerStyle={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 6,
-          paddingVertical: 7,
-        }}
+      <View
+        style={[
+          chipRow,
+          { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: 6 },
+        ]}
       >
         {onScope && (
-          <Pressable
-            testID={scope === 'branch' ? uiText('Branch + local edits') : uiText('Local edits')}
-            accessibilityRole="button"
-            accessibilityLabel={
-              scope === 'branch' ? uiText('Branch + local edits') : uiText('Local edits')
-            }
-            accessibilityState={{ disabled: editing || review.busy, selected: scope === 'branch' }}
+          <Chip
+            icon="filters"
+            label={scope === 'branch' ? uiText('Branch + local edits') : uiText('Local edits')}
+            selected={scope === 'branch'}
             disabled={editing || review.busy}
-            unstable_pressDelay={0}
-            hitSlop={{ top: 7, bottom: 7 }}
             onPress={() => onScope(scope === 'working' ? 'branch' : 'working')}
-            style={({ pressed }) =>
-              chipStyle(pressed, scope === 'branch', 'default', editing || review.busy)
-            }
-          >
-            <Text numberOfLines={1} style={{ fontSize: 12, fontWeight: '500', color: colors.text }}>
-              {scope === 'branch' ? uiText('Branch + local edits') : uiText('Local edits')}
-            </Text>
-          </Pressable>
+          />
         )}
-        <Pressable
-          testID={
-            latest?.status === 'running'
-              ? uiText('Reviewing…')
-              : latest
-                ? uiText('Re-review')
-                : uiText('Independent review')
-          }
-          accessibilityRole="button"
-          accessibilityLabel={
-            latest?.status === 'running'
-              ? uiText('Reviewing…')
-              : latest
-                ? uiText('Re-review')
-                : uiText('Independent review')
-          }
-          accessibilityState={{ disabled: disabled || (scope === 'working' && !task.files.length) }}
-          disabled={disabled || (scope === 'working' && !task.files.length)}
-          unstable_pressDelay={0}
-          hitSlop={{ top: 7, bottom: 7 }}
-          onPress={() => {
-            onTab('findings')
-            void review.run('start', {
-              requestId: randomUUID(),
-              agentId: agentId || undefined,
-              scope,
-            })
-          }}
-          style={({ pressed }) =>
-            chipStyle(
-              pressed,
-              false,
-              'accent',
-              disabled || (scope === 'working' && !task.files.length),
-            )
-          }
-        >
-          <Text numberOfLines={1} style={{ fontSize: 12, fontWeight: '600', color: colors.accent }}>
-            {latest?.status === 'running'
-              ? uiText('Reviewing…')
-              : latest
-                ? uiText('Re-review')
-                : uiText('Independent review')}
-          </Text>
-        </Pressable>
-        <Pressable
-          testID={optionsOpen ? uiText('Hide review options') : uiText('Review options')}
-          accessibilityRole="button"
-          accessibilityLabel={
-            optionsOpen ? uiText('Hide review options') : uiText('Review options')
-          }
-          accessibilityState={{ expanded: optionsOpen }}
-          unstable_pressDelay={0}
-          hitSlop={{ top: 7, bottom: 7 }}
-          onPress={() => setOptionsOpen(!optionsOpen)}
-          style={({ pressed }) => chipStyle(pressed, optionsOpen, 'default', false)}
-        >
-          <Text numberOfLines={1} style={{ fontSize: 12, fontWeight: '500', color: colors.muted }}>
-            {optionsOpen ? uiText('Hide review options') : uiText('Review options')}
-          </Text>
-        </Pressable>
-        {latest?.status === 'running' && (
-          <Pressable
-            testID={uiText('Stop review')}
-            accessibilityRole="button"
-            accessibilityLabel={uiText('Stop review')}
-            accessibilityState={{ disabled: review.busy || !connected }}
+        {latest?.status === 'running' ? (
+          <Chip
+            tone="danger"
+            label={uiText('Stop review')}
             disabled={review.busy || !connected}
-            unstable_pressDelay={0}
-            hitSlop={{ top: 7, bottom: 7 }}
             onPress={() => void review.run('stop', { reviewId: latest.id })}
-            style={({ pressed }) => chipStyle(pressed, false, 'default', review.busy || !connected)}
-          >
-            <Text
-              numberOfLines={1}
-              style={{ fontSize: 12, fontWeight: '500', color: colors.error }}
-            >
-              {uiText('Stop review')}
-            </Text>
-          </Pressable>
+          />
+        ) : (
+          <Chip
+            tone="accent"
+            label={latest ? uiText('Re-review') : uiText('Run review')}
+            disabled={startBlocked}
+            onPress={startReview}
+          />
         )}
-        {selected && (
-          <Pressable
-            testID={selected === latest ? uiText('Since last review') : uiText('Since this review')}
-            accessibilityRole="button"
-            accessibilityLabel={
-              selected === latest ? uiText('Since last review') : uiText('Since this review')
-            }
-            accessibilityState={{ disabled: editing || review.busy }}
-            disabled={editing || review.busy}
-            unstable_pressDelay={0}
-            hitSlop={{ top: 7, bottom: 7 }}
-            onPress={() => onSince(selected.id)}
-            style={({ pressed }) => chipStyle(pressed, false, 'default', editing || review.busy)}
-          >
-            <Text numberOfLines={1} style={{ fontSize: 12, fontWeight: '500', color: colors.text }}>
-              {selected === latest ? uiText('Since last review') : uiText('Since this review')}
-            </Text>
-          </Pressable>
-        )}
-        {selected?.status === 'completed' &&
-          (approvalIsCurrent(selected) ? (
-            <Pressable
-              testID={uiText('Approved · Undo')}
-              accessibilityRole="button"
-              accessibilityLabel={uiText('Approved · Undo')}
-              accessibilityState={{ disabled: review.busy || !connected || editing }}
-              disabled={review.busy || !connected || editing}
-              unstable_pressDelay={0}
-              hitSlop={{ top: 7, bottom: 7 }}
-              onPress={() => void review.run('approve', { reviewId: selected.id, approved: false })}
-              style={({ pressed }) =>
-                chipStyle(pressed, true, 'default', review.busy || !connected || editing)
-              }
-            >
-              <Text
-                numberOfLines={1}
-                style={{ fontSize: 12, fontWeight: '500', color: colors.text }}
-              >
-                {uiText('Approved · Undo')}
-              </Text>
-            </Pressable>
-          ) : (
-            <Pressable
-              testID={uiText('Approve changes')}
-              accessibilityRole="button"
-              accessibilityLabel={uiText('Approve changes')}
-              accessibilityState={{
-                disabled:
-                  review.busy ||
-                  !connected ||
-                  editing ||
-                  !!open.length ||
-                  !(selected === latest && review.report?.current),
-              }}
-              disabled={
-                review.busy ||
-                !connected ||
-                editing ||
-                !!open.length ||
-                !(selected === latest && review.report?.current)
-              }
-              unstable_pressDelay={0}
-              hitSlop={{ top: 7, bottom: 7 }}
-              onPress={() => void review.run('approve', { reviewId: selected.id, approved: true })}
-              style={({ pressed }) =>
-                chipStyle(
-                  pressed,
-                  false,
-                  'primary',
-                  review.busy ||
-                    !connected ||
-                    editing ||
-                    !!open.length ||
-                    !(selected === latest && review.report?.current),
-                )
-              }
-            >
-              <Text
-                numberOfLines={1}
-                style={{ fontSize: 12, fontWeight: '600', color: colors.onAccent }}
-              >
-                {uiText('Approve changes')}
-              </Text>
-            </Pressable>
-          ))}
-      </ScrollView>
+        <View style={{ marginLeft: 'auto' }}>
+          <OverflowMenu label={uiText('More review actions')} actions={reviewMenu} />
+        </View>
+      </View>
       {optionsOpen && (
         <Choice
           label={uiText('Reviewer configuration')}
@@ -469,10 +467,20 @@ export function CodeReviewReport({
       )}
       {tab === 'findings' && (
         <>
+          {recordedFailuresCount > 0 && (
+            <View style={[styles.card, { gap: 4 }]}>
+              <Text style={[styles.text, { fontSize: 13, fontWeight: '600' }]}>
+                {uiText('Recorded failures ({value0})', { value0: recordedFailuresCount })}
+              </Text>
+              <Text style={[styles.muted, { fontSize: 12 }]}>
+                {uiText('Captured browser and command failures attached to this thread.')}
+              </Text>
+            </View>
+          )}
           {selected?.status === 'completed' && !selected.findings.length && (
             <Text style={styles.text}>
               <InterfaceText>
-                {'No concrete problems reported. Check Verification for remaining uncertainty.'}
+                {'No concrete problems reported. Check the Checks tab for remaining uncertainty.'}
               </InterfaceText>
             </Text>
           )}
@@ -502,153 +510,283 @@ export function CodeReviewReport({
               }
             />
           )}
-          {selected?.findings.map((finding) => (
-            <View key={finding.id} style={[styles.card, { gap: 8 }]}>
-              <Text style={{ color: finding.severity === 'high' ? colors.error : colors.muted }}>
-                {finding.severity.toUpperCase()} ·{' '}
-                {finding.status === 'addressed'
-                  ? uiText('Fix requested · needs re-review')
-                  : finding.status === 'resolved'
-                    ? uiText('Resolved manually')
-                    : finding.status}
-              </Text>
-              <Action
-                secondary
-                label={`${finding.path}:${finding.line}`}
-                onPress={() => onOpen(finding)}
-              />
-              <Text style={[styles.text, { fontWeight: '600' }]}>{finding.title}</Text>
-              <Action
-                secondary
-                label={
-                  expandedFinding === finding.id
-                    ? uiText('Hide evidence')
-                    : uiText('Evidence & suggested fix')
-                }
-                onPress={() => setExpandedFinding(expandedFinding === finding.id ? '' : finding.id)}
-              />
-              {expandedFinding === finding.id && (
-                <View style={{ gap: 6 }}>
-                  <Text style={styles.text}>
-                    <InterfaceText values={{ value0: finding.trigger }}>
-                      {'Trigger: {value0}'}
-                    </InterfaceText>
-                  </Text>
-                  <Text style={styles.text}>
-                    <InterfaceText values={{ value0: finding.impact }}>
-                      {'Impact: {value0}'}
-                    </InterfaceText>
-                  </Text>
-                  <Text style={styles.text}>
-                    <InterfaceText values={{ value0: finding.suggestion }}>
-                      {'Suggested fix: {value0}'}
-                    </InterfaceText>
-                  </Text>
-                </View>
-              )}
-              {!!finding.resolution && <Text style={styles.muted}>{finding.resolution}</Text>}
-              {finding.status === 'addressed' && (
-                <Action
-                  secondary
-                  label={uiText('Inspect fix delta')}
-                  disabled={editing || review.busy}
-                  onPress={() => onSince(selected!.id)}
-                />
-              )}
-              <View style={[styles.row, { flexWrap: 'wrap' }]}>
-                <Action
-                  label={uiText('Ask author to fix')}
-                  disabled={
-                    disabled || finding.status === 'resolved' || finding.status === 'dismissed'
-                  }
-                  onPress={() =>
+          {!!selected?.findings.length && (
+            <View>
+              {selected.findings.map((finding, index) => {
+                const expanded = expandedFinding === finding.id
+                const closed = finding.status === 'resolved' || finding.status === 'dismissed'
+                const place = `${finding.path}:${finding.line}`
+                const note =
+                  finding.status === 'addressed'
+                    ? uiText('Fix requested · needs re-review')
+                    : finding.status === 'resolved'
+                      ? uiText('Resolved manually')
+                      : finding.status === 'dismissed'
+                        ? uiText('Dismissed')
+                        : undefined
+                const setStatus = (status: 'open' | 'resolved' | 'dismissed') =>
+                  void review.run('finding', {
+                    reviewId: selected.id,
+                    findingId: finding.id,
+                    status,
+                  })
+                const askFix: MenuAction = {
+                  title: uiText('Ask author to fix'),
+                  label: uiText('Ask author to fix'),
+                  icon: 'chat',
+                  disabled: disabled || closed,
+                  onPress: () =>
                     void review.run('fix', {
-                      reviewId: selected!.id,
+                      reviewId: selected.id,
                       findingIds: [finding.id],
                       messageId: randomUUID(),
-                    })
-                  }
-                />
+                    }),
+                }
+                const inspectFix: MenuAction = {
+                  title: uiText('Inspect fix delta'),
+                  label: uiText('Inspect fix delta'),
+                  icon: 'history',
+                  disabled: editing || review.busy,
+                  onPress: () => onSince(selected.id),
+                }
+                const resolveLabel =
+                  finding.status === 'resolved' ? uiText('Reopen') : uiText('Resolve manually')
+                const resolve: MenuAction = {
+                  title: resolveLabel,
+                  label: resolveLabel,
+                  icon: finding.status === 'resolved' ? 'reopen' : 'checkCircle',
+                  disabled: !connected || review.busy,
+                  onPress: () => setStatus(finding.status === 'resolved' ? 'open' : 'resolved'),
+                }
+                const dismissLabel =
+                  finding.status === 'dismissed' ? uiText('Restore') : uiText('Dismiss')
+                const dismiss: MenuAction = {
+                  title: dismissLabel,
+                  label: dismissLabel,
+                  icon: finding.status === 'dismissed' ? 'restore' : 'close',
+                  disabled: !connected || review.busy,
+                  onPress: () => setStatus(finding.status === 'dismissed' ? 'open' : 'dismissed'),
+                }
+                // The expanded row offers the next step for its state. The menu keeps them all.
+                const next =
+                  finding.status === 'resolved'
+                    ? resolve
+                    : finding.status === 'dismissed'
+                      ? dismiss
+                      : finding.status === 'addressed'
+                        ? inspectFix
+                        : askFix
+                return (
+                  <View
+                    key={finding.id}
+                    style={{
+                      borderTopWidth: index ? hairline : 0,
+                      borderTopColor: colors.border,
+                    }}
+                  >
+                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={finding.title}
+                        accessibilityValue={{
+                          text: [finding.severity, place, note].filter(Boolean).join(' · '),
+                        }}
+                        accessibilityHint={
+                          expanded ? uiText('Hide evidence') : uiText('Evidence & suggested fix')
+                        }
+                        accessibilityState={{ expanded }}
+                        onPress={() => setExpandedFinding(expanded ? '' : finding.id)}
+                        style={({ pressed }) => ({
+                          flex: 1,
+                          minWidth: 0,
+                          minHeight: designTokens.touchTarget,
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 10,
+                          paddingVertical: 10,
+                          borderRadius: 8,
+                          opacity: closed ? 0.6 : 1,
+                          backgroundColor: pressed ? colors.selection : 'transparent',
+                        })}
+                      >
+                        <SeverityDot severity={finding.severity} />
+                        <FindingSummary finding={finding} note={note} />
+                      </Pressable>
+                      <OverflowMenu
+                        label={uiText('Actions for {value0}', { value0: finding.title })}
+                        actions={[
+                          {
+                            title: uiText('Open diff'),
+                            label: uiText('Open {value0}', { value0: place }),
+                            icon: 'code',
+                            disabled: false,
+                            onPress: () => onOpen(finding),
+                          },
+                          askFix,
+                          ...(finding.status === 'addressed' ? [inspectFix] : []),
+                          resolve,
+                          dismiss,
+                        ]}
+                      />
+                    </View>
+                    {expanded && (
+                      <View style={{ gap: 6, paddingLeft: 26, paddingBottom: 12 }}>
+                        <Text style={styles.text}>
+                          <InterfaceText values={{ value0: finding.trigger }}>
+                            {'Trigger: {value0}'}
+                          </InterfaceText>
+                        </Text>
+                        <Text style={styles.text}>
+                          <InterfaceText values={{ value0: finding.impact }}>
+                            {'Impact: {value0}'}
+                          </InterfaceText>
+                        </Text>
+                        <Text style={styles.text}>
+                          <InterfaceText values={{ value0: finding.suggestion }}>
+                            {'Suggested fix: {value0}'}
+                          </InterfaceText>
+                        </Text>
+                        {!!finding.resolution && (
+                          <Text style={styles.muted}>{finding.resolution}</Text>
+                        )}
+                        <View style={[styles.row, { flexWrap: 'wrap' }]}>
+                          <Action
+                            secondary={next !== askFix}
+                            label={next.title}
+                            disabled={next.disabled}
+                            onPress={next.onPress}
+                          />
+                        </View>
+                      </View>
+                    )}
+                  </View>
+                )
+              })}
+            </View>
+          )}
+          {comparison?.noLongerReported.map((finding) => {
+            const fix = selected?.verifiedFixes?.find((item) => item.findingId === finding.id)
+            return (
+              <View
+                key={finding.id}
+                style={{
+                  gap: 6,
+                  paddingTop: 10,
+                  borderTopWidth: hairline,
+                  borderTopColor: colors.border,
+                }}
+              >
+                <Text style={styles.text}>
+                  {fix ? uiText('Fix verified by reviewer') : uiText('No longer reported')} ·{' '}
+                  {finding.path}:{finding.line}: {finding.title}
+                </Text>
+                <Text style={styles.muted}>
+                  {fix?.evidence ??
+                    uiText(
+                      'Absent from this pass; inspect the change before marking the original finding resolved.',
+                    )}
+                </Text>
+                {fix && (
+                  <Text style={styles.muted}>
+                    {fix.command} ·{' '}
+                    {review.report?.current && selected === latest
+                      ? uiText('passed on reviewed revision')
+                      : uiText('older evidence · rerun checks')}
+                  </Text>
+                )}
                 <Action
                   secondary
-                  label={
-                    finding.status === 'resolved' ? uiText('Reopen') : uiText('Resolve manually')
-                  }
-                  disabled={!connected || review.busy}
+                  label={uiText('Mark original resolved')}
+                  disabled={review.busy || !connected}
                   onPress={() =>
                     void review.run('finding', {
-                      reviewId: selected!.id,
+                      reviewId: previous!.id,
                       findingId: finding.id,
-                      status: finding.status === 'resolved' ? 'open' : 'resolved',
-                    })
-                  }
-                />
-                <Action
-                  secondary
-                  label={finding.status === 'dismissed' ? uiText('Restore') : uiText('Dismiss')}
-                  disabled={!connected || review.busy}
-                  onPress={() =>
-                    void review.run('finding', {
-                      reviewId: selected!.id,
-                      findingId: finding.id,
-                      status: finding.status === 'dismissed' ? 'open' : 'dismissed',
+                      status: 'resolved',
+                      resolution: 'Resolved after inspecting the follow-up review',
                     })
                   }
                 />
               </View>
-            </View>
-          ))}
-          {comparison?.noLongerReported.map((finding) => (
-            <View key={finding.id} style={[styles.card, { gap: 8 }]}>
-              <Text style={styles.text}>
-                {selected?.verifiedFixes?.some((fix) => fix.findingId === finding.id)
-                  ? uiText('Fix verified by reviewer')
-                  : uiText('No longer reported')}{' '}
-                · {finding.path}:{finding.line} — {finding.title}
-              </Text>
-              <Text style={styles.muted}>
-                {selected?.verifiedFixes?.find((fix) => fix.findingId === finding.id)?.evidence ??
-                  uiText(
-                    'Absent from this pass; inspect the change before marking the original finding resolved.',
-                  )}
-              </Text>
-              {selected?.verifiedFixes?.find((fix) => fix.findingId === finding.id) && (
-                <Text style={styles.muted}>
-                  {selected.verifiedFixes.find((fix) => fix.findingId === finding.id)?.command} ·{' '}
-                  {review.report?.current && selected === latest
-                    ? uiText('passed on reviewed revision')
-                    : uiText('older evidence · rerun checks')}
-                </Text>
-              )}
-              <Action
-                secondary
-                label={uiText('Mark original resolved')}
-                disabled={review.busy || !connected}
-                onPress={() =>
-                  void review.run('finding', {
-                    reviewId: previous!.id,
-                    findingId: finding.id,
-                    status: 'resolved',
-                    resolution: 'Resolved after inspecting the follow-up review',
-                  })
-                }
-              />
-            </View>
-          ))}
+            )
+          })}
         </>
       )}
       {tab === 'verification' && (
         <>
-          <Text style={styles.muted}>
-            <InterfaceText>
-              {
-                'Recorded command results, separate from reviewer conclusions. An older or unknown revision does not verify the current diff.'
-              }
-            </InterfaceText>
-          </Text>
+          <View
+            style={[
+              styles.card,
+              { gap: 6 },
+              readiness.tone === 'danger'
+                ? styles.toneError
+                : readiness.tone === 'ready'
+                  ? styles.toneSuccess
+                  : readiness.tone === 'warning'
+                    ? styles.toneWarning
+                    : null,
+            ]}
+          >
+            <Text
+              style={[
+                styles.sectionTitle,
+                {
+                  color:
+                    readiness.tone === 'danger'
+                      ? colors.error
+                      : readiness.tone === 'ready'
+                        ? colors.success
+                        : colors.text,
+                },
+              ]}
+            >
+              {readiness.headline}
+            </Text>
+            <Text style={styles.muted}>{readiness.detail}</Text>
+            {readiness.nextAction === 'fix-findings' && selected && open.length > 0 && (
+              <Action
+                label={uiText('Ask author to fix all')}
+                disabled={disabled}
+                onPress={() =>
+                  void review.run('fix', {
+                    reviewId: selected.id,
+                    findingIds: open.map((finding) => finding.id),
+                    messageId: randomUUID(),
+                  })
+                }
+              />
+            )}
+            {readiness.nextAction === 'view-findings' && (
+              <Action secondary label={uiText('View findings')} onPress={() => onTab('findings')} />
+            )}
+            {readiness.nextAction === 'run-review' && (
+              <Action
+                label={latest ? uiText('Re-review') : uiText('Run review')}
+                disabled={startBlocked}
+                onPress={startReview}
+              />
+            )}
+            {readiness.nextAction === 'approve' && selected && (
+              <Action
+                label={uiText('Approve')}
+                disabled={review.busy || !connected}
+                onPress={() =>
+                  void review.run('approve', { reviewId: selected.id, approved: true })
+                }
+              />
+            )}
+          </View>
+          {checksHeader}
+          {activeRulesCount > 0 && (
+            <Text style={[styles.muted, { fontSize: 12 }]}>
+              {uiText('{value0} active rules apply to this computer.', {
+                value0: activeRulesCount,
+              })}
+            </Text>
+          )}
           {!!selected?.notVerified.length && (
             <View style={[styles.card, { gap: 6 }]}>
-              <Text style={[styles.text, { fontWeight: '600' }]}>
+              <Text style={styles.sectionTitle}>
                 <InterfaceText>{'Not verified by the reviewer'}</InterfaceText>
               </Text>
               {selected.notVerified.map((item, index) => (
@@ -658,59 +796,175 @@ export function CodeReviewReport({
               ))}
             </View>
           )}
-          {!review.report?.commands.length && (
-            <Text style={styles.text}>
-              <InterfaceText>
-                {'No command evidence recorded. Tests and manual behavior remain unverified.'}
-              </InterfaceText>
-            </Text>
-          )}
-          {review.report?.commands.map((command) => (
-            <View key={command.id} style={[styles.card, { gap: 6 }]}>
-              <Text
-                style={{
-                  color:
-                    command.status === 'failed'
-                      ? colors.error
-                      : command.status === 'passed'
-                        ? colors.success
-                        : colors.muted,
-                }}
-              >
-                {command.status === 'unknown' ? uiText('Exit status unknown') : command.status}
-                {command.exitCode !== undefined
-                  ? uiText(' · exit {value0}', { value0: command.exitCode })
-                  : ''}
-              </Text>
-              <Text selectable style={styles.text}>
-                {command.command}
-              </Text>
-              <Text style={styles.muted}>
-                {command.source} · {new Date(command.time).toLocaleString()} ·{' '}
-                {command.revision && command.revision === selected?.baseline
-                  ? command.source === 'reviewer'
-                    ? review.report?.current && selected === latest
-                      ? uiText('Current reviewed snapshot · read-only session')
-                      : uiText('Older reviewed snapshot · rerun checks')
-                    : uiText('Turn producing reviewed snapshot (check timing unknown)')
-                  : command.revision
-                    ? uiText('Earlier revision')
-                    : uiText('Revision not recorded')}
-              </Text>
-              <Action
-                secondary
-                label={
-                  expandedCommand === command.id ? uiText('Hide output') : uiText('Show output')
-                }
-                onPress={() => setExpandedCommand(expandedCommand === command.id ? '' : command.id)}
-              />
-              {expandedCommand === command.id && (
-                <Text selectable style={styles.muted}>
-                  {command.output || uiText('No output recorded.')}
-                </Text>
-              )}
+          {!!review.report?.commands.length && (
+            <View>
+              {review.report.commands.map((command, index) => {
+                const recall = pastFixes[command.id]
+                const expanded = expandedCommand === command.id
+                const ink =
+                  command.status === 'failed'
+                    ? colors.error
+                    : command.status === 'passed'
+                      ? colors.success
+                      : colors.muted
+                const status =
+                  (command.status === 'unknown' ? uiText('Exit status unknown') : command.status) +
+                  (command.exitCode !== undefined
+                    ? uiText(' · exit {value0}', { value0: command.exitCode })
+                    : '')
+                const snapshot =
+                  command.revision && command.revision === selected?.baseline
+                    ? command.source === 'reviewer'
+                      ? review.report?.current && selected === latest
+                        ? uiText('Current reviewed snapshot · read-only session')
+                        : uiText('Older reviewed snapshot · rerun checks')
+                      : uiText('Turn producing reviewed snapshot (check timing unknown)')
+                    : command.revision
+                      ? uiText('Earlier revision')
+                      : uiText('Revision not recorded')
+                const line = { fontSize: 13, lineHeight: 18 } as const
+                return (
+                  <View
+                    key={command.id}
+                    style={{
+                      borderTopWidth: index ? hairline : 0,
+                      borderTopColor: colors.border,
+                    }}
+                  >
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={command.command}
+                      accessibilityValue={{ text: status }}
+                      accessibilityHint={expanded ? uiText('Hide output') : uiText('Show output')}
+                      accessibilityState={{ expanded }}
+                      onPress={() => setExpandedCommand(expanded ? '' : command.id)}
+                      style={({ pressed }) => ({
+                        minHeight: designTokens.touchTarget,
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 10,
+                        paddingVertical: 10,
+                        borderRadius: 8,
+                        backgroundColor: pressed ? colors.selection : 'transparent',
+                      })}
+                    >
+                      <View style={{ width: 16, alignItems: 'center' }}>
+                        <View
+                          style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: ink }}
+                        />
+                      </View>
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text numberOfLines={expanded ? undefined : 2} style={styles.text}>
+                          {command.command}
+                        </Text>
+                        <Text style={{ ...line, color: colors.muted }}>
+                          <Text style={{ ...line, color: ink }}>{status}</Text>
+                          {` · ${command.source} · ${new Date(command.time).toLocaleString()} · ${snapshot}`}
+                        </Text>
+                      </View>
+                      <Icon name={expanded ? 'down' : 'next'} size={14} color={colors.muted} />
+                    </Pressable>
+                    {expanded && (
+                      <View style={{ gap: 8, paddingLeft: 26, paddingBottom: 12 }}>
+                        <Text selectable style={styles.muted}>
+                          {command.output || uiText('No output recorded.')}
+                        </Text>
+                        {command.status === 'failed' && canRecallFixes && (
+                          <View style={[styles.row, { flexWrap: 'wrap' }]}>
+                            <Action
+                              secondary
+                              disabled={!connected || recall?.loading}
+                              label={
+                                recall?.loading ? uiText('Searching…') : uiText('Search past fixes')
+                              }
+                              onPress={() => void searchPastFixes(command)}
+                            />
+                          </View>
+                        )}
+                        {recall && !recall.loading && (
+                          <View
+                            style={{
+                              borderTopWidth: hairline,
+                              borderColor: colors.border,
+                              paddingTop: 8,
+                              gap: 6,
+                            }}
+                          >
+                            {!!recall.error && (
+                              <Text style={{ color: colors.error, fontSize: 12 }}>
+                                {recall.error}
+                              </Text>
+                            )}
+                            {!recall.error &&
+                              recall.capsules.length === 0 &&
+                              recall.hits.length === 0 && (
+                                <Text style={[styles.muted, { fontSize: 12 }]}>
+                                  {uiText('No matching past fixes found yet.')}
+                                </Text>
+                              )}
+                            {recall.capsules.map((capsule) => {
+                              const key = `tactic:${command.id}:${capsule.id}`
+                              return (
+                                <View key={capsule.id} style={{ gap: 4 }}>
+                                  <Text style={[styles.text, { fontSize: 13, fontWeight: '600' }]}>
+                                    {formatTacticCapsuleLabel(capsule)}
+                                  </Text>
+                                  <Text numberOfLines={3} style={[styles.muted, { fontSize: 12 }]}>
+                                    {capsule.astRewrite}
+                                  </Text>
+                                  <Action
+                                    secondary
+                                    label={
+                                      copiedFixKey === key
+                                        ? uiText('Copied')
+                                        : uiText('Copy fix prompt')
+                                    }
+                                    onPress={() =>
+                                      void copyFixPrompt(
+                                        key,
+                                        formatPastFixPrompt(command, { kind: 'tactic', capsule }),
+                                      )
+                                    }
+                                  />
+                                </View>
+                              )
+                            })}
+                            {recall.hits.map((hit, idx) => {
+                              const key = `kb:${command.id}:${hit.documentId}:${idx}`
+                              return (
+                                <View key={key} style={{ gap: 4 }}>
+                                  <Text style={[styles.text, { fontSize: 13, fontWeight: '600' }]}>
+                                    {hit.title}
+                                  </Text>
+                                  <Text numberOfLines={3} style={[styles.muted, { fontSize: 12 }]}>
+                                    {hit.snippet}
+                                  </Text>
+                                  <Action
+                                    secondary
+                                    label={
+                                      copiedFixKey === key
+                                        ? uiText('Copied')
+                                        : uiText('Copy fix prompt')
+                                    }
+                                    onPress={() =>
+                                      void copyFixPrompt(
+                                        key,
+                                        formatPastFixPrompt(command, { kind: 'knowledge', hit }),
+                                      )
+                                    }
+                                  />
+                                </View>
+                              )
+                            })}
+                          </View>
+                        )}
+                      </View>
+                    )}
+                  </View>
+                )
+              })}
             </View>
-          ))}
+          )}
           {review.report?.evidenceLimited && (
             <Text style={styles.muted}>
               <InterfaceText>{'Only the most recent command evidence is shown.'}</InterfaceText>
@@ -725,7 +979,7 @@ export function CodeReviewReport({
       {controls}
       {focusedFinding && (
         <View style={[styles.card, { marginHorizontal: 16, marginBottom: 8, gap: 6 }]}>
-          <Text style={[styles.text, { fontWeight: '600' }]}>{focusedFinding.title}</Text>
+          <Text style={styles.sectionTitle}>{focusedFinding.title}</Text>
           <Text style={styles.muted}>
             {focusedFinding.path}:{focusedFinding.line} ·{' '}
             {review.report?.current

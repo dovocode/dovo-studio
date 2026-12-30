@@ -139,7 +139,7 @@ export function AcpRegistry({
   )
 
   return (
-    <section className="grid gap-3 rounded-md border p-3">
+    <section className="grid gap-3 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2 p-3.5">
       <div className="flex items-start justify-between gap-3">
         <div>
           <h3 className="text-sm font-medium">{uiText('ACP agents')}</h3>
@@ -281,119 +281,124 @@ export function AcpRegistry({
                     : uiText('No agents are available in this registry.')}
                 </p>
               )}
-              {filtered?.map((entry) => {
-                const installed = installations.find((item) => item.registryId === entry.id)
-                const isBusy = busyId === entry.id || busyId === installed?.id
-                return (
-                  <article
-                    key={entry.id}
-                    className="grid gap-2 rounded border bg-background/50 p-3"
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <h5 className="text-sm font-medium">{entry.name}</h5>
-                        <p className="text-xs text-muted-foreground">
-                          {entry.version} · {entry.distribution}
-                        </p>
-                      </div>
-                      {installed ? (
-                        <div className="flex shrink-0 items-center gap-1">
-                          <Button
-                            type="button"
-                            variant={
-                              (management ? managedId : agent.acpInstallationId) === installed.id
-                                ? 'secondary'
-                                : 'outline'
-                            }
-                            size="sm"
-                            disabled={isBusy || !connected}
-                            onClick={() => selectInstallation(installed.id)}
-                          >
-                            {(management ? managedId : agent.acpInstallationId) === installed.id ? (
-                              <Check size={13} />
-                            ) : null}
-                            {management
-                              ? uiText('Manage')
-                              : agent.acpInstallationId === installed.id
-                                ? uiText('Selected')
-                                : uiText('Use')}
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            aria-label={`Remove ${entry.name}`}
-                            disabled={isBusy || !connected}
-                            onClick={async () => {
-                              if (
-                                !(await confirm({
-                                  title: `Remove ${entry.name}?`,
-                                  description:
-                                    'This agent installation will be removed from this computer.',
-                                  confirmLabel: 'Remove agent',
-                                  destructive: true,
-                                }))
-                              )
-                                return
-                              void mutate(
-                                installed.id,
-                                () =>
-                                  request(
-                                    '/api/agents/acp/remove',
-                                    { id: installed.id },
-                                    responses.ok,
-                                    'POST',
-                                  ),
-                                () => {
+              {filtered && filtered.length > 0 && (
+                <div className="divide-y divide-border-hairline border-t border-border-hairline">
+                  {filtered.map((entry) => {
+                    const installed = installations.find((item) => item.registryId === entry.id)
+                    const isBusy = busyId === entry.id || busyId === installed?.id
+                    return (
+                      <div key={entry.id} className="grid gap-1.5 py-2.5">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <h5 className="text-control font-medium">{entry.name}</h5>
+                            <p className="text-xs text-muted-foreground">
+                              {entry.version} · {entry.distribution}
+                            </p>
+                          </div>
+                          {installed ? (
+                            <div className="flex shrink-0 items-center gap-1">
+                              <Button
+                                type="button"
+                                variant={
+                                  (management ? managedId : agent.acpInstallationId) ===
+                                  installed.id
+                                    ? 'secondary'
+                                    : 'outline'
+                                }
+                                size="sm"
+                                disabled={isBusy || !connected}
+                                onClick={() => selectInstallation(installed.id)}
+                              >
+                                {(management ? managedId : agent.acpInstallationId) ===
+                                installed.id ? (
+                                  <Check size={13} />
+                                ) : null}
+                                {management
+                                  ? uiText('Manage')
+                                  : agent.acpInstallationId === installed.id
+                                    ? uiText('Selected')
+                                    : uiText('Use')}
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                aria-label={`Remove ${entry.name}`}
+                                disabled={isBusy || !connected}
+                                onClick={async () => {
                                   if (
-                                    (management ? managedId : agent.acpInstallationId) ===
-                                    installed.id
+                                    !(await confirm({
+                                      title: `Remove ${entry.name}?`,
+                                      description:
+                                        'This agent installation will be removed from this computer.',
+                                      confirmLabel: 'Remove agent',
+                                      destructive: true,
+                                    }))
                                   )
-                                    selectInstallation('__custom__')
-                                },
-                              )
-                            }}
-                          >
-                            <Trash2 size={14} />
-                          </Button>
+                                    return
+                                  void mutate(
+                                    installed.id,
+                                    () =>
+                                      request(
+                                        '/api/agents/acp/remove',
+                                        { id: installed.id },
+                                        responses.ok,
+                                        'POST',
+                                      ),
+                                    () => {
+                                      if (
+                                        (management ? managedId : agent.acpInstallationId) ===
+                                        installed.id
+                                      )
+                                        selectInstallation('__custom__')
+                                    },
+                                  )
+                                }}
+                              >
+                                <Trash2 size={14} />
+                              </Button>
+                            </div>
+                          ) : (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={isBusy || !connected || !entry.available || !!busyId}
+                              onClick={() =>
+                                void mutate(
+                                  entry.id,
+                                  () =>
+                                    request(
+                                      '/api/agents/acp/install',
+                                      { registryId: entry.id },
+                                      acpInstallationSchema,
+                                      'POST',
+                                    ),
+                                  (value) => selectInstallation(value.id),
+                                )
+                              }
+                            >
+                              {isBusy
+                                ? 'Installing…'
+                                : entry.available
+                                  ? uiText('Install')
+                                  : uiText('Unavailable')}
+                            </Button>
+                          )}
                         </div>
-                      ) : (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          disabled={isBusy || !connected || !entry.available || !!busyId}
-                          onClick={() =>
-                            void mutate(
-                              entry.id,
-                              () =>
-                                request(
-                                  '/api/agents/acp/install',
-                                  { registryId: entry.id },
-                                  acpInstallationSchema,
-                                  'POST',
-                                ),
-                              (value) => selectInstallation(value.id),
-                            )
-                          }
-                        >
-                          {isBusy
-                            ? 'Installing…'
-                            : entry.available
-                              ? uiText('Install')
-                              : uiText('Unavailable')}
-                        </Button>
-                      )}
-                    </div>
-                    <p className="text-xs leading-5 text-muted-foreground">{entry.description}</p>
-                    {!entry.available && !installed && (
-                      <p className="text-xs text-muted-foreground">
-                        Not available on this computer.
-                      </p>
-                    )}
-                  </article>
-                )
-              })}
+                        <p className="text-xs leading-5 text-muted-foreground">
+                          {entry.description}
+                        </p>
+                        {!entry.available && !installed && (
+                          <p className="text-xs text-muted-foreground">
+                            Not available on this computer.
+                          </p>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
             </>
           )}
         </div>
@@ -594,7 +599,7 @@ function AcpAuthentication({
   }
 
   return (
-    <div className="grid gap-2 rounded border p-3">
+    <div className="grid gap-2 border-t border-border-hairline pt-3">
       <div className="flex items-center justify-between gap-2">
         <h4 className="flex items-center gap-2 text-xs font-medium">
           <KeyRound size={13} aria-hidden="true" /> Sign-in
@@ -778,11 +783,11 @@ function AcpAuthentication({
             <p className="text-muted-foreground">No saved sessions.</p>
           )}
           {sessions && (
-            <div className="grid gap-2">
+            <div className="divide-y divide-border-hairline border-t border-border-hairline">
               {sessions.sessions.map((session) => (
                 <div
                   key={session.sessionId}
-                  className="flex items-start justify-between gap-3 rounded border p-2"
+                  className="flex items-start justify-between gap-3 py-2"
                 >
                   <div className="min-w-0">
                     <p className="break-words text-xs font-medium">

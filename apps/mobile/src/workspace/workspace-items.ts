@@ -17,16 +17,31 @@ import {
 } from '@dovo/protocol'
 import { browserTabThreadContext, type BrowserTab } from '../browser/browser-state'
 
-export const workspaceSections = [
-  { id: 'pinned', title: 'Pinned' },
-  { id: 'needs-input', title: 'Needs input' },
-  { id: 'active', title: 'Active' },
-  { id: 'working', title: 'Working' },
-  { id: 'waiting', title: 'Waiting' },
-  { id: 'snoozed', title: 'Snoozed' },
-  { id: 'settled', title: 'Settled' },
+/** Every section in display order, with the bucket that shows it. */
+const sectionBuckets = [
+  ['pinned', 'pinned'],
+  ['needs-input', 'needs-input'],
+  ['waiting', 'needs-input'],
+  ['active', 'active'],
+  ['working', 'active'],
+  ['snoozed', 'settled'],
+  ['settled', 'settled'],
 ] as const
-export type WorkspaceSection = (typeof workspaceSections)[number]['id']
+export type WorkspaceSection = (typeof sectionBuckets)[number][0]
+export type WorkspaceBucket = (typeof sectionBuckets)[number][1]
+/** A bucket id is also its key in the saved collapsed sections, so Settled starts collapsed. */
+export const workspaceBuckets: readonly WorkspaceBucket[] = [
+  ...new Set(sectionBuckets.map(([, bucket]) => bucket)),
+]
+/** One bucket's rows: its sections in display order, each section keeping its own row order. */
+export function workspaceBucketItems<T extends { section: WorkspaceSection }>(
+  items: readonly T[],
+  bucket: WorkspaceBucket,
+): T[] {
+  return sectionBuckets.flatMap(([section, owner]) =>
+    owner === bucket ? items.filter((item) => item.section === section) : [],
+  )
+}
 type Common = {
   key: string
   title: string

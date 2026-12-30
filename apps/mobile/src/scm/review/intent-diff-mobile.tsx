@@ -20,6 +20,7 @@ export function MobileIntentDiffPanel({
   groups,
   selectedPath,
   onSelectFile,
+  hideToggle = false,
 }: {
   supported: boolean
   mode: MobileDiffOrderMode
@@ -27,6 +28,7 @@ export function MobileIntentDiffPanel({
   groups: readonly IntentDiffGroup[]
   selectedPath: string
   onSelectFile: (path: string) => void
+  hideToggle?: boolean
 }) {
   const uiText = useInterfaceText()
   const { colors, styles, highContrast } = useTheme()
@@ -34,6 +36,7 @@ export function MobileIntentDiffPanel({
   const [expandedOverrides, setExpandedOverrides] = useState<Record<string, boolean>>({})
 
   if (!supported || groups.length === 0) return null
+  if (hideToggle && mode !== 'intent') return null
 
   const toggleGroup = (group: IntentDiffGroup) => {
     const currentlyExpanded =
@@ -44,43 +47,28 @@ export function MobileIntentDiffPanel({
   }
 
   return (
-    <View style={{ gap: 8, paddingVertical: 6 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ selected: mode === 'intent' }}
-          onPress={() => onChangeMode('intent')}
-          style={({ pressed }) => ({
-            paddingHorizontal: 12,
-            paddingVertical: 6,
-            borderRadius: 999,
-            borderWidth: hairline,
-            borderColor: mode === 'intent' ? colors.accent : colors.border,
-            backgroundColor: mode === 'intent' || pressed ? colors.selection : colors.surface,
-          })}
-        >
-          <Text style={{ fontSize: 12, fontWeight: '600', color: colors.text }}>
-            {uiText('Intent order')}
-          </Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ selected: mode === 'tree' }}
-          onPress={() => onChangeMode('tree')}
-          style={({ pressed }) => ({
-            paddingHorizontal: 12,
-            paddingVertical: 6,
-            borderRadius: 999,
-            borderWidth: hairline,
-            borderColor: mode === 'tree' ? colors.accent : colors.border,
-            backgroundColor: mode === 'tree' || pressed ? colors.selection : colors.surface,
-          })}
-        >
-          <Text style={{ fontSize: 12, fontWeight: '600', color: colors.text }}>
-            {uiText('File tree')}
-          </Text>
-        </Pressable>
-      </View>
+    <View style={{ gap: 8, paddingVertical: 4 }}>
+      {!hideToggle && (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ selected: mode === 'intent' }}
+            onPress={() => onChangeMode(mode === 'intent' ? 'tree' : 'intent')}
+            style={({ pressed }) => ({
+              paddingHorizontal: 12,
+              paddingVertical: 6,
+              borderRadius: 999,
+              borderWidth: hairline,
+              borderColor: mode === 'intent' ? colors.accent : colors.border,
+              backgroundColor: mode === 'intent' || pressed ? colors.selection : colors.surface,
+            })}
+          >
+            <Text style={{ fontSize: 12, fontWeight: '600', color: colors.text }}>
+              {uiText('Group by purpose')}
+            </Text>
+          </Pressable>
+        </View>
+      )}
 
       {mode === 'intent' && (
         <View style={{ gap: 8 }}>

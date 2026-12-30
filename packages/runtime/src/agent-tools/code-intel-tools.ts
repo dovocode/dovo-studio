@@ -19,6 +19,7 @@ import {
   semanticSearchToolInputSchema,
   verifyRunToolInputSchema,
   type SemanticCandidate,
+  type SignedProofLedgerCheckDigest,
   type VerifyFailureItem,
 } from '@dovo/protocol'
 import type { Services } from '../services.js'
@@ -147,10 +148,9 @@ export async function resolveToolCheckoutDir(
     const link = task.linkedCheckouts?.find((entry) => entry.id === checkoutId)
     if (!link)
       throw new HttpError(403, `Linked checkout "${checkoutId}" is not attached to this thread.`)
-    if (link.existingWorktreePath) return resolve(link.existingWorktreePath)
-    const repo = s.store.get().repositories.find((entry) => entry.id === link.repositoryId)
-    if (!repo?.path) throw new HttpError(404, 'Linked checkout directory is not available.')
-    return resolve(repo.path)
+    const cwd = await s.checkouts.reviewDirectory(taskId, checkoutId, { includeFolders: true })
+    if (!cwd) throw new HttpError(404, 'Linked checkout directory is not available.')
+    return resolve(cwd)
   }
   const cwd = await s.checkouts.reviewDirectory(taskId)
   if (!cwd) throw new HttpError(409, 'Checkout directory is not available for this thread.')
@@ -1017,6 +1017,7 @@ export type VerifyRunToolResult = {
   passed: number
   failed: number
   failures: VerifyFailureItem[]
+  verifiedTactics?: ReturnType<Services['tacticCommons']['suggestForFailure']>
   tail?: string
   [key: string]: unknown
 }
@@ -1148,12 +1149,14 @@ export async function runVerifyRunTool(
 
   const root = await resolveToolCheckoutDir(s, taskId, command.checkoutId)
 
+  const repositoryId = s.checkouts.executionRepository?.(taskId, command.checkoutId).id
+  const shellEnv = s.clientVaults?.shellEnvForRepository(repositoryId)
   if (command.kind === 'bisect') {
     if (!command.goodRef || !command.command?.trim()) {
       throw new HttpError(400, 'Provide goodRef and command for kind="bisect".')
     }
     const badRef = command.badRef?.trim() || 'HEAD'
-    const tempDir = await mkdtemp(join(tmpdir(), 'dovo-bisect-'))
+    const tempDir = await mkdtemp(join(shellEnv?.TMPDIR ?? tmpdir(), 'dovo-bisect-'))
     const started = Date.now()
     try {
       await runExec('git', ['worktree', 'add', '--detach', tempDir, badRef], { cwd: root })
@@ -1165,7 +1168,7 @@ export async function runVerifyRunTool(
           cwd: tempDir,
           timeoutMs: command.timeoutMs ?? 120_000,
           maxBuffer: 4 * 1024 * 1024,
-          env: processEnvironment(),
+          env: processEnvironment(shellEnv),
           signal: options?.signal,
         },
       )
@@ -1249,12 +1252,14 @@ export async function runVerifyRunTool(
         })()
       : await detectDefaultVerifyCommand(root, effectiveKind, command.paths, command.filter))
 
-  // Only an unmodified project check on the primary checkout can support a
-  // whole-revision claim. A custom shell command can print arbitrary test output.
+  // A custom shell command can print arbitrary test output.
+  const link = command.checkoutId
+    ? s.store.taskSummary(taskId).linkedCheckouts?.find((item) => item.id === command.checkoutId)
+    : undefined
   const bindRevision =
     !command.command &&
     command.kind !== 'rerun_failed' &&
-    !command.checkoutId &&
+    (!command.checkoutId || link?.access === 'edit') &&
     !command.filter &&
     !command.paths?.length
   const tree = () => s.git.workingTreeId(root).catch(() => undefined)
@@ -1264,7 +1269,7 @@ export async function runVerifyRunTool(
     cwd: root,
     timeoutMs: command.timeoutMs ?? 90_000,
     maxBuffer: 4 * 1024 * 1024,
-    env: processEnvironment({ CI: '1', FORCE_COLOR: '0', NO_COLOR: '1' }),
+    env: processEnvironment({ ...shellEnv, CI: '1', FORCE_COLOR: '0', NO_COLOR: '1' }),
     signal: options?.signal,
   })
   const exitCode = runResult.exitCode
@@ -1275,6 +1280,7 @@ export async function runVerifyRunTool(
   const after = before ? await tree() : undefined
   const revision = before && before === after ? before : undefined
   if (
+    !link &&
     before &&
     !revision &&
     s.store.get().tasks.some((task) => task.id === taskId && task.proofSummary)
@@ -1287,14 +1293,17 @@ export async function runVerifyRunTool(
   }
   if (revision && s.store.get().tasks.some((task) => task.id === taskId)) {
     s.store.transaction(() => {
-      const check = s.revisionChecks.record(taskId, {
-        revision,
+      const digest: SignedProofLedgerCheckDigest = {
         command: cmdString,
         status: parsed.ok && !parsed.failed ? 'passed' : 'failed',
         exitCode,
+        outputSha256: sha256(combined),
         verifiedAt: new Date().toISOString(),
-      })
-      s.revisionChecks.recordOutput(check.id, sha256(combined))
+      }
+      if (link) return s.revisionChecks.recordLinkedProofCheck(taskId, link, revision, digest)
+      const { outputSha256, ...result } = digest
+      const check = s.revisionChecks.record(taskId, { ...result, revision })
+      s.revisionChecks.recordOutput(check.id, outputSha256)
       if (check.id && check.status === 'failed') {
         const paths = parsed.failures.flatMap((failure) => {
           if (!failure.file) return []
@@ -1319,16 +1328,16 @@ export async function runVerifyRunTool(
     summary?.history?.latestTurn?.estimatedCostUsd,
   )
   const recalledFixes =
-    failure && s.knowledgeBrain && s.clientVaults && summary?.repositoryId
-      ? s.knowledgeBrain.search(
-          s.clientVaults.scope(summary.repositoryId),
-          failure,
-          root,
-          3,
-          true,
-          false,
-        )
+    failure && s.knowledgeBrain && s.clientVaults && repositoryId
+      ? s.knowledgeBrain.search(s.clientVaults.scope(repositoryId), failure, root, 3, true, false)
       : []
+  const verifiedTactics = failure
+    ? s.tacticCommons?.suggestForFailure(
+        [failure, rawTail, cmdString, summary?.title, ...parsed.failures.map((f) => f.code)].join(
+          ' ',
+        ),
+      )
+    : undefined
   const experimentId = `exp_${randomUUID().slice(0, 12)}`
   const evidence = store.recordEvidence({
     taskId,
@@ -1342,6 +1351,7 @@ export async function runVerifyRunTool(
   store.experiments.set(experimentId, {
     id: experimentId,
     taskId,
+    checkoutId: command.checkoutId,
     kind: command.kind,
     command: cmdString,
     revision,
@@ -1365,7 +1375,8 @@ export async function runVerifyRunTool(
     durationMs,
     ...parsed,
     ...(paused ? { paused } : {}),
-    ...(parsed.ok ? {} : { rawTail, recalledFixes }),
+    ...(failure ? { rawTail, recalledFixes } : {}),
+    ...(verifiedTactics?.length ? { verifiedTactics } : {}),
   }
 }
 

@@ -1,6 +1,7 @@
 import { useNativeThreadHistory } from '@dovo/studio-core/native-thread-history'
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
-import { Image, ScrollView, View } from 'react-native'
+import { Image, View } from 'react-native'
+import { AppScrollView as ScrollView } from '../../ui/layout/scroll'
 import { subagentMetadata, type Subagent } from '@dovo/protocol'
 import { ScreenHeader } from '../../ui/layout/screen-header'
 import { Text } from '../../ui/content/text'

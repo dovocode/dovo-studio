@@ -98,7 +98,8 @@ export function TerminalPane({
   taskId: string
   command?: TerminalPaneCommand
   onCommandHandled?: (id: string) => void
-  onClose: () => void
+  /** Hide the pane. Omit it when the pane fills a workspace item and cannot be hidden. */
+  onClose?: () => void
   dock?: { side: 'bottom' | 'right'; onMove: () => void }
   /** Paint the terminal with the pane color when it fills a workspace pane. Docked panes do. */
   inset?: boolean
@@ -840,7 +841,7 @@ export function TerminalPane({
             )}
           </div>
         )}
-        {!dockedRight && (
+        {onClose && !dockedRight && (
           <IconButton
             label="Hide terminal pane"
             title="Hide terminal (Ctrl+`) — keeps running shells alive"

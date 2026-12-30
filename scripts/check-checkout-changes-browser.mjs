@@ -86,7 +86,7 @@ createRoot(document.getElementById('app')).render(<TooltipProvider><App/></Toolt
   [
     {
       path: '@dovo/studio-core',
-      contents: `export * from '@dovo/protocol';export {studioSyntaxTheme,studioThemeIds} from '${root}/packages/studio-core/src/themes.ts';export const useWorkspace=()=>window.store;export const useAppPreferences=()=>({importedCodeThemes:[]});export const useDiffOptions=()=>({defaultSplit:false,options:{theme:'dovo-dovo-dark',themeType:'dark',overflow:'scroll'}});export const readAppPreferences=()=>({theme:'dark',themePalette:'dovo',codeTheme:'app',importedCodeThemes:[],toolsSidebarWidth:440});export const defaultAppPreferences={toolsSidebarWidth:420};export const updateAppPreferences=()=>{};export const useStudioHost=()=>({});export const WorkspaceScope=({children})=>children;`,
+      contents: `export * from '@dovo/protocol';export * from '${root}/packages/studio-core/src/shortcuts.ts';export {studioSyntaxTheme,studioThemeIds} from '${root}/packages/studio-core/src/themes.ts';export const useWorkspace=()=>window.store;export const useAppPreferences=()=>({importedCodeThemes:[]});export const useDiffOptions=()=>({defaultSplit:false,options:{theme:'dovo-dovo-dark',themeType:'dark',overflow:'scroll'}});export const readAppPreferences=()=>({theme:'dark',themePalette:'dovo',codeTheme:'app',importedCodeThemes:[],toolsSidebarWidth:440});export const defaultAppPreferences={toolsSidebarWidth:420};export const updateAppPreferences=()=>{};export const useStudioHost=()=>({});export const WorkspaceScope=({children})=>children;`,
     },
     {
       path: '@dovo/studio-core/state',

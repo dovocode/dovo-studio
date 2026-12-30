@@ -28,17 +28,18 @@ import {
   SelectValue,
   Textarea,
 } from '@dovo/studio-ui'
-import {
-  Check,
-  ChevronRight,
-  Copy,
-  ExternalLink,
-  ListTodo,
-  MessageSquare,
-  Search,
-  X,
-} from 'lucide-react'
-import { issueStatusPillClass, resolveIssueStatusTone } from './issue-badges'
+import { Check, ChevronRight, Copy, ExternalLink, Search, X } from 'lucide-react'
+import { resolveIssueStatusTone, type IssueStatusTone } from './issue-badges'
+
+const statusText: Record<IssueStatusTone, string> = {
+  done: 'text-status-done',
+  progress: 'text-status-info',
+  open: 'text-status-success',
+  canceled: 'text-ink-tertiary',
+  todo: 'text-ink-secondary',
+}
+/** The computer and source pickers and the search field share one wrapping line. */
+const picker = 'h-7.5 w-44 max-w-full shrink-0 text-xs'
 
 export function LinearIssuesDialog({
   sources,
@@ -58,48 +59,30 @@ export function LinearIssuesDialog({
       }}
     >
       <DialogContent className="flex max-h-[85vh] w-full max-w-3xl flex-col gap-0 overflow-hidden p-0">
-        <div className="shrink-0 border-b border-border-hairline px-5 py-4 pr-12">
-          <div className="flex items-center gap-2.5">
-            <span className="flex size-8 shrink-0 items-center justify-center rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2 text-ink-primary">
-              <ListTodo aria-hidden="true" className="size-4" />
-            </span>
-            <div className="min-w-0">
-              <DialogTitle className="text-base font-semibold tracking-tight text-ink-primary">
-                {uiText('Linear issues')}
-              </DialogTitle>
-              <p className="text-xs text-ink-secondary">
-                Search issues, update status, and comment directly in Linear.
-              </p>
-            </div>
-          </div>
-        </div>
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+        <DialogTitle className="shrink-0 border-b border-border-hairline px-5 py-3 pr-12 text-sm font-semibold text-ink-primary">
+          {uiText('Linear issues')}
+        </DialogTitle>
+        <div className="flex min-h-0 flex-1 flex-wrap content-start items-center gap-2 overflow-y-auto px-5 py-3">
           {sources.length > 1 && (
-            <div className="grid gap-1.5 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2/60 p-3 text-xs">
-              <span className="text-xs font-medium text-ink-tertiary">{uiText('Computer')}</span>
-              <Select value={id} onValueChange={setId}>
-                <SelectTrigger
-                  aria-label={uiText('Computer')}
-                  className="h-8 bg-surface-l3 text-xs"
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {sources.map((entry) => (
-                    <SelectItem key={entry.profile.id} value={entry.profile.id}>
-                      {runtimeComputerName(entry)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            <Select value={id} onValueChange={setId}>
+              <SelectTrigger aria-label={uiText('Computer')} className={picker}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {sources.map((entry) => (
+                  <SelectItem key={entry.profile.id} value={entry.profile.id}>
+                    {runtimeComputerName(entry)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           )}
           {source ? (
             <LinearSources key={id} source={source} />
           ) : (
-            <div className="rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 px-5 py-8 text-center text-sm text-ink-secondary">
-              <p>{uiText('Linear is unavailable.')}</p>
-            </div>
+            <p className="basis-full py-3 text-xs text-ink-secondary">
+              {uiText('Linear is unavailable.')}
+            </p>
           )}
         </div>
       </DialogContent>
@@ -117,35 +100,29 @@ function LinearSources({ source }: { source: RuntimeOverview }) {
   const [id, setId] = useState(options[0]?.id ?? '')
   const selected = options.find((item) => item.id === id)
   return (
-    <div className="space-y-4">
+    <>
       {(options.length > 1 || !selected) && (
-        <div className="grid gap-1.5 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2/60 p-3 text-xs">
-          <span className="text-xs font-medium text-ink-tertiary">{uiText('Linear source')}</span>
-          <Select value={selected ? id : ''} onValueChange={setId}>
-            <SelectTrigger
-              aria-label={uiText('Linear source')}
-              className="h-8 bg-surface-l3 text-xs"
-            >
-              <SelectValue placeholder={uiText('Select a Linear source')} />
-            </SelectTrigger>
-            <SelectContent>
-              {options.map((item) => (
-                <SelectItem key={item.id} value={item.id}>
-                  {uiText(item.name)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+        <Select value={selected ? id : ''} onValueChange={setId}>
+          <SelectTrigger aria-label={uiText('Linear source')} className={picker}>
+            <SelectValue placeholder={uiText('Select a Linear source')} />
+          </SelectTrigger>
+          <SelectContent>
+            {options.map((item) => (
+              <SelectItem key={item.id} value={item.id}>
+                {uiText(item.name)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       )}
       {selected ? (
         <LinearList key={id} source={source} selection={selected.input} />
       ) : (
-        <div className="rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 px-5 py-8 text-center text-xs text-ink-secondary">
+        <p className="basis-full py-3 text-xs text-ink-secondary">
           Choose a Linear source above to browse issues.
-        </div>
+        </p>
       )}
-    </div>
+    </>
   )
 }
 
@@ -196,9 +173,9 @@ function LinearList({
     [issues.items, activeStatusFilter],
   )
   return (
-    <div className="grid min-w-0 gap-3.5">
+    <>
       <form
-        className="flex items-center gap-2"
+        className="flex min-w-56 flex-1 items-center gap-2"
         onSubmit={(event) => {
           event.preventDefault()
           void issues.go(search)
@@ -207,10 +184,10 @@ function LinearList({
         <div className="relative min-w-0 flex-1">
           <Search
             aria-hidden="true"
-            className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-ink-tertiary"
+            className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-ink-tertiary"
           />
           <Input
-            className="h-9 min-w-0 bg-surface-l2 pl-9 pr-8 text-sm"
+            className="h-7.5 min-w-0 pl-8 pr-8 text-xs"
             aria-label={uiText('Search Linear issues')}
             placeholder={uiText('Title or issue ID')}
             value={search}
@@ -231,7 +208,7 @@ function LinearList({
             </button>
           )}
         </div>
-        <Button type="submit" size="sm" className="h-9 px-3.5">
+        <Button type="submit" size="sm" variant="outline" className="h-7.5 px-2.5 text-xs">
           {uiText('Search')}
         </Button>
       </form>
@@ -239,7 +216,7 @@ function LinearList({
         <div
           role="group"
           aria-label="Filter loaded Linear issues by status"
-          className="flex flex-wrap items-center gap-1"
+          className="flex basis-full flex-wrap items-center gap-0.5"
         >
           <Button
             type="button"
@@ -271,33 +248,30 @@ function LinearList({
       {issues.error && (
         <p
           role="alert"
-          className="rounded-[var(--radius-control)] border border-status-error/30 bg-status-error/10 px-3 py-2 text-xs text-status-error"
+          className="basis-full border-l-2 border-l-status-error py-1 pl-3 text-xs text-status-error"
         >
           {issues.error}
         </p>
       )}
       {issues.busy && (
-        <p role="status" className="text-xs text-ink-secondary">
+        <p role="status" className="basis-full py-2 text-xs text-ink-secondary">
           {uiText('Loading issues…')}
         </p>
       )}
       {!issues.busy && !issues.error && !issues.items.length && (
-        <div className="flex flex-col items-center gap-2 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 px-5 py-10 text-center">
-          <ListTodo aria-hidden="true" className="size-6 text-ink-tertiary" />
-          <p className="text-sm font-medium text-ink-primary">{uiText('No issues found.')}</p>
-          <p className="text-xs text-ink-secondary">
-            Try another title or issue identifier, or switch Linear sources.
-          </p>
-        </div>
+        <p className="basis-full py-3 text-xs text-ink-secondary">
+          <span className="font-medium text-ink-primary">{uiText('No issues found.')}</span> Try
+          another title or issue identifier, or switch Linear sources.
+        </p>
       )}
       {!!visibleIssues.length && (
-        <div className="space-y-2">
+        <div className="min-w-0 basis-full divide-y divide-border-hairline border-y border-border-hairline">
           {visibleIssues.map((issue) => {
             const tone = resolveIssueStatusTone(issue.status)
             return (
               <details
                 key={issue.id}
-                className="group overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 transition-colors open:border-border-default"
+                className="group min-w-0"
                 onToggle={(event) => {
                   const open = event.currentTarget.open
                   setSelected((current) =>
@@ -305,30 +279,24 @@ function LinearList({
                   )
                 }}
               >
-                <summary className="flex cursor-pointer list-none items-center gap-2.5 px-4 py-3 text-left transition-colors hover:bg-control-hover/60 [&::-webkit-details-marker]:hidden">
+                <summary className="flex cursor-pointer list-none items-baseline gap-2.5 py-2 text-left text-xs [&::-webkit-details-marker]:hidden">
                   <ChevronRight
                     aria-hidden="true"
-                    className="size-3.5 shrink-0 text-ink-tertiary transition-transform group-open:rotate-90"
+                    className="size-3.5 shrink-0 self-center text-ink-tertiary transition-transform group-open:rotate-90"
                   />
-                  <span
-                    className={`inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 font-mono text-micro font-medium leading-none ${issueStatusPillClass(tone)}`}
-                  >
+                  <span className={`shrink-0 font-mono ${statusText[tone]}`}>
                     {issue.identifier} · {issue.status}
                   </span>
                   <span className="min-w-0 flex-1 break-words text-sm font-medium text-ink-primary">
                     {issue.title}
                   </span>
                 </summary>
-                <div className="space-y-4 border-t border-border-hairline bg-surface-l2/35 px-4 py-4">
-                  <div className="rounded-[var(--radius-control)] border border-border-hairline bg-surface-l3 px-3.5 py-3 text-sm leading-relaxed">
-                    {issue.description ? (
-                      <p className="whitespace-pre-wrap break-words text-ink-primary">
-                        {issue.description}
-                      </p>
-                    ) : (
-                      <p className="text-xs italic text-ink-tertiary">No description provided.</p>
-                    )}
-                  </div>
+                <div className="space-y-3 pb-3 pl-6">
+                  <p
+                    className={`whitespace-pre-wrap break-words text-sm leading-relaxed ${issue.description ? 'text-ink-primary' : 'text-ink-tertiary'}`}
+                  >
+                    {issue.description || 'No description provided.'}
+                  </p>
                   {source.snapshot?.linearIssueActionsSupported && selected === issue.id && (
                     <LinearIssueEditor
                       key={issue.id}
@@ -338,20 +306,20 @@ function LinearList({
                       onStatus={(status) => issues.updateStatus(issue.id, status)}
                     />
                   )}
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-hairline pt-3">
+                  <div className="-ml-2 flex flex-wrap items-center gap-1">
                     <a
                       href={issue.url}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-1.5 rounded-[var(--radius-control)] border border-border-default bg-surface-l3 px-3 py-1.5 text-xs font-medium text-ink-primary transition-colors hover:bg-control-hover"
+                      className="inline-flex h-7 items-center gap-1.5 rounded-[var(--radius-control)] px-2 text-xs font-medium text-ink-secondary transition-colors hover:bg-control-hover hover:text-ink-primary"
                     >
-                      <ExternalLink aria-hidden="true" className="size-3.5 text-ink-secondary" />
+                      <ExternalLink aria-hidden="true" className="size-3.5" />
                       {uiText('Open in Linear')}
                     </a>
                     <Button
                       size="sm"
-                      variant="outline"
-                      className="h-8 gap-1.5 text-xs"
+                      variant="ghost"
+                      className="h-7 gap-1.5 px-2 text-xs text-ink-secondary hover:text-ink-primary"
                       onClick={() =>
                         void copyTextToClipboard(
                           `${issue.identifier} ${issue.title}\n${issue.url}\n\n${issue.description}`,
@@ -379,10 +347,11 @@ function LinearList({
         </div>
       )}
       {issues.next && (
-        <div className="flex justify-center pt-1">
+        <div className="basis-full">
           <Button
             variant="outline"
             size="sm"
+            className="h-7 px-2.5 text-xs"
             disabled={issues.busy}
             onClick={() => void issues.more()}
           >
@@ -391,11 +360,11 @@ function LinearList({
         </div>
       )}
       {notice && (
-        <p role="status" className="text-xs text-ink-secondary">
+        <p role="status" className="basis-full text-xs text-ink-secondary">
           {notice}
         </p>
       )}
-    </div>
+    </>
   )
 }
 
@@ -426,40 +395,32 @@ function LinearIssueEditor({
       {actions.error && (
         <p
           role="alert"
-          className="rounded-[var(--radius-control)] border border-status-error/30 bg-status-error/10 px-3 py-2 text-xs text-status-error"
+          className="border-l-2 border-l-status-error py-1 pl-3 text-xs text-status-error"
         >
           {actions.error}
         </p>
       )}
       {actions.issue ? (
         <>
-          <div className="flex flex-wrap items-end justify-between gap-3 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l3 p-3">
-            <div className="grid gap-1.5 text-xs">
-              <span className="text-xs font-medium text-ink-tertiary">{uiText('Status')}</span>
-              <Select
-                value={actions.stateId}
-                disabled={disabled}
-                onValueChange={actions.setStateId}
-              >
-                <SelectTrigger
-                  aria-label={uiText('Status')}
-                  className="h-8 w-52 bg-surface-l2 text-xs"
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {actions.issue.states.map(({ id, name }) => (
-                    <SelectItem key={id} value={id}>
-                      {name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="text-ink-tertiary">{uiText('Status')}</span>
+            <Select value={actions.stateId} disabled={disabled} onValueChange={actions.setStateId}>
+              <SelectTrigger aria-label={uiText('Status')} className={picker}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {actions.issue.states.map(({ id, name }) => (
+                  <SelectItem key={id} value={id}>
+                    {name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             <Button
               type="button"
               size="sm"
-              className="h-8"
+              variant="outline"
+              className="h-7.5 px-2.5 text-xs"
               disabled={disabled || actions.stateId === actions.issue.state.id}
               onClick={() => void actions.saveStatus()}
             >
@@ -467,32 +428,28 @@ function LinearIssueEditor({
             </Button>
           </div>
           {actions.issue.comments.length > 0 && (
-            <div className="space-y-2">
-              <p className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-tertiary">
-                <MessageSquare aria-hidden="true" className="size-3" />
-                Comments · {actions.issue.comments.length}
+            <div className="text-xs">
+              <p className="text-ink-tertiary">
+                Comments · <span className="tabular-nums">{actions.issue.comments.length}</span>
               </p>
-              {actions.issue.comments.map((comment) => (
-                <div
-                  key={comment.id}
-                  className="min-w-0 overflow-hidden rounded-[var(--radius-control)] border border-border-hairline bg-surface-l3 text-sm"
-                >
-                  <div className="border-b border-border-hairline bg-surface-l2/60 px-3 py-1.5 text-xs font-medium text-ink-primary">
-                    {comment.author}
+              <div className="divide-y divide-border-hairline">
+                {actions.issue.comments.map((comment) => (
+                  <div key={comment.id} className="min-w-0 py-2">
+                    <strong className="font-medium text-ink-primary">{comment.author}</strong>
+                    <p className="mt-0.5 whitespace-pre-wrap break-words text-sm leading-relaxed text-ink-primary">
+                      {comment.body}
+                    </p>
                   </div>
-                  <p className="whitespace-pre-wrap break-words px-3 py-2.5 text-sm leading-relaxed text-ink-primary">
-                    {comment.body}
-                  </p>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
           )}
-          <div className="space-y-2.5 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l3 p-3">
-            <label className="grid gap-1.5 text-xs font-medium text-ink-secondary">
+          <div className="space-y-2">
+            <label className="grid gap-1 text-xs text-ink-tertiary">
               {uiText('Comment')}
               <Textarea
-                className="min-w-0 bg-surface-l2 text-sm text-ink-primary"
-                rows={3}
+                className="min-h-16 min-w-0 text-sm text-ink-primary"
+                rows={2}
                 maxLength={12000}
                 placeholder="Add a comment to this Linear issue…"
                 value={actions.comment}
@@ -504,6 +461,7 @@ function LinearIssueEditor({
               <Button
                 type="button"
                 size="sm"
+                className="h-7 px-2.5 text-xs"
                 disabled={disabled || !actions.comment.trim()}
                 onClick={() => void actions.postComment()}
               >

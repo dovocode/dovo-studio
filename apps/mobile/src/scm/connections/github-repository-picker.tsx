@@ -5,7 +5,8 @@ import { runClientEffect } from '@dovo/client-runtime'
 import { Effect } from 'effect'
 import { useApplicationState } from '../../runtime/state/application-state'
 import { useEffect } from 'react'
-import { FlatList, View } from 'react-native'
+import { View } from 'react-native'
+import { AppFlatList as FlatList } from '../../ui/layout/scroll'
 import { Text } from '../../ui/content/text'
 import {
   githubRepositoryPageSchema,

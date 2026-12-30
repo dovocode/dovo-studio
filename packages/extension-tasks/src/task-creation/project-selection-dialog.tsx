@@ -123,7 +123,7 @@ export function ProjectSelectionDialog({
         onOpenChange(value)
       }}
     >
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-md gap-2.5">
         <DialogTitle>{noProject ? 'New thread without a project' : 'New thread'}</DialogTitle>
         <DialogDescription>
           {noProject
@@ -176,9 +176,9 @@ export function ProjectSelectionDialog({
               .map((repository) => (
                 <Button
                   key={source.runtimeId ?? 'local'}
-                  variant="outline"
+                  variant="ghost"
                   disabled={busy || !source.online}
-                  className="justify-start gap-2"
+                  className="h-8 justify-start gap-2 px-2 text-xs"
                   onClick={() => onSelect(taskCollectionKey(source.runtimeId, repository.id))}
                 >
                   <RuntimeIcon icon={source.snapshot?.runtimeIcon} className="size-4" />{' '}
@@ -187,11 +187,13 @@ export function ProjectSelectionDialog({
                 </Button>
               )),
           )}
-        <div className="max-h-[55dvh] space-y-3 overflow-y-auto">
+        <div className="max-h-[55dvh] space-y-2 overflow-y-auto">
           {!noProject &&
             projectOrganizationSections(matchingProjects).map(({ name, projects }) => (
-              <div className="space-y-2" key={name ?? ''}>
-                {name && <h3 className="text-xs font-medium text-muted-foreground">{name}</h3>}
+              <div className="divide-y divide-border-hairline" key={name ?? ''}>
+                {name && (
+                  <h3 className="px-2 py-1 text-micro font-medium text-muted-foreground">{name}</h3>
+                )}
                 {projects.map((group) => {
                   const { matches } = group
                   const preferred =
@@ -216,15 +218,15 @@ export function ProjectSelectionDialog({
                     return (
                       <Button
                         key={group.key}
-                        variant="outline"
+                        variant="ghost"
                         disabled={busy || !source.online || !!repository.gitIdentityError}
-                        className="h-auto w-full justify-start gap-3 rounded-lg px-3 py-3 text-left"
+                        className="h-auto w-full justify-start gap-2 rounded-none px-2 py-1.5 text-left"
                         onClick={() => onSelect(taskCollectionKey(source.runtimeId, repository.id))}
                       >
-                        <Folder className="size-5 shrink-0 text-muted-foreground" />
+                        <Folder className="size-4 shrink-0 text-muted-foreground" />
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-sm">{group.name}</span>
-                          <span className="mt-1 flex items-center gap-1.5 text-xs font-normal text-muted-foreground">
+                          <span className="block truncate text-xs">{group.name}</span>
+                          <span className="flex items-center gap-1 truncate text-micro font-normal text-muted-foreground">
                             <RuntimeIcon icon={source.snapshot?.runtimeIcon} className="size-3" />
                             {deviceCount > 1
                               ? `${deviceCount} devices · ${onlineCount} online${normalizedProjectQuery && matches.length === 1 ? ` · ${source.name}` : ''}`

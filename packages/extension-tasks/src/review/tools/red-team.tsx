@@ -1,8 +1,9 @@
+import { useState } from 'react'
 import type { RedTeamFinding } from '@dovo/protocol'
 import { runRedTeamReview } from '@dovo/studio-core/fleet-client'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useFleetRead } from '@dovo/studio-core/use-fleet'
-import { Button } from '@dovo/studio-ui'
+import { Button, Disclosure } from '@dovo/studio-ui'
 import { UnifiedBlockView, unifiedBlock } from '@dovo/studio-ui/unified-block'
 import { ReadStatus } from './read-status'
 import { redTeamPrompt } from './intent-model'
@@ -15,7 +16,43 @@ const categoryLabels = {
   race: 'Race',
 } as const satisfies Record<RedTeamFinding['category'], string>
 
-export function RedTeamReview({
+/** Open while a recorded check failed. Otherwise one quiet button. */
+export function RecordedFailures({
+  count,
+  ...review
+}: { count: number } & Parameters<typeof RedTeamReview>[0]) {
+  const uiText = useInterfaceText()
+  const [toggled, setToggled] = useState<boolean>()
+  const open = toggled ?? count > 0
+  if (!open && !count)
+    return (
+      <Button
+        size="sm"
+        variant="ghost"
+        className="justify-self-start text-muted-foreground"
+        onClick={() => setToggled(true)}
+      >
+        {uiText('Check recorded failures')}
+      </Button>
+    )
+  return (
+    <Disclosure
+      open={open}
+      onToggle={(event) => {
+        if (event.currentTarget.open !== open) setToggled(event.currentTarget.open)
+      }}
+      title={count ? uiText('Recorded failures ({count})', { count }) : uiText('Recorded failures')}
+    >
+      {open && (
+        <div className="pt-2">
+          <RedTeamReview {...review} />
+        </div>
+      )}
+    </Disclosure>
+  )
+}
+
+function RedTeamReview({
   taskId,
   revision,
   paths,
@@ -88,7 +125,7 @@ export function RedTeamFindings({
             ),
           ].join('\n\n'),
         })),
-        { title: uiText('Red-team findings') },
+        { title: uiText('Recorded failures') },
       )}
     />
   )

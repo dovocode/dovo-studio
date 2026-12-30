@@ -45,10 +45,12 @@ const mocks = {
   `,
   '../../dialogs/harness-dialog': 'export const HarnessDialog=()=>null;',
   '@dovo/studio-ui': `export {BotAvatar} from '../studio-ui/src/bot-avatar';
+export {EmptyState} from '../studio-ui/src/components/empty-state';
 export {Card} from '@dovo/web-ui/card';
 export {ConversationHistory,useConversationHistory,Conversation,ConversationContent,ConversationScrollButton} from '../studio-ui/src/components/ai-elements/conversation';
 export {permissionPolicyUIIssue} from './src/permission-policy-fields';
 export const SidebarHeader=()=>null;
+export const useSidebarKeyboard=()=>({searchRef:{current:null},onKeyDown:()=>{}});
 export {PullRequestIcon,pullRequestIconTone} from '${new URL('../packages/studio-ui/src/pull-request-icon.tsx', import.meta.url).pathname}';
 import {useState as useSidebarState} from 'react';export const useLeftSidebar=initial=>useSidebarState(initial);export const useNavigationSidebar=()=>null;export const HeaderContent=({children})=>children;
 

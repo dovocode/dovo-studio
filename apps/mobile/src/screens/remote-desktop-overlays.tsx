@@ -1,7 +1,8 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import type { BotDvrFrame } from '@dovo/protocol'
 import { useState } from 'react'
-import { Pressable, ScrollView, TextInput, View } from 'react-native'
+import { Pressable, TextInput, View } from 'react-native'
+import { AppScrollView as ScrollView } from '../ui/layout/scroll'
 import { Text } from '../ui/content/text'
 import { Action } from '../ui/controls/action'
 import { useTheme } from '../ui/theme'
@@ -59,7 +60,7 @@ export function RemoteDesktopControlStrip({
         backgroundColor: colors.elevated,
       }}
     >
-      <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+      <ScrollView horizontal persistentScrollbar={false}>
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
           <Pressable
             onPress={() => onToggleInputMode(inputMode === 'trackpad' ? 'direct-tap' : 'trackpad')}

@@ -19,6 +19,7 @@ import { useTaskPanes } from '../shell/task-panes'
 import { contentColumn } from '../ui/layout/content-column'
 import { useChromeInsets, visibleFill } from '../ui/layout/chrome-insets'
 import { ClearScrollEdge } from '../ui/layout/clear-scroll-edge'
+import { AppFlatList as FlatList, AppScrollView as ScrollView } from '../ui/layout/scroll'
 import { StatusBarFade } from '../ui/layout/status-bar-fade'
 import {
   orderThreadSections,
@@ -41,7 +42,6 @@ import { runClientEffect } from '@dovo/client-runtime'
 import { Effect } from 'effect'
 import { useApplicationState } from '../runtime/state/application-state'
 import {
-  projectMachineGroups,
   compareTasks,
   isSnoozed,
   resolveTaskAgent,
@@ -56,6 +56,8 @@ import { groupThreads, threadSectionKey } from '../workspace/thread-group-sectio
 import { LockedUseNotice } from '../tasks/list/locked-use-notice'
 import { WaitBarriersNotice } from '../tasks/list/wait-barriers-notice'
 import { MobileActivityInboxSheet } from '../workspace/activity-inbox-sheet'
+import { MobileWorkHome } from '../workspace/mobile-work-home'
+import { matchesSidebarFocusFilter, type WorkHomeFocusFilter } from '@dovo/studio-core/work-home'
 import {
   useCallback,
   useDeferredValue,
@@ -70,9 +72,7 @@ import {
   AccessibilityInfo,
   Alert,
   Platform,
-  FlatList,
   Pressable,
-  ScrollView,
   TextInput,
   View,
   useWindowDimensions,
@@ -83,6 +83,7 @@ import { Text } from '../ui/content/text'
 import { sameRuntimeFields, useRuntimeSelector, type Runtime } from '../runtime/connection/provider'
 import { FleetOverview } from '../runtime/connection/fleet-overview'
 import { ProjectThreadFilter } from '../tasks/list/project-thread-filter'
+import { projectFilterState, projectHasNestedThread } from '../tasks/list/project-filter-state'
 import { TaskListRow, type TaskListRowActions } from '../tasks/list/task-list-row'
 import { ThreadGroupMenu } from '../tasks/list/thread-group-menu'
 import { ListSectionHeader, NeedsInputMarker, ThreadJumpBadge } from '../tasks/list/list-section'
@@ -172,9 +173,20 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
   const [rowLayoutOpen, setRowLayoutOpen] = useApplicationState(false)
   const [organizing, setOrganizing] = useApplicationState(false)
   const [inboxOpen, setInboxOpen] = useApplicationState(false)
+  const [focusFilter, setFocusFilter] = useApplicationState<WorkHomeFocusFilter>('all')
   const [filtering, setFiltering] = useApplicationState(false)
   const filterSheet = useRef<SheetHandle>(null)
-  const filtersActive = !!(search.trim() || project || (!archived && source !== 'all'))
+  const filtersActive = !!(
+    search.trim() ||
+    project ||
+    (!archived && source !== 'all') ||
+    (!archived && !car && focusFilter !== 'all')
+  )
+  const clearFilters = () => {
+    scrollOffset.current = 0
+    setFocusFilter('all')
+    setView((current) => ({ ...current, search: '', project: '', source: 'all' }))
+  }
   const [showAllSettled, setShowAllSettled] = useApplicationState(false)
   const [settledLimit, setSettledLimit] = useApplicationState(settledSummaryPageSize)
   const [groupMenu, setGroupMenu] = useApplicationState<{
@@ -250,40 +262,16 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
           ),
     [listLimit, overviews],
   )
-  const projectGroups = useMemo(
-    () =>
-      projectMachineGroups(
-        entries.flatMap((entry) =>
-          (entry.snapshot?.workspace.repositories ?? []).map((repository) => ({
-            repository,
-            runtimeId: entry.profile.id,
-          })),
-        ),
-      ),
-    [entries],
-  )
-  const projectMembers = useMemo(
-    () =>
-      new Set(
-        projectGroups
-          .find((group) => group.key === project)
-          ?.entries.map(({ runtimeId, repository }) =>
-            runtimeResourceKey(runtimeId, repository.id),
-          ) ?? [],
-      ),
-    [projectGroups, project],
-  )
+  const projectFilter = useMemo(() => projectFilterState(entries, project), [entries, project])
+  const projectGroups = projectFilter.groups
+  const projectMembers = projectFilter.members
   const searchScopes = useMemo(
     () =>
       taskSearchScopes(
         entries.map((entry) => entry.profile.id),
-        {
-          archived,
-          project,
-          projects: projectGroups.find((group) => group.key === project)?.entries ?? [],
-        },
+        { archived, project, projects: projectFilter.entries },
       ),
-    [entries, archived, project, projectGroups],
+    [entries, archived, project, projectFilter],
   )
   const historySearch = useTaskSearch(entries, query, focused, searchScopes)
   const searchKeys = historySearch.keys.size ? JSON.stringify([...historySearch.keys].sort()) : ''
@@ -315,12 +303,7 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
         (child) =>
           !archived &&
           (source === 'all' || child.runtimeId === source) &&
-          (!project ||
-            (!!child.runtimeId &&
-              !!child.repositoryId &&
-              projectMembers.has(runtimeResourceKey(child.runtimeId, child.repositoryId))) ||
-            (!!child.projectIdentity && project === child.projectIdentity) ||
-            (project === 'scratch' && child.projectKind === 'scratch')),
+          (!project || projectHasNestedThread(projectMembers, project, child)),
       ),
     [rowData, overviews, source, project, projectMembers, archived],
   )
@@ -348,6 +331,10 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
             (!task.archived &&
               !isSnoozed(task, now) &&
               (!task.waitingForFeedback || taskIsWorking(task) || needsInput))) &&
+          (archived ||
+            car ||
+            focusFilter === 'all' ||
+            matchesSidebarFocusFilter(task, focusFilter, { needsInput, now })) &&
           (!query ||
             historySearch.keys.has(key) ||
             threadDescendants(tree.nodes.get(key)?.children ?? []).some((child) =>
@@ -385,7 +372,20 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
           }
         return compareTasks(first, second, sort, needsInput, projects)
       })
-  }, [allTasks, tree, source, car, now, query, sort, project, projectMembers, archived, searchKeys])
+  }, [
+    allTasks,
+    tree,
+    source,
+    car,
+    focusFilter,
+    now,
+    query,
+    sort,
+    project,
+    projectMembers,
+    archived,
+    searchKeys,
+  ])
   const listItems = useMemo(() => {
     if (archived || car) return tasks.map((entry): TaskListItem => ({ kind: 'task', entry }))
     const orderedItems = (sections: { key: string; items: TaskListItem[] }[]) =>
@@ -420,7 +420,7 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
           {
             kind: 'group',
             key: 'needs-input',
-            name: uiText('Needs input'),
+            name: uiText('Needs you'),
             count: attention.length,
           },
           ...(collapsed.has('needs-input')
@@ -680,6 +680,9 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
     [overviews],
   )
   const onCreateBot = useCallback(() => setCreatingBot(true), [setCreatingBot])
+  // Bots have their own strip. Without Bots the strip hides and New Bot moves to the header menu.
+  const newBotInMenu =
+    !archived && !car && preferences.botsInThreads !== false && !botEntries.length
   const onOpenBot = useCallback(
     (id: string, runtimeId: string) => navigate('tasks', id, runtimeId),
     [navigate],
@@ -912,6 +915,8 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
                 onChangeText={(search) => {
                   messageResultFocus.current = ''
                   scrollOffset.current = 0
+                  // The live pills hide during a search, so a kept focus would filter unseen.
+                  if (search.trim()) setFocusFilter('all')
                   setView((current) => ({ ...current, search }))
                 }}
               />
@@ -931,6 +936,17 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
                         overflow: true,
                         onPress: () => setInboxOpen(true),
                       },
+                      ...(newBotInMenu
+                        ? [
+                            {
+                              label: uiText('New Bot'),
+                              icon: 'bot' as const,
+                              overflow: true,
+                              disabled: createBotDisabled,
+                              onPress: onCreateBot,
+                            },
+                          ]
+                        : []),
                       {
                         label: uiText('Customize workspace rows'),
                         icon: 'tune' as const,
@@ -1066,14 +1082,7 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
             </>
           )}
           {filtersActive && (
-            <Action
-              secondary
-              label={uiText('Clear filters')}
-              onPress={() => {
-                scrollOffset.current = 0
-                setView((current) => ({ ...current, search: '', project: '', source: 'all' }))
-              }}
-            />
+            <Action secondary label={uiText('Clear filters')} onPress={clearFilters} />
           )}
           {!archived && (
             <>
@@ -1101,7 +1110,7 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
                 }}
               />
               <Choice
-                label={uiText('Thread density')}
+                label={uiText('Row density')}
                 value={preferences.threadDensity}
                 items={[
                   { id: 'minimal', name: uiText('Minimal') },
@@ -1176,7 +1185,21 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
           ]}
           ListHeaderComponent={
             <View style={{ gap: 4 }}>
-              {!archived && !car && (
+              {!archived && !car && !selecting && !query && (
+                <MobileWorkHome
+                  overviews={entries}
+                  now={now}
+                  focusFilter={focusFilter}
+                  onFocusFilterChange={setFocusFilter}
+                  onOpenThread={(runtimeId, taskId) => {
+                    retainPosition()
+                    setDetails('')
+                    navigate('tasks', taskId, runtimeId)
+                  }}
+                  onOpenInbox={() => setInboxOpen(true)}
+                />
+              )}
+              {botEntries.length > 0 && (
                 <BotStrip
                   onCreate={onCreateBot}
                   createDisabled={createBotDisabled}
@@ -1421,19 +1444,7 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
                 }
                 action={
                   filtersActive ? (
-                    <Action
-                      label={uiText('Clear filters')}
-                      secondary
-                      onPress={() => {
-                        scrollOffset.current = 0
-                        setView((current) => ({
-                          ...current,
-                          search: '',
-                          project: '',
-                          source: 'all',
-                        }))
-                      }}
-                    />
+                    <Action label={uiText('Clear filters')} secondary onPress={clearFilters} />
                   ) : (
                     <Action
                       label={uiText('New thread')}

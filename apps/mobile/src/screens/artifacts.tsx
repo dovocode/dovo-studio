@@ -10,7 +10,8 @@ import {
 } from '@dovo/protocol'
 import { backToCollection } from '../shell/source-route'
 import { useEffect, useEffectEvent, useMemo, useState, useRef } from 'react'
-import { ActivityIndicator, FlatList, Pressable, ScrollView, View } from 'react-native'
+import { ActivityIndicator, Pressable, View } from 'react-native'
+import { AppScrollView as ScrollView, AppFlatList as FlatList } from '../ui/layout/scroll'
 import {
   artifactLibrarySchema,
   artifactOwnerKey,
@@ -224,7 +225,7 @@ export default function ArtifactsScreen() {
               <>
                 <ScrollView
                   horizontal
-                  showsHorizontalScrollIndicator={false}
+                  persistentScrollbar={false}
                   style={[chipRow, { flexGrow: 0 }]}
                   contentContainerStyle={{ gap: 6 }}
                 >

@@ -381,21 +381,17 @@ try {
     await findingTab.focus()
     await page.keyboard.press('ArrowRight')
     assert.equal(
-      await page
-        .getByRole('tab', { name: 'Verification', exact: true })
-        .getAttribute('aria-selected'),
+      await page.getByRole('tab', { name: /Checks/ }).getAttribute('aria-selected'),
       'true',
     )
     await page.keyboard.press('Home')
     assert.equal(
-      await page
-        .getByRole('tab', { name: 'Diff & comments', exact: true })
-        .getAttribute('aria-selected'),
+      await page.getByRole('tab', { name: 'Diff', exact: true }).getAttribute('aria-selected'),
       'true',
     )
     await page.keyboard.press('End')
-    await page.getByRole('tab', { name: 'Verification', exact: true }).click()
-    await page.getByRole('tabpanel', { name: 'Code review verification', exact: true }).waitFor()
+    await page.getByRole('tab', { name: /Checks/ }).click()
+    await page.getByRole('tabpanel', { name: 'Code review checks', exact: true }).waitFor()
     await page.getByRole('tab', { name: /Findings/ }).click()
     await page.getByRole('tabpanel', { name: 'Code review findings', exact: true }).waitFor()
 

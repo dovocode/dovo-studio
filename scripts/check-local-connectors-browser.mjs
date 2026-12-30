@@ -9,6 +9,8 @@ import { defaultTaskHarness, SCRATCH_PROJECT_ID } from '../packages/protocol/dis
 const root = fileURLToPath(new URL('../', import.meta.url))
 const controls = `
 export const Disclosure=({title,children})=><details><summary>{title}</summary>{children}</details>
+export const SettingsGroup=({title,description,children})=><section>{title&&<h3>{title}</h3>}{description&&<p>{description}</p>}{children}</section>
+export const SettingRow=({label,description,children})=><div><div>{label}</div>{description&&<div>{description}</div>}{children}</div>
 export const View=({children})=><div>{children}</div>, ScrollView=View, Text=View
 export const Button=({children,onClick,disabled,'aria-label':name})=><button aria-label={name} onClick={onClick} disabled={disabled}>{children}</button>
 export const Action=({label,onPress,disabled})=><Button onClick={onPress} disabled={disabled}>{label}</Button>

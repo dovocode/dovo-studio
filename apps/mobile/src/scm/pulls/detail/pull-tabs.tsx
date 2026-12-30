@@ -1,5 +1,6 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { Pressable, ScrollView, View } from 'react-native'
+import { Pressable, View } from 'react-native'
+import { AppScrollView as ScrollView } from '../../../ui/layout/scroll'
 import { Text } from '../../../ui/content/text'
 import { useTheme } from '../../../ui/theme'
 export function PullTabs({
@@ -18,7 +19,7 @@ export function PullTabs({
   return (
     <ScrollView
       horizontal
-      showsHorizontalScrollIndicator={false}
+      persistentScrollbar={false}
       style={{ flexGrow: 0, flexShrink: 0 }}
       contentContainerStyle={{ paddingHorizontal: 12, paddingVertical: 0 }}
     >

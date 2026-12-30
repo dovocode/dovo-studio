@@ -1,14 +1,15 @@
 import { orderNavItems } from '@dovo/protocol'
-import type { StudioView } from '@dovo/studio-core'
-import { createContext } from 'react'
+import type { StudioView, StudioViewProps } from '@dovo/studio-core'
+import { createContext, type ComponentType } from 'react'
 
 type RailView = Pick<StudioView, 'id' | 'navigationGroup'>
 export type RailPreferences = {
-  hiddenNavSections: readonly string[]
-  navSectionOrder: readonly string[]
+  hiddenNavSections?: readonly string[]
+  navSectionOrder?: readonly string[]
 }
 
 const workspaceSections = new Set([
+  'workspace',
   'tasks',
   'bots',
   'browser',
@@ -17,25 +18,32 @@ const workspaceSections = new Set([
   'artifacts',
 ])
 
-/** Unified is an optional extra mode above the standalone workspaces; it never replaces them. */
 function railGroup(view: RailView) {
-  if (view.id === 'workspace') return 'unified'
   return workspaceSections.has(view.id) ? 'workspace' : 'tools'
 }
 
-/** Threads is the home section, so it cannot be hidden. */
-export const railSectionHideable = (id: string) => id !== 'tasks'
+/** The active home workspace section (Threads or Workspace) cannot be hidden. */
+export const railSectionHideable = (id: string) => id !== 'tasks' && id !== 'workspace'
+
+function effectiveNavOrder(navSectionOrder: readonly string[] = []): readonly string[] {
+  if (!navSectionOrder.length) return navSectionOrder
+  const hasWorkspace = navSectionOrder.includes('workspace')
+  if (!hasWorkspace) return ['workspace', ...navSectionOrder]
+  if (!navSectionOrder.includes('tasks'))
+    return navSectionOrder.flatMap((id) => (id === 'workspace' ? ['workspace', 'tasks'] : [id]))
+  return navSectionOrder
+}
 
 /** The rail's sections in the order it draws them, including sections the user hid. */
 export function railGroups<T extends RailView>(
   views: readonly T[],
-  navSectionOrder: readonly string[],
+  navSectionOrder: readonly string[] = [],
 ): T[][] {
   const ordered = orderNavItems(
     views.filter((view) => !view.navigationGroup),
-    navSectionOrder,
+    effectiveNavOrder(navSectionOrder),
   )
-  return (['unified', 'workspace', 'tools'] as const)
+  return (['workspace', 'tools'] as const)
     .map((group) => ordered.filter((view) => railGroup(view) === group))
     .filter((group) => group.length > 0)
 }
@@ -43,7 +51,7 @@ export function railGroups<T extends RailView>(
 /** What the rail shows now. A hidden section stays while it is open. */
 export function visibleRailGroups<T extends RailView>(
   views: readonly T[],
-  { hiddenNavSections, navSectionOrder }: RailPreferences,
+  { hiddenNavSections = [], navSectionOrder = [] }: RailPreferences,
   activeId: string,
 ) {
   const hidden = new Set(hiddenNavSections)
@@ -71,3 +79,8 @@ export function swapRailSections(
 
 /** Sections this app and its computers offer, for the rail editor in Appearance settings. */
 export const RailViewsContext = createContext<readonly StudioView[]>([])
+
+/** Views of other extensions that a settings page can show inside one of its sections. */
+export const EmbeddedViewsContext = createContext<
+  ReadonlyMap<string, ComponentType<StudioViewProps>>
+>(new Map())

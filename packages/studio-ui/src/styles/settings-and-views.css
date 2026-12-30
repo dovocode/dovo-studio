@@ -1,6 +1,6 @@
 /* Settings, Collection Lists, Disclosures, and Desktop Recessed-Tray Work-Pane Architecture.
- * Single authoritative pane definition — eliminates the 6 competing override blocks.
- * Strictly layered in @layer layouts & @layer patterns — zero #hex, zero !important. */
+ * Shared pane definitions.
+ * Use @layer layouts and @layer patterns. */
 
 @layer layouts {
   .studio-settings-page {
@@ -72,7 +72,7 @@
     }
 
     .studio-body > .studio-navigation[aria-label='Main navigation'] {
-      padding-block: var(--space-4);
+      padding-block: var(--space-1) var(--space-3);
       border: 0;
       background-color: transparent;
       background-image: none;
@@ -166,7 +166,7 @@
       min-height: var(--studio-work-pane-gap);
     }
 
-    /* Concave Shoulder Tab Headers — automatically collapse cleanly to 0px in Swiss Editorial */
+    /* Shoulder tabs collapse in Swiss Editorial. */
     .studio .studio-browser-header:has(> .studio-pane-header) {
       background: transparent;
       box-shadow: none;
@@ -524,6 +524,29 @@
 }
 
 @layer patterns {
+  .studio-embedded-list .studio-page-header[data-embedded] {
+    height: calc(var(--studio-header-height, 52px) - var(--space-3));
+    min-height: var(--control-h-md);
+    gap: var(--space-2);
+    padding-inline: var(--space-2_5);
+  }
+  .studio-embedded-list .studio-page-heading h1 {
+    font-size: var(--type-label-control-size);
+  }
+  .studio-embedded-list .studio-page-actions {
+    gap: var(--space-1);
+  }
+  [data-quiet-terminal] [data-terminal-status] {
+    width: 6px;
+    height: 6px;
+    margin-inline-end: 3px;
+    overflow: hidden;
+    padding: 0;
+    border-radius: var(--radius-pill);
+    background-color: var(--status-success-ink);
+    color: transparent;
+  }
+
   @media (min-width: 768px) {
     .studio
       :is(
@@ -608,34 +631,20 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-3);
-    font-size: 0.9375rem;
-    letter-spacing: -0.015em;
+    font-size: var(--type-title-section-size);
+    letter-spacing: var(--type-title-section-tracking);
   }
   .studio-settings-content > .studio-settings-group {
-    margin-top: var(--space-6);
+    margin-top: var(--space-5);
   }
-  /* Settings group cards elevate one tier above the L2 settings canvas across every material skin */
+  /* Calm flat hairline settings group cards across every skin and polarity */
   .studio-settings-group > [data-slot='card'] {
-    background-color: var(--surface-raised-effective);
-  }
-  /* Quiet tonal Settings cards on solid skin: borderless over dark L2, hairline-framed over light L2 */
-  :root:is(:not([data-material]), [data-material='solid']):not([data-polarity='high-contrast']):not(
-      [data-high-contrast='true']
-    )
-    .studio-settings-group
-    > [data-slot='card'] {
-    border-color: transparent;
-    background-color: var(--surface-l3-raised);
+    border: 1px solid var(--border-hairline);
+    background-color: var(--surface-l2-module);
+    background-image: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
     box-shadow: none;
-  }
-  :root:is([data-polarity='light'], [data-theme='light']):is(
-      :not([data-material]),
-      [data-material='solid']
-    ):not([data-polarity='high-contrast']):not([data-high-contrast='true'])
-    .studio-settings-group
-    > [data-slot='card'] {
-    border-color: var(--border-hairline);
-    box-shadow: var(--skin-shadow-elevation-2);
   }
   .studio-settings-group > [data-slot='card'] > :where(:not(:first-child)) {
     border-color: var(--border-hairline);
@@ -680,14 +689,14 @@
   }
   .studio-settings-savebar {
     bottom: var(--space-2);
-    padding: var(--space-3) var(--space-4);
-    border: var(--skin-border-width) var(--skin-border-style) var(--skin-border-color);
-    border-radius: var(--radius-composer);
-    background-color: var(--surface-overlay-effective);
-    background-image: var(--skin-surface-gradient);
-    -webkit-backdrop-filter: var(--skin-backdrop-filter);
-    backdrop-filter: var(--skin-backdrop-filter);
-    box-shadow: var(--skin-shadow-elevation-3);
+    padding: var(--space-2_5) var(--space-4);
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--radius-control);
+    background-color: var(--surface-l2-module);
+    background-image: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
   }
   .studio-settings-saved {
     padding-top: var(--space-1);
@@ -729,7 +738,7 @@
     }
   }
 
-  /* Agent Profiles — unified T3 Code-style master-detail split card */
+  /* Agent profile split card */
   .studio-agents-layout {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -737,20 +746,8 @@
     overflow: clip;
     border-radius: var(--radius-card);
     border: 1px solid var(--border-hairline);
-    background-color: var(--surface-raised-effective);
-  }
-  :root:is(:not([data-material]), [data-material='solid']):not([data-polarity='high-contrast']):not(
-      [data-high-contrast='true']
-    )
-    .studio-agents-layout {
-    background-color: var(--surface-l3-raised);
-  }
-  :root:is([data-polarity='light'], [data-theme='light']):is(
-      :not([data-material]),
-      [data-material='solid']
-    ):not([data-polarity='high-contrast']):not([data-high-contrast='true'])
-    .studio-agents-layout {
-    box-shadow: var(--skin-shadow-elevation-2);
+    background-color: var(--surface-l2-module);
+    box-shadow: none;
   }
   .studio-agents-picker {
     display: block;
@@ -817,6 +814,7 @@
       flex: 1 1 0%;
       min-height: 0;
       overflow-y: auto;
+      padding: var(--space-1_5);
     }
     .studio-agents-detail {
       min-height: 0;
@@ -939,7 +937,7 @@
     padding: var(--space-2) 0 var(--space-1);
   }
 
-  /* Conversation edge fade (uses currentColor alpha mask — zero #000) */
+  /* Conversation edge fade with a currentColor alpha mask */
   .studio-conversation-scroll {
     mask-image: linear-gradient(
       to bottom,
@@ -1079,6 +1077,10 @@
     width: 1.5rem;
     height: 1.5rem;
   }
+  [data-workspace-list] .studio-thread-card .studio-thread-project-icon {
+    width: var(--row-icon);
+    height: var(--row-icon);
+  }
   .studio-thread-card.studio-thread-row-two-line .studio-thread-card-body {
     gap: 0;
     container-type: inline-size;
@@ -1100,18 +1102,35 @@
       display: none;
     }
   }
+  @container (max-width: 172px) {
+    [data-workspace-list]
+      .studio-thread-card-context:not(:has([data-request-label]))
+      .studio-thread-checkout-project {
+      display: none;
+    }
+  }
   .studio-workspace-type-badge {
     position: absolute;
-    right: -3px;
-    bottom: -2px;
+    right: -4px;
+    bottom: -3px;
     display: inline-grid;
     place-items: center;
     width: 14px;
     height: 14px;
-    border: 1px solid var(--border-default);
-    border-radius: var(--radius-xs);
-    background-color: var(--surface-l1-shell);
-    color: var(--ink-primary);
+    border-radius: 5px;
+    background-color: var(--surface-l3-raised);
+    box-shadow: 0 0 0 1.5px var(--row-surface);
+    color: var(--ink-secondary);
+  }
+  [data-workspace-list='single'] .studio-workspace-type-badge,
+  [data-workspace-list][data-thread-density='minimal'] .studio-workspace-type-badge {
+    display: none;
+  }
+  /* Project initials move clear of the badge. */
+  [data-workspace-list='mixed']:not([data-thread-density='minimal'])
+    .studio-thread-project-icon
+    > span:first-child:not(:has(img, svg)) {
+    padding: 0 4px 4px 0;
   }
   .studio-workspace-type-badge > svg {
     width: 10px;
@@ -1173,7 +1192,7 @@
     background: var(--studio-page-background, var(--surface-l0-canvas));
   }
 
-  /* Settings Dialog — stratified L1 sidebar, L2 content canvas + headers, L3 cards, L4 overlays */
+  /* Settings dialog with layered sidebar, content, cards and overlays */
   .studio-settings-dialog {
     --studio-settings-surface: var(--surface-l2-module);
     border-radius: var(--radius-overlay);

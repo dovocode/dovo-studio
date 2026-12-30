@@ -14,7 +14,7 @@ import {
   WorkspaceScope,
   type useWorkspace,
 } from '@dovo/studio-core'
-import { IconButton, useNavigationSidebar } from '@dovo/studio-ui'
+import { IconButton, SidebarHeader, useNavigationSidebar } from '@dovo/studio-ui'
 import { FloatingPreview, type PreviewPlacement } from '../detail/floating-preview'
 import { ResizableSidebar } from '../detail/resizable-sidebar'
 import { onNativeBrowserBackgroundClick } from './native-browser-layout'
@@ -137,7 +137,8 @@ export function BrowserLayout({
   }
 }) {
   const sidebarState = useNavigationSidebar()
-  const { onBrowserPreviewInput } = useStudioHost()
+  const { browserWindowId, onBrowserPreviewInput } = useStudioHost()
+  const collapsed = standalone && !browserWindowId && !!sidebarState?.collapsed
   const sectionRef = useRef<HTMLElement>(null)
   useEffect(() => {
     const panel = sectionRef.current?.closest<HTMLElement>('.studio-thread-tools-panel')
@@ -192,7 +193,8 @@ export function BrowserLayout({
           Drop HTML, PDF, or image files to open in Browser
         </div>
       )}
-      {!sidebarState?.collapsed && sidebar}
+      <SidebarHeader enabled={collapsed} />
+      {!collapsed && sidebar}
       <div
         data-native-browser-layout
         className="@container/browser flex min-h-0 min-w-0 flex-1 flex-col"

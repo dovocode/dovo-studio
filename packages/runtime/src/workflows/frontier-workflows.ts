@@ -214,15 +214,7 @@ export class Frontier {
         )
         if (cmd.action === 'intent_diff') return { groups: plans.groups }
         if (cmd.action === 'stack_plan') return { slices: plans.slices }
-        const experiment = [...agentPrimitiveStore(s).experiments.values()]
-          .filter((e) => e.taskId === taskId)
-          .at(-1)
-        return {
-          findings: reviewFindings(
-            paths,
-            experiment?.failureSignatures.map((message) => ({ message })) ?? [],
-          ),
-        }
+        return { findings: reviewFindings(paths, agentPrimitiveStore(s).latestExperiment(t.id)) }
       }
       case 'mesh_route': {
         const capability = required(cmd.capability, 'capability')

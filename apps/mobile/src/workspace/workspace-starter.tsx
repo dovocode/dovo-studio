@@ -2,10 +2,9 @@ import { designTokens } from '@dovo/design'
 import { runtimeIconName } from '../runtime/connection/runtime-icon-name'
 import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { Schema } from 'effect'
 import { DovoWebKitBrowserView, useNativeBrowser } from '../browser/native-browser'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Keyboard, KeyboardAvoidingView, Platform, ScrollView, TextInput, View } from 'react-native'
+import { Keyboard, KeyboardAvoidingView, Platform, TextInput, View } from 'react-native'
 import { router } from 'expo-router'
 import { randomUUID } from 'expo-crypto'
 import {
@@ -19,14 +18,8 @@ import {
   RuntimeRequestError,
   threadStartMessage,
   workspacePatchResultSchema,
-  workspaceRouteSchema,
   browserProfilesResultSchema,
-  modelCatalogSchema,
-  modelDiscoveryInput,
-  suggestWorkspace,
   workspaceBrowserInput,
-  workspaceModelChoices,
-  harnessAvailabilitySchema,
   type BrowserProfile,
   worktreeChoicesSchema,
   type Task,
@@ -39,14 +32,22 @@ import { useNavigation } from '../shell/navigation'
 import { taskHref } from '../shell/task-route'
 import { useBrowserWorkspace } from '../browser/browser-workspace'
 import { addTab, browserAddress, visitTab, type BrowserTab } from '../browser/browser-state'
-import { ThreadStartModes } from '../tasks/creation/thread-start-modes'
-import { Sheet } from '../ui/layout/sheet'
+import {
+  SetupOptions,
+  SetupRow,
+  SetupSheet,
+  ThreadContextRow,
+  ThreadScopeMark,
+  type SetupPage,
+} from '../tasks/creation/start-thread-details-drawer'
 import { contentColumn } from '../ui/layout/content-column'
+import { AppScrollView as ScrollView } from '../ui/layout/scroll'
 import { Surface } from '../ui/layout/surface'
 import { ScreenHeader } from '../ui/layout/screen-header'
 import { useChromeInsets, visibleFill } from '../ui/layout/chrome-insets'
-import { Choice } from '../ui/controls/choice'
+import { Choice, SegmentedChoice } from '../ui/controls/choice'
 import { Action } from '../ui/controls/action'
+import { Icon, type IconName } from '../ui/controls/icon'
 import { IconButton } from '../ui/controls/icon-button'
 import { Switch } from '../ui/controls/switch'
 import { Text } from '../ui/content/text'
@@ -54,7 +55,22 @@ import { useTheme } from '../ui/theme'
 import { ThreadStarterModel, type StarterModel } from './thread-starter-model'
 import { terminalHref } from './workspace-items'
 
-type Mode = 'auto' | 'browser' | 'terminal' | 'thread'
+type Mode = 'thread' | 'browser' | 'terminal'
+const explicitAddress = /^https?:\/\/([a-z\d[][^\s/?#@]*)(?:[/?#]\S*)?$/i
+const ipv4Octet = '(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)'
+const localAddress = new RegExp(
+  `^((?:localhost|(?:${ipv4Octet}\\.){3}${ipv4Octet})(?::\\d{1,5})?)(?:[/?#]\\S*)?$`,
+  'i',
+)
+/**
+ * The host of an input that is one address and nothing else: an http or https URL without
+ * credentials, localhost, or an IPv4 address. A file name such as README.md is not an address.
+ * This only offers Browser. It never changes the destination or the typed text.
+ */
+export function standaloneAddressHost(text: string): string | undefined {
+  const input = text.trim()
+  return (explicitAddress.exec(input) ?? localAddress.exec(input))?.[1]
+}
 type Receipt = {
   key: string
   messageId: string
@@ -64,13 +80,13 @@ type Receipt = {
   terminalId?: string
   tab?: BrowserTab
 }
-/** AI proposes a destination and picker selections. A second explicit submit performs the selected action. */
+/** One submit starts a thread, opens a page or launches a terminal. `terminal` offers no other destination. */
 export function WorkspaceStarter({
   initialMode,
   embedded = false,
   onActiveChange,
 }: {
-  initialMode: 'auto' | 'terminal'
+  initialMode: 'thread' | 'terminal'
   embedded?: boolean
   onActiveChange?: (active: boolean) => void
 }) {
@@ -109,12 +125,11 @@ export function WorkspaceStarter({
     key: '',
     items: [],
   })
-  const [reason, setReason] = useState('')
-  const [suggested, setSuggested] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [editorFocused, setEditorFocused] = useState(false)
   const [options, setOptions] = useState(false)
+  const [setupPage, setSetupPage] = useState<'project' | 'computer'>()
   useLayoutEffect(() => {
     onActiveChange?.(busy || !!text.length || !!error || options || editorFocused)
   }, [busy, text, error, options, editorFocused, onActiveChange])
@@ -238,49 +253,26 @@ export function WorkspaceStarter({
       alive = false
     }
   }, [checkoutKey, connected, mode, readRuntime, checkoutRetry])
-  const loadProfiles = async (id: string, explicit = false) => {
-    if (!explicit && browserSource === 'device')
+  const loadProfiles = async () => {
+    if (browserSource === 'device')
       return localProfiles
         ? preferences.browserProfiles
         : [{ id: 'default', name: uiText('Default') }]
-    const target = runtime.overviews.find((owner) => owner.profile.id === id)
-    if (!target) throw new Error('This computer is no longer paired.')
+    if (!profile) throw new Error('This computer is no longer paired.')
     return (
       await readRuntime(
-        target.profile,
+        profile,
         '/api/previews/browser/profiles/read',
         {},
         browserProfilesResultSchema,
       )
     ).profiles
   }
-  const loadModels = async (id: string, projectId: string) => {
-    const target = runtime.overviews.find((owner) => owner.profile.id === id)
-    if (!target?.snapshot) throw new Error('This computer is no longer available.')
-    const availability = await readRuntime(
-      target.profile,
-      '/api/agents/availability',
-      { repositoryId: projectId || undefined },
-      harnessAvailabilitySchema,
-    )
-    return workspaceModelChoices(
-      target.snapshot,
-      projectId,
-      (agent) =>
-        readRuntime(
-          target.profile,
-          '/api/agents/models/cached',
-          modelDiscoveryInput(agent),
-          Schema.NullOr(modelCatalogSchema),
-        ),
-      new Set(availability.filter((item) => item.available).map((item) => item.id)),
-    )
-  }
   const browserProfilesKey = JSON.stringify([ownerKey, browserSource])
   useEffect(() => {
     if (mode !== 'browser') return
     let current = true
-    void loadProfiles(runtimeId, browserSource !== 'device')
+    void loadProfiles()
       .then((items) => {
         if (current) {
           setBrowserProfiles({ key: browserProfilesKey, items })
@@ -306,8 +298,6 @@ export function WorkspaceStarter({
   const invalidate = () => {
     revision.current++
     setError('')
-    setReason('')
-    setSuggested(false)
   }
   const canSubmit =
     !busy &&
@@ -328,81 +318,6 @@ export function WorkspaceStarter({
       currentOwnerKey.current === ownerKey
     const original = mode === 'terminal' ? text : text.trim()
     try {
-      if (mode === 'auto') {
-        if (!profile || !connected)
-          throw new Error('Choose an online computer to suggest a destination.')
-        const result = await suggestWorkspace({
-          text: original,
-          runtimeId,
-          repositoryId,
-          continueThread: !!threadId,
-          current: valid,
-          computers: runtime.overviews
-            .filter((owner) => owner.connected)
-            .map((owner) => ({
-              id: owner.profile.id,
-              name: runtimeComputerName(owner),
-              snapshot: owner.snapshot,
-            })),
-          route: (id, input) => {
-            const target = runtime.overviews.find((owner) => owner.profile.id === id)
-            if (!target) throw new Error('This computer is no longer paired.')
-            return readRuntime(
-              target.profile,
-              '/api/tasks/workspace/route',
-              input,
-              workspaceRouteSchema,
-            )
-          },
-          models: loadModels,
-          profiles: loadProfiles,
-        })
-        if (valid()) {
-          const changed = result.runtimeId !== runtimeId
-          const next = runtime.overviews.find((owner) => owner.profile.id === result.runtimeId)
-          setRuntimeId(result.runtimeId)
-          setRepositoryId(result.repositoryId)
-          if (changed) {
-            setThreadId('')
-            setShellId('default')
-            setParentTerminalId('')
-            setModel(null)
-          }
-          if (changed || result.repositoryId !== repositoryId) {
-            setCheckout('main')
-            setCheckoutValue('')
-          }
-          if (result.model)
-            setModel({
-              key: JSON.stringify([
-                JSON.stringify([
-                  result.runtimeId,
-                  next?.profile.connection.address,
-                  next?.profile.connection.token,
-                ]),
-                result.repositoryId,
-              ]),
-              fields: {
-                agentId: '',
-                harness: result.model.harness,
-                harnessCustomized: true,
-                agentOverrides: undefined,
-                modelSelection: undefined,
-              },
-            })
-          if (
-            result.mode === 'browser' &&
-            result.selections?.runtime &&
-            result.selections.runtime !== 'keep'
-          )
-            setBrowserSource(result.runtimeId)
-          if (result.profileId) setProfileId(result.profileId)
-          setMode(result.mode)
-          setReason(result.reason)
-          setSuggested(true)
-        }
-        return
-      }
       const key = JSON.stringify([
         mode,
         ownerKey,
@@ -548,8 +463,6 @@ export function WorkspaceStarter({
       if (valid()) {
         setText('')
         receipt.current = null
-        setReason('')
-        setSuggested(false)
       }
     } catch (cause: unknown) {
       if (mode === 'terminal' && cause instanceof RuntimeRequestError && cause.mutationRejected)
@@ -564,30 +477,138 @@ export function WorkspaceStarter({
     }
   }
   const actionLabel = busy
-    ? 'Working…'
-    : mode === 'auto'
-      ? 'Choose destination'
-      : mode === 'terminal'
-        ? text.trim()
-          ? 'Run command'
-          : 'Open terminal'
-        : mode === 'browser'
-          ? 'Open browser'
-          : threadId
-            ? 'Send to thread'
-            : 'Start thread'
+    ? uiText('Working…')
+    : mode === 'terminal'
+      ? text.trim()
+        ? uiText('Run command')
+        : uiText('Open terminal')
+      : mode === 'browser'
+        ? uiText('Open browser')
+        : threadId
+          ? uiText('Send to thread')
+          : uiText('Start thread')
+  // A destination is offered only while its own workspace is on, so its result can open.
+  const destinations: { id: Mode; name: string; icon: IconName }[] =
+    initialMode === 'terminal'
+      ? []
+      : [
+          { id: 'thread', name: uiText('Thread'), icon: 'chat' },
+          ...(preferences.browserWorkspaceEnabled
+            ? [{ id: 'browser' as const, name: uiText('Browser'), icon: 'web' as const }]
+            : []),
+          ...(preferences.terminalWorkspaceEnabled
+            ? [{ id: 'terminal' as const, name: uiText('Terminal'), icon: 'terminal' as const }]
+            : []),
+        ]
+  const addressHost =
+    mode === 'thread' && !threadId && destinations.some(({ id }) => id === 'browser')
+      ? standaloneAddressHost(text)
+      : undefined
+  const title =
+    mode === 'terminal'
+      ? initialMode === 'terminal'
+        ? uiText('New terminal')
+        : uiText('Start a terminal')
+      : mode === 'browser'
+        ? uiText('Open a page')
+        : uiText('Start a thread')
+  const computerLabel = (entry: (typeof runtime.overviews)[number]) =>
+    entry.connected
+      ? runtimeComputerName(entry)
+      : `${runtimeComputerName(entry)} · ${uiText('Offline')}`
+  const computerName = owner ? computerLabel(owner) : uiText('Choose a computer')
+  const projectName =
+    repository?.name ?? (mode === 'terminal' ? uiText('Home folder') : uiText('No project'))
+  const continuedThread = threadId
+    ? owner?.snapshot?.workspace.tasks.find((task) => task.id === threadId)
+    : undefined
+  const selectComputer = (id: string) => {
+    invalidate()
+    setRuntimeId(id)
+    setRepositoryId('')
+    setThreadId('')
+    setShellId('default')
+    setParentTerminalId('')
+    setCheckout('main')
+    setCheckoutValue('')
+  }
+  const closeSetupPage = () => setSetupPage(undefined)
+  const setupPages: Record<'project' | 'computer', SetupPage> = {
+    project: {
+      title: uiText('Project'),
+      close: closeSetupPage,
+      body: (
+        <SetupOptions
+          label={uiText('Project')}
+          value={repositoryId}
+          disabled={busy || !connected}
+          options={[
+            {
+              id: '',
+              name: mode === 'terminal' ? uiText('Home folder') : uiText('No project'),
+              icon: (
+                <Icon
+                  name={mode === 'terminal' ? 'home' : 'noProject'}
+                  size={16}
+                  color={colors.muted}
+                />
+              ),
+            },
+            ...repositories
+              .filter((entry) => entry.kind !== 'scratch')
+              .map((entry) => ({
+                id: entry.id,
+                name: entry.name,
+                icon: <ThreadScopeMark repository={entry} />,
+              })),
+          ]}
+          onChange={(value) => {
+            invalidate()
+            setRepositoryId(value)
+            setCheckout('main')
+            setCheckoutValue('')
+            closeSetupPage()
+          }}
+        />
+      ),
+    },
+    computer: {
+      title: uiText('Computer'),
+      close: closeSetupPage,
+      body: (
+        <SetupOptions
+          label={uiText('Computer')}
+          value={runtimeId}
+          disabled={busy}
+          options={runtime.overviews.map((entry) => ({
+            id: entry.profile.id,
+            name: computerLabel(entry),
+            icon: (
+              <Icon
+                name={runtimeIconName(entry.snapshot?.runtimeIcon)}
+                size={16}
+                color={colors.muted}
+              />
+            ),
+          }))}
+          onChange={(value) => {
+            selectComputer(value)
+            closeSetupPage()
+          }}
+        />
+      ),
+    },
+  }
+  const openSetup = () => {
+    Keyboard.dismiss()
+    setOptions(true)
+  }
   return (
     <KeyboardAvoidingView
       style={styles.screen}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      {!embedded && (
-        <ScreenHeader
-          title={initialMode === 'terminal' ? uiText('New terminal') : uiText('Start something')}
-          scrollUnder
-          onBack={() => router.back()}
-        />
-      )}
+      {!embedded && <ScreenHeader title={title} scrollUnder onBack={() => router.back()} />}
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
@@ -599,115 +620,66 @@ export function WorkspaceStarter({
           justifyContent: 'center',
         }}
       >
-        <View style={{ gap: 16, alignItems: 'center' }}>
-          <Text
-            style={{
-              color: colors.text,
-              fontSize: 20,
-              lineHeight: 28,
-              fontWeight: '500',
-              textAlign: 'center',
-            }}
-          >
-            {mode === 'terminal'
-              ? uiText('Start a terminal')
-              : mode === 'browser'
-                ? uiText('Open a page')
-                : mode === 'thread'
-                  ? uiText('Start a thread')
-                  : uiText('What would you like to work on?')}
+        {/* Embedded in the workspace, this is the only title. A full screen has its header. */}
+        {embedded && (
+          <Text accessibilityRole="header" style={[styles.sectionTitle, { textAlign: 'center' }]}>
+            {title}
           </Text>
-          {mode !== 'browser' && !(mode === 'thread' && threadId) && (
-            <ThreadStartModes
-              home={mode === 'terminal'}
-              selected={!repositoryId}
-              disabled={busy}
-              onGeneral={() => {
-                invalidate()
-                setRepositoryId('')
-                setCheckout('main')
-                setCheckoutValue('')
-              }}
-              project={
-                <Choice
-                  label={uiText('Project')}
-                  hideLabel
-                  compact
-                  value={repositoryId}
-                  disabled={busy || !connected}
-                  items={[
-                    { id: '', name: uiText('Choose project'), icon: 'folder' },
-                    ...repositories
-                      .filter((entry) => entry.kind !== 'scratch')
-                      .map((entry) => ({ id: entry.id, name: entry.name })),
-                  ]}
-                  onChange={(value) => {
-                    invalidate()
-                    setRepositoryId(value)
-                    setCheckout('main')
-                    setCheckoutValue('')
-                  }}
-                />
-              }
-              server={
-                <Choice
-                  label={uiText('Computer')}
-                  compact
-                  quiet
-                  hideLabel
-                  disabled={busy}
-                  value={runtimeId}
-                  items={runtime.overviews.map((entry) => ({
-                    id: entry.profile.id,
-                    name: `${runtimeComputerName(entry)}${entry.connected ? '' : ' · offline'}`,
-                    icon: runtimeIconName(entry.snapshot?.runtimeIcon),
-                  }))}
-                  onChange={(value) => {
-                    invalidate()
-                    setRuntimeId(value)
-                    setRepositoryId('')
-                    setThreadId('')
-                    setShellId('default')
-                    setParentTerminalId('')
-                    setCheckout('main')
-                    setCheckoutValue('')
-                  }}
-                />
-              }
-            />
-          )}
-          {mode === 'thread' && threadId && (
-            <Text style={styles.muted}>
-              <InterfaceText
-                values={{
-                  value0:
-                    owner?.snapshot?.workspace.tasks.find((task) => task.id === threadId)?.title ??
-                    uiText('thread'),
-                }}
-              >
-                {'Continuing {value0}'}
-              </InterfaceText>
-            </Text>
-          )}
-          {mode === 'browser' && (
-            <Text style={styles.muted}>
-              {browserSource === 'device'
-                ? uiText('This device')
-                : owner
-                  ? runtimeComputerName(owner)
-                  : uiText('Choose a computer')}
-            </Text>
-          )}
-        </View>
+        )}
       </ScrollView>
       <View
-        style={{ ...contentColumn.form, padding: 12, paddingBottom: 12 + chrome.bottom, gap: 10 }}
+        style={{ ...contentColumn.form, padding: 12, paddingBottom: 12 + chrome.bottom, gap: 6 }}
       >
+        {destinations.length > 1 && (
+          <SegmentedChoice
+            label={uiText('Destination')}
+            value={mode}
+            items={destinations}
+            disabled={busy}
+            onChange={(id) => {
+              invalidate()
+              setMode(id)
+            }}
+          />
+        )}
+        <ThreadContextRow
+          label={mode === 'terminal' ? uiText('Terminal options') : uiText('Workspace options')}
+          mark={
+            mode === 'browser' ? (
+              <Icon name="web" size={14} color={colors.muted} />
+            ) : continuedThread && mode === 'thread' ? (
+              <Icon name="chat" size={14} color={colors.muted} />
+            ) : mode === 'terminal' && !repository ? (
+              <Icon name="home" size={14} color={colors.muted} />
+            ) : (
+              <ThreadScopeMark repository={repository} />
+            )
+          }
+          title={
+            mode === 'browser'
+              ? browserSource === 'device'
+                ? uiText('This device')
+                : computerName
+              : continuedThread && mode === 'thread'
+                ? uiText('Continuing {value0}', { value0: continuedThread.title })
+                : projectName
+          }
+          details={[
+            mode !== 'browser' && computerName,
+            mode === 'terminal' &&
+              !!repositoryId &&
+              checkout !== 'main' &&
+              (checkout === 'existing' ? uiText('Existing worktree') : uiText('New worktree')),
+          ]}
+          expanded={options}
+          disabled={busy}
+          onPress={openSetup}
+        />
         <Surface
           testID="Workspace input surface"
           style={{
             borderRadius: designTokens.radius.composer,
-            ...(editorFocused ? { borderColor: colors.accent } : {}),
+            ...(editorFocused ? { borderColor: colors.muted } : {}),
             padding: 3,
             gap: 0,
           }}
@@ -735,15 +707,12 @@ export function WorkspaceStarter({
                 ? uiText('Optional command, or open an empty shell…')
                 : mode === 'browser'
                   ? uiText('Enter a URL or web search…')
-                  : mode === 'thread'
-                    ? uiText('What would you like to work on?')
-                    : uiText('Enter a request, URL or command…')
+                  : uiText('What would you like to work on?')
             }
             onFocus={() => setEditorFocused(true)}
             onBlur={() => setEditorFocused(false)}
             onChangeText={(value) => {
               invalidate()
-              if (suggested) setMode('auto')
               setText(value)
             }}
             style={{
@@ -762,84 +731,49 @@ export function WorkspaceStarter({
             style={{
               flexDirection: 'row',
               alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
               gap: 2,
-              padding: 3,
+              minHeight: 44,
+              paddingLeft: 12,
+              paddingRight: 3,
+              paddingBottom: 3,
             }}
           >
-            <IconButton
-              icon="add"
-              label={uiText('Workspace options')}
-              size={44}
-              onPress={() => {
-                Keyboard.dismiss()
-                setOptions(true)
-              }}
-              disabled={busy}
-            />
-            {initialMode === 'auto' ? (
-              <Choice
-                label={uiText('Destination')}
-                compact
-                hideLabel
-                value={mode}
-                disabled={busy}
-                items={[
-                  { id: 'auto', name: uiText('Auto'), icon: 'magic' },
-                  { id: 'thread', name: uiText('Thread'), icon: 'chat' },
-                  { id: 'browser', name: uiText('Browser'), icon: 'web' },
-                  { id: 'terminal', name: uiText('Terminal'), icon: 'terminal' },
-                ]}
-                onChange={(value) => {
-                  if (
-                    value === 'auto' ||
-                    value === 'browser' ||
-                    value === 'terminal' ||
-                    value === 'thread'
-                  ) {
-                    invalidate()
-                    setMode(value)
+            <View style={{ flex: 1, minWidth: 0, alignItems: 'flex-start' }}>
+              {mode === 'thread' && !threadId && draftTask && (
+                <RuntimeScope runtimeId={runtimeId}>
+                  <ThreadStarterModel
+                    key={modelKey}
+                    task={draftTask}
+                    disabled={busy || !connected}
+                    onChange={(fields) => {
+                      invalidate()
+                      setModel({ key: modelKey, fields })
+                    }}
+                  />
+                </RuntimeScope>
+              )}
+              {mode === 'terminal' && (
+                <Choice
+                  label={uiText('Shell')}
+                  hideLabel
+                  compact
+                  value={shellId}
+                  disabled={busy || !availableShells}
+                  items={
+                    availableShells?.map((shell) => ({ id: shell.id, name: shell.label })) ?? [
+                      {
+                        id: 'default',
+                        name: shells.error ? 'Shells unavailable' : 'Loading shells…',
+                      },
+                    ]
                   }
-                }}
-              />
-            ) : (
-              <Text style={[styles.muted, { paddingLeft: 10 }]}>{uiText('Terminal')}</Text>
-            )}
-            {mode === 'thread' && !threadId && draftTask && (
-              <RuntimeScope runtimeId={runtimeId}>
-                <ThreadStarterModel
-                  key={modelKey}
-                  task={draftTask}
-                  disabled={busy || !connected}
-                  onChange={(fields) => {
+                  onChange={(id) => {
                     invalidate()
-                    setModel({ key: modelKey, fields })
+                    setShellId(id)
                   }}
                 />
-              </RuntimeScope>
-            )}
-            {mode === 'terminal' && (
-              <Choice
-                label={uiText('Shell')}
-                hideLabel
-                compact
-                value={shellId}
-                disabled={busy || !availableShells}
-                items={
-                  availableShells?.map((shell) => ({ id: shell.id, name: shell.label })) ?? [
-                    {
-                      id: 'default',
-                      name: shells.error ? 'Shells unavailable' : 'Loading shells…',
-                    },
-                  ]
-                }
-                onChange={(id) => {
-                  invalidate()
-                  setShellId(id)
-                }}
-              />
-            )}
+              )}
+            </View>
             <IconButton
               icon="send"
               label={actionLabel}
@@ -850,125 +784,139 @@ export function WorkspaceStarter({
             />
           </View>
         </Surface>
-        <View style={{ gap: 12 }}>
-          <Text accessibilityRole={reason ? 'alert' : undefined} style={styles.muted}>
-            {reason
-              ? uiText(
-                  'Suggested {value0}: {value1}. Review the destination, then choose {value2}.',
-                  { value0: mode, value1: reason, value2: actionLabel },
-                )
-              : mode === 'auto'
-                ? uiText('Auto suggests a destination. Review it before sending.')
-                : mode === 'terminal'
-                  ? uiText('Terminal · {value0} · {value1}', {
-                      value0: owner ? runtimeComputerName(owner) : 'No computer',
-                      value1: repository?.name ?? 'Home folder',
-                    })
-                  : mode === 'thread'
-                    ? uiText('Thread · {value0}', {
-                        value0: threadId ? 'Continue existing thread' : 'New thread',
-                      })
-                    : uiText('Browser · New page')}
-          </Text>
-          {mode === 'terminal' && shells.key === ownerKey && shells.error && (
-            <>
-              <Text style={styles.error}>{shells.error}</Text>
-              <Action
-                secondary
-                label={uiText('Retry shells')}
-                onPress={() => setShellRetry((value) => value + 1)}
-              />
-            </>
-          )}
-          {!connected && mode !== 'browser' && (
-            <Text style={styles.muted}>
-              <InterfaceText>{'Choose an online paired computer to continue.'}</InterfaceText>
-            </Text>
-          )}
-          {!runtime.overviews.length && mode !== 'browser' && (
+        {addressHost && (
+          <Action
+            secondary
+            label={uiText('Open {value0} in Browser', { value0: addressHost })}
+            disabled={busy}
+            onPress={() => {
+              invalidate()
+              setMode('browser')
+            }}
+          />
+        )}
+        {mode === 'terminal' && shells.key === ownerKey && shells.error && (
+          <>
+            <Text style={styles.error}>{shells.error}</Text>
             <Action
               secondary
-              label={uiText('Pair a computer')}
-              onPress={() => router.push('/settings/devices')}
+              label={uiText('Retry shells')}
+              onPress={() => setShellRetry((value) => value + 1)}
             />
-          )}
-          {!!error && (
-            <Text accessibilityRole="alert" style={styles.error}>
-              {error}
-            </Text>
-          )}
-        </View>
+          </>
+        )}
+        {!connected && mode !== 'browser' && (
+          <Text style={styles.muted}>
+            <InterfaceText>{'Choose an online paired computer to continue.'}</InterfaceText>
+          </Text>
+        )}
+        {!runtime.overviews.length && mode !== 'browser' && (
+          <Action
+            secondary
+            label={uiText('Pair a computer')}
+            onPress={() => router.push('/settings/devices')}
+          />
+        )}
+        {!!error && (
+          <Text accessibilityRole="alert" style={styles.error}>
+            {error}
+          </Text>
+        )}
       </View>
       {options && (
-        <Sheet
-          title={mode === 'terminal' ? uiText('Terminal options') : uiText('Workspace options')}
-          onClose={() => setOptions(false)}
+        <SetupSheet
+          title={uiText('Setup')}
+          page={setupPage && mode !== 'browser' ? setupPages[setupPage] : undefined}
+          onClose={() => {
+            setSetupPage(undefined)
+            setOptions(false)
+          }}
         >
-          {mode === 'thread' && (
-            <Choice
-              label={uiText('Thread destination')}
+          {mode !== 'browser' && !(mode === 'thread' && threadId) && (
+            <SetupRow
+              icon={repository ? 'folder' : mode === 'terminal' ? 'home' : 'noProject'}
+              label={uiText('Project')}
+              value={projectName}
               disabled={busy || !connected}
-              value={threadId}
-              items={[
-                { id: '', name: uiText('New thread') },
-                ...(owner?.snapshot?.workspace.tasks ?? [])
-                  .filter((task) => !task.archivedAt && !task.example && !task.sideThread)
-                  .map((task) => ({ id: task.id, name: task.title })),
-              ]}
-              onChange={(id) => {
-                invalidate()
-                setThreadId(id)
-              }}
+              onPress={() => setSetupPage('project')}
             />
           )}
-          {mode === 'browser' && (
-            <Choice
-              label={uiText('Browser computer')}
-              value={browserSource}
+          {mode !== 'browser' && (
+            <SetupRow
+              icon={runtimeIconName(owner?.snapshot?.runtimeIcon)}
+              label={uiText('Computer')}
+              value={computerName}
               disabled={busy}
-              items={[
-                { id: 'device', name: uiText('This device') },
-                ...runtime.overviews.map((entry) => ({
-                  id: entry.profile.id,
-                  name: `${runtimeComputerName(entry)}${entry.connected ? '' : ' · offline'}`,
-                  icon: runtimeIconName(entry.snapshot?.runtimeIcon),
-                })),
-              ]}
-              onChange={(id) => {
-                invalidate()
-                setBrowserSource(id)
-                setProfileId('default')
-                if (id !== 'device' && id !== runtimeId) {
-                  setRuntimeId(id)
-                  setRepositoryId('')
-                  setThreadId('')
-                  setShellId('default')
-                  setParentTerminalId('')
-                  setCheckout('main')
-                  setCheckoutValue('')
-                }
-              }}
+              onPress={() => setSetupPage('computer')}
             />
           )}
+          {mode === 'thread' && (
+            <View style={{ paddingVertical: 10 }}>
+              <Choice
+                label={uiText('Thread destination')}
+                quiet
+                disabled={busy || !connected}
+                value={threadId}
+                items={[
+                  { id: '', name: uiText('New thread') },
+                  ...(owner?.snapshot?.workspace.tasks ?? [])
+                    .filter((task) => !task.archivedAt && !task.example && !task.sideThread)
+                    .map((task) => ({ id: task.id, name: task.title })),
+                ]}
+                onChange={(id) => {
+                  invalidate()
+                  setThreadId(id)
+                }}
+              />
+            </View>
+          )}
           {mode === 'browser' && (
-            <Choice
-              label={uiText('Browser profile')}
-              value={profileId}
-              disabled={busy || browserProfiles.key !== browserProfilesKey}
-              items={(browserProfiles.key === browserProfilesKey
-                ? browserProfiles.items
-                : [{ id: 'default', name: uiText('Default') }]
-              ).map((profile) => ({ id: profile.id, name: profile.name }))}
-              onChange={(id) => {
-                invalidate()
-                setProfileId(id)
-              }}
-            />
+            <View style={{ paddingVertical: 10 }}>
+              <Choice
+                label={uiText('Browser computer')}
+                quiet
+                value={browserSource}
+                disabled={busy}
+                items={[
+                  { id: 'device', name: uiText('This device') },
+                  ...runtime.overviews.map((entry) => ({
+                    id: entry.profile.id,
+                    name: computerLabel(entry),
+                    icon: runtimeIconName(entry.snapshot?.runtimeIcon),
+                  })),
+                ]}
+                onChange={(id) => {
+                  invalidate()
+                  setBrowserSource(id)
+                  setProfileId('default')
+                  if (id !== 'device' && id !== runtimeId) selectComputer(id)
+                }}
+              />
+            </View>
+          )}
+          {mode === 'browser' && (
+            <View style={{ paddingVertical: 10 }}>
+              <Choice
+                label={uiText('Browser profile')}
+                quiet
+                value={profileId}
+                disabled={busy || browserProfiles.key !== browserProfilesKey}
+                items={(browserProfiles.key === browserProfilesKey
+                  ? browserProfiles.items
+                  : [{ id: 'default', name: uiText('Default') }]
+                ).map((profile) => ({ id: profile.id, name: profile.name }))}
+                onChange={(id) => {
+                  invalidate()
+                  setProfileId(id)
+                }}
+              />
+            </View>
           )}
           {mode === 'terminal' && repositoryId && (
-            <>
+            <View style={{ paddingVertical: 10, gap: 10 }}>
               <Choice
                 label={uiText('Checkout')}
+                quiet
                 disabled={busy}
                 value={checkout}
                 items={[
@@ -987,6 +935,7 @@ export function WorkspaceStarter({
               {checkout !== 'main' && (
                 <Choice
                   label={checkout === 'existing' ? uiText('Worktree') : uiText('Base branch')}
+                  quiet
                   value={checkoutValue}
                   disabled={busy || !availableCheckouts}
                   items={availableCheckouts ?? []}
@@ -1017,20 +966,15 @@ export function WorkspaceStarter({
                   </InterfaceText>
                 </Text>
               )}
-            </>
+            </View>
           )}
           {mode === 'terminal' && (
-            <View style={{ gap: 8 }}>
-              <View
-                style={{
-                  flexDirection: 'row',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                }}
-              >
-                <Text>
-                  <InterfaceText>{'Remember session'}</InterfaceText>
-                </Text>
+            <SetupRow
+              icon="history"
+              label={uiText('Remember session')}
+              note={recoveryHint}
+              disabled={busy || !owner?.snapshot?.terminalRecoverySupported}
+              control={
                 <Switch
                   accessibilityLabel={uiText('Remember terminal session')}
                   accessibilityHint={recoveryHint}
@@ -1041,32 +985,34 @@ export function WorkspaceStarter({
                     setRemember(value)
                   }}
                 />
-              </View>
-              <Text style={styles.muted}>{recoveryHint}</Text>
-              {(!!parents.length || !!parentTerminalId) && (
-                <Choice
-                  label={uiText('Parent terminal')}
-                  value={parentTerminalId}
-                  disabled={busy || !connected}
-                  items={[
-                    { id: '', name: uiText('No parent terminal') },
-                    ...(parentTerminalId && !parents.some((item) => item.id === parentTerminalId)
-                      ? [{ id: parentTerminalId, name: uiText('Parent unavailable') }]
-                      : []),
-                    ...parents.map((item) => ({
-                      id: item.id,
-                      name: `${item.title} · ${item.id.slice(0, 8)}`,
-                    })),
-                  ]}
-                  onChange={(id) => {
-                    invalidate()
-                    setParentTerminalId(id)
-                  }}
-                />
-              )}
+              }
+            />
+          )}
+          {mode === 'terminal' && (!!parents.length || !!parentTerminalId) && (
+            <View style={{ paddingVertical: 10 }}>
+              <Choice
+                label={uiText('Parent terminal')}
+                quiet
+                value={parentTerminalId}
+                disabled={busy || !connected}
+                items={[
+                  { id: '', name: uiText('No parent terminal') },
+                  ...(parentTerminalId && !parents.some((item) => item.id === parentTerminalId)
+                    ? [{ id: parentTerminalId, name: uiText('Parent unavailable') }]
+                    : []),
+                  ...parents.map((item) => ({
+                    id: item.id,
+                    name: `${item.title} · ${item.id.slice(0, 8)}`,
+                  })),
+                ]}
+                onChange={(id) => {
+                  invalidate()
+                  setParentTerminalId(id)
+                }}
+              />
             </View>
           )}
-        </Sheet>
+        </SetupSheet>
       )}
     </KeyboardAvoidingView>
   )

@@ -152,6 +152,43 @@ export const searchKnowledge = (
   taskId: string,
   input: { query: string; limit?: number },
 ) => callFleet(client, 'knowledge-brain', { action: 'search', ...input }, hits, { taskId })
+export const searchKnowledgeByRepository = (
+  client: FleetClient,
+  repositoryId: string,
+  input: { query: string; limit?: number },
+) => callFleet(client, 'knowledge-brain', { action: 'search', ...input }, hits, { repositoryId })
+export const reindexKnowledgeByRepository = (client: FleetClient, repositoryId: string) =>
+  callFleet(
+    client,
+    'knowledge-brain',
+    { action: 'index' },
+    mutableStruct({ indexed: Schema.Number }),
+    { repositoryId },
+  )
+export async function searchKnowledgeGlobal(
+  client: FleetClient,
+  query: string,
+  options?: { repositoryId?: string; limit?: number },
+): Promise<FleetResult<typeof hits.Type>> {
+  const access = fleetFeatureAccess(client.snapshot, 'knowledge-brain', client.uiText)
+  if (!access.available)
+    return { status: 'unavailable', reason: access.reason, message: access.message }
+  if (client.snapshot?.knowledgeBrainGlobalSearchSupported) {
+    const params = new URLSearchParams({ q: query })
+    if (options?.repositoryId) params.set('repositoryId', options.repositoryId)
+    if (options?.limit !== undefined) params.set('limit', String(options.limit))
+    return {
+      status: 'ready',
+      data: await client.request(
+        `/api/knowledge-brain/search?${params.toString()}`,
+        undefined,
+        hits,
+        'GET',
+      ),
+    }
+  }
+  return { status: 'ready', data: { hits: [] } }
+}
 export const listLessons = (client: FleetClient, taskId: string) =>
   callFleet(client, 'knowledge-brain', { action: 'list_lessons' }, lessons, { taskId })
 export const setLessonStatus = (
@@ -211,8 +248,51 @@ export const saveEgressPolicy = (
     },
     policy,
   )
-export const readEgressAudit = (client: FleetClient, scopeId: string, limit = 50) =>
-  callFleet(client, 'egress-proxy', { action: 'audit_log', scopeId, limit }, auditLog)
+export const readEgressAudit = (
+  client: FleetClient,
+  scopeId: string,
+  limit = 50,
+  scopeKind?: EgressScope['scopeKind'],
+) =>
+  callFleet(
+    client,
+    'egress-proxy',
+    {
+      action: 'audit_log',
+      scopeId,
+      ...(scopeKind ? { scopeKind } : {}),
+      limit,
+    },
+    auditLog,
+  )
+
+const egressOverview = mutableStruct({
+  policy: egressPolicySchema,
+  audit: mutableArray(egressAuditEntrySchema),
+})
+export type EgressOverviewData = typeof egressOverview.Type
+
+export async function readEgressOverview(
+  client: FleetClient,
+  scope: EgressScope,
+): Promise<FleetResult<EgressOverviewData>> {
+  const access = fleetFeatureAccess(client.snapshot, 'egress-proxy', client.uiText)
+  if (!access.available)
+    return { status: 'unavailable', reason: access.reason, message: access.message }
+  const [policyRes, auditRes] = await Promise.all([
+    readEgressPolicy(client, scope),
+    readEgressAudit(client, scope.scopeId, 50, scope.scopeKind),
+  ])
+  if (policyRes.status !== 'ready') return policyRes
+  if (auditRes.status !== 'ready') return auditRes
+  return {
+    status: 'ready',
+    data: {
+      policy: policyRes.data.policy,
+      audit: auditRes.data.entries,
+    },
+  }
+}
 
 const deckItems = mutableStruct({ items: mutableArray(decisionDeckItemSchema) })
 const resolution = mutableStruct({ resolution: decisionDeckResolutionSchema })
@@ -261,17 +341,128 @@ const verification = Schema.Union([
 ])
 export type ProofVerification = typeof verification.Type
 
+const signedProofResponse = mutableStruct({
+  entry: mutableStruct({
+    algorithm: Schema.Literal('ed25519'),
+    publicKeyBase64: Schema.String,
+    signatureBase64: Schema.String,
+  }),
+})
+
+const proofIdentityResponse = mutableStruct({
+  commitSha: Schema.String,
+  treeOid: Schema.String,
+  matchesExpectedTree: Schema.Boolean,
+  signed: Schema.Boolean,
+  valid: Schema.Boolean,
+  checks: Schema.optional(Schema.Number),
+  failed: Schema.optional(Schema.Number),
+  reason: Schema.optional(Schema.String),
+})
+export type ProofIdentity = typeof proofIdentityResponse.Type
+
+export type ProofLookupOptions = {
+  checkoutId?: string
+  expectedTreeOid?: string
+}
+
 /** Proofs are Git notes, so the computer reads them through one thread's checkout. */
-export const listSignedCommits = (client: FleetClient, taskId: string) =>
-  callFleet(client, 'proof-ledger', { action: 'list' }, signedCommits, { taskId })
-export const verifyProof = (client: FleetClient, taskId: string, commitSha: string) =>
-  callFleet(client, 'proof-ledger', { action: 'verify', commitSha }, verification, { taskId })
+export const listSignedCommits = (
+  client: FleetClient,
+  taskId: string,
+  options?: Pick<ProofLookupOptions, 'checkoutId'>,
+) =>
+  callFleet(
+    client,
+    'proof-ledger',
+    {
+      action: 'list',
+      ...(options?.checkoutId ? { checkoutId: options.checkoutId } : {}),
+    },
+    signedCommits,
+    { taskId },
+  )
+export const verifyProof = (
+  client: FleetClient,
+  taskId: string,
+  commitSha: string,
+  options?: ProofLookupOptions,
+) =>
+  callFleet(
+    client,
+    'proof-ledger',
+    {
+      action: 'verify',
+      commitSha,
+      ...(options?.checkoutId ? { checkoutId: options.checkoutId } : {}),
+      ...(options?.expectedTreeOid ? { expectedTreeOid: options.expectedTreeOid } : {}),
+    },
+    verification,
+    { taskId },
+  )
+export const signProof = (
+  client: FleetClient,
+  taskId: string,
+  commitSha: string,
+  options?: ProofLookupOptions,
+) =>
+  callFleet(
+    client,
+    'proof-ledger',
+    {
+      action: 'sign',
+      commitSha,
+      ...(options?.checkoutId ? { checkoutId: options.checkoutId } : {}),
+      ...(options?.expectedTreeOid ? { expectedTreeOid: options.expectedTreeOid } : {}),
+    },
+    signedProofResponse,
+    { taskId },
+  )
+export async function resolveProofIdentity(
+  client: FleetClient,
+  taskId: string,
+  options?: ProofLookupOptions & { commitSha?: string },
+): Promise<FleetResult<ProofIdentity>> {
+  const access = fleetFeatureAccess(client.snapshot, 'proof-ledger', client.uiText)
+  if (!access.available)
+    return { status: 'unavailable', reason: access.reason, message: access.message }
+  if (!client.snapshot?.proofIdentityResolutionSupported) {
+    return {
+      status: 'unavailable',
+      reason: 'update',
+      message: client.uiText('Update this computer to resolve checkout proof identity.'),
+    }
+  }
+  return callFleet(
+    client,
+    'proof-ledger',
+    {
+      action: 'resolve',
+      ...(options?.commitSha ? { commitSha: options.commitSha } : {}),
+      ...(options?.checkoutId ? { checkoutId: options.checkoutId } : {}),
+      ...(options?.expectedTreeOid ? { expectedTreeOid: options.expectedTreeOid } : {}),
+    },
+    proofIdentityResponse,
+    { taskId },
+  )
+}
 
 const app = mutableStruct({ app: sovereignAppSchema })
 const apps = mutableStruct({ apps: mutableArray(sovereignAppSchema) })
 
 export const listSovereignApps = (client: FleetClient, repositoryId: string) =>
   callFleet(client, 'sovereign-apps', { action: 'list' }, apps, { repositoryId })
+export async function listAllSovereignApps(
+  client: FleetClient,
+): Promise<FleetResult<typeof apps.Type>> {
+  const access = fleetFeatureAccess(client.snapshot, 'sovereign-apps', client.uiText)
+  if (!access.available)
+    return { status: 'unavailable', reason: access.reason, message: access.message }
+  return {
+    status: 'ready',
+    data: await client.request('/api/sovereign-apps', undefined, apps, 'GET'),
+  }
+}
 export const createSovereignApp = (
   client: FleetClient,
   repositoryId: string,
@@ -290,6 +481,19 @@ export const rollbackSovereignApp = (
     app,
     repositoryId ? { repositoryId } : {},
   )
+export async function rollbackSovereignAppToVersion(
+  client: FleetClient,
+  appId: string,
+  targetVersion: number,
+): Promise<FleetResult<typeof app.Type>> {
+  const access = fleetFeatureAccess(client.snapshot, 'sovereign-apps', client.uiText)
+  if (!access.available)
+    return { status: 'unavailable', reason: access.reason, message: access.message }
+  return {
+    status: 'ready',
+    data: await client.request('/api/sovereign-apps/rollback', { id: appId, targetVersion }, app),
+  }
+}
 export const pinSovereignApp = (
   client: FleetClient,
   repositoryId: string | undefined,
@@ -880,6 +1084,48 @@ export async function triggerPeerSyncNow(
   return {
     status: 'ready',
     data: await client.request('/api/peer-sync', { action: 'sync_now' }, peerSyncNowResponseSchema),
+  }
+}
+
+export async function subscribeMeshwarePeerSync(
+  client: FleetClient,
+  input: { channelId: string; peerUrl: string; actorId: string; peerToken?: string },
+): Promise<FleetResult<PeerSyncStatusData>> {
+  const access = fleetFeatureAccess(client.snapshot, 'peer-sync', client.uiText)
+  if (!access.available)
+    return { status: 'unavailable', reason: access.reason, message: access.message }
+  return {
+    status: 'ready',
+    data: await client.request(
+      '/api/peer-sync',
+      { action: 'subscribe', ...input },
+      peerSyncStatusSchema,
+    ),
+  }
+}
+
+export async function unsubscribeMeshwarePeerSync(
+  client: FleetClient,
+  channelId: string,
+  peerUrl?: string,
+): Promise<FleetResult<PeerSyncStatusData>> {
+  const access = fleetFeatureAccess(client.snapshot, 'peer-sync', client.uiText)
+  if (!access.available)
+    return { status: 'unavailable', reason: access.reason, message: access.message }
+  if (peerUrl !== undefined && !peerUrl.trim()) {
+    throw new Error('Peer address cannot be empty when unsubscribing a single peer.')
+  }
+  return {
+    status: 'ready',
+    data: await client.request(
+      '/api/peer-sync',
+      {
+        action: 'unsubscribe',
+        channelId,
+        ...(peerUrl !== undefined ? { peerUrl: peerUrl.trim() } : {}),
+      },
+      peerSyncStatusSchema,
+    ),
   }
 }
 

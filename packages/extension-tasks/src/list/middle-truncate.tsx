@@ -50,10 +50,12 @@ export function MiddleTruncate({
     >
       {split ? (
         <>
-          <span ref={headRef} className="peer min-w-0 overflow-hidden">
+          <span ref={headRef} className="peer min-w-0 shrink-[9999] overflow-hidden">
             {split.head}
           </span>
-          <span className="shrink-0 peer-data-overflow:before:content-['…']">{split.tail}</span>
+          <span className="min-w-0 truncate peer-data-overflow:before:content-['…']">
+            {split.tail}
+          </span>
         </>
       ) : (
         <span key="whole" className="min-w-0 truncate">

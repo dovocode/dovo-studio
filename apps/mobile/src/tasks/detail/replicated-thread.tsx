@@ -2,7 +2,7 @@ import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
-  FlatList,
+  type FlatList as RNFlatList,
   Platform,
   View,
   type ListRenderItem,
@@ -16,6 +16,7 @@ import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { Text } from '../../ui/content/text'
 import { Action } from '../../ui/controls/action'
 import { HeaderBackButton, ScreenHeader } from '../../ui/layout/screen-header'
+import { AppFlatList as FlatList } from '../../ui/layout/scroll'
 import { useTheme } from '../../ui/theme'
 import { applyOlderReplicaPage, olderReplicaPageFit, replacedReplicaWindow } from './replica-window'
 
@@ -79,7 +80,7 @@ export function ReplicatedThread({ task, onBack }: { task: Task; onBack: () => v
     scrollingRef.current = next
     setScrolling(next)
   }, [])
-  const list = useRef<FlatList<Message>>(null)
+  const list = useRef<RNFlatList<Message>>(null)
   const shown = useRef(view.messages)
   const shownView = useRef(view)
   useLayoutEffect(() => {
@@ -245,6 +246,8 @@ export function ReplicatedThread({ task, onBack }: { task: Task; onBack: () => v
         contentContainerStyle={listContentStyle}
         data={newestFirst}
         inverted
+        automaticallyAdjustContentInsets={false}
+        scrollIndicatorInsets={{ top: 0, bottom: 0, right: 1 }}
         renderItem={renderMessage}
         keyExtractor={messageKey}
         initialNumToRender={12}

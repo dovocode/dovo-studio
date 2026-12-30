@@ -15,6 +15,7 @@ export const ChoicePicker=({onValueChange,...props})=><select {...props} onChang
 export const Tooltip=({children})=><>{children}</>;
 export const TooltipTrigger=({children})=>children;
 export const TooltipContent=()=>null;
+export const Disclosure=({title,children})=><details><summary>{title}</summary>{children}</details>;
 export const cn=(...values)=>values.filter(Boolean).join(' ');
 export const Dialog=({children})=><div role="dialog">{children}</div>;
 export const View=({children})=><div>{children}</div>;

@@ -181,6 +181,7 @@ export type BotAskRecord = {
 export type ExperimentRecord = {
   id: string
   taskId: string
+  checkoutId?: string
   kind: string
   command: string
   revision?: string
@@ -345,6 +346,14 @@ export class AgentPrimitiveRuntimeStore {
     this.uiFlows = new PersistedMap<UiFlowRecord>('uiFlows', db)
     this.botAsks = new PersistedMap<BotAskRecord>('botAsks', db)
     this.experiments = new PersistedMap<ExperimentRecord>('experiments', db)
+  }
+
+  latestExperiment(taskId: string, checkoutId?: string) {
+    let latest: ExperimentRecord | undefined
+    for (const experiment of this.experiments.values()) {
+      if (experiment.taskId === taskId && experiment.checkoutId === checkoutId) latest = experiment
+    }
+    return latest
   }
 
   registerOperationHandlers(id: string, handlers: OperationHandlers) {
@@ -513,7 +522,7 @@ export class AgentPrimitiveRuntimeStore {
 
 const stores = new WeakMap<Services['store'], AgentPrimitiveRuntimeStore>()
 
-export function agentPrimitiveStore(s: Services): AgentPrimitiveRuntimeStore {
+export function agentPrimitiveStore(s: Pick<Services, 'store' | 'db'>): AgentPrimitiveRuntimeStore {
   let store = stores.get(s.store)
   if (!store) {
     store = new AgentPrimitiveRuntimeStore(s.db)

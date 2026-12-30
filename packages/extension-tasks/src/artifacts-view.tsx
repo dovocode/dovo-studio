@@ -24,6 +24,7 @@ import {
   SidebarHeader,
   cn,
   useLeftSidebar,
+  useSidebarKeyboard,
 } from '@dovo/studio-ui'
 import {
   ArrowLeft,
@@ -33,17 +34,12 @@ import {
   List,
   LoaderCircle,
   RotateCw,
-  SlidersHorizontal,
   WifiOff,
 } from 'lucide-react'
 import { ArtifactSnapshot } from './chat/artifact-snapshot'
 import { ArtifactLibraryActions } from './chat/artifact-library-actions'
 import { ArtifactBrowser } from './chat/artifacts'
-import {
-  ArtifactFormatBadge,
-  ArtifactIcon,
-  artifactFormatTileClass,
-} from './chat/artifact-presentation'
+import { ArtifactFormatBadge, ArtifactIcon } from './chat/artifact-presentation'
 import { ArtifactSharedBadge } from './chat/artifact-shared-badge'
 import {
   artifactLibraryMemory,
@@ -97,48 +93,11 @@ const savedTime = (value: string) =>
     minute: '2-digit',
   })
 
-function ThreadStatePill({
-  state,
-  className,
-}: {
-  state: ArtifactLibraryEntry['threadState']
-  className?: string
-}) {
-  return (
-    <span
-      className={cn(
-        'inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border-hairline bg-surface-l2 px-2 py-0.5 text-micro font-medium capitalize leading-none text-ink-secondary',
-        className,
-      )}
-    >
-      <span
-        aria-hidden="true"
-        className={cn(
-          'size-1.5 rounded-full',
-          state === 'active'
-            ? 'bg-status-success'
-            : state === 'settled'
-              ? 'bg-ink-tertiary/60'
-              : 'bg-ink-tertiary/35',
-        )}
-      />
-      {state}
-    </span>
-  )
-}
-
 function ArtifactRow({ source, artifact, compact = false }: Entry & { compact?: boolean }) {
   if (compact) {
     return (
-      <div className="flex min-w-0 flex-1 items-start gap-2.5">
-        <span
-          className={cn(
-            'mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-[var(--radius-sm)] border',
-            artifactFormatTileClass(artifact.format),
-          )}
-        >
-          <ArtifactIcon format={artifact.format} className="size-3.5" />
-        </span>
+      <div className="flex min-w-0 flex-1 items-start gap-2">
+        <ArtifactIcon format={artifact.format} className="mt-0.5 size-3.5 shrink-0" />
         <span className="min-w-0 flex-1">
           <span className="flex items-baseline justify-between gap-2">
             <span
@@ -155,27 +114,21 @@ function ArtifactRow({ source, artifact, compact = false }: Entry & { compact?: 
             </time>
           </span>
           <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-micro text-ink-tertiary">
-            <span className="shrink-0">
+            <span className="shrink-0 tabular-nums">
               {artifactLabel(artifact)} · v{artifact.revision}
             </span>
             <span aria-hidden="true">·</span>
-            <span className="min-w-0 truncate" title={artifact.threadTitle}>
-              {artifact.threadTitle}
+            <span
+              className="min-w-0 truncate"
+              title={`${artifact.threadTitle} · ${source.computerName}`}
+            >
+              {artifact.threadTitle} · {source.computerName}
+              {!source.connected && (source.connecting ? ' · Connecting…' : ' · Offline')}
             </span>
-          </span>
-          <span className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5 text-micro text-ink-tertiary">
-            <span className="inline-flex min-w-0 items-center gap-1">
-              <RuntimeIcon icon={source.icon} aria-hidden="true" className="size-3 shrink-0" />
-              <span className="truncate" title={source.computerName}>
-                {source.computerName}
-                {!source.connected && (source.connecting ? ' · Connecting…' : ' · Offline')}
-              </span>
-            </span>
-            <span className="capitalize">· {artifact.threadState}</span>
             <ArtifactSharedBadge artifact={artifact} />
           </span>
           {artifact.deleteAt && (
-            <span className="mt-1 block text-micro text-status-error">
+            <span className="mt-0.5 block text-micro text-status-error">
               Scheduled deletion: {new Date(artifact.deleteAt).toLocaleString()}
             </span>
           )}
@@ -184,13 +137,8 @@ function ArtifactRow({ source, artifact, compact = false }: Entry & { compact?: 
     )
   }
   return (
-    <div className="flex min-w-0 flex-1 items-center gap-3.5">
-      <span
-        className={cn(
-          'flex size-9 shrink-0 items-center justify-center rounded-[var(--radius-control)] border',
-          artifactFormatTileClass(artifact.format),
-        )}
-      >
+    <div className="flex min-w-0 flex-1 items-center gap-3">
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset">
         <ArtifactIcon format={artifact.format} className="size-4" />
       </span>
       <span className="min-w-0 flex-1">
@@ -203,17 +151,15 @@ function ArtifactRow({ source, artifact, compact = false }: Entry & { compact?: 
           </span>
           <ArtifactSharedBadge artifact={artifact} />
         </span>
-        <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-ink-tertiary">
-          <span className="shrink-0 font-medium text-ink-secondary">
+        <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-micro text-ink-tertiary">
+          <span className="shrink-0 tabular-nums text-ink-secondary">
             {artifactLabel(artifact)} · v{artifact.revision}
           </span>
           <span aria-hidden="true">·</span>
           <span className="min-w-0 truncate" title={artifact.threadTitle}>
             {artifact.threadTitle}
           </span>
-          <span aria-hidden="true" className="hidden sm:inline">
-            ·
-          </span>
+          <span aria-hidden="true">·</span>
           <span className="inline-flex min-w-0 items-center gap-1">
             <RuntimeIcon icon={source.icon} aria-hidden="true" className="size-3 shrink-0" />
             <span className="truncate" title={source.computerName}>
@@ -221,6 +167,7 @@ function ArtifactRow({ source, artifact, compact = false }: Entry & { compact?: 
               {!source.connected && (source.connecting ? ' · Connecting…' : ' · Offline')}
             </span>
           </span>
+          <span className="capitalize">· {artifact.threadState}</span>
         </span>
         {artifact.deleteAt && (
           <span className="mt-1 block text-micro text-status-error">
@@ -228,12 +175,12 @@ function ArtifactRow({ source, artifact, compact = false }: Entry & { compact?: 
           </span>
         )}
       </span>
-      <span className="flex shrink-0 items-center gap-3">
-        <ThreadStatePill state={artifact.threadState} className="hidden sm:inline-flex" />
-        <time className="text-xs tabular-nums text-ink-tertiary" dateTime={artifact.updatedAt}>
-          {shortDate(artifact.updatedAt)}
-        </time>
-      </span>
+      <time
+        className="shrink-0 text-micro tabular-nums text-ink-tertiary"
+        dateTime={artifact.updatedAt}
+      >
+        {shortDate(artifact.updatedAt)}
+      </time>
     </div>
   )
 }
@@ -246,10 +193,13 @@ export default function ArtifactsView() {
   const { runtimes, readRuntime, runtimeReadCache } = useWorkspace()
   const [sidebarVisible] = useLeftSidebar()
   const [search, setSearch] = useState(remembered.search)
+  const { searchRef, onKeyDown } = useSidebarKeyboard({
+    rows: '[data-artifact-row]',
+    clearSearch: () => setSearch(''),
+  })
   const [state, setState] = useState(remembered.state)
   const [format, setFormat] = useState(remembered.format)
   const [sort, setSort] = useState(remembered.sort)
-  const [filtersOpen, setFiltersOpen] = useState(false)
   const [layout, setLayout] = useState(remembered.layout)
   const [selection, setSelection] = useState(remembered.selection)
   const [reload, setReload] = useState(0)
@@ -441,7 +391,7 @@ export default function ArtifactsView() {
                 className={cn(
                   'size-7 rounded-[calc(var(--radius-control)-2px)]',
                   layout === 'preview'
-                    ? 'bg-surface-l3 text-ink-primary shadow-2xs hover:bg-surface-l3'
+                    ? 'bg-surface-l3 text-ink-primary hover:bg-surface-l3'
                     : 'text-ink-tertiary hover:bg-transparent hover:text-ink-primary',
                 )}
               >
@@ -454,7 +404,7 @@ export default function ArtifactsView() {
                 className={cn(
                   'size-7 rounded-[calc(var(--radius-control)-2px)]',
                   layout === 'list'
-                    ? 'bg-surface-l3 text-ink-primary shadow-2xs hover:bg-surface-l3'
+                    ? 'bg-surface-l3 text-ink-primary hover:bg-surface-l3'
                     : 'text-ink-tertiary hover:bg-transparent hover:text-ink-primary',
                 )}
               >
@@ -474,11 +424,12 @@ export default function ArtifactsView() {
       )}
       <div className="flex min-h-0 min-w-0 flex-1">
         <nav
+          onKeyDown={selection ? onKeyDown : undefined}
           aria-label="Artifact library"
           style={selection && !sidebarVisible ? { display: 'none' } : undefined}
           className={cn(
             'studio-navigation-sidebar studio-side-panel min-h-0 min-w-0 flex-col',
-            selection ? 'hidden w-80 shrink-0 lg:flex xl:w-96' : 'flex flex-1',
+            selection ? 'hidden w-72 shrink-0 lg:flex' : 'flex flex-1',
           )}
         >
           <SidebarHeader enabled={!!selection} />
@@ -494,68 +445,33 @@ export default function ArtifactsView() {
               className={cn(
                 'flex flex-col',
                 selection
-                  ? 'gap-3 p-3'
-                  : 'mx-auto min-h-full w-full max-w-6xl gap-4 px-4 py-5 sm:px-6',
+                  ? 'gap-1.5 px-1.5 pb-2'
+                  : 'mx-auto min-h-full w-full max-w-6xl gap-3.5 px-4 py-4 sm:px-6',
               )}
             >
-              <div className="flex flex-col gap-2.5" aria-label="Artifact filters">
-                <div className="flex min-w-0 items-center gap-2">
-                  <SearchField
-                    containerClassName="min-w-0 flex-1"
-                    aria-label="Search artifacts"
-                    placeholder="Search artifacts, threads or computers…"
-                    value={search}
-                    onValueChange={setSearch}
-                    className={cn(
-                      'rounded-[var(--radius-control)] border-border-hairline bg-surface-l3',
-                      !selection && 'h-9',
-                    )}
-                  />
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className={cn(
-                      'shrink-0 gap-1.5 rounded-[var(--radius-control)] border px-2.5 text-xs font-medium',
-                      !selection ? 'h-9' : 'h-8',
-                      state !== 'all' || filtersOpen
-                        ? 'border-border-focus/40 bg-surface-selection text-ink-primary'
-                        : 'border-border-hairline bg-surface-l3 text-ink-secondary hover:bg-control-hover hover:text-ink-primary',
-                    )}
-                    aria-label={uiText('Filters')}
-                    aria-expanded={filtersOpen}
-                    aria-controls="artifact-list-filters"
-                    data-active={state !== 'all' || undefined}
-                    onClick={() => setFiltersOpen((value) => !value)}
-                  >
-                    <SlidersHorizontal className="size-3.5" />
-                    <span className={cn(selection && 'hidden sm:inline')}>{uiText('Filters')}</span>
-                    {state !== 'all' && (
-                      <span className="rounded-full bg-surface-l2 px-1.5 py-px text-micro font-semibold tabular-nums text-ink-primary">
-                        1
-                      </span>
-                    )}
-                  </Button>
-                </div>
-                <div id="artifact-list-filters" hidden={!filtersOpen}>
-                  <div className="flex flex-wrap items-center gap-2.5 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l3 px-3 py-2">
-                    <span className="text-xs font-medium text-ink-secondary">Thread state</span>
-                    <ChoicePicker
-                      aria-label="Artifact thread state"
-                      className="h-8 w-auto max-w-full text-xs"
-                      value={state}
-                      onValueChange={(value) =>
-                        setState(threadStates.find((item) => item.value === value)?.value ?? 'all')
-                      }
-                    >
-                      {threadStates.map((item) => (
-                        <option key={item.value} value={item.value}>
-                          {item.label}
-                        </option>
-                      ))}
-                    </ChoicePicker>
-                  </div>
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5" aria-label="Artifact formats">
+              <div
+                className={cn(
+                  selection
+                    ? 'sticky top-0 z-10 flex flex-col gap-1.5 border-b border-border-hairline bg-sidebar px-0.5 pt-2 pb-1.5'
+                    : 'flex min-w-0 flex-wrap items-center gap-1.5 border-b border-border-hairline pb-2.5',
+                )}
+                aria-label="Artifact filters"
+              >
+                <SearchField
+                  containerClassName={cn('min-w-0', selection ? 'w-full' : 'min-w-36 flex-1')}
+                  inputRef={selection ? searchRef : undefined}
+                  aria-label="Search artifacts"
+                  placeholder={
+                    selection ? 'Search artifacts…' : 'Search artifacts, threads or computers…'
+                  }
+                  value={search}
+                  onValueChange={setSearch}
+                  className="h-7.5 rounded-[var(--radius-control)] border-border-hairline bg-surface-inset text-xs md:text-xs"
+                />
+                <div
+                  className="flex max-w-full items-center gap-0.5 overflow-x-auto [scrollbar-width:none] [&_button]:shrink-0"
+                  aria-label="Artifact formats"
+                >
                   {visibleFormats.map((value) => {
                     const count = matching.filter(
                       ({ artifact }) => value === 'all' || artifact.format === value,
@@ -568,32 +484,79 @@ export default function ArtifactsView() {
                         variant="ghost"
                         size="sm"
                         pressed={active}
+                        data-active={active || undefined}
                         onPressedChange={() => setFormat(value)}
                         className={cn(
-                          'h-7 gap-1.5 rounded-full border px-2.5 text-xs font-medium motion-safe:transition-colors',
+                          'studio-pane-tab rounded-[var(--radius-control)] border border-transparent font-medium transition-colors',
+                          selection ? 'h-6.5 gap-1 px-2 text-micro' : 'h-7.5 gap-1 px-2 text-xs',
                           active
-                            ? 'border-border-focus/40 bg-surface-selection text-ink-primary hover:bg-surface-selection'
-                            : 'border-border-hairline/70 bg-surface-l3/70 text-ink-secondary hover:bg-control-hover hover:text-ink-primary',
+                            ? 'text-ink-primary'
+                            : 'text-ink-secondary hover:bg-control-hover hover:text-ink-primary',
                         )}
                       >
-                        {value !== 'all' && (
-                          <ArtifactIcon format={value} className="size-3.5 shrink-0" />
+                        {value !== 'all' && !selection && (
+                          <ArtifactIcon format={value} className="size-3 shrink-0" />
                         )}
                         <span>{value === 'all' ? uiText('All') : artifactFormatLabels[value]}</span>
-                        <span
-                          className={cn(
-                            'rounded-full px-1.5 py-px text-micro tabular-nums leading-none',
-                            active
-                              ? 'bg-surface-l3/80 text-ink-primary'
-                              : 'bg-surface-l2 text-ink-tertiary',
-                          )}
-                        >
-                          {count}
-                        </span>
+                        <span className="text-micro tabular-nums text-ink-tertiary">{count}</span>
                       </ToggleButton>
                     )
                   })}
                 </div>
+                {!selection && (
+                  <div className="flex max-w-full flex-wrap items-center gap-1.5">
+                    <ChoicePicker
+                      aria-label="Artifact thread state"
+                      className="h-7.5 w-auto max-w-full text-xs"
+                      value={state}
+                      onValueChange={(value) =>
+                        setState(threadStates.find((item) => item.value === value)?.value ?? 'all')
+                      }
+                    >
+                      {threadStates.map((item) => (
+                        <option key={item.value} value={item.value}>
+                          {item.label}
+                        </option>
+                      ))}
+                    </ChoicePicker>
+                    <ChoicePicker
+                      aria-label="Sort artifacts"
+                      className="h-7.5 w-auto max-w-full text-xs"
+                      value={sort}
+                      onValueChange={(value) =>
+                        setSort(
+                          value === 'title' ? 'title' : value === 'oldest' ? 'oldest' : 'updated',
+                        )
+                      }
+                    >
+                      <option value="updated">Recently updated</option>
+                      <option value="oldest">Oldest updated</option>
+                      <option value="title">Title A to Z</option>
+                    </ChoicePicker>
+                    {filtered && visible.length > 0 && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-7.5 px-2 text-xs text-ink-secondary hover:text-ink-primary"
+                        onClick={clearFilters}
+                      >
+                        {uiText('Clear filters')}
+                      </Button>
+                    )}
+                  </div>
+                )}
+                {selection && filtered && visible.length > 0 && (
+                  <div className="flex justify-end">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-6 px-2 text-micro text-ink-secondary hover:text-ink-primary"
+                      onClick={clearFilters}
+                    >
+                      {uiText('Clear filters')}
+                    </Button>
+                  </div>
+                )}
               </div>
               {failed.map(({ source, current }) => (
                 <p
@@ -710,42 +673,8 @@ export default function ArtifactsView() {
                   />
                 </div>
               )}
-              {!!visible.length && (
-                <div className="flex min-h-8 flex-wrap items-center justify-between gap-2 text-xs text-ink-tertiary">
-                  <p role="status" aria-live="polite" className="font-medium tabular-nums">
-                    {visible.length} {visible.length === 1 ? 'artifact' : 'artifacts'}
-                    {filtered && ` of ${entries.length}`}
-                  </p>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {filtered && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="h-7 px-2.5 text-xs text-ink-secondary hover:text-ink-primary"
-                        onClick={clearFilters}
-                      >
-                        {uiText('Clear filters')}
-                      </Button>
-                    )}
-                    <ChoicePicker
-                      aria-label="Sort artifacts"
-                      className="h-8 w-auto max-w-full text-xs"
-                      value={sort}
-                      onValueChange={(value) =>
-                        setSort(
-                          value === 'title' ? 'title' : value === 'oldest' ? 'oldest' : 'updated',
-                        )
-                      }
-                    >
-                      <option value="updated">Recently updated</option>
-                      <option value="oldest">Oldest updated</option>
-                      <option value="title">Title A–Z</option>
-                    </ChoicePicker>
-                  </div>
-                </div>
-              )}
               {selection ? (
-                <div className="flex flex-col gap-1">
+                <div className="flex flex-col gap-0.5">
                   {visible.map((entry) => {
                     const { source, artifact } = entry
                     const current = selected === entry
@@ -754,11 +683,12 @@ export default function ArtifactsView() {
                         key={`${source.owner}:${artifact.taskId}:${artifact.id}`}
                         type="button"
                         aria-label={`Open artifact ${artifact.title}`}
+                        data-artifact-row=""
                         aria-current={current ? 'true' : undefined}
                         onClick={() => open(entry)}
                         className={cn(
-                          'flex w-full min-w-0 items-start rounded-[var(--radius-control)] border border-transparent py-2.5 pl-3.5 pr-2.5 text-left motion-safe:transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                          current ? 'studio-selected-surface' : 'hover:bg-control-hover',
+                          'flex w-full min-w-0 items-start rounded-[var(--radius-control)] border border-transparent py-2 pl-3 pr-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                          current ? 'studio-nav-selected' : 'hover:bg-control-hover',
                         )}
                       >
                         <ArtifactRow source={source} artifact={artifact} compact />
@@ -770,8 +700,8 @@ export default function ArtifactsView() {
                 <div
                   className={cn(
                     layout === 'preview'
-                      ? 'grid grid-cols-[repeat(auto-fill,minmax(min(100%,260px),1fr))] gap-4'
-                      : 'flex flex-col divide-y divide-border-hairline overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3',
+                      ? 'grid grid-cols-[repeat(auto-fill,minmax(min(100%,248px),1fr))] gap-3'
+                      : 'flex flex-col divide-y divide-border-hairline overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2',
                   )}
                 >
                   {visible.map((entry) => {
@@ -782,8 +712,8 @@ export default function ArtifactsView() {
                         className={cn(
                           'relative flex min-w-0',
                           layout === 'list'
-                            ? 'flex-wrap items-center motion-safe:transition-colors hover:bg-control-hover/60'
-                            : 'flex-col overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 shadow-2xs motion-safe:transition-[border-color,box-shadow] hover:border-border-default hover:shadow-md',
+                            ? 'flex-wrap items-center transition-colors hover:bg-surface-l3'
+                            : 'flex-col overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2 transition-colors hover:border-border-default hover:bg-surface-l3',
                         )}
                       >
                         <button
@@ -794,7 +724,7 @@ export default function ArtifactsView() {
                             'group flex w-full min-w-0 overflow-hidden text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
                             layout === 'preview'
                               ? 'flex-1 flex-col'
-                              : 'flex-1 items-center px-4 py-3',
+                              : 'flex-1 items-center px-3.5 py-2.5',
                           )}
                         >
                           {layout === 'list' ? (
@@ -808,51 +738,42 @@ export default function ArtifactsView() {
                                 connecting={source.connecting}
                                 refreshKey={reload}
                               />
-                              <div className="flex min-w-0 flex-1 flex-col gap-2 p-4">
-                                <div className="flex items-center justify-between gap-2">
-                                  <div className="flex min-w-0 items-center gap-1.5">
-                                    <ArtifactFormatBadge
-                                      format={artifact.format}
-                                      label={artifactLabel(artifact)}
-                                    />
-                                    <span className="shrink-0 text-micro tabular-nums text-ink-tertiary">
-                                      v{artifact.revision}
-                                    </span>
-                                  </div>
-                                  <time
-                                    className="shrink-0 text-micro tabular-nums text-ink-tertiary"
-                                    dateTime={artifact.updatedAt}
+                              <div className="flex min-w-0 flex-1 flex-col gap-1 p-3">
+                                <div className="flex items-start justify-between gap-2">
+                                  <h2
+                                    className="line-clamp-1 break-words text-control font-semibold leading-snug text-ink-primary"
+                                    title={artifact.title}
                                   >
-                                    {shortDate(artifact.updatedAt)}
-                                  </time>
+                                    {artifact.title}
+                                  </h2>
+                                  <ArtifactSharedBadge artifact={artifact} />
                                 </div>
-                                <h2
-                                  className="line-clamp-2 break-words text-sm font-semibold leading-snug text-ink-primary motion-safe:transition-colors group-hover:text-ink-accent"
-                                  title={artifact.title}
-                                >
-                                  {artifact.title}
-                                </h2>
-                                <ArtifactSharedBadge artifact={artifact} />
                                 <p
                                   className="truncate text-xs text-ink-secondary"
                                   title={artifact.threadTitle}
                                 >
                                   {artifact.threadTitle}
                                 </p>
-                                <div className="mt-auto flex items-center justify-between gap-2 border-t border-border-hairline/70 pt-2.5 text-micro text-ink-tertiary">
-                                  <span className="flex min-w-0 items-center gap-1.5">
-                                    <RuntimeIcon
-                                      icon={source.icon}
-                                      aria-hidden="true"
-                                      className="size-3 shrink-0"
-                                    />
-                                    <span className="truncate">
-                                      {source.computerName}
-                                      {!source.connected &&
-                                        (source.connecting ? ' · Connecting…' : ' · Offline')}
-                                    </span>
+                                <div className="mt-auto flex min-w-0 items-center gap-1.5 pt-1.5 text-micro text-ink-tertiary">
+                                  <ArtifactIcon
+                                    format={artifact.format}
+                                    className="size-3 shrink-0"
+                                  />
+                                  <span className="shrink-0 tabular-nums">
+                                    {artifactLabel(artifact)} · v{artifact.revision}
                                   </span>
-                                  <ThreadStatePill state={artifact.threadState} />
+                                  <span aria-hidden="true">·</span>
+                                  <span className="min-w-0 flex-1 truncate">
+                                    {source.computerName}
+                                    {!source.connected &&
+                                      (source.connecting ? ' · Connecting…' : ' · Offline')}
+                                  </span>
+                                  <time
+                                    className="shrink-0 tabular-nums"
+                                    dateTime={artifact.updatedAt}
+                                  >
+                                    {shortDate(artifact.updatedAt)}
+                                  </time>
                                 </div>
                                 {artifact.deleteAt && (
                                   <p className="text-micro text-status-error">
@@ -871,13 +792,13 @@ export default function ArtifactsView() {
                           onDeleted={() => removed(entry)}
                           buttonClassName={
                             layout === 'preview'
-                              ? 'rounded-full border border-border-hairline bg-surface-l4/90 text-ink-secondary shadow-xs backdrop-blur-sm hover:bg-surface-l4 hover:text-ink-primary'
+                              ? 'rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2 text-ink-secondary hover:bg-surface-l3 hover:text-ink-primary'
                               : 'text-ink-tertiary hover:text-ink-primary'
                           }
                           renderMenu={(menu) => (
                             <div
                               className={
-                                layout === 'list' ? 'shrink-0 pr-3' : 'absolute end-2.5 top-2.5'
+                                layout === 'list' ? 'shrink-0 pr-3' : 'absolute end-2 top-2'
                               }
                             >
                               {menu}
@@ -1061,7 +982,7 @@ function ArtifactDetail({
           </div>
         ) : (
           <div className="flex h-full items-center justify-center p-6">
-            <div className="w-full max-w-md rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 p-6 shadow-xs">
+            <div className="w-full max-w-md rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2 p-6">
               <EmptyState
                 icon={<WifiOff />}
                 title={`${source.computerName} is offline`}

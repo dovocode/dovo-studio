@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { Schema } from 'effect'
 import {
   branchesSchema,
@@ -10,7 +10,13 @@ import type { WorkspaceContextValue } from '@dovo/studio-core'
 import { useSelectedWorkspace } from '../workspace-selector'
 import { Button, ChoicePicker } from '@dovo/studio-ui'
 
-type Checkout = 'main' | 'existing' | 'worktree'
+export const terminalCheckoutSelectionSchema = Schema.Struct({
+  kind: Schema.Literals(['main', 'existing', 'worktree']),
+  path: Schema.String,
+  branch: Schema.String,
+})
+type Selection = typeof terminalCheckoutSelectionSchema.Type
+const main: Selection = { kind: 'main', path: '', branch: '' }
 
 const selectReadRuntime = (store: WorkspaceContextValue) => store.readRuntime
 
@@ -19,20 +25,31 @@ export function useTerminalCheckout({
   owner,
   repositoryId,
   enabled = true,
+  draft,
 }: {
   owner: RuntimeOverview | undefined
   repositoryId: string
   enabled?: boolean
+  draft?: { selection?: Selection; onChange: (selection: Selection) => void }
 }) {
   const readRuntime = useSelectedWorkspace(selectReadRuntime)
   const target = JSON.stringify([owner?.profile.id, repositoryId])
-  const [selection, setSelection] = useState({
-    target,
-    kind: 'main' as Checkout,
-    path: '',
-    branch: '',
+  const [local, setLocal] = useState({ target, selection: main })
+  const selection = draft
+    ? (draft.selection ?? main)
+    : local.target === target
+      ? local.selection
+      : main
+  const { kind } = selection
+  const select = (next: Selection) => {
+    if (draft) draft.onChange(next)
+    else setLocal({ target, selection: next })
+  }
+  const selectDefault = useEffectEvent((next: Selection, previousAvailable: boolean) => {
+    // A restored command must never move to a different worktree or base branch.
+    if (previousAvailable || (draft && (selection.path || selection.branch))) return
+    select(next)
   })
-  const kind = selection.target === target ? selection.kind : 'main'
   const [retry, setRetry] = useState(0)
   const key = JSON.stringify([target, kind])
   const [choices, setChoices] = useState<{
@@ -54,21 +71,14 @@ export function useTerminalCheckout({
         .then((branches) => {
           if (!current) return
           setChoices({ key, branches })
-          setSelection((previous) => ({
-            target,
-            kind,
-            path: '',
-            branch:
-              previous.target === target &&
-              previous.kind === kind &&
-              branches.branches.some((branch) => branch.ref === previous.branch)
-                ? previous.branch
-                : (branches.branches.find(
-                    (branch) => branch.name === branches.current || branch.ref === branches.current,
-                  )?.ref ??
-                  branches.branches[0]?.ref ??
-                  ''),
-          }))
+          const branch =
+            branches.branches.find(
+              (item) => item.name === branches.current || item.ref === branches.current,
+            ) ?? branches.branches[0]
+          selectDefault(
+            { ...main, kind, branch: branch?.ref ?? '' },
+            branches.branches.some((item) => item.ref === selection.branch),
+          )
         })
         .catch(fail)
     } else {
@@ -82,17 +92,10 @@ export function useTerminalCheckout({
         .then((worktrees) => {
           if (!current) return
           setChoices({ key, worktrees })
-          setSelection((previous) => ({
-            target,
-            kind,
-            path:
-              previous.target === target &&
-              previous.kind === kind &&
-              worktrees.worktrees.some((tree) => tree.path === previous.path)
-                ? previous.path
-                : (worktrees.worktrees[0]?.path ?? ''),
-            branch: '',
-          }))
+          selectDefault(
+            { ...main, kind, path: worktrees.worktrees[0]?.path ?? '' },
+            worktrees.worktrees.some((tree) => tree.path === selection.path),
+          )
         })
         .catch(fail)
     }
@@ -125,9 +128,9 @@ export function useTerminalCheckout({
     repositoryId,
     path: selection.path,
     branch: selection.branch,
-    choose: (kind: Checkout) => setSelection({ target, kind, path: '', branch: '' }),
-    choosePath: (path: string) => setSelection((previous) => ({ ...previous, path })),
-    chooseBranch: (branch: string) => setSelection((previous) => ({ ...previous, branch })),
+    choose: (kind: Selection['kind']) => select({ ...main, kind }),
+    choosePath: (path: string) => select({ ...selection, path }),
+    chooseBranch: (branch: string) => select({ ...selection, branch }),
     retry: () => setRetry((value) => value + 1),
   }
 }
@@ -165,8 +168,14 @@ export function TerminalCheckoutControls({
           disabled={disabled}
           onValueChange={checkout.chooseBranch}
         >
-          {!checkout.options.branches.branches.length && (
-            <option value="">No branches available</option>
+          {!checkout.ready && checkout.branch ? (
+            <option value={checkout.branch} disabled>
+              Base branch unavailable
+            </option>
+          ) : (
+            !checkout.options.branches.branches.length && (
+              <option value="">No branches available</option>
+            )
           )}
           {checkout.options.branches.branches.map((branch) => (
             <option key={branch.ref} value={branch.ref}>
@@ -183,8 +192,14 @@ export function TerminalCheckoutControls({
           disabled={disabled}
           onValueChange={checkout.choosePath}
         >
-          {!checkout.options.worktrees.worktrees.length && (
-            <option value="">No existing worktrees</option>
+          {!checkout.ready && checkout.path ? (
+            <option value={checkout.path} disabled>
+              Worktree unavailable
+            </option>
+          ) : (
+            !checkout.options.worktrees.worktrees.length && (
+              <option value="">No existing worktrees</option>
+            )
           )}
           {checkout.options.worktrees.worktrees.map((tree) => (
             <option key={tree.path} value={tree.path}>

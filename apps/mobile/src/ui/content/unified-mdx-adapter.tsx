@@ -1,6 +1,6 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import type { UnifiedMdxBlockSpec } from '@dovo/protocol'
-import { ScrollView, View } from 'react-native'
+import { View } from 'react-native'
 import { Text } from './text'
 import {
   MDX_HORIZONTAL_SCROLL_PROPS,
@@ -10,6 +10,7 @@ import {
   MdxPressable,
   useMdxType,
 } from './mdx-primitives'
+import { AppScrollView as ScrollView } from '../layout/scroll'
 import { useTheme } from '../theme'
 import { normalizeUnifiedMdxBlock } from './unified-mdx-logic'
 
@@ -129,9 +130,9 @@ export function UnifiedMdxBlockView({
 
   if (model.kind === 'Table') {
     return (
-      <MdxPanel>
+      <MdxPanel style={{ width: '100%', overflow: 'hidden' }}>
         {header}
-        <ScrollView {...MDX_HORIZONTAL_SCROLL_PROPS}>
+        <ScrollView {...MDX_HORIZONTAL_SCROLL_PROPS} style={{ width: '100%' }}>
           <View>
             <View
               style={{ flexDirection: 'row', paddingHorizontal: 14, paddingVertical: 8, gap: 16 }}

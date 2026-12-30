@@ -16,9 +16,8 @@ import {decode,runtimeProfile,snapshotSchema} from '@dovo/protocol';
 import {Workbench} from './packages/studio-shell/src/workbench.tsx';
 import {updateAppPreferences,createTask,useWorkspace,useStudioHost} from '@dovo/studio-core';
 import {tasksExtension} from './packages/extension-tasks/src/index.ts';
-updateAppPreferences({unifiedWorkspaceEnabled:true,browserWorkspaceEnabled:true,unifiedWorkspaceHideNormalModes:false});
+updateAppPreferences({unifiedWorkspaceEnabled:Boolean(window.startUnified),browserWorkspaceEnabled:true});
 if(window.customizableRows)updateAppPreferences({browserProfiles:[{id:'default',name:'Default',emoji:'🧪'}]});
-if(window.hideNormalModes)updateAppPreferences({unifiedWorkspaceHideNormalModes:true});
 const profile=runtimeProfile({address:'http://host.lan:8787',token:'device-token-at-least-32-characters-fixture'},'Local computer');
 localStorage.setItem('dovo.runtime-registry.v1',JSON.stringify({version:1,activeId:profile.id,profiles:[profile]}));
 window.dovo={readRuntimeRegistry:async()=>JSON.stringify({version:1,activeId:profile.id,profiles:[profile]}),runtimeConnection:async()=>profile.connection};
@@ -198,6 +197,49 @@ async function checkWorkspaceModes() {
     'Draft kept while settings are open',
   )
   assert.equal(await draft.evaluate((node) => node === document.activeElement), true)
+  const mode = (name) =>
+    page
+      .getByRole('navigation', { name: 'Main navigation', exact: true })
+      .getByRole('button', { name, exact: true })
+  await composer.fill('Draft kept across workspace layouts')
+  await page.evaluate(() => window.host.navigate({ viewId: 'general' }))
+  await view(settings)
+  assert.equal(await settings.getByText('Hide normal modes', { exact: true }).count(), 0)
+  assert.equal(await settings.getByText('Experimental', { exact: true }).count(), 0)
+  await settings.getByRole('combobox', { name: 'Workspace layout', exact: true }).click()
+  await page.getByRole('option', { name: 'Unified workspace', exact: true }).click()
+  assert.equal(
+    await settings.getByRole('switch', { name: 'Show Browser', exact: true }).isDisabled(),
+    true,
+  )
+  assert.equal(await mode('Workspace').count(), 1)
+  assert.equal(await mode('Threads').count(), 0)
+  assert.equal(await mode('Browser').count(), 0)
+  assert.equal(await mode('Terminals').count(), 0)
+  await settings.getByRole('button', { name: 'Close', exact: true }).click()
+  await settings.waitFor({ state: 'hidden' })
+  await view(page.getByRole('region', { name: 'Unified workspace', exact: true }))
+  assert.equal(await mode('Workspace').getAttribute('aria-current'), 'page')
+  await page.evaluate(() => window.host.navigate({ viewId: 'general' }))
+  await view(settings)
+  await settings.getByRole('combobox', { name: 'Workspace layout', exact: true }).click()
+  await page.getByRole('option', { name: 'Separate sections', exact: true }).click()
+  assert.equal(
+    await settings.getByRole('switch', { name: 'Show Browser', exact: true }).isDisabled(),
+    false,
+  )
+  await settings.getByRole('button', { name: 'Close', exact: true }).click()
+  await settings.waitFor({ state: 'hidden' })
+  await view(composer)
+  assert.equal(await mode('Threads').getAttribute('aria-current'), 'page')
+  assert.equal(await mode('Browser').count(), 1)
+  assert.equal(await mode('Terminals').count(), 1)
+  assert.equal(
+    await composer.evaluate((node) =>
+      node instanceof HTMLTextAreaElement ? node.value : node.textContent,
+    ),
+    'Draft kept across workspace layouts',
+  )
   await composer.fill('')
   const botOverview = page.getByRole('button', { name: 'Bots', exact: true })
   assert.equal(await botOverview.count(), 0, 'Separate Bot overview starts hidden')
@@ -220,7 +262,6 @@ async function checkWorkspaceModes() {
     )
   }
   const creations = await page.evaluate(() => window.extensionCreations)
-  const mode = (name) => page.getByRole('button', { name, exact: true })
   for (let i = 0; i < 12; i++) {
     await page.evaluate((open) => window.setPreferences({ projectPanelOpen: open }), i % 2 === 0)
     await page.setViewportSize({ width: i % 3 === 2 ? 900 : 1280, height: 900 })
@@ -228,11 +269,33 @@ async function checkWorkspaceModes() {
       const refreshing = page.evaluate(() =>
         window.store.refreshRuntime(window.store.runtimeRegistry.profiles[0]),
       )
-      await mode(name).click()
+      if (name === 'Workspace') {
+        await page.evaluate(() =>
+          window.setPreferences({
+            unifiedWorkspaceEnabled: true,
+            unifiedWorkspaceHideNormalModes: true,
+          }),
+        )
+      } else {
+        await page.evaluate(() =>
+          window.setPreferences({
+            unifiedWorkspaceEnabled: false,
+            unifiedWorkspaceHideNormalModes: false,
+          }),
+        )
+        if (name !== 'Threads') {
+          await mode(name).waitFor()
+          await mode(name).click()
+        }
+      }
       await refreshing
       await mode(name).and(page.locator('[aria-current="page"]')).waitFor()
-      if (name === 'Workspace')
+      if (name === 'Workspace') {
+        assert.equal(await mode('Threads').count(), 0)
+        assert.equal(await mode('Browser').count(), 0)
+        assert.equal(await mode('Terminals').count(), 0)
         await view(page.getByRole('region', { name: 'Unified workspace', exact: true }))
+      }
       if (name === 'Browser')
         await page.getByRole('region', { name: 'Browser previews', exact: true }).waitFor()
       if (name === 'Terminals')
@@ -245,7 +308,9 @@ async function checkWorkspaceModes() {
       assert.deepEqual(errors, [])
     }
   }
-  await mode('Workspace').click()
+  await page.evaluate(() =>
+    window.setPreferences({ unifiedWorkspaceEnabled: true, unifiedWorkspaceHideNormalModes: true }),
+  )
   await view(page.getByRole('region', { name: 'Unified workspace', exact: true }))
   await page.setViewportSize({ width: 1280, height: 900 })
   // Unified and the embedded Browser sidebar use the same native tab row. Select its owner.
@@ -278,7 +343,13 @@ async function checkWorkspaceModes() {
     'page',
     'The redirected page keeps its selected identity in Unified',
   )
-  await mode('Threads').click()
+  await page.evaluate(() =>
+    window.setPreferences({
+      unifiedWorkspaceEnabled: false,
+      unifiedWorkspaceHideNormalModes: false,
+    }),
+  )
+  await view(page.getByRole('textbox', { name: 'Message thread', exact: true }))
   await page.evaluate(() => window.focusBrowserWorkspace())
   await view(page.getByRole('region', { name: 'Browser previews', exact: true }))
   assert.equal(
@@ -367,13 +438,23 @@ async function checkWorkspaceModes() {
     () => window.calls.filter((call) => call.browser === 'devtools').length === 1,
   )
   const workspaceTools = page.getByRole('button', { name: 'Workspace tools', exact: true })
-  await mode('Workspace').click()
+  await page.evaluate(() =>
+    window.setPreferences({ unifiedWorkspaceEnabled: true, unifiedWorkspaceHideNormalModes: true }),
+  )
+  await view(page.getByRole('region', { name: 'Unified workspace', exact: true }))
   await page.getByRole('button', { name: 'Workspace home', exact: true }).first().click()
   await workspaceTools.click()
   assert.equal(await page.getByRole('menuitem', { name: 'Changes', exact: true }).count(), 0)
   await page.getByRole('menuitem', { name: 'Browser', exact: true }).click()
   await rightPane.getByLabel('New browser address', { exact: true }).waitFor()
   await rightPane.getByRole('button', { name: 'Hide right pane', exact: true }).click()
+  await page.evaluate(() =>
+    window.setPreferences({
+      unifiedWorkspaceEnabled: false,
+      unifiedWorkspaceHideNormalModes: false,
+    }),
+  )
+  await mode('Browser').waitFor()
   await mode('Browser').click()
   await workspaceTools.click()
   await page.getByRole('menuitem', { name: 'Thread for this tab', exact: true }).click()
@@ -469,8 +550,16 @@ async function checkWorkspaceModes() {
   )
   await continuity.goto('http://workspace.lan')
   await continuity.addScriptTag({ content: built.outputFiles[0].text })
-  const selectMode = (name) => continuity.getByRole('button', { name, exact: true }).click()
-  await selectMode('Workspace')
+  const setUnifiedLayout = (enabled) =>
+    continuity.evaluate(
+      (enabled) =>
+        window.setPreferences({
+          unifiedWorkspaceEnabled: enabled,
+          unifiedWorkspaceHideNormalModes: enabled,
+        }),
+      enabled,
+    )
+  await setUnifiedLayout(true)
   const threadLink = continuity.locator('a[href="https://example.test/thread-link"]')
   await threadLink.click({ button: 'right' })
   await continuity.getByRole('menuitem', { name: 'Open in Dovo browser', exact: true }).click()
@@ -485,12 +574,12 @@ async function checkWorkspaceModes() {
   await continuity.getByRole('button', { name: 'Workspace home', exact: true }).click()
   const home = continuity.getByRole('textbox', { name: 'Workspace request', exact: true })
   await home.fill('Keep the unsent Home draft across modes')
-  await selectMode('Threads')
+  await setUnifiedLayout(false)
   await continuity.getByRole('textbox', { name: 'Message thread', exact: true }).waitFor()
-  await selectMode('Workspace')
+  await setUnifiedLayout(true)
   await home.waitFor()
   assert.equal(await home.inputValue(), 'Keep the unsent Home draft across modes')
-  await selectMode('Threads')
+  await setUnifiedLayout(false)
   const firstText = 'Recover first text before the workspace write'
   await continuity.getByRole('textbox', { name: 'Message thread', exact: true }).fill(firstText)
   // Restore local storage without IndexedDB, as when the draft journal is the only completed write.
@@ -522,10 +611,10 @@ async function openHomeFixture(options = {}) {
     route.fulfill({ contentType: 'text/html', body: '<div id="app"></div>' }),
   )
   await page.goto('http://workspace.lan')
-  await page.evaluate((options) => Object.assign(window, options), options)
+  await page.evaluate((options) => Object.assign(window, { startUnified: true }, options), options)
   await page.addScriptTag({ content: built.outputFiles[0].text })
   const selectMode = (name) => page.getByRole('button', { name, exact: true }).click()
-  await selectMode('Workspace')
+  await page.getByRole('region', { name: 'Unified workspace', exact: true }).waitFor()
   await selectMode('Workspace home')
   return {
     page,
@@ -541,16 +630,28 @@ async function checkTerminalDraft() {
     await page.evaluate(() => window.store.refreshRuntime(window.store.runtimeRegistry.profiles[0]))
     const submit = async (command) => {
       await draft.fill(command)
-      await page.getByRole('button', { name: 'Workspace destination' }).click()
-      await page.getByRole('option', { name: 'Terminal', exact: true }).click()
+      await page
+        .getByRole('radiogroup', { name: 'Workspace mode', exact: true })
+        .getByRole('radio', { name: 'Terminal', exact: true })
+        .click()
       await page.getByRole('button', { name: 'Run command', exact: true }).click()
     }
     const leave = async () => {
-      await selectMode('Threads')
+      await page.evaluate(() =>
+        window.setPreferences({
+          unifiedWorkspaceEnabled: false,
+          unifiedWorkspaceHideNormalModes: false,
+        }),
+      )
       await draft.waitFor({ state: 'detached' })
     }
     const returnToDraft = async () => {
-      await selectMode('Workspace')
+      await page.evaluate(() =>
+        window.setPreferences({
+          unifiedWorkspaceEnabled: true,
+          unifiedWorkspaceHideNormalModes: true,
+        }),
+      )
       await draft.waitFor()
     }
     const callsFor = (command) =>
@@ -635,8 +736,10 @@ async function checkFullBrowser() {
     const persistedTabs = () =>
       page.evaluate(() => JSON.parse(localStorage.getItem('dovo.shared-browser-tabs.v1')).tabs)
     await draft.fill(address)
-    await page.getByRole('button', { name: 'Workspace destination' }).click()
-    await page.getByRole('option', { name: 'Browser', exact: true }).click()
+    await page
+      .getByRole('radiogroup', { name: 'Workspace mode', exact: true })
+      .getByRole('radio', { name: 'Browser', exact: true })
+      .click()
     const submit = page.getByRole('button', { name: 'Open browser', exact: true })
     await submit.click()
     assert.equal(
@@ -674,7 +777,7 @@ async function checkFullBrowser() {
 }
 
 async function checkExternalLink() {
-  const { page, errors } = await openHomeFixture({ hideNormalModes: true })
+  const { page, errors } = await openHomeFixture()
   try {
     await page.evaluate(() => window.deliverExternalLink('http://example.lan/external'))
     const dialog = page.getByRole('dialog', { name: 'Open external link', exact: true })
@@ -763,6 +866,13 @@ async function checkWorkspaceRowLayouts() {
     await preview.locator('[data-row-field="subagents"]').getByText('1', { exact: true }).waitFor()
     await done.click()
     await settings.getByRole('button', { name: 'Close', exact: true }).click()
+    await page.evaluate(() =>
+      window.setPreferences({
+        unifiedWorkspaceEnabled: false,
+        unifiedWorkspaceHideNormalModes: false,
+      }),
+    )
+    await page.getByRole('button', { name: 'Browser', exact: true }).waitFor()
 
     await selectMode('Browser')
     await shortcut.click()

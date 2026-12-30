@@ -52,6 +52,8 @@ export function AutomationDetail({
     { at: string; disposition: string; runId: string | null }[]
   >([])
   const [deleting, setDeleting] = useApplicationState(false)
+  const [renaming, setRenaming] = useApplicationState(false)
+  const [nameDraft, setNameDraft] = useApplicationState('')
   const active = snapshot?.runs.some(
     (run) => run.automationId === automationId && ['running', 'waiting'].includes(run.status),
   )
@@ -157,6 +159,15 @@ export function AutomationDetail({
               <DropdownMenu.Item
                 className={menuItem}
                 onSelect={() => {
+                  setNameDraft(flow.name)
+                  setRenaming(true)
+                }}
+              >
+                Rename automation
+              </DropdownMenu.Item>
+              <DropdownMenu.Item
+                className={menuItem}
+                onSelect={() => {
                   const issues = validateGraph(flow, workspace)
                   setMessages(issues.length ? issues : ['Automation is valid.'])
                 }}
@@ -177,6 +188,38 @@ export function AutomationDetail({
           </DropdownMenu.Root>
         )}
       </PageHeader>
+      {flow && (
+        <Dialog open={renaming} onOpenChange={setRenaming}>
+          <DialogContent>
+            <DialogTitle>Rename automation</DialogTitle>
+            <DialogDescription>
+              Choose a clear name for this automation across runs and triggers.
+            </DialogDescription>
+            <form
+              className="space-y-4"
+              onSubmit={(event) => {
+                event.preventDefault()
+                const name = nameDraft.trim() || 'Untitled automation'
+                update((current) => ({ ...current, name }))
+                setRenaming(false)
+              }}
+            >
+              <Input
+                aria-label="Automation name"
+                autoFocus
+                value={nameDraft}
+                onChange={(event) => setNameDraft(event.target.value)}
+              />
+              <div className="flex justify-end gap-2">
+                <Button type="button" variant="outline" onClick={() => setRenaming(false)}>
+                  {uiText('Cancel')}
+                </Button>
+                <Button type="submit">{uiText('Save')}</Button>
+              </div>
+            </form>
+          </DialogContent>
+        </Dialog>
+      )}
       {flow && (
         <Dialog open={deleting} onOpenChange={(open) => !actions.busy && setDeleting(open)}>
           <DialogContent>
@@ -207,17 +250,6 @@ export function AutomationDetail({
       )}
       {flow ? (
         <>
-          {surface === 'triggers' && (
-            <RoutineOptions
-              key={flow.id}
-              flow={flow}
-              jsonMonitoringSupported={snapshot?.routineJsonMonitoringSupported}
-              mcpMonitoringSupported={snapshot?.routineMcpMonitoringSupported}
-              findingGroupsSupported={snapshot?.routineFindingGroupsSupported}
-              disabled={!connected || actions.busy || !!active}
-              onSave={(options) => update((current) => ({ ...current, ...options }))}
-            />
-          )}
           <JobControls
             key={flow.id}
             flow={flow}
@@ -234,32 +266,66 @@ export function AutomationDetail({
             <div
               role="group"
               aria-label="Automation view"
-              className="flex items-center gap-1 rounded-lg bg-muted/40 p-0.5"
+              className="inline-flex items-center gap-0.5"
             >
               {(['runs', 'canvas', 'triggers'] as const).map((view) => (
-                <Button
+                <button
                   key={view}
-                  variant="ghost"
-                  size="sm"
+                  type="button"
+                  data-active={surface === view || undefined}
                   aria-pressed={surface === view}
-                  className={cn(
-                    'h-8 rounded-md px-3 text-xs',
-                    surface === view && 'bg-background shadow-sm',
-                  )}
+                  className="studio-pane-tab inline-flex h-7.5 items-center px-2.5 text-xs text-muted-foreground transition-colors data-[active]:text-foreground"
                   onClick={() => {
                     setSurface(view)
                     setInspectorOpen(false)
                   }}
                 >
                   {view === 'runs' ? 'Runs' : view === 'canvas' ? 'Canvas' : 'Triggers'}
-                </Button>
+                </button>
               ))}
             </div>
+            {surface === 'canvas' && (
+              <DropdownMenu.Root>
+                <DropdownMenu.Trigger asChild>
+                  <Button size="sm" variant="outline" className="h-7.5 px-2.5 text-xs">
+                    <Plus className="size-3.5" />
+                    Add step
+                  </Button>
+                </DropdownMenu.Trigger>
+                <DropdownMenu.Content
+                  align="start"
+                  sideOffset={6}
+                  className="studio-menu-surface z-50 min-w-44 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1"
+                >
+                  {(['trigger', 'task', 'review'] as const).map((kind) => (
+                    <DropdownMenu.Item
+                      className={menuItem}
+                      key={kind}
+                      onSelect={() => addStep(kind)}
+                    >
+                      {kind === 'trigger'
+                        ? 'Trigger'
+                        : kind === 'task'
+                          ? 'Agent thread'
+                          : 'Review gate'}
+                    </DropdownMenu.Item>
+                  ))}
+                  {snapshot?.automationPipelineWaitSupported && (
+                    <DropdownMenu.Item
+                      className={menuItem}
+                      onSelect={() => addStep('pipeline-wait')}
+                    >
+                      Wait for CI
+                    </DropdownMenu.Item>
+                  )}
+                </DropdownMenu.Content>
+              </DropdownMenu.Root>
+            )}
           </JobControls>
           {snapshot?.webhookHistorySupported &&
             triggers.some((t) => t.data.trigger === 'webhook') && (
               <details
-                className="max-h-44 overflow-y-auto border-b p-2 text-xs"
+                className="max-h-44 overflow-y-auto border-b border-border-hairline px-4 py-2 text-xs"
                 onToggle={(event) => {
                   if (event.currentTarget.open)
                     void request(
@@ -271,9 +337,11 @@ export function AutomationDetail({
                       .catch((e: unknown) => setMessages([String(e)]))
                 }}
               >
-                <summary>Recent webhook deliveries</summary>
+                <summary className="cursor-pointer text-muted-foreground hover:text-foreground">
+                  Recent webhook deliveries
+                </summary>
                 {deliveries.map((entry, i) => (
-                  <div key={i} className="flex items-center gap-2">
+                  <div key={i} className="flex items-center gap-2 pt-1.5 tabular-nums">
                     {new Date(entry.at).toLocaleString()} · {entry.disposition}
                     {entry.runId && (
                       <Button variant="ghost" size="sm" onClick={() => selectRun(entry.runId!)}>
@@ -285,7 +353,10 @@ export function AutomationDetail({
               </details>
             )}
           {messages.length > 0 && (
-            <div role="status" className="flex items-start gap-2 border-b px-4 py-2 text-xs">
+            <div
+              role="status"
+              className="flex items-start gap-2 border-b border-border-hairline px-4 py-2 text-xs"
+            >
               <div className="min-w-0 flex-1">
                 {messages.map((message) => (
                   <p key={message}>{message}</p>
@@ -341,74 +412,15 @@ export function AutomationDetail({
                 )}
               </div>
             ) : surface === 'canvas' ? (
-              <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-                <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-4 py-2">
-                  <Input
-                    aria-label="Automation name"
-                    className="h-8 min-w-0 max-w-64 flex-1 text-xs"
-                    key={`${flow.id}:${flow.name}`}
-                    defaultValue={flow.name}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter') event.currentTarget.blur()
-                    }}
-                    onBlur={(event) => {
-                      const name = event.currentTarget.value.trim() || 'Untitled automation'
-                      event.currentTarget.value = name
-                      update((current) => ({
-                        ...current,
-                        name,
-                      }))
-                    }}
-                  />
-                  <DropdownMenu.Root>
-                    <DropdownMenu.Trigger asChild>
-                      <Button size="sm" variant="outline">
-                        <Plus className="size-3.5" />
-                        Add step
-                      </Button>
-                    </DropdownMenu.Trigger>
-                    <DropdownMenu.Content
-                      align="start"
-                      sideOffset={6}
-                      className="studio-menu-surface z-50 min-w-44 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1"
-                    >
-                      {(['trigger', 'task', 'review'] as const).map((kind) => (
-                        <DropdownMenu.Item
-                          className={menuItem}
-                          key={kind}
-                          onSelect={() => addStep(kind)}
-                        >
-                          {kind === 'trigger'
-                            ? 'Trigger'
-                            : kind === 'task'
-                              ? 'Agent thread'
-                              : 'Review gate'}
-                        </DropdownMenu.Item>
-                      ))}
-                      {snapshot?.automationPipelineWaitSupported && (
-                        <DropdownMenu.Item
-                          className={menuItem}
-                          onSelect={() => addStep('pipeline-wait')}
-                        >
-                          Wait for CI
-                        </DropdownMenu.Item>
-                      )}
-                    </DropdownMenu.Content>
-                  </DropdownMenu.Root>
-                  <span className="ml-auto text-micro text-muted-foreground">
-                    Connect steps in the order they run
-                  </span>
-                </div>
-                <div className="min-h-0 flex-1">
-                  <AutomationCanvas
-                    key={flow.id}
-                    flow={flow}
-                    steps={[]}
-                    selectedNode={selectedNode}
-                    onSelect={configure}
-                    update={update}
-                  />
-                </div>
+              <div className="min-h-0 min-w-0 flex-1">
+                <AutomationCanvas
+                  key={flow.id}
+                  flow={flow}
+                  steps={[]}
+                  selectedNode={selectedNode}
+                  onSelect={configure}
+                  update={update}
+                />
               </div>
             ) : (
               <div className="min-h-0 min-w-0 flex-1 overflow-y-auto p-5">
@@ -420,19 +432,19 @@ export function AutomationDetail({
                       : 'Automatic triggers are paused. You can still run manually.'}{' '}
                     This computer runs the automation.
                   </p>
-                  <div className="mt-5 divide-y rounded-lg border">
+                  <div className="mt-4 divide-y divide-border-hairline overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2">
                     {triggers.map((trigger) => (
                       <button
                         key={trigger.id}
-                        className="flex w-full items-center gap-3 p-4 text-left hover:bg-accent"
+                        className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-l3"
                         onClick={() => configure(trigger.id)}
                       >
                         <Workflow className="size-4 shrink-0 text-muted-foreground" />
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-sm font-medium">
+                          <span className="block truncate text-control font-medium">
                             {trigger.data.label}
                           </span>
-                          <span className="mt-1 block text-xs text-muted-foreground">
+                          <span className="mt-0.5 block text-xs text-muted-foreground">
                             {trigger.data.trigger === 'once'
                               ? `One time · ${trigger.data.runAt?.replace('T', ' ') ?? 'Choose a time'} · ${trigger.data.timezone}`
                               : trigger.data.trigger === 'schedule'
@@ -451,7 +463,7 @@ export function AutomationDetail({
                     ))}
                   </div>
                   <Button
-                    className="mt-4"
+                    className="mt-3"
                     variant="outline"
                     size="sm"
                     onClick={() => addStep('trigger')}
@@ -459,6 +471,15 @@ export function AutomationDetail({
                     <Plus className="size-3.5" />
                     Add trigger
                   </Button>
+                  <RoutineOptions
+                    key={flow.id}
+                    flow={flow}
+                    jsonMonitoringSupported={snapshot?.routineJsonMonitoringSupported}
+                    mcpMonitoringSupported={snapshot?.routineMcpMonitoringSupported}
+                    findingGroupsSupported={snapshot?.routineFindingGroupsSupported}
+                    disabled={!connected || actions.busy || !!active}
+                    onSave={(options) => update((current) => ({ ...current, ...options }))}
+                  />
                   <RoutineHistory state={provenance} />
                 </div>
               </div>
@@ -466,9 +487,9 @@ export function AutomationDetail({
             {!compact && surface !== 'runs' && inspectorOpen && node && (
               <aside
                 aria-label="Step settings"
-                className="studio-side-panel flex w-80 min-w-0 shrink-0 flex-col border-l bg-sidebar"
+                className="studio-side-panel flex w-80 min-w-0 shrink-0 flex-col border-l border-border-hairline bg-sidebar"
               >
-                <header className="flex h-10 shrink-0 items-center gap-2 border-b px-3 text-xs">
+                <header className="flex h-9 shrink-0 items-center gap-2 border-b border-border-hairline px-3 text-xs">
                   <Settings2 aria-hidden="true" size={15} />
                   <h2 className="min-w-0 flex-1 truncate">Step settings</h2>
                   <IconButton

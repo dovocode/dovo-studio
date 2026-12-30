@@ -131,6 +131,15 @@ it('advertises all flags and reaches all ten scoped bridges with read-only runs'
     await post(tool.devicePath, cmd, undefined, run, 403)
   }
   expect(snapshot.extensionsV2Supported).toBe(true)
+  const resolved = await post('/api/agent/proof-ledger', { action: 'resolve' }, undefined, run)
+  expect(resolved).toMatchObject({ matchesExpectedTree: true, signed: false })
+  await post(
+    '/api/agent/proof-ledger',
+    { action: 'sign', commitSha: resolved.commitSha },
+    undefined,
+    run,
+    403,
+  )
   await post(
     '/api/agent/knowledge-brain',
     { action: 'search', repositoryId: 'elsewhere', query: 'test' },

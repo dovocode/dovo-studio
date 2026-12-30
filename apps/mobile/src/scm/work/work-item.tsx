@@ -22,7 +22,8 @@ import {
 } from '@dovo/client-runtime'
 import { AppState } from 'react-native'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { RefreshControl, ScrollView, View } from 'react-native'
+import { RefreshControl, View } from 'react-native'
+import { AppScrollView as ScrollView } from '../../ui/layout/scroll'
 import {
   forgeWorkOptionsSchema,
   mutableStruct,

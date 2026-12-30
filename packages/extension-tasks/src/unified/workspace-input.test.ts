@@ -55,6 +55,7 @@ vi.mock('@dovo/studio-ui', () =>
     [
       'Button',
       'ChoicePicker',
+      'SegmentedControl',
       'ComposerSurface',
       'ComposerSubmit',
       'ComposerTextarea',
@@ -64,14 +65,18 @@ vi.mock('@dovo/studio-ui', () =>
     ].map((name) => [name, name]),
   ),
 )
-vi.mock('../terminal/terminal-checkout', () => ({ useTerminalCheckout: () => ({}) }))
+vi.mock('../terminal/terminal-checkout', async (original) => ({
+  ...(await original<typeof import('../terminal/terminal-checkout')>()),
+  useTerminalCheckout: () => ({ kind: 'main', ready: true }),
+}))
 vi.mock('../terminal/terminal-parent-picker', () => ({}))
 vi.mock('../terminal/terminal-recovery-control', () => ({}))
-vi.mock('../browser/shared-browser-tabs', () => ({}))
 vi.mock('../task-creation/startup-heading', () => ({ StartupHeading: 'heading' }))
 type Control = {
   children?: ReactNode
   controls?: ReactNode
+  actions?: ReactNode
+  label?: string
   'aria-label'?: string
   value?: string
   error?: string
@@ -80,6 +85,37 @@ type Control = {
   onChange?: (e: { target: { value: string } }) => void
 }
 afterEach(() => vi.unstubAllGlobals())
+
+it.each([
+  ['http://100.64.0.1:3000/?x=1', 'http://100.64.0.1:3000/?x=1', '100.64.0.1:3000'],
+  ['https://example.org/docs#intro', 'https://example.org/docs#intro', 'example.org'],
+  ['localhost:8080', 'http://localhost:8080/', 'localhost:8080'],
+  ['localhost', 'http://localhost/', 'localhost'],
+  ['192.168.0.8/path', 'http://192.168.0.8/path', '192.168.0.8'],
+])('offers a direct browser action for %s', async (input, url, host) => {
+  const { workspaceUrlHint } = await import('./workspace-input')
+  expect(workspaceUrlHint(input)).toEqual({ url, host })
+})
+
+it.each([
+  '',
+  'README.md',
+  'example.org',
+  'open http://localhost',
+  'https://example.org/a b',
+  'https://user:pass@example.org',
+  'https://@example.org',
+  'https://',
+  'file:///tmp/test.html',
+  'javascript:alert(1)',
+  'localhost:99999',
+  '999.0.0.1',
+  '127.0.0.1.md',
+  'ls -la',
+])('does not offer a browser action for %j', async (input) => {
+  const { workspaceUrlHint } = await import('./workspace-input')
+  expect(workspaceUrlHint(input)).toBeNull()
+})
 
 it('resumes creation and message delivery after reload without storing pairing credentials', async () => {
   const storage = new Map<string, string>()
@@ -103,23 +139,32 @@ it('resumes creation and message delivery after reload without storing pairing c
           items.push(child.props)
           visit(child.props.children)
           visit(child.props.controls)
+          visit(child.props.actions)
         })
       }
       visit(tree)
-      return items.find((item) => item['aria-label'] === label)!
+      return items.find((item) => (item['aria-label'] ?? item.label) === label)!
     }
   }
   let control = await reload()
-  control('Workspace destination').onValueChange!('thread')
+  expect(control('Workspace mode').value).toBe('thread')
+  expect(control('Start thread')).toBeDefined()
   control('Workspace input project').onValueChange!('repo')
   control('Workspace request').onChange!({ target: { value: 'Do the work' } })
+  control = await reload()
+  expect(control('Workspace input project').value).toBe('repo')
+  expect(control('Workspace request').value).toBe('Do the work')
   const send = () => control('Workspace input').onSubmit!({ preventDefault() {} })
   readRuntime.mockRejectedValueOnce(new Error('Lost creation response'))
   send()
   await vi.waitFor(() => expect(control('Workspace input').error).toContain('Lost creation'))
   expect([...storage.values()][0]).not.toContain(profile.connection.token)
+  // Restore a receipt written before Home saved the mode and project separately.
+  const key = 'dovo.unified-workspace.home-draft.v1'
+  const { text, runtimeId, submission } = JSON.parse(storage.get(key)!)
+  storage.set(key, JSON.stringify({ text, runtimeId, submission }))
   control = await reload()
-  expect(control('Workspace destination').value).toBe('thread')
+  expect(control('Workspace mode').value).toBe('thread')
   expect(control('Workspace input project').value).toBe('repo')
   readRuntime
     .mockResolvedValueOnce({ outcome: 'accepted' })
@@ -131,11 +176,15 @@ it('resumes creation and message delivery after reload without storing pairing c
   readRuntime.mockResolvedValueOnce({ ok: true })
   send()
   await vi.waitFor(() => expect(open).toHaveBeenCalledOnce())
-  expect(readRuntime).toHaveBeenCalledTimes(4)
+  expect(readRuntime.mock.calls.map((call) => call[1])).toEqual([
+    '/api/workspace',
+    '/api/workspace',
+    '/api/tasks/message',
+    '/api/tasks/message',
+  ])
   expect(readRuntime.mock.calls[3]![2]).toEqual(readRuntime.mock.calls[2]![2])
   expect(storage.size).toBe(0)
 
-  control('Workspace destination').onValueChange!('thread')
   control('Workspace request').onChange!({ target: { value: 'Discard this attempt' } })
   readRuntime.mockRejectedValueOnce(new Error('Unconfirmed'))
   send()
@@ -144,5 +193,5 @@ it('resumes creation and message delivery after reload without storing pairing c
   control('Workspace request').onChange!({ target: { value: '' } })
   expect(storage.size).toBe(0)
   control = await reload()
-  expect(control('Workspace destination').value).toBe('auto')
+  expect(control('Workspace mode').value).toBe('thread')
 })

@@ -1,11 +1,17 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { BotAvatar } from '@dovo/studio-ui'
 import { botCreateHosts, botPairing } from './bot-create-host'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Bot, LayoutGrid, Plus } from 'lucide-react'
 import { buildThreadTree, compareBotActivity } from '@dovo/protocol'
 import { useStudioHost, useWorkspace, type StudioViewProps } from '@dovo/studio-core'
-import { Button, Input, SidebarHeader, useNavigationSidebar } from '@dovo/studio-ui'
+import {
+  BotAvatar,
+  Button,
+  SearchField,
+  SidebarHeader,
+  useNavigationSidebar,
+  useSidebarKeyboard,
+} from '@dovo/studio-ui'
 import { MiniPlayerHost } from '../detail/mini-player'
 import TasksView from '../view'
 import { TaskRow } from '../list/task-row'
@@ -30,6 +36,10 @@ export default function BotsView({ entityId, messageId, navigationKey }: StudioV
   const sidebar = useNavigationSidebar()
   const [creating, setCreating] = useState(false)
   const [search, setSearch] = useState('')
+  const { searchRef, onKeyDown } = useSidebarKeyboard({
+    rows: '[data-bot-row] button.studio-thread-card',
+    clearSearch: () => setSearch(''),
+  })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [selected, setSelected] = useState(
@@ -134,53 +144,61 @@ export default function BotsView({ entityId, messageId, navigationKey }: StudioV
   const fleetOpen = !creating && !current && !entityId && bots.length > 0
   return (
     <section aria-label={uiText('Bots')} className="flex min-h-0 min-w-0 flex-1">
+      <SidebarHeader enabled={!!sidebar?.collapsed} />
       {!sidebar?.collapsed && (
         <ResizableSidebar
           preference="threadListWidth"
           side="left"
           label="Bots sidebar"
+          minPaneWidth={220}
           maxFraction={0.4}
           maxWidth={480}
           className="studio-task-sidebar flex min-h-0 flex-col"
         >
           <SidebarHeader />
-          <div className="studio-overview-pane studio-embedded-list flex min-h-0 flex-1 flex-col overflow-hidden">
-            <div className="studio-sidebar-controls grid shrink-0 gap-2 border-b p-3">
-              <div className="flex items-center justify-between gap-2">
-                <h1 className="text-sm font-semibold">{uiText('Bots')}</h1>
-                <div className="flex items-center gap-1">
-                  {bots.length > 0 && (
-                    <Button
-                      size="sm"
-                      variant={fleetOpen ? 'secondary' : 'ghost'}
-                      aria-pressed={fleetOpen}
-                      onClick={openFleet}
-                    >
-                      <LayoutGrid className="size-4" />
-                      {uiText('Fleet')}
-                    </Button>
-                  )}
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={!canCreate || busy}
-                    onClick={beginCreate}
-                  >
-                    <Plus className="size-4" />
-                    {uiText('New Bot')}
-                  </Button>
-                </div>
-              </div>
-              <Input
+          <div
+            onKeyDown={onKeyDown}
+            className="studio-overview-pane studio-embedded-list flex min-h-0 flex-1 flex-col overflow-hidden"
+          >
+            <div className="studio-sidebar-controls flex shrink-0 items-center gap-1 p-2">
+              <h1 className="sr-only">{uiText('Bots')}</h1>
+              <SearchField
+                inputRef={searchRef}
                 aria-label="Search Bots"
                 placeholder="Search Bots…"
+                containerClassName="min-w-0 flex-1"
+                className="h-7.5 text-xs md:text-xs"
                 value={search}
-                onChange={(event) => setSearch(event.target.value)}
+                onValueChange={setSearch}
               />
+              {bots.length > 0 && (
+                <Button
+                  size="icon"
+                  className="size-7.5"
+                  variant={fleetOpen ? 'secondary' : 'ghost'}
+                  aria-label={uiText('Fleet')}
+                  title={uiText('Fleet')}
+                  aria-pressed={fleetOpen}
+                  onClick={openFleet}
+                >
+                  <LayoutGrid className="size-4" />
+                </Button>
+              )}
+              <Button
+                size="icon"
+                className="size-7.5"
+                variant="ghost"
+                aria-label={uiText('New Bot')}
+                title={uiText('New Bot')}
+                disabled={!canCreate || busy}
+                onClick={beginCreate}
+              >
+                <Plus className="size-4" />
+              </Button>
             </div>
-            <div className="min-h-0 flex-1 overflow-y-auto p-2">
+            <div className="studio-sidebar-list min-h-0 flex-1 space-y-0.5 overflow-y-auto px-1.5">
               {matches.map((entry) => (
-                <div key={entry.key} data-bot-row={entry.task.id} className="mb-2">
+                <div key={entry.key} data-bot-row={entry.task.id}>
                   <TaskRow
                     task={entry.task}
                     owner={retainTaskOwner(undefined, entry.source)}
@@ -199,9 +217,6 @@ export default function BotsView({ entityId, messageId, navigationKey }: StudioV
                       />
                     }
                   />
-                  {entry.task.bot?.state === 'paused' && (
-                    <p className="px-3 py-1 text-xs text-muted-foreground">{uiText('Paused')}</p>
-                  )}
                 </div>
               ))}
               {!matches.length && (

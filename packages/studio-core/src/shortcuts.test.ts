@@ -32,9 +32,34 @@ it('keeps defaults, remaps, unassigns and restores without sharing platform modi
     matchesApplicationShortcut(key('k', { ctrlKey: true }), 'palette', { palette: null }, false),
   ).toBe(false)
   expect(shortcutBinding('palette', {})).toBe('Mod+k')
+  expect(shortcutBinding('toggleSidebar', {})).toBe('Mod+b')
+  expect(applicationShortcuts.toggleSidebar.label).toBe('Show or hide the sidebar')
+  expect(applicationShortcuts.toggleSidebar.description).toBe(
+    'Collapse or expand the left sidebar in the current section.',
+  )
+  expect(matchesApplicationShortcut(key('b', { metaKey: true }), 'toggleSidebar', {}, true)).toBe(
+    true,
+  )
+  expect(matchesApplicationShortcut(key('b', { ctrlKey: true }), 'toggleSidebar', {}, false)).toBe(
+    true,
+  )
   expect(
     matchesApplicationShortcut(key('k', { ctrlKey: true, altKey: true }), 'palette', {}, false),
   ).toBe(false)
+})
+it('separates the tools pane shortcut from the sidebar shortcut on every platform', () => {
+  expect(applicationShortcuts.toggleTools.label).toBe('Show or hide the tools pane')
+  expect(shortcutBinding('toggleTools', {})).toBe('Mod+Shift+b')
+  const mac = key('B', { metaKey: true, shiftKey: true })
+  const other = key('B', { ctrlKey: true, shiftKey: true })
+  expect(matchesApplicationShortcut(mac, 'toggleTools', {}, true)).toBe(true)
+  expect(matchesApplicationShortcut(other, 'toggleTools', {}, false)).toBe(true)
+  expect(matchesApplicationShortcut(mac, 'toggleSidebar', {}, true)).toBe(false)
+  expect(matchesApplicationShortcut(other, 'toggleSidebar', {}, false)).toBe(false)
+  expect(matchesApplicationShortcut(key('b', { ctrlKey: true }), 'toggleTools', {}, false)).toBe(
+    false,
+  )
+  expect(matchesApplicationShortcut(other, 'toggleTools', { toggleTools: null }, false)).toBe(false)
 })
 it('captures modified keys and rejects ambiguous input and conflicting bindings', () => {
   expect(captureApplicationShortcut(key('J', { metaKey: true, shiftKey: true }), true)).toBe(
@@ -49,6 +74,8 @@ it('captures modified keys and rejects ambiguous input and conflicting bindings'
 
 it('assigns unique default bindings to every application shortcut including spawnSubagent and nextWaiting', () => {
   const ids = Object.keys(applicationShortcuts) as ApplicationShortcut[]
+  expect(ids).toContain('toggleSidebar')
+  expect(ids).toContain('toggleTools')
   expect(ids).toContain('needsYou')
   expect(ids).toContain('nextWaiting')
   expect(ids).toContain('spawnSubagent')

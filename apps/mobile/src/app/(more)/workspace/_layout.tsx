@@ -5,5 +5,5 @@ export const unstable_settings = { anchor: 'index' }
 export default function Layout() {
   const uiText = useInterfaceText()
 
-  return <NavigationStack title={uiText('Unified')} />
+  return <NavigationStack title={uiText('Workspace')} />
 }

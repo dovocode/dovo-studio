@@ -11,7 +11,8 @@ import { mobileSettingsFields } from './settings-search-data'
 import { SettingsScrollView } from './settings-search'
 import { appVersion, appBuild, appChannel } from '../runtime/preferences/app-build'
 import { router } from 'expo-router'
-import { Alert, ScrollView, View } from 'react-native'
+import { Alert, View } from 'react-native'
+import { AppScrollView as ScrollView } from '../ui/layout/scroll'
 import { Chip, chipRow } from '../ui/controls/chip'
 import { useApplicationState } from '../runtime/state/application-state'
 import { SettingsGroup, SettingsRow } from './settings-group'
@@ -429,7 +430,7 @@ export default function SettingsScreen({ categorySlug }: { categorySlug?: string
         {!category && !needle && (
           <ScrollView
             horizontal
-            showsHorizontalScrollIndicator={false}
+            persistentScrollbar={false}
             accessibilityRole="tablist"
             style={[chipRow, { flexGrow: 0 }]}
             contentContainerStyle={{ gap: 6 }}

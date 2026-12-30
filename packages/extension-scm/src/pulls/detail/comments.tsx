@@ -39,7 +39,7 @@ export function PullComments({
 }) {
   if (!expanded && comments.length)
     return (
-      <div className="min-w-0 space-y-4">
+      <div className="min-w-0 divide-y divide-border-hairline">
         {orderedDiscussionGroups(comments, order).map((group) =>
           group.resolved ? (
             <ResolvedDiscussion
@@ -68,7 +68,7 @@ export function PullComments({
     )
   const anchored = (comment: PullComment) => anchorInline || comment.kind !== 'inline'
   return (
-    <div className="min-w-0 space-y-4">
+    <div className="min-w-0 divide-y divide-border-hairline">
       {!comments.length && <p className="text-xs text-muted-foreground">No comments or reviews.</p>}
       {comments.map((comment) => (
         <article
@@ -81,9 +81,9 @@ export function PullComments({
           }
           data-comment-kind={comment.kind}
           aria-label={`${comment.author} ${comment.kind}`}
-          className={`min-w-0 overflow-hidden rounded-[var(--radius-card)] border bg-surface-l3 ${comment.kind === 'review' && comment.state === 'APPROVED' ? 'border-status-success/25' : comment.kind === 'review' && comment.state === 'CHANGES_REQUESTED' ? 'border-status-error/30' : 'border-border-hairline'}`}
+          className="min-w-0 py-3"
         >
-          <header className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 border-b border-border-hairline bg-surface-l2/60 px-4 py-2.5 text-xs">
+          <header className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
             <strong className="min-w-0 break-words font-medium text-ink-primary">
               {comment.author}
             </strong>
@@ -110,9 +110,9 @@ export function PullComments({
             </a>
           </header>
           {(comment.body || comment.path || comment.diff || comment.replyTo) && (
-            <div className="min-w-0 space-y-3 px-4 py-3.5 text-sm leading-relaxed">
+            <div className="mt-1.5 min-w-0 space-y-2 text-sm leading-relaxed">
               {comment.path && (
-                <p className="break-all rounded-[var(--radius-sm)] border border-border-hairline bg-surface-l2 px-2.5 py-1.5 font-mono text-xs text-ink-secondary">
+                <p className="break-all font-mono text-xs text-ink-secondary">
                   {comment.path}
                   {comment.line ? `:${comment.line}` : ''}
                 </p>
@@ -135,7 +135,11 @@ export function PullComments({
               {comment.diff && <DiffContext path={comment.path} patch={comment.diff} />}
             </div>
           )}
-          {actionContext && <PullCommentActions {...actionContext} comment={comment} />}
+          {actionContext && (
+            <div className="mt-1 empty:hidden [&>div]:-ml-2.5 [&>div]:border-t-0 [&>div]:p-0">
+              <PullCommentActions {...actionContext} comment={comment} />
+            </div>
+          )}
         </article>
       ))}
     </div>
@@ -193,16 +197,15 @@ function ResolvedDiscussion(props: Parameters<typeof PullComments>[0] & { discus
         if (event.currentTarget.open !== open)
           resolvedDiscussions.write(discussionKey, event.currentTarget.open)
       }}
-      className="rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/50"
       aria-label="Resolved discussion"
     >
-      <summary className="flex cursor-pointer items-center gap-2 px-3.5 py-2.5 text-xs text-ink-secondary hover:text-ink-primary">
+      <summary className="flex cursor-pointer items-center gap-2 py-2.5 text-xs text-ink-secondary hover:text-ink-primary">
         <span className="flex -space-x-1" aria-label={authors.join(', ')}>
           {authors.slice(0, 5).map((author) => (
             <span
               key={author}
               title={author}
-              className="flex size-6 items-center justify-center rounded-full border bg-secondary text-micro font-medium text-foreground"
+              className="flex size-5 items-center justify-center rounded-full border border-border-hairline bg-secondary text-micro font-medium text-foreground"
             >
               {author.slice(0, 2).toUpperCase()}
             </span>
@@ -215,7 +218,7 @@ function ResolvedDiscussion(props: Parameters<typeof PullComments>[0] & { discus
         <span>{open ? uiText('Hide') : uiText('Show')}</span>
       </summary>
       {open && (
-        <div className="p-2">
+        <div className="border-l border-border-hairline pl-3">
           <PullComments {...props} expanded />
         </div>
       )}

@@ -9,7 +9,8 @@ import { MobileExtensionTile } from './studio-extensions'
 import { useRef, useState, type ReactNode } from 'react'
 import * as DocumentPicker from 'expo-document-picker'
 import { File } from 'expo-file-system'
-import { Alert, Pressable, ScrollView, View } from 'react-native'
+import { Alert, Pressable, View } from 'react-native'
+import { AppScrollView as ScrollView } from '../ui/layout/scroll'
 import WebView from 'react-native-webview'
 import {
   STUDIO_BROWSER_SCOPE,
@@ -270,7 +271,7 @@ function Board({
           {state.dashboards.length > 1 && (
             <ScrollView
               horizontal
-              showsHorizontalScrollIndicator={false}
+              persistentScrollbar={false}
               contentContainerStyle={{ gap: 6, paddingVertical: 2 }}
             >
               {state.dashboards.map((item) => {

@@ -93,11 +93,11 @@ function Content({ bridge }: { bridge: TaskLauncherBridge }) {
     }
   }, [bridge])
   return (
-    <main className="studio-menu-surface flex h-screen flex-col overflow-hidden rounded-[var(--radius-overlay)] border border-border-default bg-[var(--surface-overlay-effective)] text-ink-primary shadow-[var(--skin-shadow-elevation-4)]">
+    <main className="studio-menu-surface flex h-screen flex-col overflow-hidden rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--surface-overlay-effective)] text-ink-primary">
       {error && (
         <p
           role="alert"
-          className="border-b border-border-hairline bg-surface-l2/60 px-4 py-2.5 text-xs text-destructive"
+          className="border-b border-border-hairline px-3 py-1.5 text-xs text-destructive"
         >
           {error}
         </p>

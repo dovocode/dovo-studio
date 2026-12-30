@@ -29,7 +29,9 @@ export const useSkinPreviewOverride = () => null;
 `
 
 const ui = `
+export * as DropdownMenu from '${root}/packages/studio-ui/src/components/ui/dropdown-menu.tsx';
 export * as Popover from '${root}/packages/studio-ui/src/components/ui/popover';
+export { MenuContent, MenuItem, MenuSeparator } from '${root}/packages/studio-ui/src/components/ui/menu.tsx';
 export * from '${root}/packages/studio-ui/src/sidebar-header.tsx';
 export * from '${root}/packages/studio-ui/src/components/ui/dialog.tsx';
 export * from '${root}/packages/studio-ui/src/components/ui/tooltip.tsx';
@@ -42,6 +44,7 @@ export { Input } from '${root}/packages/studio-ui/src/components/ui/input.tsx';
 export { Textarea } from '${root}/packages/studio-ui/src/components/ui/textarea.tsx';
 export { ChoicePicker } from '${root}/packages/studio-ui/src/choice-picker.tsx';
 export { Disclosure } from '${root}/packages/studio-ui/src/disclosure.tsx';
+export { useSidebarKeyboard } from '${root}/packages/studio-ui/src/use-sidebar-keyboard.ts';
 export * from '${root}/packages/studio-ui/src/settings-layout.tsx';
 `
 

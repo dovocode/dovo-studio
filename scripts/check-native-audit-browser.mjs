@@ -66,7 +66,7 @@ const mocks = {
   '../../../ui/content/pull-request-icon': `export const PullRequestIcon=()=>null;`,
   [`${mobile}/ui/content/text`]: `export {Text} from 'react-native';`,
   [`${mobile}/ui/controls/action`]: action,
-  '../../ui/controls/field': field,
+  '../../ui/controls/field': field + searchField,
   '../../../ui/controls/field': field + searchField,
   '../../ui/controls/choice': `export const Choice=({label,value,onChange,items})=><select aria-label={label} value={value} onChange={e=>onChange(e.target.value)}>{items.map(i=><option value={i.id} key={i.id}>{i.name}</option>)}</select>;`,
   '../../../ui/controls/choice': `export const Choice=({label,value,onChange,items})=><select aria-label={label} value={value} onChange={e=>onChange(e.target.value)}>{items.map(i=><option value={i.id} key={i.id}>{i.name}</option>)}</select>;`,

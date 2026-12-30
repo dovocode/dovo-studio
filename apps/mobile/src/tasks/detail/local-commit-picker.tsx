@@ -1,6 +1,7 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useState } from 'react'
-import { Pressable, ScrollView, View } from 'react-native'
+import { Pressable, View } from 'react-native'
+import { AppScrollView as ScrollView } from '../../ui/layout/scroll'
 import { responses, type LocalCommit } from '@dovo/protocol'
 import * as runtimeProvider from '../../runtime/connection/provider'
 import { sameRuntimeSlice, useSelectedRuntime } from '../../runtime/connection/selector'

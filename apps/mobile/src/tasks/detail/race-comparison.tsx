@@ -1,6 +1,7 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useRaceComparison } from '@dovo/studio-core/race-comparison'
-import { View, Pressable, ScrollView } from 'react-native'
+import { View, Pressable } from 'react-native'
+import { AppScrollView as ScrollView } from '../../ui/layout/scroll'
 import { Text } from '../../ui/content/text'
 import { useTheme } from '../../ui/theme'
 import * as runtimeProvider from '../../runtime/connection/provider'

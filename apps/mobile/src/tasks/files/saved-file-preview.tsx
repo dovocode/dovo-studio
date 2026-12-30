@@ -1,7 +1,8 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { DiffView } from '../preview/diff-view'
 import { useEffect, useMemo, useState } from 'react'
-import { Image, Pressable, ScrollView, View } from 'react-native'
+import { Image, Pressable, View } from 'react-native'
+import { AppScrollView as ScrollView } from '../../ui/layout/scroll'
 import {
   AUTO_HIGHLIGHT_DIFF_LIMIT,
   canAutoHighlightPreview,

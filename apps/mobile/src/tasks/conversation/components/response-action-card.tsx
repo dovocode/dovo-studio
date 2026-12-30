@@ -1,7 +1,8 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
-import { useState } from 'react'
-import { View } from 'react-native'
+import { useState, type ReactNode } from 'react'
+import { Pressable, View } from 'react-native'
 import { randomUUID } from 'expo-crypto'
+import { designTokens } from '@dovo/design'
 import { runClientEffect } from '@dovo/client-runtime'
 import {
   RuntimeRequestError,
@@ -30,6 +31,7 @@ import { Schema } from 'effect'
 import { Action } from '../../../ui/controls/action'
 import { Choice } from '../../../ui/controls/choice'
 import { Field } from '../../../ui/controls/field'
+import { Icon, type IconName } from '../../../ui/controls/icon'
 import { useAction } from '../../../ui/controls/use-action'
 import { Text } from '../../../ui/content/text'
 import { Sheet, useSheetNavigation } from '../../../ui/layout/sheet'
@@ -56,6 +58,128 @@ const drafts = createDetailDrafts<Draft>({
     storage: detailDraftStorage,
   },
 })
+export type ActionNoticeAction = {
+  /** The short text on the card. */
+  label: string
+  /** The full name, when the short text needs its subject to stand alone. */
+  accessibilityLabel?: string
+  /** A way out reads in muted ink. The step forward keeps the accent. */
+  quiet?: boolean
+  disabled?: boolean
+  onPress: () => void
+}
+
+/** The thread notice grammar for an action an agent prepared: what it is, its exact text, and
+ * the compact action that follows. */
+export function ActionNotice({
+  icon,
+  title,
+  detail,
+  body,
+  note,
+  error,
+  actions,
+  children,
+}: {
+  icon: IconName
+  title: string
+  detail?: string
+  body?: string
+  note?: string
+  error?: string
+  actions: readonly ActionNoticeAction[]
+  children?: ReactNode
+}) {
+  const { colors, styles, highContrast } = useTheme()
+  const line = { fontSize: 13, lineHeight: 18 } as const
+  return (
+    <View
+      style={{
+        marginVertical: 4,
+        borderRadius: designTokens.radius.card,
+        borderWidth: highContrast ? 1 : 0,
+        borderColor: colors.border,
+        backgroundColor: colors.surface,
+        overflow: 'hidden',
+      }}
+    >
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' }}>
+        <View
+          style={{
+            flexGrow: 1,
+            flexShrink: 1,
+            flexBasis: 160,
+            minHeight: designTokens.touchTarget,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 10,
+            paddingLeft: 12,
+            paddingRight: 8,
+            paddingVertical: 10,
+          }}
+        >
+          <Icon name={icon} size={16} color={colors.muted} />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text numberOfLines={2} style={{ ...line, color: colors.text, fontWeight: '600' }}>
+              {title}
+            </Text>
+            {!!detail && (
+              <Text numberOfLines={1} style={{ ...line, color: colors.muted }}>
+                {detail}
+              </Text>
+            )}
+          </View>
+        </View>
+        {actions.map((action) => (
+          <Pressable
+            key={action.accessibilityLabel ?? action.label}
+            accessibilityRole="button"
+            accessibilityLabel={action.accessibilityLabel ?? action.label}
+            accessibilityState={{ disabled: !!action.disabled }}
+            disabled={action.disabled}
+            onPress={action.onPress}
+            style={({ pressed }) => ({
+              minHeight: designTokens.touchTarget,
+              minWidth: designTokens.touchTarget,
+              marginLeft: 'auto',
+              paddingHorizontal: 12,
+              alignItems: 'center',
+              justifyContent: 'center',
+              borderRadius: designTokens.radius.card,
+              opacity: action.disabled ? 0.4 : 1,
+              backgroundColor: pressed ? colors.selection : 'transparent',
+            })}
+          >
+            <Text
+              style={{
+                ...line,
+                color: action.quiet ? colors.muted : colors.accent,
+                fontWeight: '600',
+              }}
+            >
+              {action.label}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+      <View style={{ gap: 6, paddingHorizontal: 12, paddingBottom: 10 }}>
+        {!!body && (
+          <Text numberOfLines={4} style={{ ...line, color: colors.text }}>
+            {body}
+          </Text>
+        )}
+        {!!note && <Text style={{ ...line, color: colors.muted }}>{note}</Text>}
+        {!!error && (
+          <Text accessibilityRole="alert" style={[styles.error, line]}>
+            {error}
+          </Text>
+        )}
+        {children}
+      </View>
+    </View>
+  )
+}
+
 type Props = { task: Task; action: ThreadAction; onTerminal?: (id: string) => void }
 const selectResponseActionProfile = (runtime: Runtime) => runtime.profile
 const selectResponseActionBodyRuntime = (runtime: Runtime) => ({
@@ -80,7 +204,7 @@ function ResponseActionBody({
     runtimeProvider,
     selectResponseActionBodyRuntime,
   )
-  const { styles, colors } = useTheme()
+  const { styles } = useTheme()
   const { act, busy, error } = useAction()
   const navigate = useSheetNavigation()
   const [editing, setEditing] = useState(false)
@@ -153,13 +277,68 @@ function ResponseActionBody({
       drafts.remove(key)
       setEditing(false)
     })
+  const terminalId = result?.terminalId
+  const dismiss = () =>
+    act(async () => {
+      const result = await runClientEffect(
+        callEffect(
+          '/api/thread-actions/dismiss',
+          { sourceTaskId: task.id, actionId: action.id },
+          threadActionResultSchema,
+        ),
+      )
+      setReceipt(result.action)
+      drafts.remove(key)
+    })
+  const sent = current.state === 'sent'
+  const actions: ActionNoticeAction[] = sent
+    ? [
+        ...(terminalId && onTerminal
+          ? [
+              {
+                label: uiText('Open'),
+                accessibilityLabel: uiText('Open terminal'),
+                onPress: () => navigate(() => onTerminal(terminalId)),
+              },
+            ]
+          : []),
+        ...(result?.status === 'running'
+          ? [
+              {
+                label: uiText('Refresh'),
+                accessibilityLabel: uiText('Refresh result'),
+                disabled: busy || !connected,
+                onPress: () => review(),
+              },
+            ]
+          : []),
+      ]
+    : [
+        {
+          label: response.kind === 'form' ? uiText('Open') : uiText('Review'),
+          accessibilityLabel:
+            response.kind === 'form'
+              ? uiText('Open form')
+              : prompt
+                ? uiText('Review prompt')
+                : uiText('Review action'),
+          disabled: busy || !connected,
+          onPress: () => (frozen || response.kind === 'form' ? setEditing(true) : review()),
+        },
+        {
+          label: uiText('Dismiss'),
+          accessibilityLabel: uiText('Dismiss response action'),
+          quiet: true,
+          disabled: busy || !connected || frozen,
+          onPress: dismiss,
+        },
+      ]
   return (
-    <View
-      style={{ padding: 12, borderWidth: 1, borderColor: colors.border, borderRadius: 12, gap: 8 }}
-    >
-      <Text style={styles.title}>{current.title}</Text>
-      <Text style={styles.muted}>
-        {response.kind === 'prompt'
+    <ActionNotice
+      icon={response.kind === 'command' ? 'terminal' : response.kind === 'mcp' ? 'mcp' : 'reply'}
+      title={current.title}
+      detail={
+        response.kind === 'prompt'
           ? uiText('This thread')
           : response.kind === 'form'
             ? uiText('Custom form')
@@ -168,75 +347,25 @@ function ResponseActionBody({
               : uiText('MCP · {value0} · {value1}', {
                   value0: response.server,
                   value1: response.tool,
-                })}
-      </Text>
-      <Text numberOfLines={4}>{responseActionText(response)}</Text>
-      {!!error && !editing && (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {error}
+                })
+      }
+      body={responseActionText(response)}
+      note={
+        !sent
+          ? undefined
+          : result?.status === 'running'
+            ? uiText('Running…')
+            : prompt
+              ? uiText('Sent to this thread')
+              : (result?.status ?? uiText('Accepted'))
+      }
+      error={editing ? undefined : error}
+      actions={actions}
+    >
+      {sent && !!result?.output && (
+        <Text selectable style={{ fontSize: 13, lineHeight: 18 }}>
+          {result.output}
         </Text>
-      )}
-      {current.state === 'sent' ? (
-        <>
-          <Text accessibilityRole="text">
-            {result?.status === 'running'
-              ? uiText('Running…')
-              : prompt
-                ? uiText('Sent to this thread')
-                : (result?.status ?? uiText('Accepted'))}
-          </Text>
-          {!!result?.output && <Text selectable>{result.output}</Text>}
-          {!!result?.terminalId && !!onTerminal && (
-            <Action
-              label={uiText('Open terminal')}
-              secondary
-              onPress={() => {
-                const id = result.terminalId
-                if (id) navigate(() => onTerminal(id))
-              }}
-            />
-          )}
-          {result?.status === 'running' && (
-            <Action
-              label={uiText('Refresh result')}
-              secondary
-              disabled={busy || !connected}
-              onPress={() => review()}
-            />
-          )}
-        </>
-      ) : (
-        <>
-          <Action
-            label={
-              response.kind === 'form'
-                ? uiText('Open form')
-                : prompt
-                  ? uiText('Review prompt')
-                  : uiText('Review action')
-            }
-            disabled={busy || !connected}
-            onPress={() => (frozen || response.kind === 'form' ? setEditing(true) : review())}
-          />
-          <Action
-            label={uiText('Dismiss response action')}
-            secondary
-            disabled={busy || !connected || frozen}
-            onPress={() =>
-              act(async () => {
-                const result = await runClientEffect(
-                  callEffect(
-                    '/api/thread-actions/dismiss',
-                    { sourceTaskId: task.id, actionId: action.id },
-                    threadActionResultSchema,
-                  ),
-                )
-                setReceipt(result.action)
-                drafts.remove(key)
-              })
-            }
-          />
-        </>
       )}
       {editing && current.state === 'prepared' && (
         <Sheet
@@ -386,6 +515,6 @@ function ResponseActionBody({
           </View>
         </Sheet>
       )}
-    </View>
+    </ActionNotice>
   )
 }

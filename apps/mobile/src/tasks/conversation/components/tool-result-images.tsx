@@ -2,12 +2,12 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
-  FlatList,
+  type FlatList as RNFlatList,
   Image,
-  ScrollView,
   useWindowDimensions,
   View,
 } from 'react-native'
+import { AppFlatList as FlatList, AppScrollView as ScrollView } from '../../../ui/layout/scroll'
 import { clientTaskScope } from '@dovo/client-runtime'
 import { Effect } from 'effect'
 import {
@@ -79,7 +79,7 @@ export function ToolResultImages({
 
   const [galleryIndex, setGalleryIndex] = useState<number | null>(null)
   const [slides, setSlides] = useState<Record<string, LoadedGallerySlide>>({})
-  const listRef = useRef<FlatList<ToolResultGalleryItem>>(null)
+  const listRef = useRef<RNFlatList<ToolResultGalleryItem>>(null)
   const pendingRef = useRef<Set<string>>(new Set())
   const connectionKey = `${connection?.address ?? ''}:${connection?.token ?? ''}:${event.scope}`
   const scopeRef = useRef(connectionKey)

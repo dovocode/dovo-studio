@@ -92,6 +92,17 @@ try {
   )
   assert.equal((await box(page.getByTestId('Needs input marker'))).width, 3)
   const section = page.getByRole('button', { name: 'Needs input, 1 tasks', exact: true })
+  const sectionBox = await box(section)
+  const sectionTitle = await box(section.getByText('Needs input', { exact: true }))
+  const sectionCount = await box(section.getByText('1', { exact: true }))
+  assert.deepEqual(
+    [
+      Math.round(sectionTitle.x - sectionBox.x),
+      Math.round(sectionBox.x + sectionBox.width - sectionCount.x - sectionCount.width),
+    ],
+    [21, 10],
+    'A section title starts after the 10pt inset and the dot, and the count ends at the right inset',
+  )
   assert.equal(await section.getAttribute('aria-expanded'), 'true')
   await section.click()
   assert.equal(await section.getAttribute('aria-expanded'), 'false')
@@ -130,7 +141,7 @@ try {
     '20px',
   )
   console.log(
-    'Shared mobile Text: live light/dark theme, explicit colors and nested inheritance pass with real RN Web.\nShared mobile controls: 44pt chips in a 32pt row, aligned needs-input rows and find navigation pass.',
+    'Shared mobile Text: live light/dark theme, explicit colors and nested inheritance pass with real RN Web.\nShared mobile controls: 44pt chips in a 32pt row, left-aligned section titles with right-aligned counts, aligned needs-input rows and find navigation pass.',
   )
 } finally {
   await browser.close()

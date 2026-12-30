@@ -25,7 +25,7 @@ const stubs = [
   {
     path: '../runtime/preferences/app-preferences',
     importer: workspace,
-    contents: `export const useWorkspaceRowLayout=()=>undefined;export const setMobileThreadSectionCollapsed=()=>{};export const updateMobilePreferences=()=>{};export const useMobilePreferences=()=>({threadSectionOrder:[],collapsedThreadSections:[],threadDensity:'compact',browserProfiles:[{id:'default',name:'Default'},{id:'work',name:'Work'}]});`,
+    contents: `export const useWorkspaceRowLayout=()=>undefined;export const setMobileThreadSectionCollapsed=()=>{};export const updateMobilePreferences=()=>{};export const useMobilePreferences=()=>({threadSectionOrder:[],collapsedThreadSections:[],threadDensity:'compact',browserWorkspaceEnabled:true,terminalWorkspaceEnabled:true,browserProfiles:[{id:'default',name:'Default'},{id:'work',name:'Work'}]});`,
   },
   {
     path: 'react-native',
@@ -152,8 +152,21 @@ for (const [path, contents] of [
   ['../widgets/agent-widgets-panel', 'export const AgentWidgetsPanel=()=>null;'],
   ['./standalone-row', 'export const StandaloneRow=({item})=><p>{item.title}</p>;'],
   ['./resource-actions', 'export const ResourceActions=()=>null;'],
+  // Search, the filters action and the project filter are covered in
+  // check-mobile-workspace-overview-browser.mjs.
   ['../ui/controls/field', 'export const SearchField=()=>null;'],
+  ['../tasks/list/project-thread-filter', 'export const ProjectThreadFilter=()=>null;'],
   ['../tasks/list/task-list-row', 'export const TaskListRow=()=>null;'],
+  // The unified pill row and cards are covered in check-mobile-workspace-overview-browser.mjs.
+  [
+    './mobile-work-home',
+    'export const MobileWorkHome=()=>null;export const WorkHomePill=()=>null;',
+  ],
+  ['./activity-inbox-sheet', 'export const MobileActivityInboxSheet=()=>null;'],
+  [
+    '../ui/controls/chip',
+    'export const chipRow={};export const Chip=({label,selected,onPress,disabled,role})=><button role={role} aria-selected={selected} disabled={disabled} onClick={onPress}>{label}</button>;',
+  ],
 ])
   stubs.push({ path, importer: workspace, contents })
 for (const [path, contents] of [
@@ -208,11 +221,8 @@ const owner=id=>({profile:{id,name:id,connection:{address:'http://'+id+'.lan',to
 window.publish=()=>{window.version++;listeners.forEach(fn=>fn())};
 window.addTerminal=()=>{window.owners=window.owners.map((owner,index)=>index?owner:{...owner,snapshot:{...owner.snapshot,terminals:[{id:'created-terminal',taskId:'studio:terminals',title:'Created shell',exited:false}]}});window.publish()};
 window.refresh=async()=>{if(window.refreshPublishes){window.addTerminal();await new Promise(resolve=>window.finishRefresh=resolve)}if(window.failRefresh){window.failRefresh=false;throw Error('Refresh unavailable')}};
-window.request=async(profile,path,input,schema,method,options)=>{window.requests.push({owner:profile.id,path,input:JSON.parse(JSON.stringify(input)),defer:!!options?.defer});
-if(path==='/api/tasks/workspace/route'){if(window.selectionMode)return {mode:window.selectionMode,reason:'GLiClass suggestion',selections:input.catalogs?.runtime?{runtime:'runtime:b'}:input.catalogs?.project?{project:window.selectionMode==='terminal'?'none':'project:project'}:input.catalogs?.model?{model:input.catalogs.model.find(item=>item.label.includes('Opus')).id}:{profile:'profile:work'}};if(window.holdRoute)await new Promise(resolve=>window.finishRoute=resolve);return window.decision??{mode:'terminal',reason:'A shell command'}};
+window.paths=[];window.request=async(profile,path,input,schema,method,options)=>{window.paths.push(path);window.requests.push({owner:profile.id,path,input:JSON.parse(JSON.stringify(input)),defer:!!options?.defer});
 if(path==='/api/previews/browser/profiles/read')return {profiles:[{id:'default',name:'Default'},{id:'work',name:'Work'}]};
-if(path==='/api/agents/availability')return [{id:'harness:codex',available:true},{id:'agent:dovo:codex',available:true},{id:'agent:dovo:claude',available:true}];
-if(path==='/api/agents/models/cached')return {models:[{id:'gpt-6.1-sol',name:'Sol 6.1'},{id:'claude-opus-5-5',name:'Opus 5.5'}],reasoning:[]};
 if(path==='/api/terminals/shells')return {shells:[{id:'default',label:'Default '+profile.id,path:'/bin/zsh',args:[]},{id:'bash',label:'Bash '+profile.id,path:'/bin/bash',args:[]}]};
 if(path==='/api/scm/branches')return {current:'main',branches:[{name:'main',ref:'refs/heads/main'}]};
 if(path==='/api/scm/worktrees/choices')return {worktrees:[{path:'/worktree-'+profile.id,branch:'branch-'+profile.id}]};
@@ -220,7 +230,7 @@ if(path==='/api/terminals/workspace'){if(window.failLaunch){window.failLaunch=fa
 if(path==='/api/workspace')return {revision:1,outcome:'applied'};
 if(path==='/api/tasks/message'){if(window.holdMessage)await new Promise(resolve=>window.finishMessage=resolve);if(window.failMessage){window.failMessage=false;throw Error('Lost message response')}return {ok:true}};
 throw Error('Unexpected endpoint '+path)};
-function App(){const[key,setKey]=useState(0);const[screen,setScreen]=useState('starter');window.showScreen=setScreen;window.reset=()=>{window.requests=[];window.routes=[];window.focused=true;window.holdRoute=false;setKey(k=>k+1)};const browser=useBrowserWorkspace();window.tabs=browser.state.tabs;return <><WorkspaceViewProvider>{screen==='overview'?<WorkspaceOverview/>:screen==='terminal'?<WorkspaceTerminalScreen runtimeId="a" terminalId="created-terminal"/>:<WorkspaceStarter key={key} initialMode="auto"/>}</WorkspaceViewProvider><output aria-label="Saved tabs">{browser.state.tabs.length}</output></>};
+function App(){const[key,setKey]=useState(0);const[screen,setScreen]=useState('starter');window.showScreen=setScreen;window.reset=()=>{window.requests=[];window.routes=[];window.focused=true;setKey(k=>k+1)};const browser=useBrowserWorkspace();window.tabs=browser.state.tabs;return <><WorkspaceViewProvider>{screen==='overview'?<WorkspaceOverview/>:screen==='terminal'?<WorkspaceTerminalScreen runtimeId="a" terminalId="created-terminal"/>:<WorkspaceStarter key={key} initialMode="thread"/>}</WorkspaceViewProvider><output aria-label="Saved tabs" data-starter={key}>{browser.state.tabs.length}</output></>};
 createRoot(document.getElementById('app')).render(<BrowserWorkspaceProvider><App/></BrowserWorkspaceProvider>);`,
     },
     bundle: true,
@@ -248,33 +258,70 @@ try {
   await page.setContent('<div id="app"></div>')
   await page.addScriptTag({ content: built.outputFiles[0].text })
   const request = page.getByRole('textbox', { name: 'Workspace request', exact: true })
+  const destination = (name) => page.getByRole('tab', { name, exact: true })
+  // The new starter must be mounted before the next step, or it would act on the old one.
   const reset = async () => {
+    const previous = await page.locator('output').getAttribute('data-starter')
     await page.evaluate(() => window.reset())
     await page.waitForFunction(
-      () =>
-        document.querySelector('select[aria-label="Destination"]')?.value === 'auto' &&
+      (previous) =>
+        document.querySelector('output')?.dataset.starter !== previous &&
+        document.querySelector('[role="tab"][aria-selected="true"]')?.textContent === 'Thread' &&
         document.querySelector('textarea')?.value === '',
+      previous,
     )
   }
-  await request.fill('pnpm dev')
-  await page.getByRole('button', { name: 'Choose destination', exact: true }).click()
-  await page.getByText('Suggested terminal:', { exact: false }).waitFor()
-  assert.equal(
-    await page.evaluate(
-      () => window.requests.filter((r) => r.path === '/api/terminals/workspace').length,
-    ),
-    0,
-  )
-  await page.getByLabel('Destination', { exact: true }).selectOption('browser')
-  await page
-    .getByRole('textbox', { name: 'Workspace request', exact: true })
-    .fill('http://app.lan:3000')
+  // Thread is the default. One address only offers Browser, and typing never switches.
+  const hint = (host) => page.getByRole('button', { name: `Open ${host} in Browser`, exact: true })
+  const anyHint = page.getByRole('button', { name: /^Open .+ in Browser$/ })
+  assert.equal(await destination('Thread').getAttribute('aria-selected'), 'true')
+  for (const [text, host] of [
+    ['http://app.lan:3000', 'app.lan:3000'],
+    ['https://example.com/docs?page=2', 'example.com'],
+    ['localhost:5173', 'localhost:5173'],
+    ['  192.168.1.20:8080/status ', '192.168.1.20:8080'],
+  ]) {
+    await request.fill(text)
+    await hint(host).waitFor()
+    assert.equal(await destination('Thread').getAttribute('aria-selected'), 'true')
+    await page.getByRole('button', { name: 'Start thread', exact: true }).waitFor()
+  }
+  for (const text of [
+    'README.md',
+    'example.com',
+    'fix http://app.lan:3000 login',
+    'http://user:secret@app.lan:3000',
+    '300.1.1.1',
+    'pnpm dev',
+  ]) {
+    await request.fill(text)
+    await page.getByRole('button', { name: 'Start thread', exact: true }).waitFor()
+    assert.equal(await anyHint.count(), 0, `No Browser hint for ${text}`)
+  }
+  // The hint switches the destination and keeps the text. Plain HTTP stays HTTP.
+  await request.fill('http://app.lan:3000')
+  await hint('app.lan:3000').click()
+  assert.equal(await destination('Browser').getAttribute('aria-selected'), 'true')
+  assert.equal(await request.inputValue(), 'http://app.lan:3000')
+  assert.equal(await anyHint.count(), 0)
   await page.getByRole('button', { name: 'Open browser', exact: true }).click()
   await page.waitForFunction(() => window.routes.includes('/browser'))
   assert.equal(await page.evaluate(() => window.tabs.at(-1).url), 'http://app.lan:3000/')
+  assert.deepEqual(await page.evaluate(() => window.requests), [])
+
+  // Switching the destination keeps the typed text.
+  await reset()
+  await request.fill('echo keep me')
+  await destination('Terminal').click()
+  assert.equal(
+    await page.getByRole('textbox', { name: 'Terminal command', exact: true }).inputValue(),
+    'echo keep me',
+  )
+  await destination('Thread').click()
+  assert.equal(await request.inputValue(), 'echo keep me')
 
   await reset()
-  await page.getByLabel('Destination', { exact: true }).selectOption('terminal')
+  await destination('Terminal').click()
   await page.getByLabel('Computer', { exact: true }).selectOption('b')
   const recoverySwitch = page.getByRole('checkbox', { name: 'Remember terminal session' })
   await page.getByRole('button', { name: 'Workspace options', exact: true }).click()
@@ -297,7 +344,7 @@ try {
   assert.equal(created.input.rememberSession, true)
 
   await reset()
-  await page.getByLabel('Destination', { exact: true }).selectOption('terminal')
+  await destination('Terminal').click()
   await page.getByLabel('Project', { exact: true }).selectOption('project')
   await page.getByRole('button', { name: 'Workspace options', exact: true }).click()
   assert.match(await recoverySwitch.getAttribute('aria-description'), /Other running commands stop/)
@@ -340,7 +387,6 @@ try {
   assert.equal(launches[0].input.existingWorktreePath, '/worktree-a')
 
   await reset()
-  await page.getByLabel('Destination', { exact: true }).selectOption('thread')
   await page.getByRole('button', { name: 'Choose test model' }).click()
   await request.fill('Build the feature')
   await page.evaluate(() => {
@@ -368,7 +414,6 @@ try {
     window.owners[0].snapshot.threadStartSupported = true
     window.publish()
   })
-  await page.getByLabel('Destination', { exact: true }).selectOption('thread')
   await page.getByRole('button', { name: 'Choose test model' }).click()
   await request.fill('Start in one request')
   await page.evaluate(() => {
@@ -379,11 +424,7 @@ try {
   assert.equal(await page.getByText('Thread saved.', { exact: false }).count(), 0)
   await page.getByRole('button', { name: 'Start thread', exact: true }).click()
   await page.waitForFunction(() => window.routes.length)
-  const starts = await page.evaluate(() =>
-    window.requests.filter(
-      (r) => r.path !== '/api/agents/availability' && r.path !== '/api/agents/models/cached',
-    ),
-  )
+  const starts = await page.evaluate(() => window.requests)
   assert.deepEqual(
     starts.map((r) => [r.path, r.defer]),
     [
@@ -404,7 +445,6 @@ try {
   })
 
   await reset()
-  await page.getByLabel('Destination', { exact: true }).selectOption('thread')
   await page.getByRole('button', { name: 'Workspace options', exact: true }).click()
   await page.getByLabel('Thread destination', { exact: true }).selectOption('existing-a')
   await page.getByRole('button', { name: 'Close options', exact: true }).click()
@@ -423,98 +463,41 @@ try {
   )
 
   await reset()
-  await page.evaluate(() => {
-    window.holdRoute = true
-  })
-  await request.fill('A delayed decision')
-  await page.getByRole('button', { name: 'Choose destination', exact: true }).click()
-  await page.waitForFunction(() => !!window.finishRoute)
-  await page.evaluate(() => {
-    window.focused = false
-    window.publish()
-  })
-  await page.evaluate(() => window.finishRoute())
-  await page.getByRole('button', { name: 'Choose destination', exact: true }).waitFor()
-  assert.equal(await page.getByLabel('Destination', { exact: true }).inputValue(), 'auto')
-  assert.equal(await page.evaluate(() => window.routes.length), 0)
-
-  await reset()
-  await page.evaluate(() => {
-    window.holdRoute = true
-    window.finishRoute = null
-  })
-  await request.fill('A decision on a replaced connection')
-  await page.getByRole('button', { name: 'Choose destination', exact: true }).click()
-  await page.waitForFunction(() => !!window.finishRoute)
-  await page.evaluate(() => {
-    window.owners = window.owners.map((owner) =>
-      owner.profile.id === 'a'
-        ? {
-            ...owner,
-            profile: {
-              ...owner.profile,
-              connection: { ...owner.profile.connection, address: 'http://replacement.lan' },
-            },
-          }
-        : owner,
-    )
-    window.publish()
-  })
-  await page.evaluate(() => window.finishRoute())
-  await page.getByRole('button', { name: 'Choose destination', exact: true }).waitFor()
-  assert.equal(await page.getByLabel('Destination', { exact: true }).inputValue(), 'auto')
-  assert.equal(await page.evaluate(() => window.routes.length), 0)
-
-  await reset()
   for (let i = 0; i < 8; i++)
-    for (const mode of ['terminal', 'browser', 'thread', 'auto'])
-      await page.getByLabel('Destination', { exact: true }).selectOption(mode)
+    for (const mode of ['Terminal', 'Browser', 'Thread']) await destination(mode).click()
+
+  // A thread starts on the chosen computer and project in one submit.
   await reset()
-  await page.evaluate(() => {
-    window.selectionMode = 'thread'
-    for (const owner of window.owners) owner.snapshot.workspaceRoutingSelectionsSupported = true
-  })
-  await request.fill('Use Opus on b in Project b to fix the app')
-  await page.getByRole('button', { name: 'Choose destination', exact: true }).click()
-  await page.getByRole('button', { name: 'Start thread', exact: true }).waitFor()
-  assert.equal(await page.getByLabel('Computer', { exact: true }).inputValue(), 'b')
-  assert.equal(await page.getByLabel('Project', { exact: true }).inputValue(), 'project')
-  assert.equal(
-    await page.evaluate(() => window.requests.some((r) => r.path === '/api/workspace')),
-    false,
-  )
+  await page.getByLabel('Computer', { exact: true }).selectOption('b')
+  await page.getByLabel('Project', { exact: true }).selectOption('project')
+  await request.fill('Fix the app on b')
   await page.getByRole('button', { name: 'Start thread', exact: true }).click()
   await page.waitForFunction(() => window.routes.length)
-  const inferred = await page.evaluate(() =>
+  const remoteThread = await page.evaluate(() =>
     window.requests.find((r) => r.path === '/api/workspace'),
   )
-  assert.equal(inferred.owner, 'b')
-  assert.equal(inferred.input.create.harness.model, 'claude-opus-5-5')
+  assert.equal(remoteThread.owner, 'b')
+  assert.equal(remoteThread.input.create.repositoryId, 'project')
+  assert.equal(remoteThread.input.create.title, 'Fix the app on b')
 
+  // Browser opens the one address in a sentence on the chosen computer and profile.
   await reset()
-  await page.evaluate(() => {
-    window.selectionMode = 'browser'
-  })
-  await request.fill('open http://app.lan:3000/?lol=1 in Work on b')
-  await page.getByRole('button', { name: 'Choose destination', exact: true }).click()
-  await page.getByRole('button', { name: 'Open browser', exact: true }).waitFor()
+  await destination('Browser').click()
   await page.getByRole('button', { name: 'Workspace options', exact: true }).click()
-  await page.getByLabel('Browser profile', { exact: true }).waitFor()
-  assert.equal(await page.getByLabel('Browser profile', { exact: true }).inputValue(), 'work')
-  assert.equal(await page.getByLabel('Browser computer', { exact: true }).inputValue(), 'b')
-  await page.getByLabel('Browser profile', { exact: true }).selectOption('default')
+  await page.getByLabel('Browser computer', { exact: true }).selectOption('b')
+  await page.getByLabel('Browser profile', { exact: true }).selectOption('work')
   await page.getByRole('button', { name: 'Close options', exact: true }).click()
+  await request.fill('open http://app.lan:3000/?lol=1 in Work on b')
   await page.getByRole('button', { name: 'Open browser', exact: true }).click()
   await page.waitForFunction(() => window.routes.length)
   const tab = await page.evaluate(() => window.tabs.at(-1))
   assert.equal(tab.kind, 'remote')
   assert.equal(tab.runtimeId, 'b')
-  assert.equal(tab.profileId, 'default')
+  assert.equal(tab.profileId, 'work')
   assert.equal(tab.url, 'http://app.lan:3000/?lol=1')
 
   // Route learning must not change draft/model or in-flight submission ownership.
   await reset()
-  await page.getByLabel('Destination', { exact: true }).selectOption('thread')
   await request.fill('Keep the selected model through route learning')
   await page.getByRole('button', { name: 'Choose test model', exact: true }).click()
   await page.evaluate(() => {
@@ -662,9 +645,14 @@ try {
     window.publish()
   })
   await page.getByText('This computer is no longer paired.', { exact: true }).waitFor()
+  assert.equal(
+    await page.evaluate(() => window.paths.includes('/api/tasks/workspace/route')),
+    false,
+    'The starter never asks a computer to choose the destination',
+  )
   assert.deepEqual(errors, [])
   console.log(
-    'Mobile workspace: AI review/override, HTTP pages, remote shells, home/worktrees, recovery settings, safe retries, thread continuation and stale routing checks pass. Native controls use browser adapters.',
+    'Mobile workspace: one-step Thread default, destination tabs, Browser address hint, HTTP pages, remote shells, home/worktrees, recovery settings, safe retries and thread continuation checks pass. Native controls use browser adapters.',
   )
 } finally {
   await browser.close()

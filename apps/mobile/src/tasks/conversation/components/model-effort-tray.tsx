@@ -1,9 +1,10 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useRef, type ComponentRef } from 'react'
-import { Pressable, ScrollView, View } from 'react-native'
+import { Pressable, StyleSheet, View } from 'react-native'
 import { designTokens } from '@dovo/design'
 import { HarnessIcon } from '../../../agents/harness-icon'
 import { Text } from '../../../ui/content/text'
+import { AppScrollView as ScrollView } from '../../../ui/layout/scroll'
 import { useTheme } from '../../../ui/theme'
 import type { MenuAnchor } from '../../../ui/controls/action-menu'
 import { effortWords, type ModelChoice } from './model-effort'
@@ -25,7 +26,7 @@ export function ModelPill({
   onLongPress: (anchor: MenuAnchor) => void
 }) {
   const uiText = useInterfaceText()
-  const { colors } = useTheme()
+  const { colors, highContrast } = useTheme()
   const pill = useRef<ComponentRef<typeof View>>(null)
   const shown = choice.levels.find(
     (level) => level.id === (choice.reasoning ?? choice.defaultReasoning),
@@ -43,9 +44,9 @@ export function ModelPill({
         alignItems: 'stretch',
         minHeight: touch + 2,
         borderRadius: 14,
-        borderWidth: 1,
-        borderColor: active ? colors.accent : 'transparent',
-        backgroundColor: colors.elevated,
+        borderWidth: highContrast ? 1 : 0,
+        borderColor: active ? colors.accent : colors.border,
+        backgroundColor: active ? colors.selection : colors.elevated,
         overflow: 'hidden',
       }}
     >
@@ -91,7 +92,7 @@ export function ModelPill({
             alignItems: 'center',
             justifyContent: 'center',
             paddingHorizontal: 10,
-            borderLeftWidth: 1,
+            borderLeftWidth: highContrast ? 1 : StyleSheet.hairlineWidth,
             borderColor: colors.border,
             backgroundColor: pressed ? colors.selection : 'transparent',
           })}
@@ -122,7 +123,7 @@ export function EffortStrip({
   onChoose: (reasoning: string | undefined) => void
 }) {
   const uiText = useInterfaceText()
-  const { colors } = useTheme()
+  const { colors, highContrast } = useTheme()
   const segments = [
     { id: undefined, label: uiText('Default'), speed: '', description: uiText('Provider default') },
     ...choice.levels.map((level) => ({ id: level.id, ...effortWords(level) })),
@@ -140,7 +141,7 @@ export function EffortStrip({
       <ScrollView
         horizontal
         keyboardShouldPersistTaps="always"
-        showsHorizontalScrollIndicator={false}
+        persistentScrollbar={false}
         accessibilityLabel={`${uiText('Reasoning level')}: ${choice.name}`}
         contentContainerStyle={{
           flexGrow: 1,
@@ -171,12 +172,18 @@ export function EffortStrip({
                 justifyContent: 'center',
                 paddingHorizontal: 6,
                 borderRadius: 10,
-                borderWidth: 1,
-                borderColor: selected ? colors.accent : 'transparent',
+                borderWidth: highContrast ? 1 : 0,
+                borderColor: selected ? colors.accent : colors.border,
                 backgroundColor: pressed || selected ? colors.selection : colors.elevated,
               })}
             >
-              <Text style={{ color: colors.text, fontSize: 13, fontWeight: '600' }}>
+              <Text
+                style={{
+                  color: selected ? colors.accent : colors.text,
+                  fontSize: 13,
+                  fontWeight: '600',
+                }}
+              >
                 {segment.label}
               </Text>
               {!!segment.speed && segment.speed !== segment.label && (

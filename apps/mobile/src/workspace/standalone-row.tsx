@@ -23,7 +23,6 @@ import type { WorkspaceItem } from './workspace-items'
 export function StandaloneRow({
   item,
   profile,
-  tile = false,
   workspaceType = false,
   cardPosition,
   borderless = false,
@@ -32,7 +31,6 @@ export function StandaloneRow({
 }: {
   item: Exclude<WorkspaceItem, { kind: 'thread' }>
   profile?: BrowserProfile
-  tile?: boolean
   workspaceType?: boolean
   cardPosition?: 'single' | 'first' | 'middle' | 'last'
   borderless?: boolean
@@ -45,9 +43,9 @@ export function StandaloneRow({
   const { threadDensity } = useMobilePreferences()
   const layout = useWorkspaceRowLayout(item.kind === 'browser' ? 'website' : 'terminal')
   const actions = useStandaloneActions(item)
-  const minimal = !tile && threadDensity === 'minimal'
-  const dense = !tile && threadDensity === 'compact'
-  const comfortable = !tile && threadDensity === 'comfortable'
+  const minimal = threadDensity === 'minimal'
+  const dense = threadDensity === 'compact'
+  const comfortable = threadDensity === 'comfortable'
   const settled = item.section === 'settled'
   const repository = item.kind === 'terminal' ? item.repository : undefined
   const icon =
@@ -57,7 +55,7 @@ export function StandaloneRow({
         : undefined
       : projectIcon(repository)
   const site = item.kind === 'browser' ? browserTabSite(item.tab) : ''
-  const context = item.kind === 'terminal' ? (repository?.name ?? 'Home folder') : site
+  const context = item.kind === 'terminal' ? (repository?.name ?? uiText('Home folder')) : site
   const detail =
     item.kind === 'terminal'
       ? [context, item.terminal.checkoutBranch].filter(Boolean).join(' · ')
@@ -70,8 +68,10 @@ export function StandaloneRow({
         ]
           .filter(Boolean)
           .join(' · ')
-  const badgeSize = tile ? 36 : minimal ? 22 : comfortable ? 32 : 28
-  const badgeRadius = tile ? 10 : minimal ? 6 : comfortable ? 9 : 8
+  // Thread rows use the same sizes. A square badge marks a page or terminal, a circle a thread.
+  const badgeSize = minimal ? 20 : dense ? 24 : 26
+  const badgeRadius = minimal ? 6 : dense ? 7 : 8
+  const badgeTextSize = minimal ? 10 : 11
   const badge = (
     <View style={{ position: 'relative', width: badgeSize, height: badgeSize }}>
       <View
@@ -89,17 +89,15 @@ export function StandaloneRow({
         {icon ? (
           <Image source={{ uri: icon }} style={{ width: '100%', height: '100%' }} />
         ) : item.kind === 'browser' ? (
-          <Text style={{ fontSize: tile ? 14 : minimal ? 10 : 12, fontWeight: '700' }}>
+          <Text style={{ fontSize: badgeTextSize, fontWeight: '700' }}>
             {site.slice(0, 2).toUpperCase()}
           </Text>
         ) : repository ? (
-          <Text
-            style={{ color: colors.onSaturated, fontSize: minimal ? 10 : 12, fontWeight: '700' }}
-          >
+          <Text style={{ color: colors.onSaturated, fontSize: badgeTextSize, fontWeight: '700' }}>
             {projectIconInitials(repository)}
           </Text>
         ) : (
-          <Icon name="terminal" size={tile ? 22 : minimal ? 12 : 16} color={colors.muted} />
+          <Icon name="terminal" size={minimal ? 12 : dense ? 14 : 16} color={colors.muted} />
         )}
       </View>
       {workspaceType && <WorkspaceTypeBadge kind={item.kind} />}
@@ -114,88 +112,95 @@ export function StandaloneRow({
         : settled
           ? colors.success
           : colors.muted
-  const status = item.offline ? 'Offline' : item.section === 'snoozed' ? 'Snoozed' : item.status
-  const layoutValues: WorkspaceRowValues | undefined =
-    layout && !tile
-      ? item.kind === 'browser'
-        ? websiteRowValues(item.tab, {
-            title: item.title,
-            status,
-            computer: item.computer ?? '',
-            project: item.linkedProject,
-            thread: item.linkedThread,
-            profile,
-            icon: badge,
-            color: colors.muted,
-          })
-        : {
-            title: {
-              text: item.title,
-              icon: item.pinned && <Icon name="pin" size={14} color={colors.muted} />,
-            },
-            icon: { content: badge },
-            status: {
-              content: (
-                <Text
-                  numberOfLines={1}
-                  style={{ fontSize: 13, lineHeight: 18, color: statusColor }}
-                >
-                  {status}
-                </Text>
-              ),
-            },
-            project: { text: context },
-            branch: item.terminal.checkoutBranch
-              ? {
-                  text: item.terminal.checkoutBranch,
-                  icon: <Icon name="changes" size={14} color={colors.muted} />,
-                }
-              : undefined,
-            directory: item.terminal.directory
-              ? {
-                  text: item.terminal.directory,
-                  icon: <Icon name="folder" size={14} color={colors.muted} />,
-                }
-              : undefined,
-            activity: item.activityDetail
-              ? {
-                  text: item.activityDetail,
-                  icon: <Icon name="info" size={14} color={colors.muted} />,
-                }
-              : undefined,
-            children: item.childAttention
-              ? {
-                  text: item.childAttention,
-                  icon: <Icon name="terminal" size={14} color={colors.warning} />,
-                }
-              : undefined,
-            computer: {
-              text: item.computer,
-              icon: <Icon name="device" size={14} color={colors.muted} />,
-            },
-          }
-      : undefined
-  const groupedCard = !tile && !borderless && !!cardPosition
+  const status = item.offline
+    ? uiText('Offline')
+    : item.section === 'snoozed'
+      ? uiText('Snoozed')
+      : item.status
+  const layoutValues: WorkspaceRowValues | undefined = layout
+    ? item.kind === 'browser'
+      ? websiteRowValues(item.tab, {
+          title: item.title,
+          status,
+          computer: item.computer ?? '',
+          project: item.linkedProject,
+          thread: item.linkedThread,
+          profile,
+          icon: badge,
+          color: colors.muted,
+        })
+      : {
+          title: {
+            text: item.title,
+            icon: item.pinned && <Icon name="pin" size={14} color={colors.muted} />,
+          },
+          icon: { content: badge },
+          status: {
+            content: (
+              <Text numberOfLines={1} style={{ fontSize: 13, lineHeight: 18, color: statusColor }}>
+                {status}
+              </Text>
+            ),
+          },
+          project: { text: context },
+          branch: item.terminal.checkoutBranch
+            ? {
+                text: item.terminal.checkoutBranch,
+                icon: <Icon name="changes" size={14} color={colors.muted} />,
+              }
+            : undefined,
+          directory: item.terminal.directory
+            ? {
+                text: item.terminal.directory,
+                icon: <Icon name="folder" size={14} color={colors.muted} />,
+              }
+            : undefined,
+          activity: item.activityDetail
+            ? {
+                text: item.activityDetail,
+                icon: <Icon name="info" size={14} color={colors.muted} />,
+              }
+            : undefined,
+          children: item.childAttention
+            ? {
+                text: item.childAttention,
+                icon: <Icon name="terminal" size={14} color={colors.warning} />,
+              }
+            : undefined,
+          computer: {
+            text: item.computer,
+            icon: <Icon name="device" size={14} color={colors.muted} />,
+          },
+        }
+    : undefined
+  const groupedCard = !borderless && !!cardPosition
   const isCardLast = !cardPosition || cardPosition === 'single' || cardPosition === 'last'
   const hairline = highContrast ? 1 : 0.5
   const showStatus =
     item.kind === 'terminal' || item.offline || settled || item.section === 'snoozed'
+  // Thread rows use the same title sizes, so a mixed list reads as one list.
+  const titleStyle = {
+    flex: 1,
+    color: colors.text,
+    fontSize: minimal ? 15.5 : dense ? 16.5 : 17.5,
+    lineHeight: minimal ? 20 : dense ? 22 : 23,
+    letterSpacing: -0.15,
+    fontWeight: '500',
+  } as const
   const content = (
     <View
       style={{
-        marginTop: tile ? 0 : groupedCard ? 0 : 1,
-        marginBottom: tile ? 0 : groupedCard ? (isCardLast ? 4 : 0) : 1,
-        borderRadius: tile ? 10 : 0,
-        borderBottomWidth: tile || borderless || (groupedCard && isCardLast) ? 0 : hairline,
+        marginTop: groupedCard ? 0 : 1,
+        marginBottom: groupedCard ? (isCardLast ? 4 : 0) : 1,
+        borderBottomWidth: borderless || (groupedCard && isCardLast) ? 0 : hairline,
         borderColor: colors.border,
-        backgroundColor: tile ? colors.elevated : 'transparent',
         overflow: 'hidden',
       }}
     >
       <Pressable
         testID={`Workspace ${item.kind} ${item.title}`}
         accessibilityRole="button"
-        accessibilityLabel={`${item.kind}: ${item.title}, ${item.detail}, ${status}`}
+        accessibilityLabel={`${item.kind === 'browser' ? uiText('Page') : uiText('Terminal')}: ${item.title}, ${item.detail}, ${status}`}
         accessibilityHint={uiText('Open. Long press for item actions.')}
         onPress={onOpen}
         onLongPress={onActions}
@@ -207,26 +212,17 @@ export function StandaloneRow({
           nativeEvent.actionName === 'longpress' ? onActions() : onOpen()
         }
         style={({ pressed }) => ({
-          paddingVertical: tile ? 10 : minimal ? 7 : comfortable ? 9 : 7,
-          paddingLeft: tile ? 10 : 10,
-          paddingRight: 10,
-          gap: tile ? 4 : minimal ? 9 : 10,
-          minHeight: tile ? 44 : minimal ? 44 : comfortable ? 54 : 48,
+          paddingVertical: comfortable ? 9 : 7,
+          paddingHorizontal: 10,
+          gap: comfortable ? 11 : 10,
+          minHeight: minimal ? 44 : comfortable ? 54 : 48,
           borderRadius: 8,
           backgroundColor: pressed ? colors.selection : 'transparent',
-          width: tile ? 84 : undefined,
-          alignItems: tile || layout ? 'center' : comfortable ? 'flex-start' : 'center',
-          flexDirection: tile ? 'column' : 'row',
+          alignItems: !layout && comfortable ? 'flex-start' : 'center',
+          flexDirection: 'row',
         })}
       >
-        {tile ? (
-          <>
-            {badge}
-            <Text numberOfLines={1} style={{ marginTop: 8, fontSize: 13 }}>
-              {item.title}
-            </Text>
-          </>
-        ) : layout && layoutValues ? (
+        {layout && layoutValues ? (
           <WorkspaceRowContent layout={layout} values={layoutValues} reserveActions={!settled} />
         ) : minimal ? (
           <>
@@ -241,16 +237,7 @@ export function StandaloneRow({
                 paddingRight: settled ? 0 : 32,
               }}
             >
-              <Text
-                numberOfLines={1}
-                style={{
-                  color: colors.text,
-                  fontSize: 15.5,
-                  lineHeight: 20,
-                  fontWeight: '500',
-                  flex: 1,
-                }}
-              >
+              <Text numberOfLines={1} style={titleStyle}>
                 {item.title}
               </Text>
               {showStatus && (
@@ -275,17 +262,7 @@ export function StandaloneRow({
               }}
             >
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <Text
-                  numberOfLines={comfortable ? 2 : 1}
-                  style={{
-                    color: colors.text,
-                    fontSize: dense ? 15.5 : 16,
-                    lineHeight: dense ? 21 : 22,
-                    letterSpacing: comfortable ? -0.15 : 0,
-                    fontWeight: '500',
-                    flex: 1,
-                  }}
-                >
+                <Text numberOfLines={comfortable ? 2 : 1} style={titleStyle}>
                   {item.title}
                 </Text>
                 {showStatus && (
@@ -323,7 +300,7 @@ export function StandaloneRow({
           </>
         )}
       </Pressable>
-      {!tile && !settled && (
+      {!settled && (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={uiText('Actions for {value0}', { value0: item.title })}
@@ -343,7 +320,6 @@ export function StandaloneRow({
       )}
     </View>
   )
-  if (tile) return content
   return (
     <TaskSwipeActions
       enabled={!actions.disabled}

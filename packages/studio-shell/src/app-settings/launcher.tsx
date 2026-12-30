@@ -9,9 +9,9 @@ import {
   type PaletteState,
 } from '@dovo/protocol'
 import { useAppPreferences, useStudioHost, type StudioViewProps } from '@dovo/studio-core'
-import { Badge, Button, Input, Kbd } from '@dovo/studio-ui'
+import { Badge, Button, Input, Kbd, Textarea } from '@dovo/studio-ui'
 import { AlertTriangle, Plus, Search, Trash2, X } from 'lucide-react'
-import { SettingRow, SettingsGroup, SettingsPage, Toggle } from './layout'
+import { Segmented, SettingRow, SettingsGroup, SettingsPage, Toggle } from './layout'
 import { SettingsSelect } from './settings-select'
 import { GlobalHotkeyInput, formatGlobalShortcut } from './hotkey-input'
 
@@ -190,7 +190,11 @@ export default function LauncherSettings({ entityId, navigationKey }: StudioView
       title="Launcher"
       description="System command palette, clipboard history, custom commands, apps, and ranking on this computer."
     >
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-border pb-3">
+      <div
+        role="tablist"
+        aria-label="Launcher"
+        className="flex flex-wrap items-center gap-1 border-b border-border-hairline pb-2"
+      >
         {TABS.map((entry) => {
           const active = tab === entry.id
           return (
@@ -198,13 +202,10 @@ export default function LauncherSettings({ entityId, navigationKey }: StudioView
               key={entry.id}
               type="button"
               role="tab"
+              data-active={active || undefined}
               aria-selected={active}
               onClick={() => setTab(entry.id)}
-              className={`rounded-full px-3 py-1 text-xs font-medium transition-colors ${
-                active
-                  ? 'bg-surface-selection text-foreground'
-                  : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground'
-              }`}
+              className="studio-pane-tab inline-flex h-7.5 items-center px-2.5 text-xs text-muted-foreground transition-colors data-[active]:text-foreground"
             >
               {entry.label}
               {entry.id === 'commands' && settings ? ` (${settings.commands.length})` : ''}
@@ -453,7 +454,7 @@ export default function LauncherSettings({ entityId, navigationKey }: StudioView
                 title={uiText('Links, prompts, AI commands and snippets')}
                 description="Reusable commands accessible from the system command palette via search, alias, or global shortcut."
               >
-                <div className="space-y-3 p-4">
+                <div className="space-y-2.5 px-4 py-3">
                   <div className="flex flex-wrap items-center gap-2">
                     <div className="relative min-w-48 flex-1">
                       <Search
@@ -469,104 +470,21 @@ export default function LauncherSettings({ entityId, navigationKey }: StudioView
                         onChange={(event) => setCommandQuery(event.target.value)}
                       />
                     </div>
-                    {(['all', 'snippet', 'link', 'prompt', 'ai'] as const).map((kind) => (
-                      <Button
-                        key={kind}
-                        size="sm"
-                        variant={commandFilter === kind ? 'default' : 'outline'}
-                        onClick={() => setCommandFilter(kind)}
-                      >
-                        {kind === 'all'
-                          ? uiText('All')
-                          : kind === 'ai'
-                            ? 'AI'
-                            : kind === 'link'
-                              ? 'Quicklinks'
-                              : `${kind[0]!.toUpperCase()}${kind.slice(1)}s`}
-                      </Button>
-                    ))}
+                    <Segmented
+                      label="Command type"
+                      value={commandFilter}
+                      options={[
+                        ['all', uiText('All')],
+                        ['snippet', 'Snippets'],
+                        ['link', 'Quicklinks'],
+                        ['prompt', 'Prompts'],
+                        ['ai', 'AI'],
+                      ]}
+                      onChange={setCommandFilter}
+                    />
                   </div>
-
-                  {editor ? (
-                    <div className="space-y-2.5 rounded-xl border border-border bg-muted/30 p-3">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-semibold">
-                          {settings.commands.some((c) => c.id === editor.id)
-                            ? `Edit ${editor.kind}`
-                            : `New ${editor.kind === 'ai' ? 'AI command' : editor.kind}`}
-                        </span>
-                        <Button
-                          size="icon-sm"
-                          variant="ghost"
-                          aria-label="Cancel editing command"
-                          onClick={() => setEditor(null)}
-                        >
-                          <X size={14} />
-                        </Button>
-                      </div>
-                      <Input
-                        aria-label="Command name"
-                        placeholder={uiText('Name')}
-                        value={editor.name}
-                        onChange={(event) => setEditor({ ...editor, name: event.target.value })}
-                      />
-                      <textarea
-                        aria-label="Command value"
-                        rows={3}
-                        className="w-full rounded-md border border-border bg-background p-2 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        placeholder={
-                          editor.kind === 'link'
-                            ? 'https://example.com/search?q={query}'
-                            : editor.kind === 'ai'
-                              ? 'Instructions for Quick AI'
-                              : editor.kind === 'snippet'
-                                ? 'Text to copy'
-                                : 'Prompt to review before sending'
-                        }
-                        value={editor.value}
-                        onChange={(event) => setEditor({ ...editor, value: event.target.value })}
-                      />
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Input
-                          aria-label="Command alias"
-                          className="h-8 w-32 font-mono text-xs"
-                          maxLength={32}
-                          placeholder="Alias (e.g. gh)"
-                          value={editor.alias ?? ''}
-                          onChange={(event) => setEditor({ ...editor, alias: event.target.value })}
-                        />
-                        <GlobalHotkeyInput
-                          label="Command shortcut"
-                          value={editor.shortcut}
-                          onChange={(shortcut) => setEditor({ ...editor, shortcut })}
-                        />
-                        <div className="ml-auto flex items-center gap-2">
-                          <Button size="sm" variant="ghost" onClick={() => setEditor(null)}>
-                            {uiText('Cancel')}
-                          </Button>
-                          <Button
-                            size="sm"
-                            disabled={saving || !editor.name.trim() || !editor.value.trim()}
-                            onClick={() => {
-                              const cleanAlias = editor.alias?.trim()
-                              const nextItem: PaletteCommand = cleanAlias
-                                ? { ...editor, alias: cleanAlias }
-                                : { ...editor, alias: undefined }
-                              void commit({
-                                commands: [
-                                  ...settings.commands.filter((c) => c.id !== editor.id),
-                                  nextItem,
-                                ],
-                              }).then(() => setEditor(null))
-                            }}
-                          >
-                            Save command
-                          </Button>
-                        </div>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="flex flex-wrap gap-2">
+                  {!editor && (
+                    <div className="flex flex-wrap gap-1.5">
                       {(['link', 'prompt', 'ai', 'snippet'] as const).map((kind) => (
                         <Button
                           key={kind}
@@ -587,72 +505,157 @@ export default function LauncherSettings({ entityId, navigationKey }: StudioView
                       ))}
                     </div>
                   )}
+                </div>
 
-                  {filteredCommands.length === 0 ? (
-                    <p className="py-2 text-xs text-muted-foreground">No matching commands yet.</p>
-                  ) : (
-                    <div className="divide-y rounded-lg border border-border">
-                      {filteredCommands.map((item) => (
-                        <div key={item.id} className="flex items-center gap-2 px-3 py-2 text-xs">
-                          <button
-                            type="button"
-                            className="min-w-0 flex-1 text-left hover:underline"
-                            onClick={() => setEditor(item)}
-                          >
-                            <span className="font-medium">{item.name}</span>
-                            <span className="ml-2 text-muted-foreground">({item.kind})</span>
-                          </button>
-                          {item.alias && (
-                            <Badge variant="secondary" className="font-mono text-micro">
-                              {item.alias}
-                            </Badge>
-                          )}
-                          {item.shortcut && <Kbd>{formatGlobalShortcut(item.shortcut)}</Kbd>}
-                          <Button
-                            size="icon-sm"
-                            variant="ghost"
-                            aria-label={`Remove ${item.name}`}
-                            disabled={saving}
-                            onClick={() =>
-                              void commit({
-                                commands: settings.commands.filter((c) => c.id !== item.id),
-                                pinned: settings.pinned?.filter((id) => id !== item.id),
-                              })
-                            }
-                          >
-                            <Trash2 size={13} />
-                          </Button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                    <span className="text-micro text-muted-foreground">Starter quicklinks:</span>
-                    {STARTER_QUICKLINKS.filter(
-                      ([alias]) =>
-                        !settings.commands.some((c) => c.alias?.trim().toLowerCase() === alias),
-                    ).map(([alias, name, value]) => (
+                {editor && (
+                  <div className="space-y-2.5 bg-surface-l3/50 px-4 py-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold">
+                        {settings.commands.some((c) => c.id === editor.id)
+                          ? `Edit ${editor.kind}`
+                          : `New ${editor.kind === 'ai' ? 'AI command' : editor.kind}`}
+                      </span>
                       <Button
-                        key={alias}
-                        size="sm"
+                        size="icon-sm"
                         variant="ghost"
-                        className="h-6 gap-1 border border-border px-2 text-micro"
-                        disabled={saving}
-                        onClick={() =>
-                          void commit({
-                            commands: [
-                              ...settings.commands,
-                              { id: randomUUID(), kind: 'link', name, value, shortcut: '', alias },
-                            ],
-                          })
-                        }
+                        aria-label="Cancel editing command"
+                        onClick={() => setEditor(null)}
                       >
-                        <Plus size={11} />
-                        <span className="font-mono">{alias}</span> {name}
+                        <X size={14} />
                       </Button>
+                    </div>
+                    <Input
+                      aria-label="Command name"
+                      placeholder={uiText('Name')}
+                      value={editor.name}
+                      onChange={(event) => setEditor({ ...editor, name: event.target.value })}
+                    />
+                    <Textarea
+                      aria-label="Command value"
+                      rows={3}
+                      className="text-xs"
+                      placeholder={
+                        editor.kind === 'link'
+                          ? 'https://example.com/search?q={query}'
+                          : editor.kind === 'ai'
+                            ? 'Instructions for Quick AI'
+                            : editor.kind === 'snippet'
+                              ? 'Text to copy'
+                              : 'Prompt to review before sending'
+                      }
+                      value={editor.value}
+                      onChange={(event) => setEditor({ ...editor, value: event.target.value })}
+                    />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Input
+                        aria-label="Command alias"
+                        className="h-8 w-32 font-mono text-xs"
+                        maxLength={32}
+                        placeholder="Alias (e.g. gh)"
+                        value={editor.alias ?? ''}
+                        onChange={(event) => setEditor({ ...editor, alias: event.target.value })}
+                      />
+                      <GlobalHotkeyInput
+                        label="Command shortcut"
+                        value={editor.shortcut}
+                        onChange={(shortcut) => setEditor({ ...editor, shortcut })}
+                      />
+                      <div className="ml-auto flex items-center gap-2">
+                        <Button size="sm" variant="ghost" onClick={() => setEditor(null)}>
+                          {uiText('Cancel')}
+                        </Button>
+                        <Button
+                          size="sm"
+                          disabled={saving || !editor.name.trim() || !editor.value.trim()}
+                          onClick={() => {
+                            const cleanAlias = editor.alias?.trim()
+                            const nextItem: PaletteCommand = cleanAlias
+                              ? { ...editor, alias: cleanAlias }
+                              : { ...editor, alias: undefined }
+                            void commit({
+                              commands: [
+                                ...settings.commands.filter((c) => c.id !== editor.id),
+                                nextItem,
+                              ],
+                            }).then(() => setEditor(null))
+                          }}
+                        >
+                          Save command
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {filteredCommands.length === 0 ? (
+                  <p className="px-4 py-3 text-xs text-muted-foreground">
+                    No matching commands yet.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-border-hairline">
+                    {filteredCommands.map((item) => (
+                      <div
+                        key={item.id}
+                        className="flex items-center gap-2 px-4 py-2 text-xs hover:bg-control-hover/60"
+                      >
+                        <button
+                          type="button"
+                          className="min-w-0 flex-1 text-left hover:underline"
+                          onClick={() => setEditor(item)}
+                        >
+                          <span className="font-medium">{item.name}</span>
+                          <span className="ml-2 text-muted-foreground">({item.kind})</span>
+                        </button>
+                        {item.alias && (
+                          <Badge variant="secondary" className="font-mono text-micro">
+                            {item.alias}
+                          </Badge>
+                        )}
+                        {item.shortcut && <Kbd>{formatGlobalShortcut(item.shortcut)}</Kbd>}
+                        <Button
+                          size="icon-sm"
+                          variant="ghost"
+                          aria-label={`Remove ${item.name}`}
+                          disabled={saving}
+                          onClick={() =>
+                            void commit({
+                              commands: settings.commands.filter((c) => c.id !== item.id),
+                              pinned: settings.pinned?.filter((id) => id !== item.id),
+                            })
+                          }
+                        >
+                          <Trash2 size={13} />
+                        </Button>
+                      </div>
                     ))}
                   </div>
+                )}
+
+                <div className="flex flex-wrap items-center gap-1.5 px-4 py-2.5">
+                  <span className="text-micro text-muted-foreground">Starter quicklinks:</span>
+                  {STARTER_QUICKLINKS.filter(
+                    ([alias]) =>
+                      !settings.commands.some((c) => c.alias?.trim().toLowerCase() === alias),
+                  ).map(([alias, name, value]) => (
+                    <Button
+                      key={alias}
+                      size="sm"
+                      variant="ghost"
+                      className="h-6 gap-1 border border-border-hairline px-2 text-micro"
+                      disabled={saving}
+                      onClick={() =>
+                        void commit({
+                          commands: [
+                            ...settings.commands,
+                            { id: randomUUID(), kind: 'link', name, value, shortcut: '', alias },
+                          ],
+                        })
+                      }
+                    >
+                      <Plus size={11} />
+                      <span className="font-mono">{alias}</span> {name}
+                    </Button>
+                  ))}
                 </div>
               </SettingsGroup>
             )}
@@ -662,7 +665,7 @@ export default function LauncherSettings({ entityId, navigationKey }: StudioView
                 title={uiText('Applications')}
                 description="Hide apps from launcher search or bind a global shortcut to open or focus an app."
               >
-                <div className="space-y-3 p-4">
+                <div className="px-4 py-3">
                   <div className="relative">
                     <Search
                       size={13}
@@ -677,54 +680,54 @@ export default function LauncherSettings({ entityId, navigationKey }: StudioView
                       onChange={(event) => setAppQuery(event.target.value)}
                     />
                   </div>
-                  {filteredApps.length === 0 ? (
-                    <p className="text-xs text-muted-foreground">No applications found.</p>
-                  ) : (
-                    <div className="max-h-[420px] divide-y overflow-auto rounded-lg border border-border">
-                      {filteredApps.slice(0, 120).map((app) => {
-                        const hidden = settings.hidden.includes(app.id)
-                        const binding =
-                          settings.appKeys.find((entry) => entry.id === app.id)?.shortcut ?? ''
-                        return (
-                          <div key={app.id} className="flex items-center gap-2 px-3 py-2 text-xs">
-                            <span
-                              className={`min-w-0 flex-1 truncate ${hidden ? 'text-muted-foreground line-through' : ''}`}
-                            >
-                              {app.name}
-                            </span>
-                            <GlobalHotkeyInput
-                              label={`Shortcut for ${app.name}`}
-                              value={binding}
-                              disabled={saving}
-                              onChange={(shortcut) =>
-                                void commit({
-                                  appKeys: [
-                                    ...settings.appKeys.filter((entry) => entry.id !== app.id),
-                                    ...(shortcut ? [{ id: app.id, shortcut }] : []),
-                                  ],
-                                })
-                              }
-                            />
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              disabled={saving}
-                              onClick={() =>
-                                void commit({
-                                  hidden: hidden
-                                    ? settings.hidden.filter((id) => id !== app.id)
-                                    : [...settings.hidden, app.id],
-                                })
-                              }
-                            >
-                              {hidden ? uiText('Show') : uiText('Hide')}
-                            </Button>
-                          </div>
-                        )
-                      })}
-                    </div>
-                  )}
                 </div>
+                {filteredApps.length === 0 ? (
+                  <p className="px-4 py-3 text-xs text-muted-foreground">No applications found.</p>
+                ) : (
+                  <div className="divide-y divide-border-hairline max-h-[420px] overflow-y-auto">
+                    {filteredApps.slice(0, 120).map((app) => {
+                      const hidden = settings.hidden.includes(app.id)
+                      const binding =
+                        settings.appKeys.find((entry) => entry.id === app.id)?.shortcut ?? ''
+                      return (
+                        <div key={app.id} className="flex items-center gap-2 px-4 py-2 text-xs">
+                          <span
+                            className={`min-w-0 flex-1 truncate ${hidden ? 'text-muted-foreground line-through' : ''}`}
+                          >
+                            {app.name}
+                          </span>
+                          <GlobalHotkeyInput
+                            label={`Shortcut for ${app.name}`}
+                            value={binding}
+                            disabled={saving}
+                            onChange={(shortcut) =>
+                              void commit({
+                                appKeys: [
+                                  ...settings.appKeys.filter((entry) => entry.id !== app.id),
+                                  ...(shortcut ? [{ id: app.id, shortcut }] : []),
+                                ],
+                              })
+                            }
+                          />
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={saving}
+                            onClick={() =>
+                              void commit({
+                                hidden: hidden
+                                  ? settings.hidden.filter((id) => id !== app.id)
+                                  : [...settings.hidden, app.id],
+                              })
+                            }
+                          >
+                            {hidden ? uiText('Show') : uiText('Hide')}
+                          </Button>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
               </SettingsGroup>
             )}
 

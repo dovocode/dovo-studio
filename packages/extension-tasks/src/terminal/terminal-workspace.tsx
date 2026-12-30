@@ -1,7 +1,7 @@
 import { WorkspaceRowLayoutSettings } from '@dovo/studio-ui/workspace-row-layout'
 import { terminalViewChange, terminalFamilyLinks } from '@dovo/protocol'
 import { Activity, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ArrowUpRight, ChevronDown, Monitor, Pencil, Plus, Search, Terminal } from 'lucide-react'
+import { ArrowUpRight, ChevronDown, Monitor, Pencil, Plus, Terminal } from 'lucide-react'
 import { Schema } from 'effect'
 import { useApplicationState } from '@dovo/studio-core/state'
 import {
@@ -26,7 +26,8 @@ import {
   Button,
   HeaderContent,
   IconButton,
-  Input,
+  SearchField,
+  useSidebarKeyboard,
   SidebarHeader,
   useNavigationSidebar,
   cn,
@@ -41,9 +42,10 @@ import {
   WorkspaceResourceMenu,
   type WorkspaceResourceMenuProps,
 } from '../unified/workspace-resource-menu'
-import { WorkspaceTerminalRow } from '../unified/workspace-rows'
+import { useTerminalSettleHint, WorkspaceTerminalRow } from '../unified/workspace-rows'
 import {
   closeWorkspaceTab,
+  mountedPanes,
   openWorkspaceTab,
   readWorkspaceTabs,
   reconcileWorkspaceTabs,
@@ -104,11 +106,13 @@ const selectTerminalResourceActionsWorkspace = (store: WorkspaceContextValue) =>
 function TerminalResourceActions({
   owner,
   session,
+  settleHint,
   onError,
   children,
 }: {
   owner: ReturnType<typeof useWorkspaceComputers>[number]
   session: TerminalInfo
+  settleHint?: string
   onError: (message: string) => void
   children?: (actions: WorkspaceResourceMenuProps) => ReactNode
 }) {
@@ -153,6 +157,7 @@ function TerminalResourceActions({
     title: session.title,
     pinned: session.pinned ?? false,
     settled: Boolean(session.settledAt),
+    settleHint,
     snoozedUntil: session.snoozedUntil,
     disabled: !owner.connected || pending,
     onPin: () => void change({ pinned: !session.pinned }),
@@ -173,6 +178,7 @@ export function WorkspaceTerminalSurface({
   onFamilyOpen,
   onNew,
   embedded = false,
+  visible = true,
   onLifecycleError,
   command,
   onCommandHandled,
@@ -182,12 +188,14 @@ export function WorkspaceTerminalSurface({
   onFamilyOpen: (target: TerminalTarget) => void
   onNew?: () => void
   embedded?: boolean
+  visible?: boolean
   onLifecycleError?: (message: string) => void
   command?: TerminalPaneCommand
   onCommandHandled?: (id: string) => void
 }) {
   const computers = useWorkspaceComputers()
   const host = useStudioHost()
+  const settleHint = useTerminalSettleHint(embedded)
   const [error, setError] = useState('')
   const reportError = onLifecycleError ?? setError
   const owner = computers.find((entry) => entry.profile.id === target.runtimeId)
@@ -280,11 +288,11 @@ export function WorkspaceTerminalSurface({
     >
       {(tools) => (
         <WorkspaceScope profile={owner.profile}>
-          <HeaderContent enabled={!embedded}>
+          <HeaderContent enabled={visible}>
             <header
               className="studio-task-thread-header studio-pane-header"
-              data-window-edge={!embedded || undefined}
-              data-window-right-edge={!embedded || undefined}
+              data-window-edge
+              data-window-right-edge
             >
               <Terminal className="size-4 shrink-0 text-muted-foreground" />
               <div className="min-w-0 flex-1">
@@ -329,7 +337,12 @@ export function WorkspaceTerminalSurface({
                 )}
               </div>
               <span className="studio-pane-shoulder" aria-hidden="true" />
-              <TerminalResourceActions owner={owner} session={session} onError={reportError} />
+              <TerminalResourceActions
+                owner={owner}
+                session={session}
+                settleHint={settleHint}
+                onError={reportError}
+              />
               {tools}
             </header>
           </HeaderContent>
@@ -388,7 +401,7 @@ export function WorkspaceTerminalSurface({
               repositoryId={session.repositoryId}
               autoCreate={false}
               inset
-              onClose={onHide}
+              onClose={embedded ? undefined : onHide}
               onNewSession={onNew}
               onSessionsClosed={(ids) => {
                 if (ids.includes(target.id)) onHide()
@@ -423,6 +436,10 @@ export default function TerminalWorkspace({ entityId }: StudioViewProps) {
   })
   const selected = tabs.tabs.find((tab) => workspaceTabKey(tab) === tabs.active)
   const [search, setSearch] = useState('')
+  const { searchRef, onKeyDown } = useSidebarKeyboard({
+    rows: 'button.studio-thread-card',
+    clearSearch: () => setSearch(''),
+  })
   const [creating, setCreating] = useState(false)
   const openTerminal = (target: TerminalTarget) => {
     setTabs((current) => openWorkspaceTab(current, { ...target, kind: 'terminal' }))
@@ -504,11 +521,13 @@ export default function TerminalWorkspace({ entityId }: StudioViewProps) {
   }, [entityId])
   return (
     <section className="flex min-h-0 min-w-0 flex-1" aria-label="Terminals workspace">
+      <SidebarHeader enabled={Boolean(sidebar?.collapsed)} />
       {!sidebar?.collapsed && (
         <ResizableSidebar
           preference="threadListWidth"
           side="left"
           label="Terminal sidebar"
+          minPaneWidth={220}
           maxFraction={0.45}
           maxWidth={640}
           className="studio-task-sidebar flex min-h-0 flex-col"
@@ -516,35 +535,29 @@ export default function TerminalWorkspace({ entityId }: StudioViewProps) {
           <SidebarHeader />
           <div
             className="studio-overview-pane flex min-h-0 flex-1 flex-col overflow-hidden"
+            onKeyDown={onKeyDown}
             data-thread-density={density}
           >
-            <div className="studio-thread-sidebar-controls studio-sidebar-controls space-y-1.5 px-3 pb-2 pt-3">
-              <div className="flex items-center gap-1.5">
-                <div className="studio-thread-search relative min-w-0 flex-1">
-                  <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    aria-label="Search terminals"
-                    placeholder="Search terminals…"
-                    value={search}
-                    className="h-8 pl-8 text-xs md:text-xs"
-                    onChange={(event) => setSearch(event.target.value)}
-                  />
-                </div>
+            <div className="studio-sidebar-controls flex shrink-0 items-center gap-1 p-2">
+              <SearchField
+                inputRef={searchRef}
+                aria-label="Search terminals"
+                placeholder="Search terminals…"
+                containerClassName="studio-thread-search min-w-0 flex-1"
+                value={search}
+                className="h-7.5 text-xs md:text-xs"
+                onValueChange={setSearch}
+              />
+              <div className="studio-thread-toolbar flex shrink-0 items-center gap-0.5 [&_button]:size-7 [&_button]:text-muted-foreground [&_button:hover]:text-foreground">
+                <DensityMenu label="Terminal density" />
+                <WorkspaceRowLayoutSettings initialKind="terminal" compact />
                 <IconButton
                   label="New terminal"
                   title="New terminal"
-                  className="studio-thread-new size-8"
                   onClick={() => setCreating(true)}
                 >
                   <Plus className="size-4" />
                 </IconButton>
-              </div>
-              <div className="flex items-center justify-between px-1 text-xs text-muted-foreground">
-                <span className="font-medium">Terminals</span>
-                <div className="studio-thread-toolbar flex items-center gap-0.5 [&_button]:size-7 [&_button]:text-muted-foreground [&_button:hover]:text-foreground">
-                  <DensityMenu label="Terminal density" />
-                  <WorkspaceRowLayoutSettings initialKind="terminal" compact />
-                </div>
               </div>
             </div>
             <div className="studio-sidebar-list min-h-0 flex-1 overflow-y-auto px-1.5 py-1.5">
@@ -585,6 +598,12 @@ export default function TerminalWorkspace({ entityId }: StudioViewProps) {
                             owner.connected,
                             owner.snapshot?.terminals,
                           )
+                          const quiet =
+                            owner.connected &&
+                            !session.exited &&
+                            !session.dormant &&
+                            activity.tone === 'muted' &&
+                            !activity.childAttention
                           const active =
                             selected?.id === session.id && selected.runtimeId === owner.profile.id
                           const repository = owner.snapshot?.workspace.repositories.find(
@@ -601,54 +620,59 @@ export default function TerminalWorkspace({ entityId }: StudioViewProps) {
                               onError={setLifecycleError}
                             >
                               {(actions) => (
-                                <WorkspaceTerminalRow
-                                  title={session.title}
-                                  selected={active}
-                                  disabled={false}
-                                  density={density}
-                                  status={
-                                    session.settledAt
-                                      ? 'settled'
-                                      : session.snoozedUntil &&
-                                          Date.parse(session.snoozedUntil) > now
-                                        ? 'snoozed'
-                                        : 'active'
-                                  }
-                                  onSelect={() =>
-                                    openTerminal({ runtimeId: owner.profile.id, id: session.id })
-                                  }
-                                  project={repository?.name ?? 'Home folder'}
-                                  repository={repository}
-                                  checkout={
-                                    branch ??
-                                    (repository
-                                      ? (session.directory ?? 'Local checkout')
-                                      : 'Home folder')
-                                  }
-                                  checkoutIsBranch={branch !== undefined}
-                                  state={activity.label}
-                                  stateTone={activity.tone}
-                                  stateDetail={activity.detail}
-                                  childAttention={activity.childAttention}
-                                  computer={runtimeComputerName(owner)}
-                                  runtimeIcon={owner.snapshot?.runtimeIcon}
-                                  pinned={session.pinned ?? false}
-                                  offline={!owner.connected}
-                                  actions={actions}
-                                  menu={{
-                                    owner,
-                                    session,
-                                    onError: setLifecycleError,
-                                    onNew: () => setCreating(true),
-                                    onCommand: (action) => {
+                                <div className="contents" data-quiet-terminal={quiet || undefined}>
+                                  <WorkspaceTerminalRow
+                                    title={session.title}
+                                    selected={active}
+                                    disabled={false}
+                                    density={density}
+                                    status={
+                                      session.settledAt
+                                        ? 'settled'
+                                        : session.snoozedUntil &&
+                                            Date.parse(session.snoozedUntil) > now
+                                          ? 'snoozed'
+                                          : 'active'
+                                    }
+                                    onSelect={() =>
                                       openTerminal({ runtimeId: owner.profile.id, id: session.id })
-                                      setTerminalCommand({
-                                        target: { runtimeId: owner.profile.id, id: session.id },
-                                        command: { requestId: randomUUID(), action },
-                                      })
-                                    },
-                                  }}
-                                />
+                                    }
+                                    project={repository?.name ?? 'Home folder'}
+                                    repository={repository}
+                                    checkout={
+                                      branch ??
+                                      (repository
+                                        ? (session.directory ?? 'Local checkout')
+                                        : 'Home folder')
+                                    }
+                                    checkoutIsBranch={branch !== undefined}
+                                    state={activity.label}
+                                    stateTone={activity.tone}
+                                    stateDetail={activity.detail}
+                                    childAttention={activity.childAttention}
+                                    computer={runtimeComputerName(owner)}
+                                    runtimeIcon={owner.snapshot?.runtimeIcon}
+                                    pinned={session.pinned ?? false}
+                                    offline={!owner.connected}
+                                    actions={actions}
+                                    menu={{
+                                      owner,
+                                      session,
+                                      onError: setLifecycleError,
+                                      onNew: () => setCreating(true),
+                                      onCommand: (action) => {
+                                        openTerminal({
+                                          runtimeId: owner.profile.id,
+                                          id: session.id,
+                                        })
+                                        setTerminalCommand({
+                                          target: { runtimeId: owner.profile.id, id: session.id },
+                                          command: { requestId: randomUUID(), action },
+                                        })
+                                      },
+                                    }}
+                                  />
+                                </div>
                               )}
                             </TerminalResourceActions>
                           )
@@ -674,14 +698,14 @@ export default function TerminalWorkspace({ entityId }: StudioViewProps) {
               {lifecycleError}
             </p>
           )}
-          {tabs.tabs.map((tab) => {
-            const key = workspaceTabKey(tab)
+          {mountedPanes(tabs).map(({ key, tab }) => {
             const visible = !creating && key === tabs.active
             return (
               <Activity key={key} mode={visible ? 'visible' : 'hidden'}>
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                   <WorkspaceTerminalSurface
                     target={tab}
+                    visible={visible}
                     onFamilyOpen={openTerminal}
                     command={
                       visible &&
@@ -700,7 +724,7 @@ export default function TerminalWorkspace({ entityId }: StudioViewProps) {
             )
           })}
           <Activity mode={!selected || creating ? 'visible' : 'hidden'}>
-            <HeaderContent>
+            <HeaderContent enabled={!selected || creating}>
               <header className="studio-task-thread-header" data-window-edge data-window-right-edge>
                 <Terminal className="size-4 text-muted-foreground" />
                 <h1 className="flex-1 text-sm font-medium">New terminal</h1>

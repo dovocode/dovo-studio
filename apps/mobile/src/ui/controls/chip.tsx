@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Pressable, View, type ViewStyle } from 'react-native'
+import { Pressable, StyleSheet, View, type ViewStyle } from 'react-native'
 import { designTokens } from '@dovo/design'
 import { Text } from '../content/text'
 import { useTheme } from '../theme'
@@ -13,7 +13,7 @@ export const chipRow = {
 } satisfies ViewStyle
 
 /** One capsule for filters, scopes and quick actions. The touch target is part of its layout
- * because a scroll view clips `hitSlop`. */
+ * because a scroll view clips `hitSlop`. A selected chip is a tinted fill with an accent icon. */
 export function Chip({
   label,
   onPress,
@@ -79,19 +79,27 @@ export function Chip({
             paddingHorizontal: 12,
             paddingVertical: 4,
             borderRadius: designTokens.touchTarget / 2,
-            borderWidth: highContrast ? 1 : 0.5,
+            borderWidth: highContrast ? 1 : StyleSheet.hairlineWidth,
             borderColor:
               tone === 'warning' || tone === 'danger'
                 ? ink
                 : selected
-                  ? colors.accent
+                  ? highContrast
+                    ? colors.accent
+                    : colors.selection
                   : colors.border,
             backgroundColor: selected || pressed ? colors.selection : colors.surface,
             transform: [{ scale: pressed ? 0.98 : 1 }],
           }}
         >
           {leading}
-          {icon && <Icon name={icon} size={13} color={ink} />}
+          {icon && (
+            <Icon
+              name={icon}
+              size={13}
+              color={selected && tone === 'neutral' ? colors.accent : ink}
+            />
+          )}
           <Text
             numberOfLines={1}
             style={{

@@ -13,6 +13,8 @@ export interface WorkspaceResourceMenuProps {
   snoozedUntil?: string
   disabled?: boolean
   settleDisabled?: boolean
+  /** Says where a settled item goes and what keeps running. */
+  settleHint?: string
   detachParent?: () => void
   readAction?: { label: string; run: () => void }
   onPin: () => void
@@ -20,9 +22,9 @@ export interface WorkspaceResourceMenuProps {
   onSnooze: (until: string | null) => void
 }
 
-const menuClass =
+export const workspaceMenuClass =
   'studio-menu-surface z-50 min-w-44 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1 text-popover-foreground'
-const itemClass =
+export const workspaceMenuItemClass =
   'flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-xs outline-none data-[highlighted]:bg-accent/55 data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:size-3.5 [&_svg]:shrink-0'
 
 export function useWorkspaceResourceActions({
@@ -32,6 +34,7 @@ export function useWorkspaceResourceActions({
   snoozedUntil,
   disabled = false,
   settleDisabled = false,
+  settleHint,
   readAction,
   detachParent,
   onPin,
@@ -93,12 +96,12 @@ export function useWorkspaceResourceActions({
               <AlarmClock className="size-3" aria-hidden="true" />
             </IconButton>
           </DropdownMenu.Trigger>
-          <DropdownMenu.Content className={menuClass} sideOffset={4} collisionPadding={8}>
+          <DropdownMenu.Content className={workspaceMenuClass} sideOffset={4} collisionPadding={8}>
             {options.map(({ id, label, until }) => (
               <DropdownMenu.Item
                 key={id}
                 disabled={disabled}
-                className={itemClass}
+                className={workspaceMenuItemClass}
                 onSelect={() => onSnooze(until())}
               >
                 {label}
@@ -107,7 +110,7 @@ export function useWorkspaceResourceActions({
             {snoozed && (
               <DropdownMenu.Item
                 disabled={disabled}
-                className={itemClass}
+                className={workspaceMenuItemClass}
                 onSelect={() => onSnooze(null)}
               >
                 Unsnooze
@@ -115,7 +118,7 @@ export function useWorkspaceResourceActions({
             )}
             <DropdownMenu.Item
               disabled={disabled}
-              className={itemClass}
+              className={workspaceMenuItemClass}
               onSelect={() => setChoosingSnooze(true)}
             >
               Choose date and time…
@@ -126,7 +129,7 @@ export function useWorkspaceResourceActions({
       <IconButton
         type="button"
         label={`${settled ? 'Reopen' : 'Settle'} ${title}`}
-        title={`${settled ? 'Reopen' : 'Settle'} ${title}`}
+        title={settled ? `Reopen ${title}` : (settleHint ?? `Settle ${title}`)}
         className="h-5 w-5 shrink-0"
         disabled={disabled || settleDisabled}
         onClick={onSettle}
@@ -142,30 +145,38 @@ export function useWorkspaceResourceActions({
   const context = (
     <>
       {detachParent && (
-        <ContextMenu.Item className={itemClass} disabled={disabled} onSelect={detachParent}>
+        <ContextMenu.Item
+          className={workspaceMenuItemClass}
+          disabled={disabled}
+          onSelect={detachParent}
+        >
           Detach from parent
         </ContextMenu.Item>
       )}
       {readAction && (
-        <ContextMenu.Item className={itemClass} disabled={disabled} onSelect={readAction.run}>
+        <ContextMenu.Item
+          className={workspaceMenuItemClass}
+          disabled={disabled}
+          onSelect={readAction.run}
+        >
           {readAction.label}
         </ContextMenu.Item>
       )}
-      <ContextMenu.Item className={itemClass} disabled={disabled} onSelect={onPin}>
+      <ContextMenu.Item className={workspaceMenuItemClass} disabled={disabled} onSelect={onPin}>
         {pinned ? <PinOff /> : <Pin />}
         {pinned ? uiText('Unpin') : uiText('Pin')}
       </ContextMenu.Item>
       {!settled && (
         <ContextMenu.Sub>
-          <ContextMenu.SubTrigger className={itemClass} disabled={disabled}>
+          <ContextMenu.SubTrigger className={workspaceMenuItemClass} disabled={disabled}>
             <AlarmClock /> Snooze
           </ContextMenu.SubTrigger>
-          <ContextMenu.SubContent className={menuClass} collisionPadding={8}>
+          <ContextMenu.SubContent className={workspaceMenuClass} collisionPadding={8}>
             {options.map(({ id, label, until }) => (
               <ContextMenu.Item
                 key={id}
                 disabled={disabled}
-                className={itemClass}
+                className={workspaceMenuItemClass}
                 onSelect={() => onSnooze(until())}
               >
                 {label}
@@ -173,7 +184,7 @@ export function useWorkspaceResourceActions({
             ))}
             {snoozed && (
               <ContextMenu.Item
-                className={itemClass}
+                className={workspaceMenuItemClass}
                 disabled={disabled}
                 onSelect={() => onSnooze(null)}
               >
@@ -181,7 +192,7 @@ export function useWorkspaceResourceActions({
               </ContextMenu.Item>
             )}
             <ContextMenu.Item
-              className={itemClass}
+              className={workspaceMenuItemClass}
               disabled={disabled}
               onSelect={() => setChoosingSnooze(true)}
             >
@@ -191,7 +202,8 @@ export function useWorkspaceResourceActions({
         </ContextMenu.Sub>
       )}
       <ContextMenu.Item
-        className={itemClass}
+        className={workspaceMenuItemClass}
+        title={settled ? undefined : settleHint}
         disabled={disabled || settleDisabled}
         onSelect={onSettle}
       >

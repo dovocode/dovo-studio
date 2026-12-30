@@ -9,13 +9,13 @@ import {
   AccessibilityInfo,
   AppState,
   Keyboard,
-  ScrollView,
   View,
   findNodeHandle,
   useWindowDimensions,
   type TextInput,
 } from 'react-native'
 import { Text } from '../../ui/content/text'
+import { AppScrollView as ScrollView, type AppScrollViewRef } from '../../ui/layout/scroll'
 import {
   questionAnswerError,
   questionReferenceAnswers,
@@ -164,7 +164,7 @@ export function QuestionForm({
     { runtimeId: string; id: string; revision: string } | undefined
   >(undefined)
   const [invalid, setInvalid] = useApplicationState<{ id: string; error: string } | null>(null)
-  const scroll = useRef<ComponentRef<typeof ScrollView>>(null)
+  const scroll = useRef<AppScrollViewRef>(null)
   const positions = useRef(new Map<string, number>())
   const inputs = useRef(new Map<string, ComponentRef<typeof TextInput>>())
   const labels = useRef(new Map<string, ComponentRef<typeof View>>())

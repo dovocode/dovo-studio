@@ -37,6 +37,7 @@ import {
   joinPairRoom,
   launchSovereignApp,
   liftProtocolToMeshware,
+  listAllSovereignApps,
   listBenchmarks,
   listBugCapsules,
   listClientVaults,
@@ -61,32 +62,41 @@ import {
   readClientVaultIsolation,
   readPairRoom,
   readEgressAudit,
+  readEgressOverview,
   readEgressPolicy,
   readFileLocks,
   readIntentDiff,
   readKnowledgeSync,
   readMorningBrief,
+  reindexKnowledgeByRepository,
   removeCompiledBelief,
   resolveDecision,
+  resolveProofIdentity,
   revokeLease,
   revokeMeshwarePeerGrant,
   revokeSafeProbeLease,
   revokeTacticCommonsPeer,
   rollbackMeshwareKernel,
   rollbackSovereignApp,
+  rollbackSovereignAppToVersion,
   runActiveProtocolProbe,
   runRedTeamReview,
   saveBenchmark,
   saveEgressPolicy,
   searchKnowledge,
+  searchKnowledgeByRepository,
+  searchKnowledgeGlobal,
   sendToPairRoom,
   setBotRecording,
   setLessonStatus,
   setLocalModelLoaded,
   setMissionPaused,
+  signProof,
+  subscribeMeshwarePeerSync,
   syncTacticCommonsPeer,
   toggleCompiledBelief,
   trustTacticCommonsPeer,
+  unsubscribeMeshwarePeerSync,
   verifyMeshwareOracleGate,
   verifyProof,
   type FleetClient,
@@ -95,6 +105,8 @@ import type { WorkspaceRequest } from './workspace/context'
 
 const current = {
   knowledgeBrainSupported: true,
+  knowledgeBrainGlobalSearchSupported: true,
+  proofIdentityResolutionSupported: true,
   egressProxySupported: true,
   capabilityLeasesSupported: true,
   decisionDeckSupported: true,
@@ -115,6 +127,9 @@ const current = {
 
 const calls: Record<string, (client: FleetClient) => Promise<unknown>> = {
   searchKnowledge: (client) => searchKnowledge(client, 'task', { query: 'reconnect', limit: 5 }),
+  searchKnowledgeByRepository: (client) =>
+    searchKnowledgeByRepository(client, 'repo', { query: 'reconnect', limit: 5 }),
+  reindexKnowledgeByRepository: (client) => reindexKnowledgeByRepository(client, 'repo'),
   listLessons: (client) => listLessons(client, 'task'),
   setLessonStatus: (client) => setLessonStatus(client, 'task', 'lesson', 'accepted'),
   readKnowledgeSync: (client) => readKnowledgeSync(client, 'task'),
@@ -148,6 +163,12 @@ const calls: Record<string, (client: FleetClient) => Promise<unknown>> = {
   listBugCapsules: (client) => listBugCapsules(client, 'task'),
   listSignedCommits: (client) => listSignedCommits(client, 'task'),
   verifyProof: (client) => verifyProof(client, 'task', 'a'.repeat(40)),
+  signProof: (client) => signProof(client, 'task', 'a'.repeat(40)),
+  resolveProofIdentity: (client) =>
+    resolveProofIdentity(client, 'task', {
+      checkoutId: 'linked-1',
+      expectedTreeOid: 'b'.repeat(40),
+    }),
   listSovereignApps: (client) => listSovereignApps(client, 'repo'),
   createSovereignApp: (client) =>
     createSovereignApp(client, 'repo', {
@@ -343,5 +364,129 @@ describe('fleet client', () => {
     await expect(listDecisions(client(current, request))).rejects.toThrow(
       'The computer is offline.',
     )
+  })
+
+  it('uses global knowledge search when supported and falls back safely on older runtimes', async () => {
+    const request = vi.fn(async () => ({ hits: [] }))
+    await searchKnowledgeGlobal(client(current, request as unknown as WorkspaceRequest), 'vault', {
+      repositoryId: 'repo-1',
+      limit: 0,
+    })
+    expect(request).toHaveBeenCalledWith(
+      '/api/knowledge-brain/search?q=vault&repositoryId=repo-1&limit=0',
+      undefined,
+      expect.anything(),
+      'GET',
+    )
+
+    const fallbackRequest = vi.fn(async () => ({ hits: [] }))
+    const olderSnapshot = { knowledgeBrainSupported: true } as RuntimeSnapshot
+    const unscoped = await searchKnowledgeGlobal(
+      client(olderSnapshot, fallbackRequest as unknown as WorkspaceRequest),
+      'vault',
+    )
+    expect(unscoped).toEqual({ status: 'ready', data: { hits: [] } })
+    const scoped = await searchKnowledgeGlobal(
+      client(olderSnapshot, fallbackRequest as unknown as WorkspaceRequest),
+      'vault',
+      { repositoryId: 'repo-1', limit: 4 },
+    )
+    expect(scoped).toEqual({ status: 'ready', data: { hits: [] } })
+    expect(fallbackRequest).not.toHaveBeenCalled()
+  })
+
+  it('reads egress overview via POST compatibility routes, lists all sovereign apps, and manages peer sync subscriptions', async () => {
+    const request = vi.fn(
+      async (_path: string, body?: unknown, _schema?: unknown, _method?: string) => {
+        const cmd = (body as { command?: { action?: string } } | undefined)?.command?.action
+        if (cmd === 'get_policy') return { policy: { scopeId: 'bot-1' } }
+        if (cmd === 'audit_log') return { entries: [] }
+        return { ok: true }
+      },
+    )
+    const fleet = client(current, request as unknown as WorkspaceRequest)
+
+    const overview = await readEgressOverview(fleet, { scopeKind: 'bot', scopeId: 'bot-1' })
+    expect(overview).toEqual({
+      status: 'ready',
+      data: { policy: { scopeId: 'bot-1' }, audit: [] },
+    })
+    await listAllSovereignApps(fleet)
+    await subscribeMeshwarePeerSync(fleet, {
+      channelId: 'ch-1',
+      peerUrl: 'http://100.64.0.10:3000',
+      actorId: 'client',
+    })
+    await unsubscribeMeshwarePeerSync(fleet, 'ch-1', 'http://100.64.0.10:3000')
+    await expect(unsubscribeMeshwarePeerSync(fleet, 'ch-1', '')).rejects.toThrow(
+      'Peer address cannot be empty',
+    )
+
+    expect(request.mock.calls.map((c) => [c[0], c[1], c[3]])).toEqual([
+      [
+        fleetRoutes['egress-proxy'],
+        { command: { action: 'get_policy', scopeKind: 'bot', scopeId: 'bot-1' } },
+        undefined,
+      ],
+      [
+        fleetRoutes['egress-proxy'],
+        { command: { action: 'audit_log', scopeId: 'bot-1', scopeKind: 'bot', limit: 50 } },
+        undefined,
+      ],
+      ['/api/sovereign-apps', undefined, 'GET'],
+      [
+        '/api/peer-sync',
+        {
+          action: 'subscribe',
+          channelId: 'ch-1',
+          peerUrl: 'http://100.64.0.10:3000',
+          actorId: 'client',
+        },
+        undefined,
+      ],
+      [
+        '/api/peer-sync',
+        { action: 'unsubscribe', channelId: 'ch-1', peerUrl: 'http://100.64.0.10:3000' },
+        undefined,
+      ],
+    ])
+
+    const emptyRequest = vi.fn()
+    const olderFleet = client({} as RuntimeSnapshot, emptyRequest)
+    expect(
+      await readEgressOverview(olderFleet, { scopeKind: 'bot', scopeId: 'bot-1' }),
+    ).toMatchObject({ status: 'unavailable', reason: 'update' })
+    expect(await listAllSovereignApps(olderFleet)).toMatchObject({
+      status: 'unavailable',
+      reason: 'update',
+    })
+    expect(
+      await subscribeMeshwarePeerSync(olderFleet, {
+        channelId: 'ch-1',
+        peerUrl: 'http://100.64.0.10:3000',
+        actorId: 'client',
+      }),
+    ).toMatchObject({ status: 'unavailable', reason: 'update' })
+    expect(emptyRequest).not.toHaveBeenCalled()
+  })
+
+  it('uses version-checked SovereignApp rollback and gates proof identity resolution', async () => {
+    const request = vi.fn(async () => ({ app: { id: 'app-1' } }))
+    const fleet = client(current, request as unknown as WorkspaceRequest)
+    await rollbackSovereignAppToVersion(fleet, 'app-1', 2)
+    expect(request).toHaveBeenCalledWith(
+      '/api/sovereign-apps/rollback',
+      { id: 'app-1', targetVersion: 2 },
+      expect.anything(),
+    )
+
+    const olderFleet = client(
+      { signedProofLedgerSupported: true } as RuntimeSnapshot,
+      vi.fn() as unknown as WorkspaceRequest,
+    )
+    expect(await resolveProofIdentity(olderFleet, 'task')).toMatchObject({
+      status: 'unavailable',
+      reason: 'update',
+    })
   })
 })

@@ -18,7 +18,7 @@ import { Image, Pressable, View } from 'react-native'
 import { useApplicationState } from '../../runtime/state/application-state'
 import { Sheet } from '../../ui/layout/sheet'
 import { SearchField } from '../../ui/controls/field'
-import { Icon } from '../../ui/controls/icon'
+import { Icon, type IconName } from '../../ui/controls/icon'
 import { Text } from '../../ui/content/text'
 import { useTheme } from '../../ui/theme'
 import { RuntimeScope, useRuntime } from '../../runtime/connection/provider'
@@ -26,7 +26,6 @@ import { Action } from '../../ui/controls/action'
 import { ProjectTransferDialog } from '../../scm/connections/project-transfer'
 import { AddProject } from '../../screens/repositories'
 import { dismissComposerKeyboard } from '../composer/native-composer-input'
-import { ThreadScopeBar, type ThreadScope } from './thread-scope-bar'
 import {
   diagnoseComputerStartBlocker,
   recommendEligibleComputer,
@@ -63,6 +62,23 @@ export function ProjectMark({ repository, size = 22 }: { repository: Repository;
   )
 }
 
+/** The open picker, for a surrounding sheet that shows it as one of its own pages. */
+export type FolderPickerPage = {
+  title: string
+  body: ReactNode
+  headerAction?: { label: string; icon: IconName; onPress: () => void; disabled?: boolean }
+  busy: boolean
+  close: () => void
+}
+
+/** What a surrounding sheet needs to host the picker. */
+export type FolderPickerHost = {
+  page?: FolderPickerPage
+  /** Adding or moving a project has its own sheet, so the surrounding sheet steps aside. */
+  away: boolean
+  show: (mode: 'projects' | 'servers') => void
+}
+
 export function FolderPicker({
   repositories,
   value,
@@ -81,12 +97,13 @@ export function FolderPicker({
   openServersRef,
   present = (open) => open(),
 }: {
-  /** Places the project row, computer row and scope bar. The picker still owns their sheets. */
-  renderControls?: (project: ReactNode, server: ReactNode, scope: ReactNode) => ReactNode
-  /** Lets a sibling control open this picker's server sheet directly. */
+  /** Places the project row and the computer row. The picker still owns their lists. */
+  renderControls?: (project: ReactNode, server: ReactNode, host: FolderPickerHost) => ReactNode
+  /** Lets a sibling control open this picker's computer list directly. */
   openServersRef?: { current: (() => void) | null }
-  /** iOS presents one sheet at a time, so a surrounding sheet closes before a picker opens. */
-  present?: (open: () => void) => void
+  /** iOS presents one sheet at a time. A surrounding sheet closes before the picker opens, or
+   * it shows the picker as one of its own pages (`'in-sheet'`, placed through `renderControls`). */
+  present?: ((open: () => void) => void) | 'in-sheet'
   autoProject?: boolean
   onAuto?: () => Promise<void>
   stacked?: boolean
@@ -122,7 +139,7 @@ export function FolderPicker({
   const [error, setError] = useApplicationState('')
   const selected = repositories.find((repository) => repository.id === value)
   const label = (repository: Repository) =>
-    repository.kind === 'scratch' ? 'No Project' : repository.name
+    repository.kind === 'scratch' ? uiText('No project') : repository.name
   const sources = runtime.overviews.filter(
     (entry) => allowMachineChange || entry.profile.id === runtime.activeId,
   )
@@ -209,7 +226,7 @@ export function FolderPicker({
       <Pressable
         key={group.key}
         accessibilityRole="button"
-        accessibilityLabel={group.name}
+        accessibilityLabel={group.key === 'scratch' ? uiText('No project') : group.name}
         accessibilityState={{ selected, disabled: locked || !preferred }}
         disabled={locked || !preferred}
         onPress={() => {
@@ -231,12 +248,14 @@ export function FolderPicker({
           <ProjectMark repository={(preferred ?? group.entries[0]).repository} />
         )}
         <View style={{ flex: 1 }}>
-          <Text style={styles.text}>{group.name}</Text>
+          <Text style={styles.text}>
+            {group.key === 'scratch' ? uiText('No project') : group.name}
+          </Text>
           {!!identityError && <Text style={styles.error}>{identityError}</Text>}
           {multipleMachines && (
             <Text style={styles.muted}>
               {serverCount > 1
-                ? uiText('{value0} servers', { value0: serverCount })
+                ? uiText('{value0} computers', { value0: serverCount })
                 : runtimeComputerName(group.entries[0].source)}
               {defaultSource
                 ? uiText(' · Default: {value0}', { value0: runtimeComputerName(defaultSource) })
@@ -245,18 +264,21 @@ export function FolderPicker({
             </Text>
           )}
         </View>
-        {selected && <Icon name="check" size={17} />}
+        {selected && <Icon name="check" size={17} color={colors.accent} />}
       </Pressable>
     )
   }
+  const inSheet = present === 'in-sheet'
   const show = (mode: 'projects' | 'servers') => {
     dismissComposerKeyboard()
-    present(() => {
+    const open = () => {
       setMode(mode)
       setQuery('')
       setError('')
       setOpen(true)
-    })
+    }
+    if (present === 'in-sheet') open()
+    else present(open)
   }
   useEffect(() => {
     if (!openServersRef) return
@@ -287,11 +309,11 @@ export function FolderPicker({
   }
   const projectLabel = autoProject
     ? onAuto
-      ? 'Scope'
-      : 'Scope (disabled)'
+      ? uiText('Auto')
+      : uiText('Scope (disabled)')
     : selected
       ? label(selected)
-      : 'Choose project'
+      : uiText('Choose project')
   const projectControl = (
     <Pressable
       accessibilityRole="button"
@@ -331,7 +353,7 @@ export function FolderPicker({
     multipleMachines || (stacked && !!runtime.profile) ? (
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={uiText('Task server')}
+        accessibilityLabel={uiText('Computer')}
         accessibilityValue={{ text: runtimeComputerName(runtime) }}
         accessibilityState={{ disabled: locked, expanded: open && mode === 'servers' }}
         disabled={locked}
@@ -360,289 +382,281 @@ export function FolderPicker({
         <Icon name="down" size={14} />
       </Pressable>
     ) : null
-  const scratchEntry = scratch && preferredProjectEntry(scratch.entries, runtime.activeId)
-  const scope: ThreadScope | undefined = autoProject
-    ? 'auto'
-    : selected?.kind === 'scratch'
-      ? 'none'
-      : selected
-        ? 'project'
-        : undefined
-  const scopeControl = (
-    <ThreadScopeBar
-      scope={scope}
-      projectName={selected?.name}
-      autoAvailable={!!onAuto}
-      disabled={locked}
-      onProject={() => show('projects')}
-      onAuto={() => void chooseAuto()}
-      onNone={
-        scratchEntry &&
-        (() => {
-          if (scope !== 'none') void choose(scratchEntry.repository, scratchEntry.runtimeId)
-        })
-      }
-    />
+  const pickerOpen = open && !adding && !transferring
+  const pickerTitle =
+    mode === 'projects'
+      ? uiText('Project')
+      : mode === 'add-runtime'
+        ? uiText('Choose a computer')
+        : uiText('Computer')
+  const pickerHeaderAction =
+    mode === 'projects'
+      ? {
+          label: uiText('Add project'),
+          icon: 'add' as const,
+          disabled: locked || !sources.some((source) => source.connected && source.snapshot),
+          onPress: () => setMode('add-runtime'),
+        }
+      : undefined
+  const pickerBody = () => (
+    <>
+      {mode === 'projects' ? (
+        <>
+          {scratch && projectRow(scratch)}
+          {onAuto && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={uiText('Auto')}
+              accessibilityState={{ selected: autoProject, disabled: locked || !onAuto }}
+              accessibilityHint={
+                !onAuto
+                  ? uiText('Enable Scope on this computer to select projects automatically.')
+                  : undefined
+              }
+              disabled={locked || !onAuto}
+              onPress={() => void chooseAuto()}
+              style={[styles.row, { padding: 12, minHeight: 48 }]}
+            >
+              <Icon name="scope" size={18} />
+              <Text style={[styles.text, { flex: 1 }]}>{uiText('Auto')}</Text>
+              {autoProject && <Icon name="check" size={17} color={colors.accent} />}
+            </Pressable>
+          )}
+          {!chatOnly && (
+            <View style={[styles.row, { gap: 8 }]}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <SearchField
+                  label={uiText('Search projects')}
+                  placeholder={uiText('Search projects')}
+                  value={query}
+                  onChangeText={setQuery}
+                />
+              </View>
+              {allProjectGroups.length > 1 && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={uiText('Sort projects')}
+                  onPress={() => {
+                    setSortExplicit(true)
+                    setSortBy((prev) => (prev === 'usage' ? 'name' : 'usage'))
+                  }}
+                  style={{
+                    minHeight: 44,
+                    paddingHorizontal: 10,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    borderRadius: 10,
+                    backgroundColor: colors.surface,
+                  }}
+                >
+                  <Text style={[styles.muted, { fontSize: 12, fontWeight: '500' }]}>
+                    {sortBy === 'usage' ? uiText('Popular') : uiText('A–Z')}
+                  </Text>
+                </Pressable>
+              )}
+            </View>
+          )}
+          {sortBy === 'usage' && (sortExplicit || usageMap.size > 1)
+            ? matches.map(projectRow)
+            : projectOrganizationSections(matches).map(({ name, projects }) => (
+                <View key={name ?? ''}>
+                  {name && (
+                    <Text accessibilityRole="header" style={styles.muted}>
+                      {name}
+                    </Text>
+                  )}
+                  {projects.map(projectRow)}
+                </View>
+              ))}
+          {!chatOnly && !matches.length && (
+            <Text style={styles.muted}>
+              {query.trim() ? uiText('No matching projects.') : uiText('No projects yet.')}
+            </Text>
+          )}
+        </>
+      ) : mode === 'add-runtime' ? (
+        <>
+          <Text style={styles.muted}>
+            <InterfaceText>{'Choose where to add the project.'}</InterfaceText>
+          </Text>
+          {sources.map((source) => (
+            <Pressable
+              key={source.profile.id}
+              accessibilityRole="button"
+              accessibilityLabel={runtimeComputerName(source)}
+              accessibilityState={{ disabled: locked || !source.connected || !source.snapshot }}
+              disabled={locked || !source.connected || !source.snapshot}
+              onPress={() => setAdding(source.profile.id)}
+              style={[
+                styles.row,
+                {
+                  padding: 12,
+                  minHeight: 48,
+                  borderRadius: 10,
+                  opacity: source.connected && source.snapshot ? 1 : 0.45,
+                },
+              ]}
+            >
+              <RuntimeIcon icon={source.snapshot?.runtimeIcon} size={18} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.text}>{runtimeComputerName(source)}</Text>
+                {!source.connected && <Text style={styles.muted}>{uiText('Offline')}</Text>}
+              </View>
+              <Icon name="down" size={14} />
+            </Pressable>
+          ))}
+        </>
+      ) : (
+        <>
+          <Text style={styles.muted}>
+            {autoProject
+              ? uiText('Select projects automatically on')
+              : uiText('Run {value0} on', {
+                  value0: selected ? label(selected) : '',
+                })}
+          </Text>
+          {(() => {
+            const targets = sources.map((source) => {
+              const sourceRepos =
+                source.profile.id === runtime.activeId
+                  ? repositories
+                  : (source.snapshot?.workspace.repositories ?? [])
+              const target = sourceRepos.find((item) =>
+                autoProject || selected?.kind === 'scratch'
+                  ? item.kind === 'scratch'
+                  : selected?.gitIdentity
+                    ? item.gitIdentity === selected.gitIdentity
+                    : source.profile.id === runtime.activeId && item.id === value,
+              )
+              return target
+            })
+            const serverCandidates = sources.map((source, index) =>
+              computerCandidate(source, targets[index]),
+            )
+            const needs = { ...requirements, projectName: selected?.name, requireProject: true }
+            const recommendation = recommendEligibleComputer(serverCandidates, needs)
+            return (
+              <>
+                {recommendation.recommended && multipleMachines && (
+                  <Text style={styles.muted}>{recommendation.reason}</Text>
+                )}
+                {sources.map((source, idx) => {
+                  const candidate = serverCandidates[idx]!
+                  const target = targets[idx]
+                  const diagnosis = diagnoseComputerStartBlocker(candidate, needs)
+                  const unavailable =
+                    !target ||
+                    !!target.gitIdentityError ||
+                    !available(source) ||
+                    (!diagnosis.ok && !(allowOffline && diagnosis.kind === 'offline'))
+                  const isRecommended = recommendation.recommended?.runtimeId === source.profile.id
+                  return (
+                    <View key={source.profile.id} style={{ gap: 4 }}>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={runtimeComputerName(source)}
+                        accessibilityState={{
+                          selected: source.profile.id === runtime.activeId,
+                          disabled: locked || unavailable,
+                        }}
+                        disabled={locked || unavailable}
+                        onPress={() => {
+                          if (target) void choose(target, source.profile.id, true)
+                        }}
+                        style={[
+                          styles.row,
+                          {
+                            padding: 12,
+                            minHeight: 48,
+                            borderRadius: 10,
+                            opacity: unavailable ? 0.55 : 1,
+                          },
+                        ]}
+                      >
+                        <RuntimeIcon icon={source.snapshot?.runtimeIcon} size={18} />
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.text}>
+                            {runtimeComputerName(source)}
+                            {isRecommended && multipleMachines ? uiText(' · Recommended') : ''}
+                          </Text>
+                          {!diagnosis.ok && <Text style={styles.muted}>{diagnosis.message}</Text>}
+                        </View>
+                        {source.profile.id === runtime.activeId && (
+                          <Icon name="check" size={17} color={colors.accent} />
+                        )}
+                      </Pressable>
+                      {!diagnosis.ok &&
+                        diagnosis.kind === 'project-removed' &&
+                        source.connected &&
+                        selected &&
+                        selected.kind !== 'scratch' && (
+                          <Action
+                            secondary
+                            label={diagnosis.recovery.label}
+                            disabled={locked}
+                            onPress={() => setTransferring(true)}
+                          />
+                        )}
+                    </View>
+                  )
+                })}
+              </>
+            )
+          })()}
+        </>
+      )}
+      {mode === 'servers' && !autoProject && selected && selected.kind !== 'scratch' && (
+        <Action
+          secondary
+          label={uiText('Add to another computer')}
+          disabled={locked || !runtime.connected}
+          onPress={() => setTransferring(true)}
+        />
+      )}
+      {busy && (
+        <Text style={styles.muted}>
+          <InterfaceText>{'Selecting project…'}</InterfaceText>
+        </Text>
+      )}
+      {!!error && (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {error}
+        </Text>
+      )}
+    </>
   )
+  const host: FolderPickerHost = {
+    page:
+      inSheet && pickerOpen
+        ? {
+            title: pickerTitle,
+            body: pickerBody(),
+            headerAction: pickerHeaderAction,
+            busy,
+            close: () => setOpen(false),
+          }
+        : undefined,
+    away: !!adding || transferring,
+    show,
+  }
   return (
     <>
       {renderControls ? (
-        renderControls(projectControl, serverControl, scopeControl)
+        renderControls(projectControl, serverControl, host)
       ) : (
         <View style={stacked ? { gap: 8 } : [styles.row, { gap: 8 }]}>
           {projectControl}
           {serverControl}
         </View>
       )}
-      {open && !adding && !transferring && (
+      {pickerOpen && !inSheet && (
         <Sheet
-          title={
-            mode === 'projects'
-              ? uiText('Project')
-              : mode === 'add-runtime'
-                ? uiText('Select runtime')
-                : uiText('Server')
-          }
-          headerAction={
-            mode === 'projects'
-              ? {
-                  label: uiText('Add project'),
-                  icon: 'add',
-                  disabled:
-                    locked || !sources.some((source) => source.connected && source.snapshot),
-                  onPress: () => setMode('add-runtime'),
-                }
-              : undefined
-          }
+          title={pickerTitle}
+          headerAction={pickerHeaderAction}
           busy={busy}
           onClose={() => setOpen(false)}
         >
-          {mode === 'projects' ? (
-            <>
-              {scratch && projectRow(scratch)}
-              {onAuto && (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={uiText('Scope mode')}
-                  accessibilityState={{ selected: autoProject, disabled: locked || !onAuto }}
-                  accessibilityHint={
-                    !onAuto
-                      ? uiText('Enable Scope on this computer to select projects automatically.')
-                      : undefined
-                  }
-                  disabled={locked || !onAuto}
-                  onPress={() => void chooseAuto()}
-                  style={[styles.row, { padding: 12, minHeight: 48 }]}
-                >
-                  <Icon name="scope" size={18} />
-                  <Text style={[styles.text, { flex: 1 }]}>{uiText('Scope')}</Text>
-                  {autoProject && <Icon name="check" size={17} />}
-                </Pressable>
-              )}
-              {!chatOnly && (
-                <View style={[styles.row, { gap: 8 }]}>
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <SearchField
-                      label={uiText('Search projects')}
-                      placeholder={uiText('Search projects')}
-                      value={query}
-                      onChangeText={setQuery}
-                    />
-                  </View>
-                  {allProjectGroups.length > 1 && (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={uiText('Sort projects')}
-                      onPress={() => {
-                        setSortExplicit(true)
-                        setSortBy((prev) => (prev === 'usage' ? 'name' : 'usage'))
-                      }}
-                      style={{
-                        minHeight: 44,
-                        paddingHorizontal: 10,
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        borderRadius: 10,
-                        backgroundColor: colors.surface,
-                      }}
-                    >
-                      <Text style={[styles.muted, { fontSize: 12, fontWeight: '500' }]}>
-                        {sortBy === 'usage' ? uiText('Popular') : uiText('A–Z')}
-                      </Text>
-                    </Pressable>
-                  )}
-                </View>
-              )}
-              {sortBy === 'usage' && (sortExplicit || usageMap.size > 1)
-                ? matches.map(projectRow)
-                : projectOrganizationSections(matches).map(({ name, projects }) => (
-                    <View key={name ?? ''}>
-                      {name && (
-                        <Text accessibilityRole="header" style={styles.muted}>
-                          {name}
-                        </Text>
-                      )}
-                      {projects.map(projectRow)}
-                    </View>
-                  ))}
-              {!chatOnly && !matches.length && (
-                <Text style={styles.muted}>
-                  {query.trim() ? uiText('No matching projects.') : uiText('No projects yet.')}
-                </Text>
-              )}
-            </>
-          ) : mode === 'add-runtime' ? (
-            <>
-              <Text style={styles.muted}>
-                <InterfaceText>{'Choose where to add the project.'}</InterfaceText>
-              </Text>
-              {sources.map((source) => (
-                <Pressable
-                  key={source.profile.id}
-                  accessibilityRole="button"
-                  accessibilityLabel={runtimeComputerName(source)}
-                  accessibilityState={{ disabled: locked || !source.connected || !source.snapshot }}
-                  disabled={locked || !source.connected || !source.snapshot}
-                  onPress={() => setAdding(source.profile.id)}
-                  style={[
-                    styles.row,
-                    {
-                      padding: 12,
-                      minHeight: 48,
-                      borderRadius: 10,
-                      opacity: source.connected && source.snapshot ? 1 : 0.45,
-                    },
-                  ]}
-                >
-                  <RuntimeIcon icon={source.snapshot?.runtimeIcon} size={18} />
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.text}>{runtimeComputerName(source)}</Text>
-                    {!source.connected && <Text style={styles.muted}>{uiText('Offline')}</Text>}
-                  </View>
-                  <Icon name="down" size={14} />
-                </Pressable>
-              ))}
-            </>
-          ) : (
-            <>
-              <Text style={styles.muted}>
-                {autoProject
-                  ? uiText('Select projects automatically on')
-                  : uiText('Run {value0} on', {
-                      value0: selected?.kind === 'scratch' ? 'No Project' : selected?.name,
-                    })}
-              </Text>
-              {(() => {
-                const targets = sources.map((source) => {
-                  const sourceRepos =
-                    source.profile.id === runtime.activeId
-                      ? repositories
-                      : (source.snapshot?.workspace.repositories ?? [])
-                  const target = sourceRepos.find((item) =>
-                    autoProject || selected?.kind === 'scratch'
-                      ? item.kind === 'scratch'
-                      : selected?.gitIdentity
-                        ? item.gitIdentity === selected.gitIdentity
-                        : source.profile.id === runtime.activeId && item.id === value,
-                  )
-                  return target
-                })
-                const serverCandidates = sources.map((source, index) =>
-                  computerCandidate(source, targets[index]),
-                )
-                const needs = { ...requirements, projectName: selected?.name, requireProject: true }
-                const recommendation = recommendEligibleComputer(serverCandidates, needs)
-                return (
-                  <>
-                    {recommendation.recommended && multipleMachines && (
-                      <Text style={styles.muted}>{recommendation.reason}</Text>
-                    )}
-                    {sources.map((source, idx) => {
-                      const candidate = serverCandidates[idx]!
-                      const target = targets[idx]
-                      const diagnosis = diagnoseComputerStartBlocker(candidate, needs)
-                      const unavailable =
-                        !target ||
-                        !!target.gitIdentityError ||
-                        !available(source) ||
-                        (!diagnosis.ok && !(allowOffline && diagnosis.kind === 'offline'))
-                      const isRecommended =
-                        recommendation.recommended?.runtimeId === source.profile.id
-                      return (
-                        <View key={source.profile.id} style={{ gap: 4 }}>
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel={runtimeComputerName(source)}
-                            accessibilityState={{
-                              selected: source.profile.id === runtime.activeId,
-                              disabled: locked || unavailable,
-                            }}
-                            disabled={locked || unavailable}
-                            onPress={() => {
-                              if (target) void choose(target, source.profile.id, true)
-                            }}
-                            style={[
-                              styles.row,
-                              {
-                                padding: 12,
-                                minHeight: 48,
-                                borderRadius: 10,
-                                opacity: unavailable ? 0.55 : 1,
-                              },
-                            ]}
-                          >
-                            <RuntimeIcon icon={source.snapshot?.runtimeIcon} size={18} />
-                            <View style={{ flex: 1 }}>
-                              <Text style={styles.text}>
-                                {runtimeComputerName(source)}
-                                {isRecommended && multipleMachines ? uiText(' · Recommended') : ''}
-                              </Text>
-                              {!diagnosis.ok && (
-                                <Text style={styles.muted}>{diagnosis.message}</Text>
-                              )}
-                            </View>
-                            {source.profile.id === runtime.activeId && (
-                              <Icon name="check" size={17} />
-                            )}
-                          </Pressable>
-                          {!diagnosis.ok &&
-                            diagnosis.kind === 'project-removed' &&
-                            source.connected &&
-                            selected &&
-                            selected.kind !== 'scratch' && (
-                              <Action
-                                secondary
-                                label={diagnosis.recovery.label}
-                                disabled={locked}
-                                onPress={() => setTransferring(true)}
-                              />
-                            )}
-                        </View>
-                      )
-                    })}
-                  </>
-                )
-              })()}
-            </>
-          )}
-          {mode === 'servers' && !autoProject && selected && selected.kind !== 'scratch' && (
-            <Action
-              secondary
-              label={uiText('Add to another machine')}
-              disabled={locked || !runtime.connected}
-              onPress={() => setTransferring(true)}
-            />
-          )}
-          {busy && (
-            <Text style={styles.muted}>
-              <InterfaceText>{'Selecting project…'}</InterfaceText>
-            </Text>
-          )}
-          {!!error && (
-            <Text accessibilityRole="alert" style={styles.error}>
-              {error}
-            </Text>
-          )}
+          {pickerBody()}
         </Sheet>
       )}
       {transferring && selected && (

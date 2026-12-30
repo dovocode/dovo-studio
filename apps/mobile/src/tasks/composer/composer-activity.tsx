@@ -1,6 +1,7 @@
 import { designTokens } from '@dovo/design'
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, Pressable, ScrollView, useWindowDimensions, View } from 'react-native'
+import { ActivityIndicator, Pressable, useWindowDimensions, View } from 'react-native'
+import { AppScrollView as ScrollView } from '../../ui/layout/scroll'
 import { useLocalSearchParams } from 'expo-router'
 import {
   buildComposerPillModel,
@@ -393,7 +394,7 @@ export function ComposerActivity({
         {open && expandableEntries.length > 1 && (
           <ScrollView
             horizontal
-            showsHorizontalScrollIndicator={false}
+            persistentScrollbar={false}
             contentContainerStyle={{
               flexDirection: 'row',
               alignItems: 'center',

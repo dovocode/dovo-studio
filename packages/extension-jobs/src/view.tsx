@@ -6,7 +6,7 @@ import {
   runtimeComputerName,
   runtimeReachability,
 } from '@dovo/protocol'
-import { PageHeader, SidebarHeader, useLeftSidebar } from '@dovo/studio-ui'
+import { PageHeader, SidebarHeader, useLeftSidebar, useSidebarKeyboard } from '@dovo/studio-ui'
 import { SearchField } from '@dovo/studio-ui/search-field'
 import { ToggleButton } from '@dovo/studio-ui/toggle-button'
 import { useApplicationState } from '@dovo/studio-core/state'
@@ -176,6 +176,10 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
   const [selected, setSelected] = useApplicationState<Selection | null>(remembered.selected)
   const [sidebarVisible] = useLeftSidebar()
   const [search, setSearch] = useApplicationState(remembered.search)
+  const { searchRef, onKeyDown } = useSidebarKeyboard({
+    rows: '[data-automation-row]',
+    clearSearch: () => setSearch(''),
+  })
   const [attentionOnly, setAttentionOnly] = useApplicationState(remembered.attentionOnly)
   const list = useRef<HTMLElement>(null)
   useLayoutEffect(() => {
@@ -411,6 +415,7 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
       )}
       <div className="flex min-h-0 min-w-0 flex-1">
         <div
+          onKeyDown={onKeyDown}
           style={selected && !sidebarVisible ? { display: 'none' } : undefined}
           className={cn(
             'studio-navigation-sidebar studio-side-panel min-h-0 min-w-0 flex-col',
@@ -424,23 +429,24 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
               selected ? 'studio-overview-pane studio-embedded-list' : 'studio-page-surface',
             )}
           >
-            <div
-              className={cn(
-                'shrink-0',
-                selected ? 'border-b border-border-hairline px-3 py-2' : 'px-4 pb-2 pt-3 sm:px-6',
-              )}
-            >
+            <div className={cn('shrink-0', selected ? 'px-2 pt-2' : 'px-4 pb-2 pt-3 sm:px-6')}>
               <div
                 className={cn(
                   selected
-                    ? 'grid gap-2'
+                    ? 'flex items-center gap-1'
                     : 'mx-auto flex w-full max-w-4xl flex-wrap items-center gap-2',
                 )}
               >
                 <SearchField
+                  inputRef={searchRef}
                   aria-label="Search automations"
-                  placeholder="Search automations, Bots, projects or computers…"
-                  containerClassName={selected ? 'w-full' : 'min-w-52 flex-1'}
+                  placeholder={
+                    selected
+                      ? 'Search automations…'
+                      : 'Search automations, Bots, projects or computers…'
+                  }
+                  className={selected ? 'h-7.5 text-xs md:text-xs' : undefined}
+                  containerClassName={selected ? 'min-w-0 flex-1' : 'min-w-52 flex-1'}
                   value={search}
                   onValueChange={setSearch}
                 />
@@ -448,15 +454,18 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
                   variant="ghost"
                   size="sm"
                   aria-label={uiText('Needs attention')}
+                  title={uiText('Needs attention')}
                   className={cn(
                     'studio-list-quick-filter h-8 shrink-0 gap-1.5 rounded-[var(--radius-control)] px-2.5 text-xs font-medium text-ink-secondary hover:bg-control-hover hover:text-ink-primary focus-visible:outline-2 focus-visible:outline-primary aria-pressed:bg-status-warning/15 aria-pressed:text-status-warning',
-                    selected && 'w-full justify-start',
+                    selected && 'h-7.5 gap-1 px-2',
                   )}
                   pressed={attentionOnly}
                   onPressedChange={setAttentionOnly}
                 >
                   <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
-                  <span>{uiText('Needs attention')}</span>
+                  <span className={selected ? 'sr-only' : undefined}>
+                    {uiText('Needs attention')}
+                  </span>
                   {attentionCount > 0 && (
                     <span className="tabular-nums text-micro font-medium text-status-warning">
                       {attentionCount}
@@ -484,10 +493,7 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
               )}
             </div>
             {selected && (
-              <p
-                role="status"
-                className="shrink-0 border-b border-border-hairline px-3 py-1.5 text-xs text-ink-secondary"
-              >
+              <p role="status" className="shrink-0 px-3 py-1 text-micro text-ink-secondary">
                 {loading && !rows.length ? (
                   uiText('Loading automations…')
                 ) : (
@@ -592,6 +598,7 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
                         >
                           <button
                             disabled={busy}
+                            data-automation-row=""
                             aria-current={active ? 'true' : undefined}
                             onClick={() => void open(row)}
                             className={cn(

@@ -391,6 +391,22 @@ try {
   const promptBox = page.getByRole('textbox', { name: 'Thread prompt', exact: true })
   await promptBox.waitFor()
   assert.equal(await promptBox.inputValue(), 'Unfinished Mac task')
+  const launcherOptions = page.getByRole('button', { name: 'Options', exact: true })
+  const delegate = page.getByRole('checkbox', { name: 'Delegate in a new Git worktree' })
+  const openWindow = page.getByRole('checkbox', { name: 'Open thread window' })
+  assert.equal(await delegate.count(), 0)
+  await launcherOptions.click()
+  await delegate.check()
+  await openWindow.check()
+  await page.keyboard.press('Escape')
+  await delegate.waitFor({ state: 'hidden' })
+  await launcherOptions.click()
+  assert.ok(await delegate.isChecked())
+  assert.ok(await openWindow.isChecked())
+  await delegate.uncheck()
+  await openWindow.uncheck()
+  await launcherOptions.click()
+  assert.equal(await promptBox.inputValue(), 'Unfinished Mac task')
   await page.evaluate(() =>
     window.triggerPrefill({
       prompt: 'Investigate Linux worker',
@@ -403,6 +419,9 @@ try {
     .getByRole('button', { name: 'Start separate draft on Linux Studio', exact: true })
     .click()
   await page.getByText('You have an unfinished draft on MacBook Pro.').waitFor({ state: 'hidden' })
+  await launcherOptions.click()
+  assert.ok(await delegate.isChecked())
+  assert.equal(await openWindow.isChecked(), false)
 
   assert.deepEqual(errors, [])
   console.log(

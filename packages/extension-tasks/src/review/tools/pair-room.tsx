@@ -9,7 +9,6 @@ import {
   openPairRoom,
   readPairRoom,
   sendToPairRoom,
-  type FleetResult,
 } from '@dovo/studio-core/fleet-client'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useFleetClient } from '@dovo/studio-core/use-fleet'
@@ -27,14 +26,11 @@ import {
   type RoomMessage,
   type RoomSession,
 } from './pair-room-model'
+import { fleetData } from './fleet-data'
 
 /** Kept in memory only: a saved key would outlive the room. */
 const sessions = new Map<string, RoomSession>()
 
-const ready = <T,>(result: FleetResult<T>) => {
-  if (result.status === 'unavailable') throw new Error(result.message)
-  return result.data
-}
 const roomIsGone = (cause: unknown) =>
   cause instanceof RuntimeRequestError && (cause.status === 404 || cause.status === 410)
 
@@ -80,7 +76,7 @@ export function PairRoom({
     const current = sessions.get(taskId)
     if (!current || !client.connected) return
     try {
-      const reply = ready(await readPairRoom(client, taskId, current.roomId, current.cursor))
+      const reply = fleetData(await readPairRoom(client, taskId, current.roomId, current.cursor))
       update((value) => (value?.roomId === current.roomId ? receivePackets(value, reply) : value))
       setError('')
     } catch (cause) {
@@ -100,7 +96,7 @@ export function PairRoom({
   if (!access.available) return <p className="text-xs text-muted-foreground">{access.message}</p>
 
   const send = async (current: RoomSession, message: RoomMessage) => {
-    ready(
+    fleetData(
       await sendToPairRoom(client, taskId, current.roomId, {
         kind: message.type === 'comment' ? 'encrypted_comment' : 'encrypted_review',
         data: sealMessage(message, current.key),
@@ -143,7 +139,7 @@ export function PairRoom({
           disabled={busy || !client.connected}
           onClick={() =>
             void run(async () => {
-              const room = ready(await openPairRoom(client, taskId))
+              const room = fleetData(await openPairRoom(client, taskId))
               update(() => ownerSession(room))
             })
           }
@@ -159,7 +155,7 @@ export function PairRoom({
               if (!invite) throw new Error(uiText('This is not a review invitation.'))
               if (invite.taskId !== taskId)
                 throw new Error(uiText('This invitation is for another thread.'))
-              ready(await joinPairRoom(client, taskId, invite.roomId, invite.code))
+              fleetData(await joinPairRoom(client, taskId, invite.roomId, invite.code))
               update(() => guestSession(invite))
               setJoining('')
             })
@@ -344,7 +340,7 @@ export function PairRoom({
             disabled={busy}
             onClick={() =>
               void run(async () => {
-                if (owner) ready(await closePairRoom(client, taskId, session.roomId))
+                if (owner) fleetData(await closePairRoom(client, taskId, session.roomId))
                 update(() => undefined)
               })
             }

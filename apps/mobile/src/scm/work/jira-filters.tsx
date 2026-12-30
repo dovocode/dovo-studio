@@ -1,7 +1,8 @@
 import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useState } from 'react'
-import { Pressable, ScrollView, View } from 'react-native'
+import { Pressable, View } from 'react-native'
+import { AppScrollView as ScrollView } from '../../ui/layout/scroll'
 import type { ForgeIssue, JiraIssueFilters } from '@dovo/protocol'
 import { Text } from '../../ui/content/text'
 import { Field } from '../../ui/controls/field'
@@ -53,11 +54,7 @@ export function JiraQuickViews({
   const uiText = useInterfaceText()
 
   return (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      contentContainerStyle={{ gap: 8 }}
-    >
+    <ScrollView horizontal persistentScrollbar={false} contentContainerStyle={{ gap: 8 }}>
       {[
         { label: uiText('Open'), state: 'open', assignee: 'all' as const },
         { label: uiText('My issues'), state: 'open', assignee: 'mine' as const },

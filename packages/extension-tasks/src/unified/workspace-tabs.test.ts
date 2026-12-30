@@ -1,12 +1,14 @@
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import {
   closeWorkspaceTab,
+  mountedPanes,
   openWorkspaceTab,
   workspaceTabKey,
   showWorkspaceOverview,
   readWorkspaceTabs,
   saveWorkspaceTabs,
   reconcileWorkspaceTabs,
+  warmPaneLimit,
   type WorkspaceTabs,
 } from './workspace-tabs'
 afterEach(() => vi.unstubAllGlobals())
@@ -22,11 +24,12 @@ it('keeps different kinds and computers separate even when resource IDs collide'
   ] as const)
     state = openWorkspaceTab(state, tab)
   expect(state.tabs).toHaveLength(5)
-  state = openWorkspaceTab(state, state.tabs[0])
+  const [first] = state.tabs
+  state = openWorkspaceTab(state, first)
   expect(state.tabs).toHaveLength(5)
-  expect(state.active).toBe(workspaceTabKey(state.tabs[0]))
+  expect(state.active).toBe(workspaceTabKey(first))
 })
-it('selects the neighboring tab when closing the active tab and preserves other selections', () => {
+it('shows Home when the selected item closes and keeps the selection when another one closes', () => {
   let state: WorkspaceTabs = { tabs: [], active: '' }
   for (const id of ['one', 'two', 'three'])
     state = openWorkspaceTab(state, { kind: 'terminal', runtimeId: 'remote', id })
@@ -35,8 +38,9 @@ it('selects the neighboring tab when closing the active tab and preserves other 
   expect(state.active).toBe(active)
   state = closeWorkspaceTab(state, active)
   expect(state.tabs.map((tab) => tab.id)).toEqual(['two'])
-  expect(state.active).toBe(workspaceTabKey(state.tabs[0]))
-  expect(closeWorkspaceTab(state, state.active)).toEqual({ tabs: [], active: '' })
+  expect(state.active).toBe('')
+  expect(closeWorkspaceTab(state, workspaceTabKey(state.tabs[0]))).toEqual({ tabs: [], active: '' })
+  expect(closeWorkspaceTab(state, 'unknown-key')).toBe(state)
 })
 
 const mixed = () => {
@@ -57,7 +61,7 @@ function storage() {
   })
   return values
 }
-it('retains mixed mounted tabs on Home and restores deliberate overview selection on reload', () => {
+it('keeps panes warm behind Home and reloads to Home without mounting them', () => {
   storage()
   const state = mixed()
   const overview = showWorkspaceOverview(state)
@@ -65,32 +69,49 @@ it('retains mixed mounted tabs on Home and restores deliberate overview selectio
   expect(overview.active).toBe('')
   expect(showWorkspaceOverview(overview)).toBe(overview)
   saveWorkspaceTabs(overview)
-  expect(readWorkspaceTabs()).toEqual({ state: overview })
+  expect(readWorkspaceTabs()).toEqual({ state: { tabs: [], active: '' } })
   expect(closeWorkspaceTab(overview, workspaceTabKey(state.tabs[1]))).toEqual({
     tabs: [state.tabs[0], state.tabs[2]],
     active: '',
   })
 })
-it('restores valid tabs individually without selecting a different item for a corrupt active key', () => {
+it('restores only the selected item after a reload', () => {
   const values = storage()
   const state = mixed()
-  values.set(
-    'dovo.unified-workspace.v1',
-    JSON.stringify({
-      tabs: [
-        ...state.tabs,
-        state.tabs[0],
-        { kind: 'unknown', id: 'bad', runtimeId: '' },
-        { kind: 'terminal', id: '', runtimeId: 'mac' },
-        { kind: 'thread', id: 'orphan', runtimeId: '' },
-        { kind: 'browser', id: 'bad-owner', runtimeId: 'mac' },
-      ],
-      active: 'obsolete-key',
-    }),
-  )
-  const restored = readWorkspaceTabs()
-  expect(restored.state).toEqual({ tabs: state.tabs, active: '' })
-  expect(restored.error).toContain('Some saved workspace tabs')
+  saveWorkspaceTabs(state)
+  const selected = { tabs: [state.tabs[2]], active: state.active }
+  expect(JSON.parse(values.get('dovo.unified-workspace.v1')!)).toEqual(selected)
+  expect(readWorkspaceTabs()).toEqual({ state: selected })
+})
+it('restores the selected item from an older save that lists every tab', () => {
+  const values = storage()
+  const state = mixed()
+  const save = (active: string) =>
+    values.set(
+      'dovo.unified-workspace.v1',
+      JSON.stringify({
+        tabs: [
+          { kind: 'unknown', id: 'bad', runtimeId: '' },
+          { kind: 'terminal', id: '', runtimeId: 'mac' },
+          { kind: 'thread', id: 'orphan', runtimeId: '' },
+          { kind: 'browser', id: 'bad-owner', runtimeId: 'mac' },
+          ...state.tabs,
+          state.tabs[0],
+        ],
+        active,
+      }),
+    )
+  save(workspaceTabKey(state.tabs[0]))
+  expect(readWorkspaceTabs()).toEqual({
+    state: { tabs: [state.tabs[0]], active: workspaceTabKey(state.tabs[0]) },
+  })
+  save('')
+  expect(readWorkspaceTabs()).toEqual({ state: { tabs: [], active: '' } })
+  save('obsolete-key')
+  expect(readWorkspaceTabs()).toEqual({
+    state: { tabs: [], active: '' },
+    error: expect.stringContaining('could not be restored'),
+  })
 })
 it('reports unusable saved data without throwing', () => {
   const values = storage()
@@ -107,7 +128,7 @@ it('keeps pending/offline tabs and removes confirmed missing tabs without groupi
     tab.kind === 'thread' ? 'missing' : 'present',
   )
   expect(next.tabs).toEqual(state.tabs.slice(0, 2))
-  expect(next.active).toBe(workspaceTabKey(state.tabs[1]))
+  expect(next.active).toBe('')
   expect(
     reconcileWorkspaceTabs(showWorkspaceOverview(state), (tab) =>
       tab.kind === 'terminal' ? 'missing' : 'unknown',
@@ -115,16 +136,42 @@ it('keeps pending/offline tabs and removes confirmed missing tabs without groupi
   ).toEqual({ tabs: state.tabs.slice(1), active: '' })
   expect(reconcileWorkspaceTabs(state, () => 'missing')).toEqual({ tabs: [], active: '' })
 })
-it('selects the surviving neighbor when several resources disappear together', () => {
+it('keeps the selected item when other resources disappear', () => {
   const state = mixed()
   expect(
-    reconcileWorkspaceTabs(state, (tab) => (tab.kind === 'terminal' ? 'present' : 'missing')),
-  ).toEqual({ tabs: [state.tabs[0]], active: workspaceTabKey(state.tabs[0]) })
-  const firstActive = { ...state, active: workspaceTabKey(state.tabs[0]) }
-  expect(closeWorkspaceTab(firstActive, firstActive.active).active).toBe(
-    workspaceTabKey(state.tabs[1]),
+    reconcileWorkspaceTabs(state, (tab) => (tab.kind === 'thread' ? 'present' : 'missing')),
+  ).toEqual({ tabs: [state.tabs[2]], active: state.active })
+})
+const openThreads = (state: WorkspaceTabs, ids: readonly number[]) =>
+  ids.reduce(
+    (next, id) => openWorkspaceTab(next, { kind: 'thread', runtimeId: 'mac', id: `t${id}` }),
+    state,
   )
-  expect(closeWorkspaceTab(state, 'unknown-key')).toBe(state)
+const ids = (state: WorkspaceTabs) => state.tabs.map((tab) => tab.id)
+it('evicts the least recent pane past the limit and never the selected one', () => {
+  expect(warmPaneLimit).toBe(6)
+  const full = openThreads({ tabs: [], active: '' }, [1, 2, 3, 4, 5, 6])
+  expect(ids(full)).toEqual(['t1', 't2', 't3', 't4', 't5', 't6'])
+  // Returning to t1 makes t2 the oldest.
+  const next = openThreads(full, [1, 7])
+  expect(ids(next)).toEqual(['t3', 't4', 't5', 't6', 't1', 't7'])
+  expect(next.active).toBe(workspaceTabKey({ kind: 'thread', runtimeId: 'mac', id: 't7' }))
+})
+it('does not count pages against the warm panes', () => {
+  let state = openThreads({ tabs: [], active: '' }, [1, 2, 3, 4, 5, 6])
+  for (let page = 0; page < 8; page++)
+    state = openWorkspaceTab(state, { kind: 'browser', runtimeId: '', id: `p${page}` })
+  expect(mountedPanes(state)).toHaveLength(6)
+  state = openThreads(state, [7])
+  expect(mountedPanes(state).map(({ tab }) => tab.id)).toEqual(['t2', 't3', 't4', 't5', 't6', 't7'])
+  expect(state.tabs.filter((tab) => tab.kind === 'browser')).toHaveLength(8)
+})
+it('keeps mounted panes in the same order when recency changes', () => {
+  const state = openThreads({ tabs: [], active: '' }, [3, 1, 2])
+  const order = mountedPanes(state).map(({ key }) => key)
+  const revisited = openThreads(state, [3])
+  expect(ids(revisited)).toEqual(['t1', 't2', 't3'])
+  expect(mountedPanes(revisited).map(({ key }) => key)).toEqual(order)
 })
 it('supports new thread placeholders but refuses ownerless shell and thread tabs', () => {
   const state = mixed()
@@ -137,6 +184,6 @@ it('does not restore an unfinished browser creation request after a reload', () 
   storage()
   const state = openWorkspaceTab(mixed(), { kind: 'browser', runtimeId: '', id: 'new' })
   saveWorkspaceTabs(state)
-  expect(readWorkspaceTabs().state).toEqual({ tabs: mixed().tabs, active: '' })
+  expect(readWorkspaceTabs()).toEqual({ state: { tabs: [], active: '' } })
   expect(state.tabs.at(-1)?.id).toBe('new')
 })

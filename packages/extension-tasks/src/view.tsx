@@ -1,6 +1,8 @@
 import {
   applicationShortcutLabel,
+  applicationShortcuts,
   matchesApplicationShortcut,
+  shortcutBinding,
   threadCommands,
 } from '@dovo/studio-core'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
@@ -47,16 +49,19 @@ import { useApplicationState } from '@dovo/studio-core/state'
 import { useScopedError } from '@dovo/studio-core/scoped-error'
 import { TaskTools } from './detail/task-tools'
 import type { CheckpointReviewAction } from './detail/checkpoint-review'
+import type { ConversationActions, ThreadWorkspaceActions } from './detail/thread-workspace-actions'
+import { ConversationToolsMenu } from './detail/thread-tools-menu'
 import {
   RightPaneTabs,
   PaneAddMenu,
   readRightPaneLayout,
-  rightPaneTabsToAdd,
   reorderRightPaneTabs,
   saveRightPaneLayout,
+  tabToRestore,
   type RightPaneFile,
   type RightPaneTab,
 } from './detail/right-pane-tabs'
+import { threadTools } from './detail/tool-icons'
 const TaskAgents = lazy(() =>
   import('./detail/task-agents').then((mod) => ({ default: mod.TaskAgents })),
 )
@@ -102,6 +107,7 @@ import {
   useStudioHost,
   useWorkspace,
   WorkspaceScope,
+  type StudioNavigation,
   type StudioViewProps,
 } from '@dovo/studio-core'
 import {
@@ -227,6 +233,9 @@ import {
   type RoutedSideThreadRequest,
 } from '@dovo/protocol'
 const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
+const canOpenBeside = (entry: Task, taskId: string | undefined) =>
+  entry.id !== taskId && !entry.archivedAt && !entry.replica
+
 export default function TasksView({
   entityId,
   projectKey,
@@ -236,9 +245,14 @@ export default function TasksView({
   navigationKey,
   pullTarget,
   messageId,
+  threadSurface,
   embedded = false,
   onBotDeleted,
-}: StudioViewProps & { embedded?: boolean; onBotDeleted?: (id: string) => void }) {
+}: StudioViewProps &
+  Pick<StudioNavigation, 'threadSurface'> & {
+    embedded?: boolean
+    onBotDeleted?: (id: string) => void
+  }) {
   const uiText = useInterfaceText()
 
   const store = useWorkspace()
@@ -326,9 +340,14 @@ export default function TasksView({
         (turn) => !!turn.checkpoint && checkpointFileCount(turn.checkpoint) > 0,
       ))
   // Offer only the tools that open on this computer for this thread.
-  const addableTools = rightPaneTabsToAdd.filter(
-    (tab) => (tab !== 'changes' || hasDiff) && (tab !== 'brief' || snapshot?.briefsSupported),
-  )
+  const addableTools = threadTools({
+    bot: !!task?.bot,
+    hasDiff,
+    hasLinkedPulls: !!task && taskPullLinks(task).length > 0,
+    hasArtifacts: !!snapshot?.artifactsEnabled,
+    hasAgents: true,
+    briefsSupported: !!snapshot?.briefsSupported,
+  })
   useEffect(() => {
     if (!entityId && storedTask && !deselected)
       host.navigate({ viewId: 'tasks', entityId: storedTask.id }, { replace: true })
@@ -477,6 +496,19 @@ export default function TasksView({
     Record<string, RightPaneFile | null>
   >({})
   const [threadPaneWidths, setThreadPaneWidths] = useApplicationState<Record<string, number>>({})
+  const [threadLastTools, setThreadLastTools] = useApplicationState<Record<string, RightPaneTab>>(
+    {},
+  )
+  // Threads whose open pane waits for enough space. The user did not close it.
+  const [autoHiddenPanes, setAutoHiddenPanes] = useApplicationState<readonly string[]>([])
+  /** An explicit choice also shows a pane that waits for space. */
+  const showThreadSurface = useCallback(
+    (key: string, next: TaskSurface) => {
+      setAutoHiddenPanes((current) => current.filter((hidden) => hidden !== key))
+      setThreadSurfaces((current) => ({ ...current, [key]: next }))
+    },
+    [setAutoHiddenPanes, setThreadSurfaces],
+  )
   const rightPaneId = useId()
   const [fileHeaderActions, setFileHeaderActions] = useState<HTMLDivElement | null>(null)
   const savedThreadPane = useMemo(() => readRightPaneLayout(threadKey), [threadKey])
@@ -523,14 +555,20 @@ export default function TasksView({
     checkoutId?: string
     requestId: string
   }>()
-  const surface = task?.replica
+  const requestedSurface = task?.replica
     ? 'chat'
     : (threadSurfaces[threadKey] ?? (compact ? 'chat' : savedThreadPane.active))
+  const paneAutoHidden = requestedSurface !== 'chat' && autoHiddenPanes.includes(threadKey)
+  const surface = paneAutoHidden ? 'chat' : requestedSurface
   const savedTabs = threadPaneTabs[threadKey] ?? savedThreadPane.tabs
   // Older layouts with retained tabs and chat active were hidden by the user.
   const paneDismissed =
-    surface === 'chat' &&
+    requestedSurface === 'chat' &&
     (threadSurfaces[threadKey] === 'chat' || savedThreadPane.dismissed || savedTabs.length > 0)
+  const lastTool =
+    requestedSurface === 'chat'
+      ? (threadLastTools[threadKey] ?? savedThreadPane.lastActive)
+      : requestedSurface
   const savedWidth = threadPaneWidths[threadKey] ?? savedThreadPane.width
   const savedFile =
     (threadPaneFiles[threadKey] === undefined
@@ -555,7 +593,8 @@ export default function TasksView({
     const restorableTabs = rightTabs.filter((tab) => tab !== 'pull-preview')
     saveRightPaneLayout(threadKey, {
       tabs: restorableTabs,
-      active: surface === 'pull-preview' ? 'chat' : surface,
+      active: requestedSurface === 'pull-preview' ? 'chat' : requestedSurface,
+      lastActive: lastTool,
       dismissed: paneDismissed || undefined,
       file: restorableTabs.includes('files') ? savedFile : undefined,
       width: savedWidth,
@@ -569,7 +608,8 @@ export default function TasksView({
     savedFile,
     savedWidth,
     paneDismissed,
-    surface,
+    requestedSurface,
+    lastTool,
     threadKey,
   ])
   const [browserDevToolsRequests, setBrowserDevToolsRequests] = useApplicationState<
@@ -634,9 +674,21 @@ export default function TasksView({
       (task.execution !== 'worktree' || !!task.checkoutBranch || !!task.existingWorktreePath),
     refreshChanges,
   )
-  const lastToolSurface = useRef<RightPaneTab>('files')
   const setSurface = useCommittedCallback((next: TaskSurface) => {
-    setThreadSurfaces((current) => ({ ...current, [threadKey]: next }))
+    if (next === 'chat') {
+      // The conversation is already in view, so the pane can still return when it fits.
+      if (paneAutoHidden) return
+      if (requestedSurface !== 'chat')
+        setThreadLastTools((current) => ({ ...current, [threadKey]: requestedSurface }))
+    }
+    showThreadSurface(threadKey, next)
+  })
+  const hidePaneForSpace = useCommittedCallback(() => {
+    if (document.activeElement?.closest('.studio-thread-tools-panel')) focusNext.current = 'chat'
+    setAutoHiddenPanes((current) => [...current, threadKey])
+  })
+  const restoreHiddenPanes = useCommittedCallback(() => {
+    if (autoHiddenPanes.length) setAutoHiddenPanes([])
   })
   const [terminalVisited, setTerminalVisited] = useApplicationState(false)
   const [bottomTerminalTaskId, setBottomTerminalTaskId] = useApplicationState('')
@@ -718,7 +770,6 @@ export default function TasksView({
       setBottomTerminalTaskId(threadKey)
       return
     }
-    if (next !== 'chat') lastToolSurface.current = next
     setSurface(next)
     if (next === 'terminal') {
       setTerminalVisited(true)
@@ -747,7 +798,6 @@ export default function TasksView({
   })
   const addRightTab = useCommittedCallback((tab: RightPaneTab) => {
     if (tab === 'terminal') {
-      lastToolSurface.current = tab
       setTerminalVisited(true)
       setBottomTerminalTaskId('')
       setThreadPaneTabs((current) => ({
@@ -756,6 +806,14 @@ export default function TasksView({
       }))
       setSurface('terminal')
     } else selectSurface(tab)
+  })
+  const toggleTools = useCommittedCallback(() => {
+    if (!task || task.replica) return
+    if (toolsExpanded) selectSurface('chat', true)
+    else {
+      const tab = tabToRestore({ tabs: rightTabs, lastActive: lastTool })
+      selectSurface(tab ?? 'files')
+    }
   })
   const moveTerminal = useCommittedCallback(() => {
     if (terminalDockedRight) {
@@ -796,7 +854,7 @@ export default function TasksView({
         fragment: pullTarget.fragment,
       },
     }))
-    setThreadSurfaces((current) => ({ ...current, [key]: 'pull-preview' }))
+    showThreadSurface(key, 'pull-preview')
   }, [entityId, navigationKey, pullTarget, activeRuntimeId, workspace.tasks])
   const openArtifact = (reference: ArtifactReference) => {
     const key = taskCollectionKey(activeRuntimeId, reference.taskId)
@@ -804,7 +862,7 @@ export default function TasksView({
     if (reference.taskId !== task?.id) {
       setSelectedId(reference.taskId)
       setSplitId(task?.id ?? '')
-      setThreadSurfaces((current) => ({ ...current, [key]: 'artifacts' }))
+      showThreadSurface(key, 'artifacts')
     } else selectSurface('artifacts', compact)
   }
   const openPullPreview = (
@@ -840,7 +898,7 @@ export default function TasksView({
     if (target.id !== task?.id) {
       setSelectedId(target.id)
       setSplitId(task?.id ?? '')
-      setThreadSurfaces((current) => ({ ...current, [key]: 'pull-preview' }))
+      showThreadSurface(key, 'pull-preview')
     } else selectSurface('pull-preview')
     return true
   }
@@ -852,7 +910,7 @@ export default function TasksView({
       !historyLoaded ||
       task.status === 'running' ||
       paneDismissed ||
-      surface !== 'chat' ||
+      requestedSurface !== 'chat' ||
       proactiveSeen.current.has(threadKey)
     )
       return
@@ -877,7 +935,7 @@ export default function TasksView({
     return () => {
       cancelled = true
     }
-  }, [preferences.proactivePanels, task, historyLoaded, threadKey, paneDismissed, surface])
+  }, [preferences.proactivePanels, task, historyLoaded, threadKey, paneDismissed, requestedSurface])
   const addCodeReference = useCommittedCallback((taskId: string, text: string) => {
     setComposerInsert({
       threadKey: taskCollectionKey(activeRuntimeId, taskId),
@@ -1221,11 +1279,27 @@ export default function TasksView({
       }),
     [registerCommand, toggleTerminal, uiText],
   )
+  const toolsShortcut = shortcutBinding('toggleTools', preferences.shortcutOverrides)
+    ? applicationShortcutLabel('toggleTools', preferences.shortcutOverrides)
+    : undefined
+  useEffect(
+    () =>
+      registerCommand({
+        id: 'tasks.toggle-tools',
+        title: uiText(applicationShortcuts.toggleTools.label),
+        category: uiText('Layout'),
+        shortcut: toolsShortcut,
+        aliases: ['tools', 'right pane', 'right sidebar', 'panel'],
+        run: toggleTools,
+      }),
+    [registerCommand, toggleTools, uiText, toolsShortcut],
+  )
   const mruHistoryRef = useRef<string[]>([])
   const splitContextRef = useRef({
     tasks: workspace.tasks,
     taskId: task?.id,
     splitId,
+    splitOpen: false,
     activeRuntimeId,
     threadKey,
   })
@@ -1233,18 +1307,17 @@ export default function TasksView({
     tasks: workspace.tasks,
     taskId: task?.id,
     splitId,
+    splitOpen: compact ? !!splitId : !!splitTask,
     activeRuntimeId,
     threadKey,
   }
   const toggleSplitPane = useCallback(() => {
     const current = splitContextRef.current
-    if (current.splitId) {
-      setSplitId('')
+    if (current.splitOpen) {
+      shortcuts.current.closeSplit()
       return
     }
-    const eligible = current.tasks.filter(
-      (entry) => entry.id !== current.taskId && !entry.archivedAt && !entry.replica,
-    )
+    const eligible = current.tasks.filter((entry) => canOpenBeside(entry, current.taskId))
     const activeTask = current.tasks.find((entry) => entry.id === current.taskId)
     const parentId =
       activeTask?.delegation?.parentTaskId ??
@@ -1266,8 +1339,10 @@ export default function TasksView({
       .map((key) => byKey.get(key))
       .find((entry): entry is Task => Boolean(entry))
     const candidate = relatedParent ?? relatedChild ?? mruCandidate ?? eligible[0]
-    if (candidate) setSplitId(candidate.id)
-  }, [setSplitId])
+    if (!candidate) return
+    setSplitId(candidate.id)
+    setSplitRuntimeId(null)
+  }, [setSplitId, setSplitRuntimeId])
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.repeat) return
@@ -1288,7 +1363,7 @@ export default function TasksView({
     const onOpenSpawnSubagent = () => {
       if (!splitContextRef.current.taskId) return
       setSpawnSubagentTick((tick) => tick + 1)
-      setThreadSurfaces((current) => ({ ...current, [threadKey]: 'agents' }))
+      setSurface('agents')
     }
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('dovo:open-model-race', onOpenRace)
@@ -1336,10 +1411,9 @@ export default function TasksView({
         shortcut: applicationShortcutLabel('spawnSubagent', readAppPreferences().shortcutOverrides),
         aliases: ['subagent', 'delegate', 'worker', 'parallel', 'spawn'],
         run: () => {
-          const { taskId: currentTaskId, threadKey: currentThreadKey } = splitContextRef.current
-          if (!currentTaskId) return
+          if (!splitContextRef.current.taskId) return
           setSpawnSubagentTick((tick) => tick + 1)
-          setThreadSurfaces((current) => ({ ...current, [currentThreadKey]: 'agents' }))
+          setSurface('agents')
         },
       }),
       registerCommand({
@@ -1391,6 +1465,7 @@ export default function TasksView({
   }, [])
   const shortcuts = useRef({
     toggleTerminal,
+    toggleTools,
     newThread,
     selectTask: (_entry: TaskEntry) => {},
     selectSurface,
@@ -1425,7 +1500,7 @@ export default function TasksView({
       if (!detail?.taskId) return
       const targetKey = taskCollectionKey(activeRuntimeId, detail.taskId)
       if (detail.surface) {
-        setThreadSurfaces((current) => ({ ...current, [targetKey]: detail.surface! }))
+        showThreadSurface(targetKey, detail.surface)
       }
       openThread(detail.taskId)
       if (detail.surface) selectSurface(detail.surface, true)
@@ -1444,7 +1519,7 @@ export default function TasksView({
   // The current tool, such as a PR preview, stays open next to both threads.
   const openSideThread = useCommittedCallback((key: string, childId?: string) => {
     if (!childId) {
-      setThreadSurfaces((current) => ({ ...current, [key]: 'side-chats' }))
+      showThreadSurface(key, 'side-chats')
       if (key === threadKey) selectSurface('side-chats', true)
       return
     }
@@ -1537,10 +1612,7 @@ export default function TasksView({
     }
     if (compact) {
       openThread(target.id)
-      setThreadSurfaces((current) => ({
-        ...current,
-        [taskCollectionKey(activeRuntimeId, target.id)]: 'chat',
-      }))
+      showThreadSurface(taskCollectionKey(activeRuntimeId, target.id), 'chat')
     } else setSplitId(target.id)
     setAttentionRoute({
       serial: ++attentionSerial.current,
@@ -1561,10 +1633,7 @@ export default function TasksView({
     if (task?.id === childId && parentId) openThread(parentId)
   })
   const returnToParent = useCommittedCallback((parentId: string, childId: string) => {
-    setThreadSurfaces((current) => ({
-      ...current,
-      [taskCollectionKey(activeRuntimeId, parentId)]: 'chat',
-    }))
+    showThreadSurface(taskCollectionKey(activeRuntimeId, parentId), 'chat')
     openThread(parentId, childId)
   })
   const [searching, setSearching] = useApplicationState<TaskSearchMode | null>(null)
@@ -1603,6 +1672,15 @@ export default function TasksView({
     selectSurface('chat')
     setRevealMessage(`message-${entityId}-${messageId}`)
   }, [entityId, messageId, navigationKey, task?.id])
+  // A link to one tool, such as Review on Home, opens it once per navigation.
+  const surfaceRoute = useRef('')
+  useEffect(() => {
+    if (!entityId || !threadSurface || task?.id !== entityId) return
+    const route = JSON.stringify([activeRuntimeId, entityId, threadSurface, navigationKey])
+    if (surfaceRoute.current === route) return
+    surfaceRoute.current = route
+    selectSurface(threadSurface, true)
+  }, [activeRuntimeId, entityId, threadSurface, navigationKey, task?.id])
   const revealHandled = useCallback(() => setRevealMessage(''), [setRevealMessage])
   const allEntries = useMemo(() => collectTasks(sources), [sources])
   useEffect(() => {
@@ -1612,6 +1690,7 @@ export default function TasksView({
   }, [transcriptNotice])
   shortcuts.current = {
     toggleTerminal,
+    toggleTools,
     newThread,
     selectTask: (entry) => void selectTask(entry),
     selectSurface,
@@ -1623,7 +1702,7 @@ export default function TasksView({
     openSpawnSubagent: () => {
       if (!splitContextRef.current.taskId) return
       setSpawnSubagentTick((tick) => tick + 1)
-      setThreadSurfaces((current) => ({ ...current, [threadKey]: 'agents' }))
+      setSurface('agents')
     },
     nextWaiting: () => {
       const waitingEntries = allEntries.filter((entry) => {
@@ -1718,11 +1797,6 @@ export default function TasksView({
       if (e.defaultPrevented || e.isComposing || e.repeat) return
       if (
         e.target instanceof Element &&
-        e.target.closest('.xterm, [data-terminal], .cm-editor, .monaco-editor')
-      )
-        return
-      if (
-        e.target instanceof Element &&
         e.target.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')
       )
         return
@@ -1734,6 +1808,13 @@ export default function TasksView({
         e.preventDefault()
         action()
       }
+      if (match('toggleTools') && current.task) return run(current.toggleTools)
+      // A terminal or an editor uses the other keys itself.
+      if (
+        e.target instanceof Element &&
+        e.target.closest('.xterm, [data-terminal], .cm-editor, .monaco-editor')
+      )
+        return
       if (match('terminal')) return run(current.toggleTerminal)
       // ⌘P jumps to a task; ⌘⇧F searches every conversation.
       if (match('goToThread')) return run(() => setSearching('tasks'))
@@ -1894,9 +1975,9 @@ export default function TasksView({
       }
     })
   }, [mruHistory, mruOpen])
-  const [threadHeaderActions, setThreadHeaderActions] = useState<HTMLDivElement | null>(null)
   const [checkpointReview, setCheckpointReview] = useState<CheckpointReviewAction | null>(null)
-  const [splitHeaderActions, setSplitHeaderActions] = useState<HTMLDivElement | null>(null)
+  const [conversationActions, setConversationActions] = useState<ConversationActions | null>(null)
+  const [splitActions, setSplitActions] = useState<ConversationActions | null>(null)
   const renderThread = (
     currentTask: Task,
     workspaceControls?: WorkspaceControls,
@@ -1939,6 +2020,26 @@ export default function TasksView({
       }
       updateAppPreferences({ projectPanelOpen: open })
     }
+    const inConversation = (action: (() => void) | undefined) =>
+      action &&
+      (() => {
+        if (compact || (fileViewer && viewerExpanded)) {
+          setViewerExpanded(false)
+          selectSurface('chat')
+        }
+        action()
+      })
+    const workspaceActions: ThreadWorkspaceActions = {
+      ...conversationActions,
+      onOpenMediaFilmstrip: inConversation(conversationActions?.onOpenMediaFilmstrip),
+      onOpenWorktreeCompare: inConversation(conversationActions?.onOpenWorktreeCompare),
+      checkpointReview,
+      splitGridMode: !!splitTask,
+      onToggleSplitGrid:
+        !compact && (splitTask || localTasks.some((entry) => canOpenBeside(entry, task.id)))
+          ? toggleSplitPane
+          : undefined,
+    }
     const toolsControl = !compact && !temporary && (
       <TaskTools
         picker
@@ -1947,23 +2048,15 @@ export default function TasksView({
         onSelect={(next) => selectSurface(next === surface ? 'chat' : next)}
         hasDiff={hasDiff}
         toolsExpanded={toolsExpanded}
-        onTools={() => {
-          if (toolsExpanded) {
-            lastToolSurface.current = surface
-            selectSurface('chat', true)
-          } else {
-            selectSurface(
-              rightTabs.includes(lastToolSurface.current)
-                ? lastToolSurface.current
-                : (rightTabs.at(-1) ?? 'files'),
-            )
-          }
-        }}
+        openTabs={rightTabs}
+        toolsShortcut={toolsShortcut}
+        onTools={toggleTools}
         bottomTerminalOpen={bottomTerminalOpen}
         terminalDockedRight={terminalDockedRight}
         onBottomTerminal={toggleBottomTerminal}
         artifactsEnabled={!!snapshot?.artifactsEnabled}
         briefsSupported={!!snapshot?.briefsSupported}
+        workspaceActions={workspaceActions}
       />
     )
     const paneHeader = !compact && !(fileViewer && viewerExpanded)
@@ -1986,7 +2079,7 @@ export default function TasksView({
         onPullLink={(url) => openPullPreview(task, url)}
         task={task}
         toolsControl={toolsControl}
-        extraActionsSlot={setThreadHeaderActions}
+        workspaceActions={workspaceActions}
         botWorkControl={
           task.bot && (
             <Suspense fallback={null}>
@@ -2121,6 +2214,8 @@ export default function TasksView({
                           setProjectPanelOpen(false)
                           selectSurface(next)
                         }}
+                        workspaceActions={workspaceActions}
+                        onClose={() => setProjectPanelOpen(false)}
                       />
                     </Suspense>
                   )}
@@ -2253,8 +2348,7 @@ export default function TasksView({
                       historyUnauthorized={historyUnauthorized}
                       key={taskCollectionKey(activeRuntimeId, task.id)}
                       task={task}
-                      headerActionsTarget={threadHeaderActions}
-                      checkpointReview={checkpointReview}
+                      onWorkspaceActions={setConversationActions}
                       quotaCommand
                       temporary={temporary}
                       workspaceControls={workspaceControls}
@@ -2326,7 +2420,11 @@ export default function TasksView({
               maxFraction={0.6}
               maxWidth={960}
               minPrimaryWidth={640}
-              onAutoCollapse={() => selectSurface('chat')}
+              minPaneWidth={260}
+              onAutoCollapse={hidePaneForSpace}
+              onAutoRestore={restoreHiddenPanes}
+              open={surface !== 'chat' && !browserDetached && !(fileViewer && viewerExpanded)}
+              singlePane={compact}
               resizable={
                 !compact &&
                 !browserDetached &&
@@ -2413,10 +2511,7 @@ export default function TasksView({
                       [threadKey]: reorderRightPaneTabs(rightTabs, from, to),
                     }))
                   }
-                  onHide={() => {
-                    lastToolSurface.current = surface
-                    selectSurface('chat', true)
-                  }}
+                  onHide={() => selectSurface('chat', true)}
                 />
               )}
               <div
@@ -2813,6 +2908,7 @@ export default function TasksView({
                               : 'diff'
                           }
                           onReference={(text) => addCodeReference(task.id, text)}
+                          onCompareWorktrees={workspaceActions.onOpenWorktreeCompare}
                           onEditingChange={setFileEditing}
                         />
                       </Suspense>
@@ -2890,7 +2986,6 @@ export default function TasksView({
   if (needsComputer && !embedded)
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center p-6">
-        <SidebarHeader enabled />
         <div className="max-w-md space-y-4 text-center">
           <div className="space-y-1.5">
             <h1 className="text-lg font-medium">{uiText('Connect a computer')}</h1>
@@ -2926,10 +3021,11 @@ export default function TasksView({
           label="thread sidebar"
           maxFraction={0.45}
           maxWidth={640}
+          minPaneWidth={220}
           resizable={sidebar && !compact}
           className={cn('min-h-0', (!sidebar || compact) && 'hidden')}
         >
-          <SidebarHeader enabled={!sidebar && !compact} />
+          <SidebarHeader enabled={!embedded && !sidebar && !compact} />
           {sidebar && !compact && (
             <div className="h-full min-w-0">
               <TaskList
@@ -2972,6 +3068,42 @@ export default function TasksView({
                 onStartRace={(initialPrompt, initialRepositoryId) => {
                   setRaceSeed({ prompt: initialPrompt, repositoryId: initialRepositoryId })
                   setRaceOpen(true)
+                }}
+                onOpenThread={(runtimeId, taskId, isBot) => {
+                  const targetRuntimeId = runtimeId === 'local' ? activeRuntimeId : runtimeId
+                  const entry = allEntries.find(
+                    (candidate) =>
+                      candidate.task.id === taskId &&
+                      (candidate.source.runtimeId ?? activeRuntimeId) === targetRuntimeId,
+                  )
+                  if (entry) {
+                    void selectTask(entry)
+                    return
+                  }
+                  if (isBot) {
+                    host.navigate({ viewId: 'bots', entityId: taskId })
+                    return
+                  }
+                  openThread(taskId)
+                }}
+                onReviewThread={(runtimeId, taskId) => {
+                  const targetRuntimeId = runtimeId === 'local' ? activeRuntimeId : runtimeId
+                  const key = taskCollectionKey(targetRuntimeId, taskId)
+                  showThreadSurface(key, 'changes')
+                  const entry = allEntries.find(
+                    (candidate) =>
+                      candidate.task.id === taskId &&
+                      (candidate.source.runtimeId ?? activeRuntimeId) === targetRuntimeId,
+                  )
+                  if (entry) {
+                    void selectTask(entry)
+                    return
+                  }
+                  openThread(taskId)
+                }}
+                onSplitThread={(runtimeId, taskId) => {
+                  const targetRuntimeId = runtimeId === 'local' ? activeRuntimeId : runtimeId
+                  closeSplit(taskId, targetRuntimeId)
                 }}
                 renderThread={renderThread}
                 onCommit={(draft) => {
@@ -3047,10 +3179,7 @@ export default function TasksView({
                         )}
                       </>
                     )}
-                    <div
-                      ref={setSplitHeaderActions}
-                      className="inline-flex shrink-0 items-center gap-1 empty:hidden"
-                    />
+                    <ConversationToolsMenu title={splitTask.title} actions={splitActions} />
                     <Button
                       size="sm"
                       variant="ghost"
@@ -3120,17 +3249,13 @@ export default function TasksView({
                           onArtifact={openArtifact}
                           key={`split:${splitRuntimeId ?? activeRuntimeId ?? 'local'}:${splitTask.id}`}
                           task={splitTask}
-                          headerActionsTarget={splitHeaderActions}
+                          onWorkspaceActions={setSplitActions}
                           onAside={
                             isCrossComputerSplit || sideThreadOf(splitTask)
                               ? undefined
                               : (childId) => {
                                   const key = taskCollectionKey(activeRuntimeId, splitTask.id)
-                                  if (!childId)
-                                    setThreadSurfaces((current) => ({
-                                      ...current,
-                                      [key]: 'side-chats',
-                                    }))
+                                  if (!childId) showThreadSurface(key, 'side-chats')
                                   if (shortcuts.current.selectedKey !== threadKey) return
                                   // The asking thread moves to the main pane, its side chat beside it.
                                   openThread(splitTask.id, childId ?? task?.id ?? '')
@@ -3146,11 +3271,10 @@ export default function TasksView({
                                 ? (splitRuntimeId ?? activeRuntimeId)
                                 : undefined,
                             })
-                            setThreadSurfaces((current) => ({
-                              ...current,
-                              [taskCollectionKey(splitRuntimeId ?? activeRuntimeId, splitTask.id)]:
-                                'browser',
-                            }))
+                            showThreadSurface(
+                              taskCollectionKey(splitRuntimeId ?? activeRuntimeId, splitTask.id),
+                              'browser',
+                            )
                             if (!isCrossComputerSplit) {
                               setSelectedId(splitTask.id)
                               setSplitId(task?.id ?? '')

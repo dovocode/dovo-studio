@@ -1,5 +1,6 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
-import { Keyboard, Pressable, ScrollView, View, type TextInput } from 'react-native'
+import { Keyboard, Pressable, View, type TextInput } from 'react-native'
+import { AppScrollView as ScrollView } from '../../ui/layout/scroll'
 import type { ComponentRef, Ref } from 'react'
 import { Text } from '../../ui/content/text'
 import { toggleQuestionChoice, type AgentQuestion, type QuestionDraft } from '@dovo/protocol'

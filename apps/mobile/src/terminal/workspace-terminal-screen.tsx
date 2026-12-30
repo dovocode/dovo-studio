@@ -1,6 +1,7 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useState } from 'react'
-import { Alert, ScrollView, View } from 'react-native'
+import { Alert, View } from 'react-native'
+import { AppScrollView as ScrollView } from '../ui/layout/scroll'
 import { router } from 'expo-router'
 import {
   responses,

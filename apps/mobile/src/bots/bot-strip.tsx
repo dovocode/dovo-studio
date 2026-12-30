@@ -1,9 +1,10 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useMobilePreferences } from '../runtime/preferences/app-preferences'
 import { memo, useMemo } from 'react'
-import { Alert, Pressable, ScrollView, View, type DimensionValue } from 'react-native'
+import { Alert, Pressable, StyleSheet, View, type DimensionValue } from 'react-native'
 import { compareBotActivity, hasUnreadTaskActivity } from '@dovo/protocol'
 import { Text } from '../ui/content/text'
+import { AppScrollView as ScrollView } from '../ui/layout/scroll'
 import { useTheme } from '../ui/theme'
 import type { TaskListRowData } from '../tasks/list/task-list-projection'
 import { BotAvatar } from './bot-avatar'
@@ -172,7 +173,6 @@ export const BotStrip = memo(function BotStrip({
       {horizontal ? (
         <ScrollView
           horizontal
-          showsHorizontalScrollIndicator={false}
           contentContainerStyle={{ gap: 14, paddingVertical: 2, paddingHorizontal: 6 }}
         >
           {tiles}
@@ -212,6 +212,7 @@ const BotTile = memo(function BotTile({
   const attentionColor = row.needsInput ? colors.warning : colors.error
   // White sticker backgrounds glare on dark surfaces. Bots that need a look keep full brightness.
   const restingAvatarOpacity = mode === 'dark' && !highContrast && !attention && !unread ? 0.84 : 1
+  const ring = highContrast ? 1 : StyleSheet.hairlineWidth
   return (
     <View style={capsule ? undefined : { width, paddingHorizontal: 2 }}>
       <Pressable
@@ -276,7 +277,7 @@ const BotTile = memo(function BotTile({
                   width: 44,
                   height: 44,
                   borderRadius: 22,
-                  borderWidth: attention ? 1.5 : 0,
+                  borderWidth: attention ? ring : 0,
                   borderColor: attentionColor,
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -284,7 +285,7 @@ const BotTile = memo(function BotTile({
                 }
               : {
                   borderRadius: rows ? 22 : 32,
-                  borderWidth: attention ? 2 : 1,
+                  borderWidth: ring,
                   borderColor: attention ? attentionColor : colors.border,
                   padding: 2,
                 }

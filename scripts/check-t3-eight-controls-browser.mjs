@@ -60,7 +60,7 @@ function App(){const[tick,setTick]=useState(0);window.render=()=>setTick(t=>t+1)
     },
     {
       path: '@dovo/studio-ui',
-      contents: `export const Button=({children,onClick,disabled})=><button disabled={disabled} onClick={onClick}>{children}</button>;`,
+      contents: `export const Button=({children,onClick,disabled})=><button disabled={disabled} onClick={onClick}>{children}</button>;export const Disclosure=({title,children})=><details><summary>{title}</summary>{children}</details>;export const SettingsGroup=({title,description,children})=><section>{title&&<h3>{title}</h3>}{description&&<p>{description}</p>}{children}</section>;export const SettingRow=({label,description,children})=><div><div>{label}</div>{description&&<div>{description}</div>}{children}</div>;`,
     },
     {
       path: './components/ui/button',

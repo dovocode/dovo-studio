@@ -2,7 +2,6 @@ import { useContext, useMemo, useState, type ReactNode } from 'react'
 import * as ReactNative from 'react-native'
 import {
   Alert,
-  ScrollView,
   useWindowDimensions,
   View,
   type LayoutChangeEvent,
@@ -23,6 +22,7 @@ import {
   MdxSurfaceDepth,
   useMdxType,
 } from './mdx-primitives'
+import { AppScrollView as ScrollView } from '../layout/scroll'
 import { clampMdxTableContainerWidth, computeMdxTableLayout } from './mdx-table-layout'
 import { useMdxTimer } from './use-mdx-timer'
 import { MobileMdxSignalsContext } from './mdx-ui-blocks'
@@ -1279,6 +1279,7 @@ function MobileSortableTable({
             {...MDX_HORIZONTAL_SCROLL_PROPS}
             scrollEnabled={layout.mode === 'scroll'}
             showsHorizontalScrollIndicator={layout.mode === 'scroll'}
+            persistentScrollbar={layout.mode === 'scroll'}
             style={{ width: '100%', maxWidth: '100%', flexGrow: 0 }}
             contentContainerStyle={{ width: layout.totalWidth }}
           >
@@ -1381,8 +1382,15 @@ function MobileExpandableJson({
           onPress={() => setOpen((v) => !v)}
         />
       </ButtonRow>
-      <ScrollView {...MDX_HORIZONTAL_SCROLL_PROPS}>
-        <Text selectable style={[type.code, { color: colors.text }]}>
+      <ScrollView
+        {...MDX_HORIZONTAL_SCROLL_PROPS}
+        style={{ width: '100%' }}
+        contentContainerStyle={{ minWidth: '100%' }}
+      >
+        <Text
+          selectable
+          style={[type.code, { color: colors.text, flexShrink: 0, alignSelf: 'flex-start' }]}
+        >
           {open ? formatted : `${formatted.split('\n')[0]} …`}
         </Text>
       </ScrollView>

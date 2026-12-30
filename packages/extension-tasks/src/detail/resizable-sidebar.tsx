@@ -36,7 +36,8 @@ export interface SidebarLayoutResult {
   maximum: number
   visibleWidth: number
   rememberedNarrowWidth: number | null
-  shouldCollapse: boolean
+  /** Whether both panes keep their minimum width. Null while the container has no size. */
+  fits: boolean | null
 }
 
 /**
@@ -64,7 +65,7 @@ export function computeSidebarLayout({
       maximum,
       visibleWidth,
       rememberedNarrowWidth,
-      shouldCollapse: false,
+      fits: null,
     }
   }
   const available = Math.max(0, containerWidth - reservedWidth)
@@ -78,7 +79,8 @@ export function computeSidebarLayout({
       : Math.min(maxWidth, fractionMaximum)
   const maximum = Math.max(0, effectiveCap)
   const minimum = Math.min(minPaneWidth, maximum)
-  const target = rememberedNarrowWidth ?? preferredWidth
+  // The remembered width protects the primary pane, so it applies only while both panes fit.
+  const target = (bothFit ? rememberedNarrowWidth : null) ?? preferredWidth
   const visibleWidth = Math.max(minimum, Math.min(maximum, target))
   const nextRememberedNarrowWidth =
     minPrimaryWidth !== undefined && bothFit && visibleWidth < target
@@ -89,8 +91,36 @@ export function computeSidebarLayout({
     maximum,
     visibleWidth,
     rememberedNarrowWidth: nextRememberedNarrowWidth,
-    shouldCollapse: minPrimaryWidth !== undefined && containerWidth > 0 && !bothFit,
+    fits: containerWidth > 0 ? bothFit : null,
   }
+}
+
+type PaneSpace = { open: boolean; fits: boolean }
+
+/**
+ * Only a loss of space hides an open pane. A pane that opens in a narrow window stays open,
+ * because the user or a review asked for it there.
+ */
+export function paneSpaceChange(previous: PaneSpace | null, current: PaneSpace) {
+  if (current.open) return previous?.open && previous.fits && !current.fits ? 'collapse' : null
+  return current.fits && !previous?.fits ? 'restore' : null
+}
+
+/** The CSS limit that applies before the next measurement. */
+export function sidebarMaxWidth({
+  fits,
+  minimum,
+  maxFraction,
+  maxWidth,
+  reservedWidth = 0,
+  minPrimaryWidth,
+}: Pick<SidebarLayoutResult, 'fits' | 'minimum'> &
+  Pick<SidebarLayoutInput, 'maxFraction' | 'maxWidth' | 'reservedWidth' | 'minPrimaryWidth'>) {
+  const limits = [`${maxWidth}px`, `calc(${maxFraction * 100}% - ${reservedWidth}px)`]
+  // Without room for both panes, the primary minimum would squeeze this pane to its minimum.
+  if (minPrimaryWidth !== undefined && fits !== false)
+    limits.push(`max(${minimum}px, calc(100% - ${minPrimaryWidth + reservedWidth}px))`)
+  return `min(${limits.join(', ')})`
 }
 
 export function ResizableSidebar({
@@ -103,8 +133,12 @@ export function ResizableSidebar({
   onWidthCommit,
   reservedWidth = 0,
   minPrimaryWidth,
+  minPaneWidth = DEFAULT_MIN_PANE_WIDTH,
   onAutoCollapse,
+  onAutoRestore,
   resizable = true,
+  open = resizable,
+  singlePane = false,
   as: Element = 'aside',
   className,
   children,
@@ -120,9 +154,17 @@ export function ResizableSidebar({
   reservedWidth?: number
   /** Minimum width reserved for the adjacent primary pane (e.g. 640 px chat) when space allows. */
   minPrimaryWidth?: number
-  /** Called when container space cannot fit both the primary pane and this sidebar. */
+  /** Minimum width for this pane during layout and resize clamping. */
+  minPaneWidth?: number
+  /** Called when an open sidebar loses the space it needs beside the primary pane. */
   onAutoCollapse?: () => void
+  /** Called when a closed sidebar has enough space again. */
+  onAutoRestore?: () => void
   resizable?: boolean
+  /** Whether the pane is in view. A pane that fills a compact window is open but not resizable. */
+  open?: boolean
+  /** The layout shows one pane at a time, so this pane has no space beside the primary pane. */
+  singlePane?: boolean
   as?: 'aside' | 'div'
 }) {
   const id = useId()
@@ -132,20 +174,22 @@ export function ResizableSidebar({
     () => savedWidth ?? readAppPreferences()[preference],
   )
   const [rememberedNarrowWidth, setRememberedNarrowWidth] = useState<number | null>(null)
-  const [containerWidth, setContainerWidth] = useState<number | null>(null)
+  const [container, setContainer] = useState<{ width: number; singlePane: boolean } | null>(null)
+  // A switch between one and two panes changes the container, so the last measurement is stale.
+  const containerWidth = container?.singlePane === singlePane ? container.width : null
   const [dragging, setDragging] = useState(false)
-  const collapsedForNarrowRef = useRef(false)
-  const onAutoCollapseRef = useRef(onAutoCollapse)
-  onAutoCollapseRef.current = onAutoCollapse
+  const previousSpace = useRef<PaneSpace | null>(null)
+  const onSpaceChange = useRef({ collapse: onAutoCollapse, restore: onAutoRestore })
+  onSpaceChange.current = { collapse: onAutoCollapse, restore: onAutoRestore }
   useLayoutEffect(() => {
     const parent = element.current?.parentElement
     if (!parent) return
-    const measure = () => setContainerWidth(parent.clientWidth)
+    const measure = () => setContainer({ width: parent.clientWidth, singlePane })
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(parent)
     return () => observer.disconnect()
-  }, [])
+  }, [singlePane])
   const layout = computeSidebarLayout({
     preferredWidth: width,
     rememberedNarrowWidth,
@@ -154,34 +198,30 @@ export function ResizableSidebar({
     maxWidth,
     reservedWidth,
     minPrimaryWidth,
+    minPaneWidth,
   })
   const { minimum, maximum, visibleWidth } = layout
   useEffect(() => {
-    if (layout.rememberedNarrowWidth !== rememberedNarrowWidth) {
+    // A hidden or full-width pane did not give up any space, so it keeps its own width.
+    if (resizable && layout.rememberedNarrowWidth !== rememberedNarrowWidth) {
       setRememberedNarrowWidth(layout.rememberedNarrowWidth)
     }
-  }, [layout.rememberedNarrowWidth, rememberedNarrowWidth])
-  useEffect(() => {
-    if (!resizable) {
-      collapsedForNarrowRef.current = false
-      return
-    }
-    if (layout.shouldCollapse) {
-      if (!collapsedForNarrowRef.current) {
-        collapsedForNarrowRef.current = true
-        onAutoCollapseRef.current?.()
-      }
-    } else {
-      collapsedForNarrowRef.current = false
-    }
-  }, [layout.shouldCollapse, resizable])
+  }, [layout.rememberedNarrowWidth, rememberedNarrowWidth, resizable])
+  // A layout effect hides the pane before the browser paints it at its narrow window width.
+  useLayoutEffect(() => {
+    if (layout.fits === null) return
+    const space = { open, fits: layout.fits && !singlePane }
+    const change = paneSpaceChange(previousSpace.current, space)
+    previousSpace.current = space
+    if (change) onSpaceChange.current[change]?.()
+  }, [layout.fits, open, singlePane])
   const clamp = (value: number) => Math.max(minimum, Math.min(maximum, value))
   const save = (committed = currentWidth.current) => {
     updateAppPreferences({ [preference]: committed })
     onWidthCommit?.(committed)
   }
   const applyExplicitWidth = (nextWidth: number, commit = false) => {
-    const clamped = Math.max(DEFAULT_MIN_PANE_WIDTH, clamp(nextWidth))
+    const clamped = Math.max(minPaneWidth, clamp(nextWidth))
     setRememberedNarrowWidth(null)
     setWidth(clamped)
     if (commit) save(clamped)
@@ -203,10 +243,14 @@ export function ResizableSidebar({
         ...(resizable
           ? {
               width: visibleWidth,
-              maxWidth:
-                minPrimaryWidth !== undefined
-                  ? `min(${maxWidth}px, calc(${maxFraction * 100}% - ${reservedWidth}px), max(${minimum}px, calc(100% - ${minPrimaryWidth + reservedWidth}px)))`
-                  : `min(${maxWidth}px, calc(${maxFraction * 100}% - ${reservedWidth}px))`,
+              maxWidth: sidebarMaxWidth({
+                fits: layout.fits,
+                minimum,
+                maxFraction,
+                maxWidth,
+                reservedWidth,
+                minPrimaryWidth,
+              }),
             }
           : {}),
       }}

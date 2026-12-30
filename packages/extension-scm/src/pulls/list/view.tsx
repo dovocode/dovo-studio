@@ -46,6 +46,7 @@ import {
   PageHeader,
   SidebarHeader,
   useLeftSidebar,
+  useSidebarKeyboard,
   ChoicePicker,
 } from '@dovo/studio-ui'
 import { usePulls } from './use-pulls'
@@ -149,7 +150,13 @@ export default function PullRequestsView({ entityId, pullTarget, navigationKey }
   const [marked, setMarked] = useApplicationState<string[]>([])
   const [adding, setAdding] = useApplicationState<PullSummary[] | null>(null)
   const selectionAnchor = useRef<string | null>(null)
-  const searchInput = useRef<HTMLInputElement>(null)
+  const { searchRef, onKeyDown } = useSidebarKeyboard({
+    rows: 'button.studio-pr-row-trigger',
+    clearSearch: () => {
+      setMarked([])
+      setSearch('')
+    },
+  })
   const list = useRef<HTMLDivElement>(null)
   const {
     sources,
@@ -478,6 +485,7 @@ export default function PullRequestsView({ entityId, pullTarget, navigationKey }
       <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
         <nav
           style={sidebarVisible || (!selected && !urlSelection) ? undefined : { display: 'none' }}
+          onKeyDown={onKeyDown}
           aria-label="Pull request sidebar"
           className={`studio-navigation-sidebar min-h-0 min-w-0 flex-col overflow-hidden ${hasDetail ? 'hidden w-full shrink-0 md:flex md:w-[22rem] lg:w-[26rem]' : 'flex flex-1'}`}
         >
@@ -519,14 +527,15 @@ export default function PullRequestsView({ entityId, pullTarget, navigationKey }
             </PageHeader>
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
               <div
-                className={`max-h-[max(5.5rem,calc(100%-8rem))] shrink-0 overflow-y-auto overscroll-contain ${hasDetail ? 'border-b border-border-hairline px-3 py-2' : 'px-4 pb-2.5 pt-3 sm:px-5'}`}
+                className={`max-h-[max(5.5rem,calc(100%-8rem))] shrink-0 overflow-y-auto overscroll-contain ${hasDetail ? 'border-b border-border-hairline px-2 py-1.5' : 'px-4 pb-2.5 pt-3 sm:px-5'}`}
                 aria-label="Pull request filters"
               >
-                <div className={`${containerClass} space-y-2`}>
+                <div className={`${containerClass} ${hasDetail ? 'space-y-1' : 'space-y-2'}`}>
                   <div className="flex items-center gap-2">
                     <div className="min-w-0 flex-1">
                       <SearchField
-                        inputRef={searchInput}
+                        inputRef={searchRef}
+                        className={hasDetail ? 'h-7.5 text-xs md:text-xs' : undefined}
                         aria-label="Search pull requests"
                         clearLabel="Clear PR search"
                         placeholder="Search PRs, branches, people…"
@@ -553,7 +562,7 @@ export default function PullRequestsView({ entityId, pullTarget, navigationKey }
                       />
                     </div>
                     <Button
-                      className="studio-list-filter-trigger h-9 shrink-0 rounded-[var(--radius-control)] border border-border-default bg-control-bg/50 px-3 text-xs font-medium text-ink-secondary hover:bg-control-hover hover:text-ink-primary data-[active=true]:border-border-focus/40 data-[active=true]:bg-surface-selection data-[active=true]:text-ink-primary aria-expanded:border-border-focus/40 aria-expanded:bg-surface-selection aria-expanded:text-ink-primary"
+                      className={`studio-list-filter-trigger ${hasDetail ? 'h-7.5' : 'h-9'} shrink-0 rounded-[var(--radius-control)] border border-border-default bg-control-bg/50 px-3 text-xs font-medium text-ink-secondary hover:bg-control-hover hover:text-ink-primary data-[active=true]:border-border-focus/40 data-[active=true]:bg-surface-selection data-[active=true]:text-ink-primary aria-expanded:border-border-focus/40 aria-expanded:bg-surface-selection aria-expanded:text-ink-primary`}
                       size="sm"
                       variant="ghost"
                       data-active={activeFilters > 0 || undefined}
@@ -999,7 +1008,14 @@ export default function PullRequestsView({ entityId, pullTarget, navigationKey }
                           : 'divide-y divide-border-hairline border-y border-border-hairline'
                       }
                       onKeyDown={(event) => {
-                        if (event.key === 'Escape') setMarked([])
+                        if (
+                          event.key === 'Escape' &&
+                          marked.length &&
+                          !event.nativeEvent.isComposing
+                        ) {
+                          event.preventDefault()
+                          setMarked([])
+                        }
                       }}
                     >
                       {pulls.map((p) => (

@@ -18,7 +18,8 @@ import { SearchField } from '../ui/controls/field'
 import { mobileWorkflow, nativeEffect } from '../runtime/state/native-effect'
 import { useApplicationState } from '../runtime/state/application-state'
 import { useEffect, useRef } from 'react'
-import { ScrollView, View } from 'react-native'
+import { View } from 'react-native'
+import { AppScrollView as ScrollView } from '../ui/layout/scroll'
 import { Text } from '../ui/content/text'
 import { canChangeTaskCheckout, responses, type Task } from '@dovo/protocol'
 import * as runtimeProvider from '../runtime/connection/provider'
@@ -303,7 +304,7 @@ export function TerminalPane({
           <ScrollView
             horizontal
             style={{ flexGrow: 0 }}
-            showsHorizontalScrollIndicator={false}
+            persistentScrollbar={false}
             contentContainerStyle={{ alignItems: 'center', gap: 4 }}
           >
             {groups.map((tab, index) => {

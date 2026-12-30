@@ -22,6 +22,7 @@ import {
   buildMobileIntentDiffGroups,
   type MobileDiffOrderMode,
 } from '../../scm/review/intent-diff-mobile'
+import { MobileProofLedgerBadge } from '../../scm/review/proof-ledger-badge'
 import { MobileReviewAnnotationTray } from '../../scm/review-annotation-tray'
 import type { LineAttributionSpan, ReviewAnnotation } from '@dovo/protocol'
 import { useConversationSelector } from '../conversation/state/provider'
@@ -32,7 +33,8 @@ import { nativeEffect, mobileWorkflow } from '../../runtime/state/native-effect'
 import { useApplicationState } from '../../runtime/state/application-state'
 import { Choice } from '../../ui/controls/choice'
 import { useMemo, useEffect, useState, useRef } from 'react'
-import { Alert, Pressable, ScrollView, View } from 'react-native'
+import { Alert, Pressable, View } from 'react-native'
+import { AppScrollView as ScrollView } from '../../ui/layout/scroll'
 import { Icon } from '../../ui/controls/icon'
 import { Text } from '../../ui/content/text'
 import {
@@ -521,6 +523,14 @@ export function TaskReview({
         editing={!!edit}
         scope={scope}
         focusedFinding={focusedFinding}
+        checksHeader={
+          <MobileProofLedgerBadge
+            taskId={task.id}
+            commitSha={commit?.sha}
+            checkoutId={checkoutId || undefined}
+            isLinkedCheckout={!!checkoutId}
+          />
+        }
         onScope={(next) => {
           setCommit(null)
           setScope(next)
@@ -699,35 +709,70 @@ export function TaskReview({
               />
             )}
           </View>
-          {hasTests && (!hideTests || !!files.length) && (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <Pressable
-                testID={uiText(hideTests ? 'Show test files' : 'Hide test files')}
-                accessibilityRole="button"
-                accessibilityLabel={uiText(hideTests ? 'Show test files' : 'Hide test files')}
-                accessibilityState={{ disabled: !!edit, selected: hideTests }}
-                disabled={!!edit}
-                unstable_pressDelay={0}
-                hitSlop={7}
-                onPress={() => setHideTests((value) => !value)}
-                style={({ pressed }) => ({
-                  minHeight: 30,
-                  paddingHorizontal: 10,
-                  paddingVertical: 5,
-                  borderRadius: 999,
-                  borderWidth: hairline,
-                  borderColor: hideTests ? colors.accent : colors.border,
-                  backgroundColor: hideTests || pressed ? colors.selection : colors.surface,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  opacity: edit ? 0.45 : 1,
-                  transform: [{ scale: !edit && pressed ? 0.98 : 1 }],
-                })}
-              >
-                <Text style={{ fontSize: 12, fontWeight: '500', color: colors.text }}>
-                  {uiText(hideTests ? 'Show test files' : 'Hide test files')}
-                </Text>
-              </Pressable>
+          {((hasTests && (!hideTests || !!files.length)) ||
+            (frontierWorkflowsSupported && intentDiffGroups.length > 0)) && (
+            <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+              {frontierWorkflowsSupported && intentDiffGroups.length > 0 && (
+                <Pressable
+                  testID={uiText('Group by purpose')}
+                  accessibilityRole="button"
+                  accessibilityLabel={uiText('Group by purpose')}
+                  accessibilityState={{ disabled: !!edit, selected: diffOrderMode === 'intent' }}
+                  disabled={!!edit}
+                  unstable_pressDelay={0}
+                  hitSlop={7}
+                  onPress={() =>
+                    setDiffOrderMode((mode) => (mode === 'intent' ? 'tree' : 'intent'))
+                  }
+                  style={({ pressed }) => ({
+                    minHeight: 30,
+                    paddingHorizontal: 10,
+                    paddingVertical: 5,
+                    borderRadius: 999,
+                    borderWidth: hairline,
+                    borderColor: diffOrderMode === 'intent' ? colors.accent : colors.border,
+                    backgroundColor:
+                      diffOrderMode === 'intent' || pressed ? colors.selection : colors.surface,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    opacity: edit ? 0.45 : 1,
+                    transform: [{ scale: !edit && pressed ? 0.98 : 1 }],
+                  })}
+                >
+                  <Text style={{ fontSize: 12, fontWeight: '500', color: colors.text }}>
+                    {uiText('Group by purpose')}
+                  </Text>
+                </Pressable>
+              )}
+              {hasTests && (!hideTests || !!files.length) && (
+                <Pressable
+                  testID={uiText(hideTests ? 'Show test files' : 'Hide test files')}
+                  accessibilityRole="button"
+                  accessibilityLabel={uiText(hideTests ? 'Show test files' : 'Hide test files')}
+                  accessibilityState={{ disabled: !!edit, selected: hideTests }}
+                  disabled={!!edit}
+                  unstable_pressDelay={0}
+                  hitSlop={7}
+                  onPress={() => setHideTests((value) => !value)}
+                  style={({ pressed }) => ({
+                    minHeight: 30,
+                    paddingHorizontal: 10,
+                    paddingVertical: 5,
+                    borderRadius: 999,
+                    borderWidth: hairline,
+                    borderColor: hideTests ? colors.accent : colors.border,
+                    backgroundColor: hideTests || pressed ? colors.selection : colors.surface,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    opacity: edit ? 0.45 : 1,
+                    transform: [{ scale: !edit && pressed ? 0.98 : 1 }],
+                  })}
+                >
+                  <Text style={{ fontSize: 12, fontWeight: '500', color: colors.text }}>
+                    {uiText(hideTests ? 'Show test files' : 'Hide test files')}
+                  </Text>
+                </Pressable>
+              )}
             </View>
           )}
           {commit && (
@@ -781,6 +826,14 @@ export function TaskReview({
               )}
 
               {!commit && !checkoutId && !checkpoint && <CommitSection task={task} />}
+              {!codeReviewsEnabled && (
+                <MobileProofLedgerBadge
+                  taskId={task.id}
+                  commitSha={commit?.sha}
+                  checkoutId={checkoutId || undefined}
+                  isLinkedCheckout={!!checkoutId}
+                />
+              )}
               <MobileOrganizeReview
                 onOpenFile={setPath}
                 review={review}
@@ -912,6 +965,7 @@ export function TaskReview({
                 />
               )}
             <MobileIntentDiffPanel
+              hideToggle
               supported={frontierWorkflowsSupported}
               mode={diffOrderMode}
               onChangeMode={setDiffOrderMode}

@@ -6,6 +6,7 @@ import {
   decode,
   planSovereignAppRollback,
   sovereignAppSchema,
+  type PinnedSovereignAppLink,
   type SovereignApp,
   type SovereignAppMigration,
   type SovereignAppPermission,
@@ -94,7 +95,11 @@ function listUserTables(db: DatabaseSync): string[] {
 }
 
 export class SovereignApps {
-  constructor(private store: RuntimeRecordStore) {
+  private pinned?: PinnedSovereignAppLink[]
+  constructor(
+    private store: RuntimeRecordStore,
+    private onChange?: () => void,
+  ) {
     store.db.exec(
       'CREATE TABLE IF NOT EXISTS sovereign_apps(id TEXT PRIMARY KEY, repository TEXT NOT NULL, slug TEXT NOT NULL, UNIQUE(repository,slug))',
     )
@@ -131,6 +136,20 @@ export class SovereignApps {
       }
     })
   }
+  pinnedLinks() {
+    // A full list opens a separate bundle database for every app.
+    return (this.pinned ??= this.list()
+      .filter((app) => app.pinnedDesktop || app.pinnedMobile)
+      .map(({ id, slug, name, activeVersion, status, pinnedDesktop, pinnedMobile }) => ({
+        id,
+        slug,
+        name,
+        activeVersion,
+        status,
+        pinnedDesktop,
+        pinnedMobile,
+      })))
+  }
   repositoryFor(appId: string) {
     const row = this.store.db
       .prepare<[string], { repository: string }>('SELECT repository FROM sovereign_apps WHERE id=?')
@@ -150,6 +169,7 @@ export class SovereignApps {
     if (!create && this.repositoryFor(id) !== repository) throw new HttpError(404, 'App not found')
     const db = this.open(id, create)
     let remove = false
+    let changed = false
     try {
       db.exec('BEGIN IMMEDIATE')
       const current = create ? undefined : this.read(db)
@@ -187,6 +207,7 @@ export class SovereignApps {
       if (current && cmd.action === 'delete') {
         this.store.db.prepare('DELETE FROM sovereign_apps WHERE id=?').run(id)
         remove = true
+        changed = true
         return { deleted: id }
       }
       const updatedAt = now()
@@ -287,6 +308,7 @@ export class SovereignApps {
         this.store.db
           .prepare('INSERT INTO sovereign_apps VALUES(?,?,?)')
           .run(id, repository, app.slug)
+      changed = true
       return { app: validated }
     } catch (error) {
       remove = create
@@ -294,6 +316,10 @@ export class SovereignApps {
       throw new HttpError(400, 'App bundle or migration rejected. Check versions, SQL and slug.')
     } finally {
       db.close()
+      if (changed) {
+        this.pinned = undefined
+        this.onChange?.()
+      }
       if (remove) rmSync(join(this.store.directory, id + '.sqlite'), { force: true })
     }
   }

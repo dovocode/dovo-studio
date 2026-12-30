@@ -99,7 +99,7 @@ export function TerminalStarter({
         <div
           role="group"
           aria-label="Start a terminal"
-          className="flex max-w-full flex-wrap items-center justify-center gap-2"
+          className="mt-1 flex max-w-full flex-wrap items-center justify-center gap-2"
         >
           <button
             type="button"
@@ -110,13 +110,21 @@ export function TerminalStarter({
               setRepositoryId('')
               setError('')
             }}
-            className="startup-no-project inline-flex items-center justify-center gap-1.5 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
+            className={`startup-no-project inline-flex items-center justify-center gap-1.5 rounded-xl border px-3.5 text-control outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 ${
+              !repositoryId
+                ? 'border-border bg-card font-medium text-foreground'
+                : 'border-border/70 bg-card/70 text-muted-foreground hover:border-border hover:bg-accent/50 hover:text-foreground'
+            }`}
           >
             <House className="size-4" aria-hidden="true" /> Home folder
           </button>
           <div
             data-selected={!!repositoryId || undefined}
-            className="startup-project-selector inline-flex min-w-0 max-w-full items-stretch transition-colors"
+            className={`startup-project-selector inline-flex min-w-0 max-w-full items-stretch rounded-xl border transition-colors ${
+              repositoryId
+                ? 'border-border bg-card font-medium text-foreground'
+                : 'border-border/70 bg-card/70 text-muted-foreground hover:border-border hover:bg-accent/50 hover:text-foreground'
+            }`}
           >
             <ChoicePicker
               aria-label="Terminal working directory"
@@ -127,7 +135,7 @@ export function TerminalStarter({
                   <ProjectIcon repository={repo} className="size-4" />,
                 ]),
               ])}
-              className="h-9 w-auto max-w-full border-0 bg-transparent bg-none text-sm shadow-none"
+              className="h-9 w-auto max-w-full border-0 bg-transparent bg-none text-control shadow-none"
               value={repositoryId}
               disabled={busy || !connected}
               onValueChange={(id) => {
@@ -286,23 +294,34 @@ export function TerminalStarter({
           </ComposerWorkspaceBar>
         </div>
         {!connected && (
-          <p role="status" className="mt-3 px-3 text-xs text-muted-foreground">
-            {owner
-              ? 'Computer offline. Reconnect to open a terminal.'
-              : 'Pair a computer to open a terminal.'}
-          </p>
+          <div className="mx-auto mt-3 w-full max-w-[calc(var(--chat-max)+2*var(--studio-chat-gutter))] px-[var(--studio-chat-gutter)]">
+            <p
+              role="status"
+              className="rounded-xl border border-border/70 bg-card px-3.5 py-2.5 text-micro text-muted-foreground"
+            >
+              {owner
+                ? 'Computer offline. Reconnect to open a terminal.'
+                : 'Pair a computer to open a terminal.'}
+            </p>
+          </div>
         )}
         {connected && catalog.ownerId === runtimeId && catalog.error && (
-          <div role="alert" className="mt-3 px-3 text-xs text-destructive">
-            Could not load shells: {catalog.error}{' '}
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              onClick={() => setShellRetry((value) => value + 1)}
+          <div className="mx-auto mt-3 w-full max-w-[calc(var(--chat-max)+2*var(--studio-chat-gutter))] px-[var(--studio-chat-gutter)]">
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive"
             >
-              Retry shells
-            </Button>
+              <span>Could not load shells: {catalog.error}</span>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-7 px-2.5 text-micro"
+                onClick={() => setShellRetry((value) => value + 1)}
+              >
+                Retry shells
+              </Button>
+            </div>
           </div>
         )}
       </div>

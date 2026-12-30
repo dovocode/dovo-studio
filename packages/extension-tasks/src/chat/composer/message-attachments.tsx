@@ -162,7 +162,7 @@ export function MessageAttachments({
             return (
               <div
                 key={file.id}
-                className="group relative size-16 shrink-0 rounded-[var(--radius-card)] border border-border-hairline bg-surface-inset shadow-xs transition-colors hover:border-border"
+                className="group relative size-16 shrink-0 rounded-[var(--radius-control)]"
               >
                 <button
                   type="button"
@@ -191,12 +191,12 @@ export function MessageAttachments({
                     disabled={!connected || busy || disabled}
                     onClick={() => void remove(file.id)}
                   >
-                    <span className="flex size-4.5 items-center justify-center rounded-full bg-background/85 shadow-xs ring-1 ring-border/70 backdrop-blur-xs transition-colors group-hover/remove:bg-background group-hover/remove:text-destructive">
+                    <span className="flex size-4.5 items-center justify-center rounded-full bg-background/90 transition-colors group-hover/remove:bg-background group-hover/remove:text-destructive">
                       <X className="size-3" />
                     </span>
                   </button>
                 )}
-                <div className="absolute inset-x-1 bottom-1 flex items-center justify-center gap-0.5 rounded-lg bg-background/85 px-0.5 opacity-0 shadow-xs ring-1 ring-border/60 backdrop-blur-xs transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 [@media(pointer:coarse)]:opacity-100">
+                <div className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-0.5 rounded-b-[inherit] bg-background/90 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 [@media(pointer:coarse)]:opacity-100">
                   <ImageOcr
                     compact
                     taskId={taskId}
@@ -226,17 +226,17 @@ export function MessageAttachments({
             return (
               <div
                 key={file.id}
-                className="group relative flex h-16 max-w-52 shrink-0 items-center rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2 transition-colors hover:border-border-default hover:bg-control-hover"
+                className="relative flex h-10 min-w-0 max-w-52 items-center rounded-[var(--radius-control)] transition-colors hover:bg-control-hover"
               >
                 <button
                   type="button"
-                  className="flex size-full min-w-0 items-center gap-2.5 rounded-[inherit] pl-2.5 pr-8 text-left focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:opacity-40"
+                  className="flex size-full min-w-0 items-center gap-2 rounded-[inherit] pl-2 pr-8 text-left focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:opacity-40"
                   disabled={!connected || busy || disabled}
                   onClick={() => void open(file)}
                   aria-label={`Preview ${file.name}`}
                   title={`${file.name} · ${fileSizeLabel(file.size)}`}
                 >
-                  <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-surface-inset text-muted-foreground">
+                  <span className="shrink-0 text-muted-foreground">
                     <File className="size-4" />
                   </span>
                   <span className="flex min-w-0 flex-1 flex-col">
@@ -251,7 +251,7 @@ export function MessageAttachments({
                 {remove && (
                   <button
                     type="button"
-                    className="absolute right-1.5 top-1.5 flex size-6 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-destructive focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-40 [@media(pointer:coarse)]:size-7"
+                    className="absolute right-1 top-1/2 -translate-y-1/2 flex size-6 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-destructive focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-40 [@media(pointer:coarse)]:size-7"
                     aria-label={`Remove ${file.name}`}
                     title={`Remove ${file.name}`}
                     disabled={!connected || busy || disabled}
@@ -266,7 +266,7 @@ export function MessageAttachments({
           return (
             <div
               key={file.id}
-              className="flex w-full min-w-0 shrink-0 items-center rounded-lg border border-border-hairline bg-surface-inset px-1"
+              className="flex w-full min-w-0 shrink-0 items-center border-b border-border-hairline px-1 last:border-0"
             >
               <button
                 type="button"
@@ -287,7 +287,7 @@ export function MessageAttachments({
                     <AttachmentThumbnail taskId={taskId} file={file} compact={false} />
                   )
                 ) : (
-                  <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+                  <span className="flex size-7 shrink-0 items-center justify-center text-muted-foreground">
                     <File className="size-4" />
                   </span>
                 )}

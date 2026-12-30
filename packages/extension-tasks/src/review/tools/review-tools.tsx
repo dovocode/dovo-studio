@@ -1,134 +1,78 @@
-import { useState } from 'react'
-import { Layers, Scale, ShieldAlert, Users, Wrench } from 'lucide-react'
 import { readFileLocks } from '@dovo/studio-core/fleet-client'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useFleetRead } from '@dovo/studio-core/use-fleet'
 import {
-  Button,
   Drawer,
   DrawerContent,
   DrawerDescription,
   DrawerHeader,
   DrawerTitle,
-  DropdownMenu,
-  MenuContent,
-  MenuItem,
 } from '@dovo/studio-ui'
 import { FileCollisionPill } from '@dovo/studio-ui/file-collision-pill'
 import { useStudioHost } from '@dovo/studio-core'
 import { CounterfactualReview } from './counterfactual-witness'
 import { PairRoom } from './pair-room'
-import { RedTeamReview } from './red-team'
 import { StackPreview } from './stack-preview'
 
-const tools = {
-  stack: {
-    title: 'Pull request stack',
-    description: 'Split this diff into small pull requests that build on each other.',
-    icon: Layers,
+export const reviewTools = {
+  compare: {
+    title: 'Compare approaches',
+    description: 'See inputs that give different results, and branches that no test runs.',
   },
-  'red-team': {
-    title: 'Red-team review',
-    description: 'Check the recorded failures for these files before you ask for a review.',
-    icon: ShieldAlert,
-  },
-  pair: {
-    title: 'Pair review',
+  invite: {
+    title: 'Invite reviewer',
     description: 'Comment on this diff together with another paired device.',
-    icon: Users,
   },
-  sovereignty: {
-    title: 'Counterfactual review',
-    description: 'Compare distinguishing inputs, deny/ask rules, and uncovered dark branches.',
-    icon: Scale,
+  stack: {
+    title: 'Split into stacked PRs',
+    description: 'Preview small pull requests that build on each other.',
   },
 } as const
-type ReviewTool = keyof typeof tools
+export type ReviewTool = keyof typeof reviewTools
 
-export function ReviewToolsMenu({
+/** One side panel for the tools that a person opens now and then. */
+export function ReviewDrawer({
+  tool,
   taskId,
   revision,
-  paths,
-  selected,
-  disabled,
-  onOpenFile,
+  selected = '',
+  onClose,
   onReference,
 }: {
+  tool?: ReviewTool
   taskId: string
   revision: string
-  paths: readonly string[]
-  selected: string
-  disabled: boolean
-  onOpenFile: (path: string) => void
+  selected?: string
+  onClose: () => void
   onReference?: (text: string) => void
 }) {
   const uiText = useInterfaceText()
-  const [open, setOpen] = useState<ReviewTool>()
-  const close = () => setOpen(undefined)
   const reference =
     onReference &&
     ((text: string) => {
       onReference(text)
-      close()
+      onClose()
     })
   return (
-    <>
-      <DropdownMenu.Root>
-        <DropdownMenu.Trigger asChild>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-7 text-ink-secondary hover:text-ink-primary"
-            disabled={disabled}
-            aria-label={uiText('Review tools')}
-          >
-            <Wrench size={14} />
-          </Button>
-        </DropdownMenu.Trigger>
-        <MenuContent align="end">
-          {(Object.keys(tools) as ReviewTool[]).map((id) => {
-            const Icon = tools[id].icon
-            return (
-              <MenuItem key={id} onSelect={() => setOpen(id)}>
-                <Icon aria-hidden="true" className="size-3.5" />
-                {uiText(tools[id].title)}
-              </MenuItem>
-            )
-          })}
-        </MenuContent>
-      </DropdownMenu.Root>
-      <Drawer open={!!open} onOpenChange={(next) => !next && close()}>
-        {open && (
-          <DrawerContent className="overflow-y-auto">
-            <DrawerHeader>
-              <DrawerTitle>{uiText(tools[open].title)}</DrawerTitle>
-              <DrawerDescription>{uiText(tools[open].description)}</DrawerDescription>
-            </DrawerHeader>
-            {open === 'stack' && (
-              <StackPreview taskId={taskId} revision={revision} onReference={reference} />
-            )}
-            {open === 'red-team' && (
-              <RedTeamReview
-                taskId={taskId}
-                revision={revision}
-                paths={paths}
-                onReference={reference}
-                onOpenFile={(path) => {
-                  onOpenFile(path)
-                  close()
-                }}
-              />
-            )}
-            {open === 'pair' && (
-              <PairRoom taskId={taskId} filePath={selected} onReference={onReference} />
-            )}
-            {open === 'sovereignty' && (
-              <CounterfactualReview taskId={taskId} revision={revision} onReference={reference} />
-            )}
-          </DrawerContent>
-        )}
-      </Drawer>
-    </>
+    <Drawer open={!!tool} onOpenChange={(open) => !open && onClose()}>
+      {tool && (
+        <DrawerContent className="overflow-y-auto">
+          <DrawerHeader>
+            <DrawerTitle>{uiText(reviewTools[tool].title)}</DrawerTitle>
+            <DrawerDescription>{uiText(reviewTools[tool].description)}</DrawerDescription>
+          </DrawerHeader>
+          {tool === 'compare' && (
+            <CounterfactualReview taskId={taskId} revision={revision} onReference={reference} />
+          )}
+          {tool === 'invite' && (
+            <PairRoom taskId={taskId} filePath={selected} onReference={onReference} />
+          )}
+          {tool === 'stack' && (
+            <StackPreview taskId={taskId} revision={revision} onReference={reference} />
+          )}
+        </DrawerContent>
+      )}
+    </Drawer>
   )
 }
 

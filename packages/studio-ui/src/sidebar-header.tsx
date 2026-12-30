@@ -24,7 +24,6 @@ const HeaderContext = createContext<{
   setCollapsed?: Dispatch<SetStateAction<boolean>>
   inline: boolean
   compact: boolean
-  hasSidebar: boolean
   toggleFocus: RefObject<boolean>
   target: HTMLDivElement | null
   setTarget: (target: HTMLDivElement | null) => void
@@ -60,11 +59,10 @@ export function SidebarHeaderLayout({
     () => ({
       brand,
       collapsed,
-      collapsible,
+      collapsible: Boolean(collapsible && onCollapsedChange && brand && !compact && sidebars > 0),
       setCollapsed: onCollapsedChange,
       inline: !compact && !collapsed && sidebars > 0,
       compact,
-      hasSidebar: sidebars > 0,
       toggleFocus,
       target,
       setTarget,
@@ -121,15 +119,7 @@ function SidebarToggle({ fallback = false }: { fallback?: boolean }) {
       context.toggleFocus.current = false
     }
   }, [context?.collapsed])
-  if (
-    !context ||
-    !context.brand ||
-    context.compact ||
-    !context.collapsible ||
-    !context.hasSidebar ||
-    !context.setCollapsed
-  )
-    return null
+  if (!context?.collapsible) return null
   const label = context.collapsed ? 'Show sidebar' : 'Hide sidebar'
   const Icon = context.collapsed ? PanelLeftOpen : PanelLeftClose
   return (

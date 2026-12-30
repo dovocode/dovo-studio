@@ -41,21 +41,13 @@ import {
   useAppPreferences,
 } from '@dovo/studio-core'
 import { useSelectedWorkspace } from '../../workspace-selector'
-import {
-  HeaderContent,
-  Button,
-  Badge,
-  MessageResponse,
-  ProjectIcon,
-  DropdownMenu,
-} from '@dovo/studio-ui'
+import { HeaderContent, Button, MessageResponse, ProjectIcon, DropdownMenu } from '@dovo/studio-ui'
 import {
   ArrowDownUp,
   ArrowLeft,
   ArrowUpRight,
   CircleAlert,
   FileDiff,
-  GitBranch,
   Layers,
   ListChecks,
   MessageSquare,
@@ -611,44 +603,50 @@ function PullDetailContent({
         )}
         {detail && (
           <>
-            <header
-              className={`shrink-0 border-b border-border-hairline px-3.5 pb-3 sm:px-5 ${embedded ? 'pt-3.5' : 'pt-4'}`}
-            >
-              <div className="mx-auto w-full max-w-6xl space-y-2">
+            <header className={`shrink-0 px-3.5 pb-2 sm:px-5 ${embedded ? 'pt-3' : 'pt-3.5'}`}>
+              <div className="mx-auto w-full max-w-6xl space-y-1.5">
                 <h2
                   className="text-base font-semibold leading-snug tracking-tight text-ink-primary sm:text-lg [overflow-wrap:anywhere]"
                   data-testid="PR title"
                 >
                   {detail.pull.title}
                 </h2>
-                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-xs text-ink-secondary">
-                  {(() => {
-                    const state = pullState(detail.pull)
-                    const pillTone =
-                      state.tone === 'positive'
-                        ? 'border-status-success/25 bg-status-success/10'
-                        : state.tone === 'accent'
-                          ? 'border-status-done/25 bg-status-done/10'
-                          : state.tone === 'danger'
-                            ? 'border-status-error/25 bg-status-error/10'
-                            : 'border-border-hairline bg-surface-l2'
-                    return (
-                      <Badge
-                        variant="secondary"
-                        className={`rounded-full border px-2 py-0.5 ${pillTone}`}
-                      >
-                        <Signal signal={state} />
-                      </Badge>
-                    )
-                  })()}
-                  <span
-                    className="inline-flex min-w-0 items-center gap-1.5 text-ink-primary"
-                    title={detail.pull.author}
-                  >
+                <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-ink-secondary">
+                  <Signal signal={pullState(detail.pull)} />
+                  <span className="inline-flex min-w-0 items-center gap-1.5 text-ink-primary">
                     <AuthorAvatar author={detail.pull.author} url={detail.pull.authorAvatarUrl} />
                     <span className="truncate font-medium">{detail.pull.author}</span>
                   </span>
-                  <span className="font-mono text-ink-tertiary">#{number}</span>
+                  <span
+                    className="inline-flex min-w-0 max-w-full items-center gap-1.5 font-mono"
+                    title={`${detail.pull.head} → ${detail.pull.base}`}
+                  >
+                    <span className="min-w-0 truncate">{detail.pull.head}</span>
+                    <span aria-hidden className="text-ink-tertiary">
+                      →
+                    </span>
+                    <span className="min-w-0 max-w-[50%] shrink-0 truncate">
+                      {detail.pull.base}
+                    </span>
+                  </span>
+                  <span className="font-mono text-ink-tertiary" title={detail.pull.headSha}>
+                    {detail.pull.headSha.slice(0, 8)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => selectTab('changes')}
+                    className="rounded-[var(--radius-sm)] tabular-nums underline-offset-4 hover:text-ink-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    aria-label="View pull request files"
+                  >
+                    {detail.pull.changedFiles?.toLocaleString() ?? '…'}{' '}
+                    {detail.pull.changedFiles === 1 ? 'file' : 'files'}{' '}
+                    <span className="font-mono text-status-success">
+                      +{detail.pull.additions?.toLocaleString() ?? '…'}
+                    </span>{' '}
+                    <span className="font-mono text-status-error">
+                      −{detail.pull.deletions?.toLocaleString() ?? '…'}
+                    </span>
+                  </button>
                   <time
                     className="text-ink-tertiary"
                     dateTime={detail.pull.updatedAt}
@@ -661,62 +659,20 @@ function PullDetailContent({
                     href={detail.pull.url}
                     target="_blank"
                     rel="noreferrer"
-                    className="ml-auto inline-flex shrink-0 items-center gap-1 text-ink-secondary motion-safe:transition-colors hover:text-ink-primary"
+                    className="ml-auto inline-flex shrink-0 items-center gap-1 motion-safe:transition-colors hover:text-ink-primary"
                   >
                     Open on {forgeLabels[detail.pull.provider ?? 'github']}
-                    <ArrowUpRight className="size-3.5" />
+                    <ArrowUpRight aria-hidden className="size-3.5" />
                   </a>
                 </div>
                 <PullSectionStatus label={uiText('Status')} section={sections.status} />
-                <div className="flex min-w-0 flex-wrap items-center gap-2 text-micro text-ink-secondary">
-                  <span
-                    className="inline-flex min-w-0 max-w-full items-center gap-1.5"
-                    title={`${detail.pull.head} → ${detail.pull.base}`}
-                  >
-                    <GitBranch aria-hidden className="size-3.5 shrink-0 text-ink-tertiary" />
-                    <code className="min-w-0 truncate rounded-[var(--radius-sm)] border border-border-hairline bg-surface-l2 px-1.5 py-0.5 text-ink-primary">
-                      {detail.pull.head}
-                    </code>
-                    <span aria-hidden className="text-ink-tertiary">
-                      →
-                    </span>
-                    <code className="min-w-0 truncate rounded-[var(--radius-sm)] border border-border-hairline bg-surface-l2 px-1.5 py-0.5 text-ink-primary">
-                      {detail.pull.base}
-                    </code>
-                  </span>
-                  <span className="font-mono text-ink-tertiary" title={detail.pull.headSha}>
-                    {detail.pull.headSha.slice(0, 8)}
-                  </span>
-                  <span className="ml-auto inline-flex flex-wrap items-center gap-2.5 tabular-nums">
-                    <button
-                      type="button"
-                      onClick={() => selectTab('changes')}
-                      className="inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-ink-secondary motion-safe:transition-colors hover:bg-control-hover hover:text-ink-primary focus-visible:outline-2 focus-visible:outline-primary"
-                      aria-label="View pull request files"
-                    >
-                      <FileDiff className="size-3.5" aria-hidden />
-                      {detail.pull.changedFiles?.toLocaleString() ?? '—'}{' '}
-                      {detail.pull.changedFiles === 1 ? 'file' : 'files'}
-                    </button>
-                    <span className="font-mono text-status-success">
-                      +{detail.pull.additions?.toLocaleString() ?? '—'}
-                    </span>
-                    <span className="font-mono text-status-error">
-                      −{detail.pull.deletions?.toLocaleString() ?? '—'}
-                    </span>
-                  </span>
-                </div>
               </div>
             </header>
-            <div
-              className={
-                embedded ? 'border-b border-border-hairline px-3.5 sm:px-5' : 'px-3.5 sm:px-5'
-              }
-            >
+            <div className="border-b border-border-hairline px-3.5 pb-1.5 sm:px-5">
               <div className="mx-auto w-full max-w-6xl">
                 <TabsList
                   aria-label="PR detail sections"
-                  className="flex min-w-0 items-center gap-0.5 overflow-x-auto sm:gap-1 [scrollbar-width:none]"
+                  className="-mx-2.5 flex min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]"
                 >
                   {(
                     [
@@ -782,19 +738,13 @@ function PullDetailContent({
                                 .join('. ') || undefined
                             : undefined
                         }
-                        className={`inline-flex shrink-0 items-center gap-1.5 border-b-2 px-2.5 py-2.5 text-xs font-medium focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary sm:px-3 ${
-                          tab === item.id
-                            ? 'border-primary text-ink-primary forced-colors:outline forced-colors:outline-1'
-                            : 'border-transparent text-ink-secondary hover:border-border-default hover:text-ink-primary'
-                        }`}
+                        data-active={tab === item.id || undefined}
+                        className="studio-pane-tab inline-flex h-7.5 shrink-0 items-center gap-1.5 px-2.5 text-xs text-ink-secondary transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring data-[active]:text-ink-primary forced-colors:data-[active]:outline-1"
                       >
                         <item.icon aria-hidden className="size-3.5" />
                         {item.label}
                         {item.count !== undefined && (
-                          <span
-                            aria-hidden
-                            className="rounded-full bg-surface-l2 px-1.5 py-0.5 text-micro tabular-nums text-muted-foreground"
-                          >
+                          <span aria-hidden className="tabular-nums text-ink-tertiary">
                             {item.count}
                           </span>
                         )}
@@ -825,6 +775,49 @@ function PullDetailContent({
                 compact={tab === 'changes'}
                 summary={readiness}
                 onOpen={openReadiness}
+                agentReview={
+                  tab === 'overview' && codeReviewsEnabled ? (
+                    <>
+                      {reviewStatus.stale && (
+                        <span className="text-ink-tertiary">{uiText('New changes to review')}</span>
+                      )}
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 gap-1.5 px-2 text-xs text-ink-secondary hover:text-ink-primary"
+                        onClick={() => {
+                          selectTab('review')
+                          if (!reviewStatus.running && !reviewStatus.hasReport) {
+                            if (runReview.current) runReview.current()
+                            else setReviewConfigurationRequest((request) => request + 1)
+                          }
+                        }}
+                      >
+                        <ShieldCheck aria-hidden className="size-3.5" />
+                        {reviewStatus.running
+                          ? uiText('View review run')
+                          : reviewStatus.hasReport
+                            ? uiText('Open agent review')
+                            : reviewStatus.canRun
+                              ? uiText('Run agent review')
+                              : uiText('Set up agent review')}
+                      </Button>
+                      {!reviewStatus.running && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-2 text-xs text-ink-secondary hover:text-ink-primary"
+                          onClick={() => {
+                            selectTab('review')
+                            setReviewConfigurationRequest((request) => request + 1)
+                          }}
+                        >
+                          {uiText('Configure this run')}
+                        </Button>
+                      )}
+                    </>
+                  ) : undefined
+                }
               >
                 <PullQuickApproveButton
                   repositoryId={repositoryId}
@@ -911,7 +904,7 @@ function PullDetailContent({
               {error && (
                 <p
                   role="alert"
-                  className="mb-4 rounded-[var(--radius-control)] border border-destructive/30 bg-destructive/5 px-3.5 py-2.5 text-xs text-destructive [overflow-wrap:anywhere]"
+                  className="mb-3 border-l-2 border-l-status-error py-1 pl-3 text-xs text-destructive [overflow-wrap:anywhere]"
                 >
                   {error}
                 </p>
@@ -919,7 +912,7 @@ function PullDetailContent({
               {(!connected || (detail.refreshError && !error)) && (
                 <p
                   role="status"
-                  className="mb-3 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l3/70 px-3 py-2 text-xs text-ink-secondary [overflow-wrap:anywhere]"
+                  className="mb-3 border-l-2 border-l-border-default py-1 pl-3 text-xs text-ink-secondary [overflow-wrap:anywhere]"
                 >
                   {!connected
                     ? readConnected
@@ -932,7 +925,7 @@ function PullDetailContent({
                 <p
                   key={warning}
                   role="alert"
-                  className="mb-4 rounded-[var(--radius-control)] border border-status-warning/25 bg-status-warning/10 px-3.5 py-2 text-xs text-status-warning [overflow-wrap:anywhere]"
+                  className="mb-3 border-l-2 border-l-status-warning py-1 pl-3 text-xs text-status-warning [overflow-wrap:anywhere]"
                 >
                   {warning}
                 </p>
@@ -982,66 +975,14 @@ function PullDetailContent({
                 className="space-y-4"
                 hidden={tab !== 'overview'}
               >
-                {codeReviewsEnabled && (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="h-8 rounded-[var(--radius-control)] border-border-default bg-surface-l3 hover:bg-control-hover"
-                      onClick={() => {
-                        selectTab('review')
-                        if (!reviewStatus.running && !reviewStatus.hasReport) {
-                          if (runReview.current) runReview.current()
-                          else setReviewConfigurationRequest((request) => request + 1)
-                        }
-                      }}
-                    >
-                      <ShieldCheck className="size-4" />
-                      {reviewStatus.running
-                        ? uiText('View review run')
-                        : reviewStatus.hasReport
-                          ? uiText('Open agent review')
-                          : reviewStatus.canRun
-                            ? uiText('Run agent review')
-                            : uiText('Set up agent review')}
-                    </Button>
-                    {reviewStatus.stale && (
-                      <span className="text-xs text-ink-secondary">
-                        {uiText('New changes to review')}
-                      </span>
-                    )}
-                    {!reviewStatus.running && (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => {
-                          selectTab('review')
-                          setReviewConfigurationRequest((request) => request + 1)
-                        }}
-                      >
-                        {uiText('Configure this run')}
-                      </Button>
-                    )}
-                  </div>
-                )}
                 {detail.stack && stackControls}
                 <div className="grid items-start gap-6 @4xl/pr-detail:grid-cols-[minmax(0,1fr)_248px]">
                   <div className="min-w-0 space-y-6">
-                    <section
-                      aria-label="PR description"
-                      className="min-w-0 overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3"
-                    >
-                      <h3 className="flex items-center gap-2 border-b border-border-hairline bg-surface-l2/60 px-4 py-2.5 text-xs font-medium text-ink-primary">
-                        <AuthorAvatar
-                          author={detail.pull.author}
-                          url={detail.pull.authorAvatarUrl}
-                        />
-                        <span className="truncate">{detail.pull.author}</span>
-                        <span className="font-normal text-ink-tertiary">
-                          {uiText('Description')}
-                        </span>
+                    <section aria-label="PR description" className="min-w-0">
+                      <h3 className="mb-1.5 text-xs font-medium text-ink-tertiary">
+                        {uiText('Description')}
                       </h3>
-                      <div className="min-w-0 px-4 py-3.5 text-sm leading-relaxed">
+                      <div className="min-w-0 text-sm leading-relaxed">
                         <MessageResponse
                           baseURL={detail.pull.url}
                           fileBaseURL={
@@ -1060,9 +1001,9 @@ function PullDetailContent({
                       aria-label="Pull request activity"
                     >
                       <PullSectionStatus label="Activity" section={sections.discussion} />
-                      <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
-                        <h3 className="text-sm font-medium text-ink-primary">Activity</h3>
-                        <div className="inline-flex flex-wrap items-center gap-0.5 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2/70 p-0.5">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border-hairline pb-1.5">
+                        <h3 className="text-xs font-medium text-ink-tertiary">Activity</h3>
+                        <div className="flex min-w-0 flex-wrap items-center gap-0.5">
                           {(
                             [
                               { id: 'all', label: 'All activity', count: discussion.length },
@@ -1090,16 +1031,12 @@ function PullDetailContent({
                               key={filter.id}
                               size="sm"
                               variant="ghost"
-                              className={`h-6 px-2.5 text-xs ${
-                                discussionFilter === filter.id
-                                  ? 'bg-surface-l3 text-ink-primary shadow-xs hover:bg-surface-l3 forced-colors:outline forced-colors:outline-1'
-                                  : 'text-ink-secondary hover:text-ink-primary'
-                              }`}
+                              className="studio-list-quick-filter h-7 gap-1.5 px-2 text-xs text-ink-secondary hover:text-ink-primary"
                               aria-pressed={discussionFilter === filter.id}
                               onClick={() => setDiscussionFilter(filter.id)}
                             >
                               {filter.label}{' '}
-                              <span className="text-ink-tertiary tabular-nums">{filter.count}</span>
+                              <span className="studio-list-filter-count">{filter.count}</span>
                             </Button>
                           ))}
                         </div>
@@ -1107,7 +1044,7 @@ function PullDetailContent({
                           <Button
                             size="sm"
                             variant="ghost"
-                            className="h-7 gap-1.5 px-2 text-xs text-ink-secondary"
+                            className="ml-auto h-7 gap-1.5 px-2 text-xs text-ink-secondary"
                             title={uiText('Change the comment order for every pull request')}
                             onClick={() =>
                               updateAppPreferences({
@@ -1207,13 +1144,12 @@ function PullDetailContent({
                         <dd className="mt-2 flex flex-wrap gap-1.5">
                           {detail.pull.labels.length ? (
                             detail.pull.labels.map((label) => (
-                              <Badge
+                              <span
                                 key={label}
-                                variant="secondary"
-                                className="max-w-full whitespace-normal break-all rounded-[var(--radius-sm)] border border-border-hairline bg-surface-l2 px-2 py-0.5 font-normal text-ink-secondary"
+                                className="max-w-full break-all rounded-[var(--radius-sm)] border border-border-hairline px-1.5 py-0.5 text-micro text-ink-secondary"
                               >
                                 {label}
-                              </Badge>
+                              </span>
                             ))
                           ) : (
                             <span className="text-ink-tertiary">No labels</span>
@@ -1253,7 +1189,7 @@ function PullDetailContent({
                   {repositorySource && (
                     <section
                       aria-label="Repository CI"
-                      className="mb-4 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 px-4 py-3.5"
+                      className="mb-4 border-b border-border-hairline pb-3"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <h3 className="text-sm font-medium text-ink-primary">
@@ -1268,7 +1204,7 @@ function PullDetailContent({
                           }}
                         />
                       </div>
-                      <p className="mt-1.5 text-xs leading-relaxed text-ink-secondary">
+                      <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
                         CI status reported by the repository provider. Check reports and linked
                         pipelines are listed separately.
                       </p>
@@ -1296,7 +1232,7 @@ function PullDetailContent({
                 <PullSectionStatus label={uiText('Files')} section={sections.changes} />
                 <PullSectionStatus label="Code discussion" section={sections.discussion} />
                 {revisionPending && (
-                  <div className="mb-3 flex flex-wrap items-center gap-2 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l3 px-3.5 py-2.5">
+                  <div className="mb-3 flex flex-wrap items-center gap-2 border-l-2 border-l-status-warning py-1 pl-3">
                     <p role="status" className="text-xs text-ink-secondary">
                       New revision available. Showing the previous revision read-only. Viewed marks
                       stay for unchanged files. Line drafts stay on their original revision.

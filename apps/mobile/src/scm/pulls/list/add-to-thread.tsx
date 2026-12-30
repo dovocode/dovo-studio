@@ -11,7 +11,8 @@ import { SearchField } from '../../../ui/controls/field'
 import { Action } from '../../../ui/controls/action'
 import { Text } from '../../../ui/content/text'
 import { useTheme } from '../../../ui/theme'
-import { FlatList, Pressable, View } from 'react-native'
+import { Pressable, View } from 'react-native'
+import { AppFlatList as FlatList } from '../../../ui/layout/scroll'
 
 export function AddPullsToThread({
   pulls,

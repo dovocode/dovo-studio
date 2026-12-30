@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
-import { Pressable, ScrollView, Text, View } from 'react-native'
+import { Pressable, Text, View } from 'react-native'
+import { AppScrollView as ScrollView } from '../ui/layout/scroll'
 import { MathBlock } from '../ui/content/math-block'
 import { createMobileTheme, MobileThemeContext } from '../ui/theme'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'

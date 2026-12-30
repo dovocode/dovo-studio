@@ -27,6 +27,7 @@ export type QuickOpenItem = {
   taskId?: string
   terminalId?: string
   repositoryId?: string
+  appId?: string
   destination?: string
   statusLabel?: string
   statusTone?: CompanionStatusTone
@@ -34,6 +35,7 @@ export type QuickOpenItem = {
   agentLabel?: string
   aiInstruction?: string
   draftText?: string
+  knowledgeSnippet?: string
 }
 
 export type QuickOpenThreadSource = {
@@ -282,6 +284,31 @@ export function buildQuickOpenTerminals(
         keywords: `terminal ${terminal.cwd ?? ''}`,
         runtimeId: source.runtimeId,
         terminalId: terminal.id,
+      })
+      if (items.length >= limit) return items
+    }
+  }
+  return items
+}
+
+export function buildQuickOpenSovereignApps(
+  overviews: readonly RuntimeOverview[],
+  limit = 20,
+): QuickOpenItem[] {
+  const items: QuickOpenItem[] = []
+  for (const entry of overviews) {
+    if (entry.unauthorized) continue
+    for (const app of entry.snapshot?.pinnedSovereignApps ?? []) {
+      if (!app.pinnedMobile) continue
+      items.push({
+        id: `sovereign-app:${entry.profile.id}:${app.id}`,
+        kind: 'navigation',
+        title: app.name,
+        subtitle: `${entry.profile.name} · v${app.activeVersion}`,
+        keywords: `sovereign app local sqlite ${app.slug} ${app.status}`,
+        runtimeId: entry.profile.id,
+        appId: app.id,
+        destination: '/sovereign-app',
       })
       if (items.length >= limit) return items
     }

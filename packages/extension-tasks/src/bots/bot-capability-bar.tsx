@@ -1,24 +1,15 @@
-import { CalendarClock, Compass, Monitor, Users, Wallet, type LucideIcon } from 'lucide-react'
 import type { RuntimeSnapshot, Task } from '@dovo/protocol'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { botCapabilities, type CapabilityId, type CapabilityTarget } from './capabilities'
+import { botCapabilities, type Capability, type CapabilityTarget } from './capabilities'
 import { useNow } from './use-now'
 
-const icons = {
-  desktop: Monitor,
-  mode: Compass,
-  wakeups: CalendarClock,
-  budget: Wallet,
-  rooms: Users,
-} satisfies Record<CapabilityId, LucideIcon>
-
 const tones = {
-  on: 'border-border bg-secondary text-secondary-foreground',
-  off: 'border-dashed border-border text-muted-foreground',
-  attention: 'border-status-warning-border bg-status-warning-soft text-status-warning',
-}
+  on: 'text-foreground',
+  off: 'text-muted-foreground',
+  attention: 'text-status-warning',
+} satisfies Record<Capability['state'], string>
 
-/** One row of saved Bot settings. Each pill opens the place that changes it. */
+/** One row of saved Bot settings. Each fact opens the place that changes it. */
 export function BotCapabilityBar({
   task,
   snapshot,
@@ -31,24 +22,26 @@ export function BotCapabilityBar({
   const uiText = useInterfaceText()
   const now = useNow(60_000)
   return (
-    <div role="group" aria-label={uiText('Bot capabilities')} className="flex flex-wrap gap-1.5">
-      {botCapabilities(task, snapshot, now).map((item) => {
-        const Icon = icons[item.id]
-        return (
-          <button
-            key={item.id}
-            type="button"
-            data-capability={item.id}
-            data-state={item.state}
-            className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-micro transition-colors hover:border-foreground/30 focus-visible:outline-2 focus-visible:outline-ring ${tones[item.state]}`}
-            onClick={() => onOpen(item.target)}
-          >
-            <Icon aria-hidden="true" className="size-3" />
-            <span>{uiText(item.label)}</span>
-            <span className="font-medium">{uiText(item.value)}</span>
-          </button>
-        )
-      })}
+    <div
+      role="group"
+      aria-label={uiText('Bot capabilities')}
+      className="-ml-1 flex flex-wrap items-center gap-x-1"
+    >
+      {botCapabilities(task, snapshot, now).map((item) => (
+        <button
+          key={item.id}
+          type="button"
+          data-capability={item.id}
+          data-state={item.state}
+          className="inline-flex h-7 shrink-0 items-center gap-1 rounded-[var(--radius-control)] px-1.5 text-xs text-muted-foreground transition-colors hover:bg-control-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+          onClick={() => onOpen(item.target)}
+        >
+          {uiText(item.label)}
+          <span className={`font-medium tabular-nums ${tones[item.state]}`}>
+            {uiText(item.value)}
+          </span>
+        </button>
+      ))}
     </div>
   )
 }

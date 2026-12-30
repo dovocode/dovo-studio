@@ -5,15 +5,19 @@ import { AgentWidgetsPanel } from '../widgets/agent-widgets-panel'
 import { Schema } from 'effect'
 import { agentWidgetSchema, mutableStruct } from '@dovo/protocol'
 import { CreateBot } from '../bots/bot-create'
-import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { FlatList, Platform, View, useWindowDimensions } from 'react-native'
-import { router } from 'expo-router'
 import {
-  orderThreadSections,
-  runtimeResourceKey,
-  runtimeComputerName,
-  threadDescendants,
-} from '@dovo/protocol'
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
+import { Platform, View, useWindowDimensions } from 'react-native'
+import { router } from 'expo-router'
+import { runtimeResourceKey, runtimeComputerName, threadDescendants } from '@dovo/protocol'
+import { matchesSidebarFocusFilter, type WorkHomeFocusFilter } from '@dovo/studio-core/work-home'
 import * as runtimeProvider from '../runtime/connection/provider'
 import type { Runtime } from '../runtime/connection/context'
 import {
@@ -48,23 +52,34 @@ import { StandaloneRow } from './standalone-row'
 import { TaskListRow, type TaskListRowActions } from '../tasks/list/task-list-row'
 import { ListSectionHeader, NeedsInputMarker } from '../tasks/list/list-section'
 import { taskListProjection, mobileThreadTree } from '../tasks/list/task-list-projection'
+import { projectFilterState, projectHasNestedThread } from '../tasks/list/project-filter-state'
+import { ProjectThreadFilter } from '../tasks/list/project-thread-filter'
 import { useListScroll } from '../ui/layout/use-list-scroll'
+import { AppFlatList as FlatList } from '../ui/layout/scroll'
 import { contentColumn } from '../ui/layout/content-column'
 import { Sheet } from '../ui/layout/sheet'
 import { Choice } from '../ui/controls/choice'
 import { Action } from '../ui/controls/action'
-import { useWorkspaceView } from './workspace-view'
+import { MobileActivityInboxSheet } from './activity-inbox-sheet'
+import { MobileWorkHome, WorkHomePill } from './mobile-work-home'
+import {
+  defaultWorkspaceView,
+  selectWorkspaceFocus,
+  selectWorkspaceKind,
+  useWorkspaceView,
+  type WorkspaceKind,
+} from './workspace-view'
 import {
   terminalHref,
+  workspaceBucketItems,
+  workspaceBuckets,
   workspaceItems,
-  workspaceSections,
+  type WorkspaceBucket,
   type WorkspaceItem,
-  type WorkspaceSection,
 } from './workspace-items'
 
 type Row =
-  | { kind: 'section'; id: WorkspaceSection; title: string; count: number }
-  | { kind: 'pages'; items: Extract<WorkspaceItem, { kind: 'browser' }>[] }
+  | { kind: 'section'; id: WorkspaceBucket; count: number }
   | { kind: 'item'; item: WorkspaceItem }
 const emptyThreadProjection: ReturnType<typeof taskListProjection> = new Map()
 const emptyThreadTree: ReturnType<typeof mobileThreadTree> = {
@@ -100,7 +115,7 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
   const browser = useBrowserWorkspace()
   const preferences = useMobilePreferences()
   const more = useMoreActions(navigate)
-  const { styles, colors, highContrast } = useTheme()
+  const { styles } = useTheme()
   const { view, setView, scroll: savedScroll } = useWorkspaceView(unified)
   const query = useDeferredValue(view.search.trim().toLowerCase())
   const [rowLayoutOpen, setRowLayoutOpen] = useState(false)
@@ -114,6 +129,17 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
   const [error, setError] = useState('')
   const [starterActive, setStarterActive] = useState(false)
   const [creatingBot, setCreatingBot] = useState(false)
+  const [inboxOpen, setInboxOpen] = useState(false)
+  // Unified lists a kind only while its own workspace is on, so every row can open.
+  const showPages = unified && preferences.browserWorkspaceEnabled
+  const showTerminals = !unified || preferences.terminalWorkspaceEnabled
+  // A saved type falls back to All when its workspace is switched off.
+  const kind: WorkspaceKind =
+    (view.kind === 'browser' && !showPages) || (view.kind === 'terminal' && !showTerminals)
+      ? 'all'
+      : view.kind
+  const showThreads = unified && (kind === 'all' || kind === 'thread')
+  const focus = showThreads ? view.focus : 'all'
   const tabProfile = useBrowserTabProfilesWithRuntime(
     browser.state.tabs,
     focused && unified && (!!preferences.workspaceRowLayouts?.website || rowLayoutOpen),
@@ -133,6 +159,13 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
         : emptyThreadProjection,
     [unified, runtime.overviews, now],
   )
+  const projectFilter = useMemo(
+    () => projectFilterState(runtime.overviews, unified ? view.project : ''),
+    [unified, runtime.overviews, view.project],
+  )
+  // A saved project stays in the view while its computers are away and applies when they return.
+  const project = projectFilter.exists ? view.project : ''
+  const projectMembers = projectFilter.members
   const tree = useMemo(
     () =>
       unified
@@ -141,11 +174,16 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
             runtime.overviews,
             previousTree.current,
             (row) =>
-              !row.task.archivedAt && (view.computer === 'all' || row.runtimeId === view.computer),
-            (child) => view.computer === 'all' || child.runtimeId === view.computer,
+              !row.task.archivedAt &&
+              (view.computer === 'all' || row.runtimeId === view.computer) &&
+              (!project ||
+                projectMembers.has(runtimeResourceKey(row.runtimeId, row.task.repositoryId))),
+            (child) =>
+              (view.computer === 'all' || child.runtimeId === view.computer) &&
+              (!project || projectHasNestedThread(projectMembers, project, child)),
           )
         : emptyThreadTree,
-    [unified, threadRows, runtime.overviews, view.computer],
+    [unified, threadRows, runtime.overviews, view.computer, project, projectMembers],
   )
   useLayoutEffect(() => {
     if (!unified) return
@@ -165,15 +203,23 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
     () =>
       workspaceItems(
         runtime.overviews,
-        unified ? browser.state.tabs : [],
+        showPages ? browser.state.tabs : [],
         now,
         tree.contextKeys,
         unified,
-      ).filter((item) => unified || item.kind === 'terminal'),
-    [runtime.overviews, browser.state.tabs, unified, now, tree.contextKeys],
+      ).filter((item) => item.kind !== 'terminal' || showTerminals),
+    [
+      runtime.overviews,
+      browser.state.tabs,
+      unified,
+      showPages,
+      showTerminals,
+      now,
+      tree.contextKeys,
+    ],
   )
   const threadRoots = useMemo(() => new Map(tree.roots.map((row) => [row.key, row])), [tree])
-  const showBotStrip = unified && ['all', 'thread', 'bot'].includes(view.kind)
+  const showBotStrip = showThreads
   const bots = useMemo(
     () =>
       [...threadRows.values()].filter(
@@ -214,9 +260,13 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
               item.kind === 'thread' &&
               botKeys.has(runtimeResourceKey(item.runtimeId, item.task.id))
             ) &&
-            (view.kind === 'all' ||
-              item.kind === view.kind ||
-              (view.kind === 'bot' && item.kind === 'thread' && !!item.task.bot)) &&
+            (kind === 'all' || item.kind === kind) &&
+            (focus === 'all' ||
+              (item.kind === 'thread' &&
+                matchesSidebarFocusFilter(item.task, focus, {
+                  needsInput: item.needsInput,
+                  now,
+                }))) &&
             (view.computer === 'all' ||
               (item.kind === 'browser'
                 ? item.tab.kind === 'local'
@@ -225,6 +275,15 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
                 : item.runtimeId === view.computer ||
                   (item.kind === 'thread' &&
                     tree.contextKeys.has(runtimeResourceKey(item.runtimeId, item.task.id))))) &&
+            (!project ||
+              (item.kind === 'thread'
+                ? projectMembers.has(runtimeResourceKey(item.runtimeId, item.task.repositoryId)) ||
+                  tree.contextKeys.has(runtimeResourceKey(item.runtimeId, item.task.id))
+                : item.kind === 'terminal' &&
+                  !!item.terminal.repositoryId &&
+                  projectMembers.has(
+                    runtimeResourceKey(item.runtimeId, item.terminal.repositoryId),
+                  ))) &&
             (`${item.title} ${item.detail} ${item.status}`.toLowerCase().includes(query) ||
               (item.kind === 'thread' &&
                 threadDescendants(
@@ -235,8 +294,12 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
         ),
     [
       allItems,
-      view.kind,
+      kind,
+      focus,
+      now,
       view.computer,
+      project,
+      projectMembers,
       query,
       threadRoots,
       tree,
@@ -272,34 +335,25 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
     }),
     [],
   )
-  const orderedSections = orderThreadSections(
-    workspaceSections,
-    (section) => section.id,
-    preferences.threadSectionOrder,
-  )
-    .map((section) => ({
-      ...section,
-      members: items.filter((item) => item.section === section.id),
-    }))
-    .filter((section) => section.members.length > 0)
+  const bucketTitle = (bucket: WorkspaceBucket) => {
+    switch (bucket) {
+      case 'pinned':
+        return uiText('Pinned')
+      case 'needs-input':
+        return uiText('Needs you')
+      case 'active':
+        return uiText('Open')
+      case 'settled':
+        return uiText('Snoozed & Settled')
+    }
+  }
   const rows: Row[] = []
-  for (const section of orderedSections) {
-    rows.push({
-      kind: 'section',
-      id: section.id,
-      title: section.title,
-      count: section.members.length,
-    })
-    if (preferences.collapsedThreadSections.includes(section.id) && !query.trim()) continue
-    const pages =
-      section.id === 'pinned'
-        ? section.members.filter(
-            (item): item is Extract<WorkspaceItem, { kind: 'browser' }> => item.kind === 'browser',
-          )
-        : []
-    if (pages.length) rows.push({ kind: 'pages', items: pages })
-    for (const item of section.members)
-      if (!(section.id === 'pinned' && item.kind === 'browser')) rows.push({ kind: 'item', item })
+  for (const bucket of workspaceBuckets) {
+    const members = workspaceBucketItems(items, bucket)
+    if (!members.length) continue
+    rows.push({ kind: 'section', id: bucket, count: members.length })
+    if (preferences.collapsedThreadSections.includes(bucket) && !query) continue
+    for (const item of members) rows.push({ kind: 'item', item })
   }
   const open = (item: WorkspaceItem) => {
     listScroll.retainPosition()
@@ -310,6 +364,8 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
       navigate('browser')
     }
   }
+  // One type needs no badge. The badge tells the types apart only while the list mixes them.
+  const showTypeBadge = unified && kind === 'all'
   const renderRow = (item: WorkspaceItem, cardPosition: 'single' | 'first' | 'middle' | 'last') => {
     const content =
       item.kind !== 'thread' ? (
@@ -318,7 +374,7 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
           cardPosition={cardPosition}
           borderless
           profile={item.kind === 'browser' ? tabProfile(item.tab) : undefined}
-          workspaceType={unified}
+          workspaceType={showTypeBadge}
           onOpen={() => open(item)}
           onActions={() => setActions(item)}
         />
@@ -339,13 +395,16 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
               cardPosition={cardPosition}
               borderless
               showDevice={runtime.profiles.length > 1}
-              showTypeIndicator={unified}
+              showTypeIndicator={showTypeBadge}
             />
           ) : null
         })()
       )
     if (!content) return null
-    if (item.section === 'needs-input') {
+    if (
+      item.section === 'needs-input' ||
+      (item.section === 'pinned' && item.kind === 'thread' && item.needsInput)
+    ) {
       return (
         <View>
           {content}
@@ -357,7 +416,58 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
   }
   const storageError = unified && browser.storageError
   const notice = error || storageError
-  const filtered = !!(query || view.kind !== 'all' || view.computer !== 'all')
+  const filtered = !!(
+    query ||
+    kind !== 'all' ||
+    focus !== 'all' ||
+    view.computer !== 'all' ||
+    project
+  )
+  // Bots have their own strip. Without Bots the strip hides and New Bot moves to the header menu.
+  const botStripVisible = showBotStrip && preferences.botsInThreads !== false && bots.length > 0
+  const newBotInMenu = showBotStrip && preferences.botsInThreads !== false && !bots.length
+  const createBotDisabled = !runtime.overviews.some(
+    (owner) => owner.connected && owner.snapshot?.botsSupported,
+  )
+  const resetView = () => {
+    savedScroll.current = 0
+    setView(defaultWorkspaceView)
+  }
+  const changeFocus = useCallback(
+    (next: WorkHomeFocusFilter) => {
+      savedScroll.current = 0
+      setView((current) => selectWorkspaceFocus(current, next))
+    },
+    [savedScroll, setView],
+  )
+  const typePill = (id: WorkspaceKind, label: string) => (
+    <WorkHomePill
+      fill
+      role="tab"
+      tone="accent"
+      label={label}
+      selected={kind === id && focus === 'all'}
+      onPress={() => {
+        savedScroll.current = 0
+        setView((current) => selectWorkspaceKind(current, id))
+      }}
+    />
+  )
+  // One kind needs no switch. The Terminals tab never shows these.
+  const typePills =
+    unified && (showPages || showTerminals) ? (
+      <View
+        testID="Workspace type"
+        accessibilityRole="tablist"
+        accessibilityLabel={uiText('Show')}
+        style={{ flexDirection: 'row', gap: 6 }}
+      >
+        {typePill('all', uiText('All'))}
+        {typePill('thread', uiText('Threads'))}
+        {showPages && typePill('browser', uiText('Pages'))}
+        {showTerminals && typePill('terminal', uiText('Terminals'))}
+      </View>
+    ) : undefined
   const { width } = useWindowDimensions()
   const { detailWidth } = useTaskPanes()
   return (
@@ -368,7 +478,7 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
         titleContent={
           <View
             style={{
-              width: Platform.OS === 'ios' ? headerSearchWidth(detailWidth || width, 3) : '100%',
+              width: Platform.OS === 'ios' ? headerSearchWidth(detailWidth || width, 2) : '100%',
               maxWidth: 600,
               minWidth: 0,
             }}
@@ -378,10 +488,22 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
               label={uiText('Search workspace')}
               placeholder={unified ? uiText('Search your workspace') : uiText('Search terminals')}
               style={{ fontSize: 15 }}
+              clearButtonMode="while-editing"
+              returnKeyType="search"
               value={view.search}
+              trailingAction={{
+                label: uiText('Workspace filters'),
+                icon: 'filters',
+                selected: view.computer !== 'all' || !!view.project,
+                onPress: () => setFiltering(true),
+              }}
               onChangeText={(search) => {
                 savedScroll.current = 0
-                setView((current) => ({ ...current, search }))
+                setView((current) => ({
+                  ...current,
+                  search,
+                  focus: search.trim() ? 'all' : current.focus,
+                }))
               }}
             />
           </View>
@@ -392,12 +514,28 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
             icon: 'add',
             onPress: () => router.push(unified ? '/workspace/new' : '/terminal/new'),
           },
-          {
-            label: uiText('Workspace filters'),
-            icon: 'filters',
-            selected: filtered,
-            onPress: () => setFiltering(true),
-          },
+          // The Inbox pill shows only with live work, so the menu keeps the inbox reachable.
+          ...(unified
+            ? [
+                {
+                  label: uiText('Activity Inbox'),
+                  icon: 'checkCircle' as const,
+                  overflow: true,
+                  onPress: () => setInboxOpen(true),
+                },
+              ]
+            : []),
+          ...(newBotInMenu
+            ? [
+                {
+                  label: uiText('New Bot'),
+                  icon: 'bot' as const,
+                  overflow: true,
+                  disabled: createBotDisabled,
+                  onPress: () => setCreatingBot(true),
+                },
+              ]
+            : []),
           {
             label: uiText('Customize workspace rows'),
             icon: 'tune',
@@ -415,7 +553,7 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
       )}
       {starterActive || (!allItems.length && !filtered && !waitingForThreads) ? (
         <WorkspaceStarter
-          initialMode={unified ? 'auto' : 'terminal'}
+          initialMode={unified ? 'thread' : 'terminal'}
           embedded
           onActiveChange={setStarterActive}
         />
@@ -431,13 +569,7 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
           windowSize={5}
           removeClippedSubviews={Platform.OS === 'android'}
           data={rows}
-          keyExtractor={(row) =>
-            row.kind === 'section'
-              ? `section:${row.id}`
-              : row.kind === 'pages'
-                ? 'pinned-pages'
-                : row.item.key
-          }
+          keyExtractor={(row) => (row.kind === 'section' ? `section:${row.id}` : row.item.key)}
           contentContainerStyle={{
             ...contentColumn.collection,
             paddingHorizontal: 8,
@@ -448,6 +580,21 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
           refreshing={refreshing}
           ListHeaderComponent={
             <View>
+              {unified && (
+                <MobileWorkHome
+                  overviews={runtime.overviews}
+                  now={now}
+                  focusFilter={focus}
+                  onFocusFilterChange={changeFocus}
+                  onOpenThread={(runtimeId, taskId) => {
+                    listScroll.retainPosition()
+                    navigate('tasks', taskId, runtimeId)
+                  }}
+                  onOpenInbox={() => setInboxOpen(true)}
+                  leadingPills={typePills}
+                  showThreadWork={showThreads && !query}
+                />
+              )}
               {showBotStrip && (
                 <BotStrip
                   entries={bots}
@@ -455,12 +602,8 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
                     listScroll.retainPosition()
                     navigate('tasks', id, runtimeId)
                   }}
-                  onCreate={() => setCreatingBot(true)}
-                  createDisabled={
-                    !runtime.overviews.some(
-                      (owner) => owner.connected && owner.snapshot?.botsSupported,
-                    )
-                  }
+                  onCreate={bots.length ? () => setCreatingBot(true) : undefined}
+                  createDisabled={createBotDisabled}
                 />
               )}
               {runtime.overviews.map((owner) => {
@@ -517,7 +660,7 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
               .finally(() => setRefreshing(false))
           }}
           ListEmptyComponent={
-            showBotStrip && preferences.botsInThreads !== false && bots.length ? undefined : (
+            botStripVisible && !filtered ? undefined : (
               <EmptyState
                 icon={waitingForThreads ? 'tasks' : 'search'}
                 title={waitingForThreads ? uiText('Loading threads…') : uiText('No matching items')}
@@ -528,11 +671,7 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
                 }
                 action={
                   !waitingForThreads && (
-                    <Action
-                      secondary
-                      label={uiText('Clear filters')}
-                      onPress={() => setView({ search: '', kind: 'all', computer: 'all' })}
-                    />
+                    <Action secondary label={uiText('Clear filters')} onPress={resetView} />
                   )
                 }
               />
@@ -542,11 +681,11 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
             row.kind === 'section' ? (
               <ListSectionHeader
                 section={row.id}
-                title={row.title}
+                title={bucketTitle(row.id)}
                 count={row.count}
                 expanded={!!query || !preferences.collapsedThreadSections.includes(row.id)}
                 accessibilityLabel={uiText('{value0}, {value1} items', {
-                  value0: row.title,
+                  value0: bucketTitle(row.id),
                   value1: row.count,
                 })}
                 spaced={index > 0}
@@ -557,37 +696,11 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
                   )
                 }
               />
-            ) : row.kind === 'pages' ? (
-              <View
-                style={{
-                  flexDirection: 'row',
-                  flexWrap: 'wrap',
-                  gap: 6,
-                  paddingVertical: 6,
-                  paddingHorizontal: 6,
-                  marginBottom: 4,
-                  borderBottomWidth: highContrast ? 1 : 0.5,
-                  borderBottomColor: colors.border,
-                }}
-              >
-                {row.items.map((item) => (
-                  <StandaloneRow
-                    key={item.key}
-                    item={item}
-                    tile
-                    workspaceType={unified}
-                    onOpen={() => open(item)}
-                    onActions={() => setActions(item)}
-                  />
-                ))}
-              </View>
             ) : (
               (() => {
-                const previous = rows[index - 1]
-                const next = rows[index + 1]
-                const samePrev =
-                  previous?.kind === 'item' && previous.item.section === row.item.section
-                const sameNext = next?.kind === 'item' && next.item.section === row.item.section
+                // A bucket header separates buckets, so neighbouring rows share one card.
+                const samePrev = rows[index - 1]?.kind === 'item'
+                const sameNext = rows[index + 1]?.kind === 'item'
                 const cardPosition =
                   !samePrev && !sameNext
                     ? 'single'
@@ -605,11 +718,7 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
       {rowLayoutOpen && (
         <WorkspaceRowLayoutSheet
           initialKind={
-            !unified || view.kind === 'terminal'
-              ? 'terminal'
-              : view.kind === 'browser'
-                ? 'website'
-                : 'thread'
+            !unified || kind === 'terminal' ? 'terminal' : kind === 'browser' ? 'website' : 'thread'
           }
           onClose={() => setRowLayoutOpen(false)}
           profile={unified ? tabProfile : undefined}
@@ -618,19 +727,11 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
       {filtering && (
         <Sheet size="half" title={uiText('Workspace filters')} onClose={() => setFiltering(false)}>
           {unified && (
-            <Choice
-              label={uiText('Show')}
-              value={view.kind}
-              items={[
-                { id: 'all', name: uiText('Everything') },
-                { id: 'thread', name: uiText('Threads') },
-                { id: 'bot', name: uiText('Bots') },
-                { id: 'browser', name: uiText('Pages') },
-                { id: 'terminal', name: uiText('Terminals') },
-              ]}
-              onChange={(kind) => {
+            <ProjectThreadFilter
+              value={view.project}
+              onChange={(project) => {
                 savedScroll.current = 0
-                setView((current) => ({ ...current, kind }))
+                setView((current) => ({ ...current, project }))
               }}
             />
           )}
@@ -664,14 +765,11 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
                 updateMobilePreferences({ threadDensity: value })
             }}
           />
-          <Action
-            secondary
-            label={uiText('Reset filters')}
-            onPress={() => setView({ search: '', kind: 'all', computer: 'all' })}
-          />
+          <Action secondary label={uiText('Reset filters')} onPress={resetView} />
         </Sheet>
       )}
       {actions && <ResourceActions item={actions} onClose={() => setActions(null)} />}
+      {inboxOpen && <MobileActivityInboxSheet onClose={() => setInboxOpen(false)} />}
       {creatingBot && (
         <CreateBot
           onClose={() => setCreatingBot(false)}

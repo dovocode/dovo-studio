@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Download, RefreshCw, X } from 'lucide-react'
+import { ChevronDown, Download, RefreshCw, X } from 'lucide-react'
 import { useConfirmation } from '@dovo/studio-core'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
@@ -86,7 +86,7 @@ export function BotComputerTools({ computer, title }: { computer: BotComputer; t
       )
     })
   return (
-    <div className="space-y-2 border-t border-border/70 pt-2">
+    <div className="space-y-2 border-t border-border-hairline pt-2">
       <div className={row}>
         <span>{uiText('Resolution')}</span>
         <Select
@@ -138,7 +138,8 @@ export function BotComputerTools({ computer, title }: { computer: BotComputer; t
         <Button
           type="button"
           size="sm"
-          variant="destructive"
+          variant="outline"
+          className="text-muted-foreground hover:text-destructive"
           disabled={blocked}
           onClick={() => void resetChrome()}
         >
@@ -211,132 +212,137 @@ export function BotUbuntuApps({
   }
   return (
     <details
-      className="space-y-2 border-t border-border/70 pt-2"
+      className="studio-disclosure border-t border-border-hairline pt-2"
       onToggle={(event) => {
         if (event.currentTarget.open && !saved && !busy && enabled) void load()
       }}
     >
-      <summary className="cursor-pointer text-xs font-medium">
-        {uiText('Selected Ubuntu apps')}
-        {saved ? ` (${selected.length} / ${MAX_UBUNTU_PACKAGES})` : ''}
+      <summary className="rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <ChevronDown aria-hidden="true" />
+        <span>
+          {uiText('Selected Ubuntu apps')}
+          {saved ? ` (${selected.length} / ${MAX_UBUNTU_PACKAGES})` : ''}
+        </span>
       </summary>
-      {!enabled ? (
-        <p className="text-xs text-muted-foreground">
-          {uiText('Turn on App Center under App presets to choose Ubuntu apps.')}
-        </p>
-      ) : (
-        <>
+      <div className="space-y-2">
+        {!enabled ? (
           <p className="text-xs text-muted-foreground">
-            {uiText('Apps chosen here or in App Center on the Bot computer.')}
+            {uiText('Turn on App Center under App presets to choose Ubuntu apps.')}
           </p>
-          {!saved && (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={blocked}
-              onClick={() => void load()}
-            >
-              {uiText(busy === 'load-apps' ? 'Reading apps…' : 'Read selected apps')}
-            </Button>
-          )}
-          {saved && (
-            <>
-              <ul aria-label={uiText('Selected Ubuntu apps')} className="flex flex-wrap gap-1.5">
-                {selected.map((name) => (
-                  <li
-                    key={name}
-                    className="inline-flex items-center gap-1 rounded-full bg-secondary py-0.5 pl-2 pr-1 text-micro text-secondary-foreground"
-                  >
-                    {name}
-                    <button
-                      type="button"
-                      aria-label={uiText('Remove {value0}', { value0: name })}
-                      disabled={blocked}
-                      className="rounded-full p-0.5 hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"
-                      onClick={() => setDraft(selected.filter((entry) => entry !== name))}
-                    >
-                      <X aria-hidden="true" className="size-3" />
-                    </button>
-                  </li>
-                ))}
-                {!selected.length && (
-                  <li className="text-xs text-muted-foreground">{uiText('No apps selected.')}</li>
-                )}
-              </ul>
-              <div className="flex flex-wrap items-center gap-2">
-                <Input
-                  aria-label={uiText('Ubuntu package name')}
-                  placeholder={uiText('Package name, such as gimp')}
-                  value={entry}
-                  className="h-8 min-w-40 flex-1 text-xs"
-                  onChange={(event) => {
-                    setEntry(event.target.value)
-                    setIssue('')
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
-                    // The surrounding settings form must not save on this Enter.
-                    event.preventDefault()
-                    add()
-                  }}
-                />
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={!entry.trim()}
-                  onClick={add}
-                >
-                  {uiText('Add')}
-                </Button>
-                {selected.length > 0 && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    disabled={blocked}
-                    onClick={() => setDraft([])}
-                  >
-                    {uiText('Remove all')}
-                  </Button>
-                )}
-              </div>
-              {issue && (
-                <p role="alert" className="text-xs text-destructive">
-                  {issue}
-                </p>
-              )}
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  disabled={blocked || (!changed && !selected.length)}
-                  onClick={() => void apply()}
-                >
-                  {uiText(busy === 'apply-apps' ? 'Applying…' : 'Apply Ubuntu app changes')}
-                </Button>
-                {changed && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    disabled={!!busy}
-                    onClick={() => setDraft(undefined)}
-                  >
-                    {uiText('Undo changes')}
-                  </Button>
-                )}
-              </div>
-            </>
-          )}
-          {notice && (
-            <p role="status" className="text-xs text-muted-foreground">
-              {notice}
+        ) : (
+          <>
+            <p className="text-xs text-muted-foreground">
+              {uiText('Apps chosen here or in App Center on the Bot computer.')}
             </p>
-          )}
-        </>
-      )}
+            {!saved && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={blocked}
+                onClick={() => void load()}
+              >
+                {uiText(busy === 'load-apps' ? 'Reading apps…' : 'Read selected apps')}
+              </Button>
+            )}
+            {saved && (
+              <>
+                <ul aria-label={uiText('Selected Ubuntu apps')} className="flex flex-wrap gap-1.5">
+                  {selected.map((name) => (
+                    <li
+                      key={name}
+                      className="inline-flex items-center gap-1 rounded-full bg-secondary py-0.5 pl-2 pr-1 text-micro text-secondary-foreground"
+                    >
+                      {name}
+                      <button
+                        type="button"
+                        aria-label={uiText('Remove {value0}', { value0: name })}
+                        disabled={blocked}
+                        className="rounded-full p-0.5 hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"
+                        onClick={() => setDraft(selected.filter((entry) => entry !== name))}
+                      >
+                        <X aria-hidden="true" className="size-3" />
+                      </button>
+                    </li>
+                  ))}
+                  {!selected.length && (
+                    <li className="text-xs text-muted-foreground">{uiText('No apps selected.')}</li>
+                  )}
+                </ul>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Input
+                    aria-label={uiText('Ubuntu package name')}
+                    placeholder={uiText('Package name, such as gimp')}
+                    value={entry}
+                    className="h-8 min-w-40 flex-1 text-xs"
+                    onChange={(event) => {
+                      setEntry(event.target.value)
+                      setIssue('')
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
+                      // The surrounding settings form must not save on this Enter.
+                      event.preventDefault()
+                      add()
+                    }}
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={!entry.trim()}
+                    onClick={add}
+                  >
+                    {uiText('Add')}
+                  </Button>
+                  {selected.length > 0 && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      disabled={blocked}
+                      onClick={() => setDraft([])}
+                    >
+                      {uiText('Remove all')}
+                    </Button>
+                  )}
+                </div>
+                {issue && (
+                  <p role="alert" className="text-xs text-destructive">
+                    {issue}
+                  </p>
+                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={blocked || (!changed && !selected.length)}
+                    onClick={() => void apply()}
+                  >
+                    {uiText(busy === 'apply-apps' ? 'Applying…' : 'Apply Ubuntu app changes')}
+                  </Button>
+                  {changed && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      disabled={!!busy}
+                      onClick={() => setDraft(undefined)}
+                    >
+                      {uiText('Undo changes')}
+                    </Button>
+                  )}
+                </div>
+              </>
+            )}
+            {notice && (
+              <p role="status" className="text-xs text-muted-foreground">
+                {notice}
+              </p>
+            )}
+          </>
+        )}
+      </div>
     </details>
   )
 }

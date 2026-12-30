@@ -10,10 +10,11 @@ import {
   type ComponentRef,
   type ReactNode,
 } from 'react'
-import { ScrollView, View } from 'react-native'
+import { View, type ScrollView as RNScrollView } from 'react-native'
 import { Text } from '../ui/content/text'
 import { useTheme } from '../ui/theme'
 import { useChromeInsets } from '../ui/layout/chrome-insets'
+import { AppScrollView as ScrollView } from '../ui/layout/scroll'
 
 export const SettingsSearchContext = createContext('')
 const ScrollContext = createContext<
@@ -31,7 +32,7 @@ export function SettingsScrollView({
   const coveredTop = props.stickyHeaderIndices ? 0 : chrome.top
   const height = useRef({ content: 0, viewport: 0 })
   const [missing, setMissing] = useState(false)
-  const scroll = useRef<ComponentRef<typeof ScrollView>>(null)
+  const scroll = useRef<ComponentRef<typeof RNScrollView>>(null)
   const target = useContext(SettingsSearchContext)
   const nodes = useRef(new Map<string, ComponentRef<typeof View>>())
   const revealed = useRef<{

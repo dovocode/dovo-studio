@@ -10,6 +10,7 @@ import {
   type WorkingStatePacket,
 } from '@dovo/protocol'
 import type { Services } from '../services.js'
+import type { ExperimentRecord } from '../agent-tools/operation-store.js'
 import { HttpError } from '../errors.js'
 import { now, sha256 } from '../storage/runtime-records.js'
 import { localGit } from '../scm/proof-ledger.js'
@@ -119,22 +120,22 @@ export function planDiff(
   }))
   return { groups, slices }
 }
-export function reviewFindings(
-  paths: string[],
-  failures: { file?: string; line?: number; message: string }[],
-) {
+export function reviewFindings(paths: readonly string[], experiment?: ExperimentRecord) {
   const findings: RedTeamFinding[] = []
-  for (const f of failures) {
-    const filePath = f.file && paths.includes(f.file) ? f.file : paths[0]
-    if (!filePath) continue
+  if (!paths.length || !experiment || experiment.passed) return findings
+  const changed = new Set(paths)
+  for (const message of experiment.failureSignatures) {
+    const location = /^(.*?):(\d*):/.exec(message)
+    const filePath = location?.[1]?.replace(/^\.\//, '') || paths[0]
+    if (!changed.has(filePath)) continue
     findings.push({
-      id: sha256(filePath + f.message),
+      id: sha256(filePath + message),
       filePath,
-      line: f.line,
+      line: location?.[2] ? Number(location[2]) : undefined,
       severity: 'high',
       category: 'bug',
       title: 'Verification failed',
-      reproSummary: f.message.slice(0, 2000),
+      reproSummary: message.slice(0, 2000),
       reviewerModel: 'recorded verification',
       executableExploitVerified: false,
     })

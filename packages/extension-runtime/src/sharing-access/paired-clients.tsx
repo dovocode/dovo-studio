@@ -98,7 +98,7 @@ export function PairedClients({ runtimes }: { runtimes: readonly RuntimeOverview
       {pending.map(({ entry, device }) => (
         <div
           key={`${entry.profile.id}:${device.id}`}
-          className="flex flex-wrap items-center justify-between gap-3 bg-muted/30 px-4 py-2.5 text-xs"
+          className="flex flex-wrap items-center justify-between gap-3 bg-surface-l3/50 px-4 py-2.5 text-xs"
         >
           <p className="min-w-0 flex-1 break-words">
             {uiText('{value0} wants to pair with {value1}.', {
@@ -135,7 +135,7 @@ export function PairedClients({ runtimes }: { runtimes: readonly RuntimeOverview
           </div>
         </div>
       ))}
-      <div className="flex min-h-12 flex-wrap items-center justify-between gap-3 px-4 py-2 text-xs">
+      <div className="flex min-h-10 flex-wrap items-center justify-between gap-3 px-4 py-2 text-xs">
         <label className="flex items-center gap-2">
           <Checkbox
             checked={showRevoked}
@@ -143,23 +143,30 @@ export function PairedClients({ runtimes }: { runtimes: readonly RuntimeOverview
           />
           {uiText('Show revoked clients')}
         </label>
-        <Button
-          size="sm"
-          variant="destructive"
-          disabled={busy || !chosen.length}
-          onClick={() => void revoke(chosen)}
-        >
-          {uiText('Revoke selected ({value0})', { value0: chosen.length })}
-        </Button>
+        {chosen.length > 0 && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="text-destructive hover:bg-status-danger-soft hover:text-destructive"
+            disabled={busy}
+            onClick={() => void revoke(chosen)}
+          >
+            {uiText('Revoke selected ({value0})', { value0: chosen.length })}
+          </Button>
+        )}
       </div>
       {clients.map((client) => {
         const revocable = revocableAccess([client], computers)
+        const isSelected = selected.has(client.name) && !!revocable.length
         return (
-          <div key={client.name} className="flex items-start gap-3 px-4 py-3 text-xs">
+          <div
+            key={client.name}
+            className={`flex items-start gap-3 px-4 py-3 text-xs ${isSelected ? 'studio-nav-selected rounded-none' : ''}`}
+          >
             <Checkbox
               className="mt-0.5"
               aria-label={uiText('Select {value0}', { value0: client.name })}
-              checked={selected.has(client.name) && !!revocable.length}
+              checked={isSelected}
               disabled={busy || !revocable.length}
               onCheckedChange={(checked) =>
                 setSelected((current) => {
@@ -191,6 +198,7 @@ export function PairedClients({ runtimes }: { runtimes: readonly RuntimeOverview
                       <Button
                         size="sm"
                         variant="ghost"
+                        className="text-muted-foreground hover:text-destructive"
                         disabled={busy}
                         aria-label={uiText('Revoke {value0} on {value1}', {
                           value0: client.name,

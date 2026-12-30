@@ -748,6 +748,7 @@ export const ChatMessage = memo(function ChatMessage({
       )}
       {ownsFooter && turn && turn.status !== 'running' && (
         <ProofReceiptCard
+          taskId={taskId}
           turn={turn}
           tools={summaryTools}
           assistantText={message.text}

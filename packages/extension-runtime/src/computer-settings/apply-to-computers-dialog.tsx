@@ -68,20 +68,24 @@ export function ApplyToComputersDialog({
         </p>
         <ul
           aria-label={uiText('Computers')}
-          className="max-h-[50vh] divide-y divide-border/50 overflow-y-auto rounded-lg border"
+          className="max-h-[50vh] divide-y divide-border-hairline overflow-y-auto rounded-[var(--radius-card)] border border-border-hairline"
         >
           {values.map((value) => {
             const change = changes.find((entry) => entry.id === value.id)
+            const isSelected = !receipt && !!change && !skipped.has(value.id)
             const applied = receipt?.applied.some((entry) => entry.id === value.id)
             const failure =
               receipt?.failed.find((entry) => entry.id === value.id)?.error ?? undoErrors[value.id]
             return (
-              <li key={value.id} className="flex items-start gap-3 px-3 py-2.5 text-xs">
+              <li
+                key={value.id}
+                className={`flex items-start gap-3 px-3 py-2.5 text-xs ${isSelected ? 'studio-nav-selected rounded-none' : ''}`}
+              >
                 {!receipt && (
                   <Checkbox
                     className="mt-0.5"
                     aria-label={uiText('Change {value0}', { value0: value.name })}
-                    checked={!!change && !skipped.has(value.id)}
+                    checked={isSelected}
                     disabled={!change || busy}
                     onCheckedChange={(checked) => toggle(value.id, checked === true)}
                   />

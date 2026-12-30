@@ -20,6 +20,7 @@ import {
 } from '../tasks/creation/harness-choices'
 import { Text } from '../ui/content/text'
 import { Icon } from '../ui/controls/icon'
+import { flushPressFill } from '../ui/controls/press-fill'
 import { Sheet } from '../ui/layout/sheet'
 import { useTheme } from '../ui/theme'
 
@@ -37,7 +38,7 @@ export function ThreadStarterModel({
   onChange: (fields: StarterModel) => void
 }) {
   const uiText = useInterfaceText()
-  const { colors, highContrast } = useTheme()
+  const { colors } = useTheme()
 
   const { snapshot } = useRuntime()
   const [open, setOpen] = useState(false)
@@ -66,14 +67,12 @@ export function ThreadStarterModel({
         style={({ pressed }) => ({
           flexDirection: 'row',
           alignItems: 'center',
-          gap: 6,
+          maxWidth: '100%',
+          gap: 5,
           minHeight: 44,
-          paddingHorizontal: 12,
-          borderRadius: 999,
-          borderWidth: highContrast ? 1 : 0.5,
-          borderColor: colors.border,
-          backgroundColor: pressed ? colors.selection : colors.surface,
+          borderRadius: 8,
           opacity: disabled ? 0.4 : 1,
+          ...(pressed ? flushPressFill(colors.selection, 6) : {}),
         })}
       >
         {automatic ? (
@@ -85,10 +84,13 @@ export function ThreadStarterModel({
         ) : (
           <HarnessIcon provider={agent.provider} harness={agent} size={15} />
         )}
-        <Text numberOfLines={1} style={{ color: colors.text, fontSize: 13, fontWeight: '500' }}>
+        <Text
+          numberOfLines={1}
+          style={{ flexShrink: 1, color: colors.muted, fontSize: 13, fontWeight: '500' }}
+        >
           {label}
         </Text>
-        <Icon name="down" size={11} color={colors.muted} />
+        <Icon name="down" size={10} color={colors.muted} />
       </Pressable>
       {open && (
         <Sheet title={uiText('Choose a model')} onClose={() => setOpen(false)}>

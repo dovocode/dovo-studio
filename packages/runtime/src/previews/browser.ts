@@ -2872,12 +2872,13 @@ export class RemoteBrowsers {
   async recordedNetworkForHost(host: string, taskId?: string): Promise<BrowserNetworkEntry[]> {
     const targetHost = host.trim().toLowerCase()
     if (!targetHost) return []
-    const preferred: BrowserNetworkEntry[] = []
-    const fallback: BrowserNetworkEntry[] = []
+    const entries: BrowserNetworkEntry[] = []
     for (const [id, pending] of this.sessions) {
       const owner = this.owners.get(id)
       const identity = studioSessionIdentity(id, owner)
       if (identity.private) continue
+      if (taskId !== undefined && owner !== taskId && id !== taskId && identity.alias !== taskId)
+        continue
       const session = await pending.catch(() => undefined)
       if (!session?.network?.length) continue
       const matched = session.network.filter((entry) => {
@@ -2887,17 +2888,9 @@ export class RemoteBrowsers {
           return false
         }
       })
-      if (!matched.length) continue
-      const belongsToTask =
-        !!taskId &&
-        (id === taskId ||
-          owner === taskId ||
-          identity.tabId === taskId ||
-          id.startsWith(`["${taskId}"`))
-      if (belongsToTask) preferred.push(...matched)
-      else fallback.push(...matched)
+      entries.push(...matched)
     }
-    return (preferred.length ? preferred : fallback).slice(-100)
+    return entries.slice(-100)
   }
   async studioList() {
     const entries = [...this.sessions]

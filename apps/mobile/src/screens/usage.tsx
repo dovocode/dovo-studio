@@ -15,7 +15,8 @@ import { useUsageData } from './use-usage-data'
 import { SettingsAction as Action } from './settings-controls'
 import { ResetCredits } from './reset-credits'
 import { useMemo, useState, memo } from 'react'
-import { FlatList, StyleSheet, View, useWindowDimensions } from 'react-native'
+import { StyleSheet, View, useWindowDimensions } from 'react-native'
+import { AppFlatList as FlatList } from '../ui/layout/scroll'
 import {
   formatUsageCost,
   accountPlanLimits,

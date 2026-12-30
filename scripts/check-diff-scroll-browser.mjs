@@ -6,7 +6,7 @@ const root = new URL('../', import.meta.url).pathname.replace(/\/$/, '')
 const mocks = {
   '@dovo/studio-core': `export * from '@dovo/protocol';export const updateTask=(workspace)=>workspace;export const useAppPreferences=()=>({hideWhitespaceChanges:false});export const whitespaceOnlyFile=()=>false;export const useWorkspace=()=>({snapshot:{codeReviewsEnabled:window.reviewsEnabled},workspace:{repositories:[],agents:[]},connected:false,setWorkspace:()=>{},request:async()=>({})});export const useWorkspaceSelector=(select)=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));export const useFileReview=()=>({progress:null,busy:false,error:"",ready:false,reload(){},setViewed(){}});export const defaultAppPreferences={diffFilesSidebarWidth:260};export const readAppPreferences=()=>defaultAppPreferences;export const updateAppPreferences=()=>{};`,
   '@dovo/studio-core/state': `import {useState,useRef} from 'react';export const useApplicationState=v=>{const [value,set]=useState(v);const ref=useRef(value);ref.current=value;return [value,set,ref]};`,
-  '@dovo/studio-ui': `export {Button} from './src/components/ui/button';export {Dialog,DialogContent,DialogTitle,DialogDescription} from './src/components/ui/dialog';export const OrganizeReview=()=>null;export {ReviewFiles,FileReviewControls} from './src/review/file-review';export {cn} from './src/lib/utils';export {ChoicePicker} from './src/choice-picker';export * as DropdownMenu from '../studio-ui/src/components/ui/dropdown-menu';export const EmptyState=()=>null;export const IconButton=({label,children,...props})=><button aria-label={label} {...props}>{children}</button>;export const ErrorBoundary=({children})=>children;`,
+  '@dovo/studio-ui': `export {Button} from './src/components/ui/button';export {Badge} from './src/components/ui/badge';export {Disclosure} from './src/disclosure';export {Drawer,DrawerContent,DrawerHeader,DrawerTitle,DrawerDescription} from '@dovo/web-ui/drawer';export {MenuContent,MenuItem,MenuCheckboxItem,MenuLabel,MenuSeparator,MenuSubTrigger,MenuSubContent} from './src/components/ui/menu';export {Dialog,DialogContent,DialogTitle,DialogDescription} from './src/components/ui/dialog';export const OrganizeReview=()=>null;export {ReviewFiles,FileReviewControls} from './src/review/file-review';export {cn} from './src/lib/utils';export {ChoicePicker} from './src/choice-picker';export * as DropdownMenu from '../studio-ui/src/components/ui/dropdown-menu';export const EmptyState=()=>null;export const IconButton=({label,children,...props})=><button aria-label={label} {...props}>{children}</button>;export const ErrorBoundary=({children})=>children;`,
   '../files/presentation': `export const DiffAmounts=()=>null;export const fileStats=file=>({path:file.path,additions:1,deletions:1});`,
   './linked-review': `export const LinkedReview=()=>null;`,
   '../files/saved-file-preview': `export const SavedFilePreview=()=>null;`,
@@ -16,7 +16,7 @@ const mocks = {
   './commit-bar': `export const CommitBar=()=>null;`,
   './review-feedback': `export const ReviewFeedback=()=>null;`,
   './tools/intent-diff': `export const IntentDiffPanel=()=>null;`,
-  './tools/review-tools': `export const FileCollision=()=>null;export const ReviewToolsMenu=()=>null;`,
+  './tools/review-tools': `export const FileCollision=()=>null;export const ReviewDrawer=()=>null;export const reviewTools={};`,
   '../studio-extensions/placement': `export const ExtensionPlacement=()=>null;`,
   '../chat/thread/review-comments-tray': `export const ReviewCommentsTray=()=>null;`,
   './use-task-review': `export const useTaskReview=()=>({busy:false,error:'',refresh(){},run(){},report:{current:true,evidenceLimited:false,reviews:[{id:'review',status:'completed',reviewer:'Independent reviewer',model:'Thread model',createdAt:'2026-10-12',baseline:'tree',files:[],summary:'Inspected persistence and callers',notVerified:['Physical iPhone behavior'],findings:[{id:'finding',path:'src/nested/file-000.ts',line:42,severity:'high',status:'addressed',title:'Closing can lose unsaved changes',trigger:'Close while persistence is pending',impact:'Latest changes are lost',suggestion:'Wait for persistence before closing'}]}],commands:[{id:'check',command:'pnpm test persistence',status:'passed',source:'reviewer',revision:'tree',time:'2026-10-12',output:'Regression passed',exitCode:0}]}});`,
@@ -100,7 +100,7 @@ try {
     true,
   )
   await page.evaluate(() => window.showRealReview())
-  await page.getByRole('button', { name: 'Show change map', exact: true }).click()
+  await page.getByRole('button', { name: 'Files', exact: true }).click()
   const realTree = page.getByRole('complementary', { name: 'Changed files' })
   const realScroll = realTree.locator('nav.overflow-auto')
   await realTree.waitFor()
@@ -146,7 +146,7 @@ try {
     await panel.getByText('Close while persistence is pending', { exact: false }).isVisible(),
     true,
   )
-  await page.getByRole('button', { name: 'Hide change map', exact: true }).click()
+  await page.getByRole('button', { name: 'Files', exact: true }).click()
   const screenshots = process.env.DOVO_REVIEW_SCREENSHOTS
   if (screenshots) await mkdir(screenshots, { recursive: true })
   for (const width of [1200, 736, 360]) {

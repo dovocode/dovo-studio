@@ -116,6 +116,7 @@ export function CheckpointDiff({
   afterSize,
   loadFullFiles,
   headerActions,
+  split: ownerSplit,
 }: {
   file: ChangedFile
   /** Precomputed unified patch (fast path — avoids shipping and diffing multi-MB files). */
@@ -125,13 +126,16 @@ export function CheckpointDiff({
   /** Lazily loads complete before/after text when a user expands collapsed hunks. */
   loadFullFiles?: () => Promise<{ before: string; after: string }>
   headerActions?: ReactNode
+  /** A surrounding view that has its own Split option controls the layout. */
+  split?: boolean
 }) {
   const language = getFiletypeFromFileName(file.path)
   const [ready, setReady] = useApplicationState(() => preloadedHighlighterLangs.has(language))
   const [error, setError] = useApplicationState('')
   const [attempt, setAttempt] = useApplicationState(0)
   const diffs = useDiffOptions()
-  const [split, setSplit] = useApplicationState(diffs.defaultSplit)
+  const [ownSplit, setOwnSplit] = useApplicationState(diffs.defaultSplit)
+  const split = ownerSplit ?? ownSplit
   const [overflow, setOverflow] = useApplicationState(diffs.options.overflow)
   const [parsed, setParsed] = useApplicationState<{
     path: string
@@ -303,16 +307,18 @@ export function CheckpointDiff({
         <DiffAmounts stats={stats} />
         {headerActions}
         {/* Fixed labels stay inside the accessible names. Pressed toggles use the IconButton style. */}
-        <Button
-          size="sm"
-          variant={split ? 'secondary' : 'ghost'}
-          className="h-6 px-2 text-micro"
-          aria-label="Split diff"
-          aria-pressed={split}
-          onClick={() => setSplit((value) => !value)}
-        >
-          Split
-        </Button>
+        {ownerSplit === undefined && (
+          <Button
+            size="sm"
+            variant={split ? 'secondary' : 'ghost'}
+            className="h-6 px-2 text-micro"
+            aria-label="Split diff"
+            aria-pressed={split}
+            onClick={() => setOwnSplit((value) => !value)}
+          >
+            Split
+          </Button>
+        )}
         <Button
           size="sm"
           variant={overflow === 'wrap' ? 'secondary' : 'ghost'}

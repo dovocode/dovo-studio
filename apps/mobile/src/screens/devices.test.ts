@@ -78,6 +78,7 @@ vi.mock('./settings-group', () => ({
   settingsTextInset: 0,
 }))
 vi.mock('./settings-search', () => ({ SettingsScrollView: 'Scroll' }))
+vi.mock('../ui/layout/scroll', () => ({ AppScrollView: 'ScrollView' }))
 vi.mock('./device-host-editor', () => ({ DeviceHostEditor: 'Editor' }))
 vi.mock('../runtime/connection/database-space', () => ({ DatabaseSpace: 'DatabaseSpace' }))
 vi.mock('../shell/companion-copy', () => ({ companionCopy: 'companionCopy' }))

@@ -9,7 +9,8 @@ import {
   reasoningShortLabel,
   isAntigravityHarness,
 } from '@dovo/protocol'
-import { Pressable, View } from 'react-native'
+import { Pressable, StyleSheet, View } from 'react-native'
+import { flushPressFill } from '../../ui/controls/press-fill'
 import { Sheet } from '../../ui/layout/sheet'
 import { HarnessIcon } from '../../agents/harness-icon'
 import { Icon } from '../../ui/controls/icon'
@@ -40,14 +41,14 @@ import { taskHarnessChoices, taskHarnessSelection } from './harness-choices'
 
 export function TaskLauncherPicker(
   props: ComponentProps<typeof TaskLauncherControls> & {
+    /** Plain quiet text for a composer toolbar. */
     compact?: boolean
-    onOpenChange?: (open: boolean) => void
   },
 ) {
   const uiText = useInterfaceText()
 
   const [open, setOpen] = useState(false)
-  const { colors } = useTheme()
+  const { colors, highContrast } = useTheme()
   const { selection, disabled } = props
   const brand = {
     ...selection.harness,
@@ -86,20 +87,25 @@ export function TaskLauncherPicker(
         accessibilityState={{ expanded: open, disabled }}
         accessibilityValue={{ text: `${model}, ${effort}` }}
         disabled={disabled}
-        onPress={() => {
-          setOpen(true)
-          props.onOpenChange?.(true)
-        }}
-        style={{
+        onPress={() => setOpen(true)}
+        style={({ pressed }) => ({
           flexDirection: 'row',
           alignItems: 'center',
-          gap: props.compact ? 3 : 8,
+          alignSelf: 'flex-start',
+          maxWidth: '100%',
+          gap: props.compact ? 4 : 8,
           minHeight: 44,
           padding: props.compact ? 0 : 12,
           borderRadius: 12,
-          borderWidth: props.compact ? 0 : 1,
+          borderWidth: props.compact ? 0 : highContrast ? 1 : StyleSheet.hairlineWidth,
           borderColor: colors.border,
-        }}
+          opacity: disabled ? 0.45 : 1,
+          ...(pressed
+            ? props.compact
+              ? flushPressFill(colors.selection, 6)
+              : { backgroundColor: colors.selection }
+            : {}),
+        })}
       >
         {props.compact && automatic ? (
           <Icon
@@ -130,13 +136,7 @@ export function TaskLauncherPicker(
         <Icon name="down" size={10} color={colors.muted} />
       </Pressable>
       {open && (
-        <Sheet
-          title={uiText('Agent & model')}
-          onClose={() => {
-            setOpen(false)
-            props.onOpenChange?.(false)
-          }}
-        >
+        <Sheet title={uiText('Agent & model')} onClose={() => setOpen(false)}>
           <TaskLauncherControls {...props} />
         </Sheet>
       )}

@@ -1,5 +1,5 @@
 /* Workbench Hierarchy, Thread List, Change Summary, Segmented Controls & Thread Info.
- * Strictly layered in @layer patterns — zero :root:root, zero !important, zero #hex. */
+ * Strictly layered in @layer patterns. Zero :root:root, zero !important, zero #hex. */
 
 @layer patterns {
   .studio-navigation-label {
@@ -444,6 +444,22 @@
     background-color: var(--control-bg-hover);
   }
 
+  /* One icon rail and row height for threads, pages and terminals in the Unified list */
+  [data-workspace-list] {
+    --row-icon: 24px;
+    --row-height: 44px;
+    --row-gap: 8px;
+  }
+  [data-workspace-list][data-thread-density='minimal'] {
+    --row-icon: 16px;
+    --row-height: 34px;
+  }
+  [data-workspace-list][data-thread-density='comfortable'] {
+    --row-icon: 28px;
+    --row-height: 56px;
+    --row-gap: 10px;
+  }
+
   /* Thread List & Active Selection Indicator */
   .studio-task-sidebar .studio-thread-section-card,
   .studio-media-thread-list .studio-thread-section-card {
@@ -544,6 +560,40 @@
     color: var(--ink-primary);
     box-shadow: none;
   }
+  /* The transparent border becomes the selection outline in high contrast and forced colors. */
+  .studio-pane-tab,
+  .studio-tool-row {
+    position: relative;
+    border: 1px solid transparent;
+    border-radius: var(--radius-control);
+  }
+  /* One weight in every state keeps the tabs from moving when the selection changes. */
+  .studio-pane-tab {
+    font-weight: 500;
+  }
+  .studio-pane-tab:not([data-active]):hover {
+    background-color: var(--control-bg-hover);
+  }
+  /* A menu surface is close to the hover fill in dark themes, so its rows use the stronger one. */
+  .studio-tool-row:not([aria-pressed='true']):hover {
+    background-color: var(--control-bg-active);
+  }
+  /* The light sidebar and --surface-selection are almost the same lightness. */
+  .studio-task-sidebar,
+  .studio-browser-tab,
+  .studio-pane-tab,
+  .studio-tool-row,
+  .studio-nav-selected {
+    --row-selected: color-mix(in oklch, var(--ink-accent) 7%, var(--surface-selection));
+  }
+  .studio-task-sidebar .studio-thread-row[data-highlighted] .studio-thread-card,
+  .studio-browser-tab[data-active],
+  .studio-pane-tab[data-active],
+  .studio-tool-row[aria-pressed='true'],
+  .studio-nav-selected {
+    background-color: var(--row-selected);
+    box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--ink-accent) 32%, transparent);
+  }
   .studio-navigation[aria-label='Main navigation'] .studio-navigation-item[aria-current='page'] {
     border-color: color-mix(in oklch, var(--ink-accent) 26%, transparent);
     color: var(--ink-accent);
@@ -559,6 +609,7 @@
   .studio-nav-selected::before,
   .studio-task-sidebar .studio-thread-row[data-highlighted] .studio-thread-card::before,
   .studio-media-thread-list .studio-thread-row[data-highlighted] .studio-thread-card::before,
+  .studio-workspace-row[data-workspace-kind='page'][data-highlighted]::before,
   .studio-task-sidebar .studio-thread-child[aria-current='true']::before {
     content: '';
     position: absolute;
@@ -570,6 +621,11 @@
     background-color: var(--ink-accent);
     transform: translateY(-50%);
     pointer-events: none;
+  }
+  /* The page row's own tab paints over this bar and has no border to offset it. */
+  .studio-workspace-row[data-workspace-kind='page'][data-highlighted]::before {
+    z-index: var(--z-raised, 1);
+    left: 3px;
   }
   .studio-navigation[aria-label='Main navigation']
     .studio-navigation-item[aria-current='page']::before,
@@ -640,7 +696,8 @@
     .studio-thread-card,
   .studio-media-thread-list
     .studio-thread-row:not([data-highlighted]):is(:hover, :focus-within)
-    .studio-thread-card {
+    .studio-thread-card,
+  .studio-workspace-row:not([data-highlighted]):hover .studio-thread-card {
     border-color: transparent;
     background-color: var(--studio-row-action-bg, var(--control-bg-hover));
   }
@@ -673,12 +730,77 @@
   }
   .studio-thread-row[data-row-actions][data-highlighted],
   .studio-workspace-row[data-highlighted] {
-    --studio-row-action-bg: var(--surface-selection);
+    --studio-row-action-bg: var(--row-selected);
+  }
+  /* The type badge cuts its outline from the fill behind the row. */
+  .studio-workspace-row {
+    --row-surface: var(--surface-l0-canvas);
+  }
+  .studio-workspace-row:is(:hover, [data-highlighted]) {
+    --row-surface: var(--studio-row-action-bg);
+  }
+
+  /* An amber fill means the row is blocked on you. */
+  .studio-workspace-row:has([data-request]):not([data-highlighted]) {
+    --row-surface: var(--status-warning-surface-soft);
+    --studio-row-action-bg: var(--status-warning-surface-soft);
+  }
+  .studio-thread-row[data-request]:not([data-highlighted]) {
+    --studio-row-action-bg: var(--status-warning-surface-soft);
+  }
+  :is(.studio-workspace-row, .studio-task-sidebar, .studio-media-thread-list)
+    .studio-thread-row[data-request]:not([data-highlighted])
+    .studio-thread-card {
+    background-color: var(--status-warning-surface-soft);
+  }
+  .studio-workspace-row:is(:hover, :focus-within)
+    .studio-thread-row[data-request]:not([data-highlighted])
+    .studio-thread-card,
+  :is(.studio-task-sidebar, .studio-media-thread-list)
+    .studio-thread-row[data-request]:not([data-highlighted]):is(:hover, :focus-within)
+    .studio-thread-card {
+    box-shadow: inset 0 0 0 1px var(--status-warning-border);
+  }
+  .studio-workspace-row
+    .studio-thread-row[data-request]:not([data-highlighted])
+    .studio-thread-card::before {
+    position: absolute;
+    inset-block: 8px;
+    left: 2px;
+    width: 2px;
+    border-radius: var(--radius-pill);
+    background-color: var(--status-warning-ink);
+    content: '';
+  }
+  .studio-row-request {
+    flex-shrink: 0;
+    border-radius: 4px;
+    padding-inline: 4px;
+    box-shadow: inset 0 0 0 1px var(--status-warning-border);
+    color: var(--status-warning-ink);
+    font-size: calc(var(--type-overline-micro-size) - 1px);
+    font-weight: 600;
+    line-height: 14px;
+  }
+  .studio-row-request[data-request-label='approval'] {
+    background-color: var(--status-warning-surface-solid);
+    box-shadow: none;
+    color: var(--status-warning-on-solid);
+  }
+
+  .studio-row-live {
+    display: inline-block;
+    flex-shrink: 0;
+    width: 6px;
+    height: 6px;
+    margin-inline-end: 3px;
+    border-radius: var(--radius-pill);
+    background-color: var(--status-success-ink);
   }
   .studio-thread-row[data-row-actions]:is(:hover, :has(:focus-visible), :has([data-open]))
     :is(.studio-thread-status, [data-row-field='status']),
-  .studio-workspace-row:is(:hover, :has(:focus-visible), :has([data-open]))
-    :is([data-terminal-status], [data-row-field='status']) {
+  .studio-workspace-row:not([data-pinned-page]):is(:hover, :has(:focus-visible), :has([data-open]))
+    :is([data-terminal-status], [data-row-field='status'], .studio-row-live) {
     opacity: 0;
   }
   .studio-thread-actions {
@@ -1024,6 +1146,9 @@
   .studio-thread-status[data-tone='active'] {
     color: var(--ink-accent);
   }
+  [data-workspace-list] .studio-thread-status[data-tone='active'] .studio-thread-status-icon {
+    animation: dovo-activity-breathe 2s var(--ease-structural) infinite;
+  }
   .studio-thread-status[data-tone='attention'] {
     color: var(--status-warning-ink);
   }
@@ -1265,6 +1390,8 @@
       .studio-selected-surface,
       .studio-nav-selected,
       .studio-browser-tab[data-active],
+      .studio-pane-tab[data-active],
+      .studio-tool-row[aria-pressed='true'],
       .studio-navigation .studio-navigation-item[aria-current='page'],
       .studio-tools-navigation .studio-navigation-item[aria-pressed='true'],
       .studio-summary-item[aria-pressed='true']
@@ -1293,7 +1420,11 @@
   @media (forced-colors: active) {
     :is(.studio-task-sidebar, .studio-media-thread-list)
       [data-section='needs-input']
-      > .studio-thread-section-card::before {
+      > .studio-thread-section-card::before,
+    .studio-workspace-row
+      .studio-thread-row[data-request]:not([data-highlighted])
+      .studio-thread-card::before,
+    .studio-row-live {
       forced-color-adjust: none;
       background-color: CanvasText;
     }
@@ -1302,6 +1433,8 @@
     .studio-navigation .studio-navigation-item[aria-current='page'],
     .studio-tools-navigation .studio-navigation-item[aria-pressed='true'],
     .studio-browser-tab[data-active],
+    .studio-pane-tab[data-active],
+    .studio-tool-row[aria-pressed='true'],
     .studio-task-sidebar .studio-thread-row[data-highlighted] .studio-thread-card,
     .studio-task-sidebar .studio-thread-child[aria-current='true'] {
       border-color: Highlight;
@@ -1318,6 +1451,7 @@
     .studio-tools-navigation .studio-navigation-item[aria-pressed='true']::before,
     .studio-task-sidebar .studio-thread-row[data-highlighted] .studio-thread-card::before,
     .studio-task-sidebar .studio-thread-child[aria-current='true']::before,
+    .studio-workspace-row[data-workspace-kind='page'][data-highlighted]::before,
     .studio-settings-target[data-override='true']::before {
       forced-color-adjust: none;
       background-color: Highlight;

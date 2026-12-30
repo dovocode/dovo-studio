@@ -348,24 +348,39 @@ try {
         { id, scheme },
       )
       const expected = palette[scheme]
-      // Ordinary selected rows and tabs use the palette's solid selection fill.
+      // Selected rows and tabs use the tinted solid fill and 1px inset accent border; child rows keep the plain selection fill.
       await page.waitForFunction(() => {
-        const probe = document.createElement('span')
-        probe.style.backgroundColor = 'var(--selection)'
-        document.body.append(probe)
-        const expected = getComputedStyle(probe)
-        const settled = [
+        const tintedProbe = document.createElement('span')
+        tintedProbe.style.backgroundColor =
+          'color-mix(in oklch, var(--ink-accent) 7%, var(--surface-selection))'
+        tintedProbe.style.boxShadow =
+          'inset 0 0 0 1px color-mix(in oklch, var(--ink-accent) 32%, transparent)'
+        const plainProbe = document.createElement('span')
+        plainProbe.style.backgroundColor = 'var(--selection)'
+        document.body.append(tintedProbe, plainProbe)
+        const expectedTinted = getComputedStyle(tintedProbe)
+        const expectedPlain = getComputedStyle(plainProbe)
+        const tintedSettled = [
           ...document.querySelectorAll(
-            '[data-testid=effects] .studio-nav-selected, [data-testid=effects] .studio-browser-tab[data-active], [data-testid=effects] .studio-thread-card, [data-testid=effects] .studio-thread-child',
+            '[data-testid=effects] .studio-nav-selected, [data-testid=effects] .studio-browser-tab[data-active], [data-testid=effects] .studio-thread-card',
           ),
         ].every((el) => {
           const selected = getComputedStyle(el)
           return ['backgroundColor', 'backgroundImage', 'boxShadow'].every(
-            (key) => selected[key] === expected[key],
+            (key) => selected[key] === expectedTinted[key],
           )
         })
-        probe.remove()
-        return settled
+        const plainSettled = [
+          ...document.querySelectorAll('[data-testid=effects] .studio-thread-child'),
+        ].every((el) => {
+          const selected = getComputedStyle(el)
+          return ['backgroundColor', 'backgroundImage', 'boxShadow'].every(
+            (key) => selected[key] === expectedPlain[key],
+          )
+        })
+        tintedProbe.remove()
+        plainProbe.remove()
+        return tintedSettled && plainSettled
       })
       const effects = await page.evaluate((primary) => {
         const toHex = (value) => {
@@ -389,6 +404,12 @@ try {
         probe.remove()
         const style = (selector) =>
           getComputedStyle(document.querySelector('[data-testid=effects] ' + selector))
+        const borderProbe = document.createElement('span')
+        borderProbe.style.boxShadow =
+          'inset 0 0 0 1px color-mix(in oklch, var(--ink-accent) 32%, transparent)'
+        document.body.append(borderProbe)
+        const selectedOutline = getComputedStyle(borderProbe).boxShadow
+        borderProbe.remove()
         return {
           stopAccent: toHex(style('[data-composer-stop]').getPropertyValue('--primary').trim()),
           stopError: toHex(style('[data-composer-stop]').getPropertyValue('--destructive').trim()),
@@ -399,6 +420,7 @@ try {
           ),
           tab: style('.studio-browser-tab').backgroundImage,
           tabShadow: style('.studio-browser-tab').boxShadow,
+          selectedOutline,
           rails: [
             ...document.querySelectorAll('[data-testid=effects] .studio-navigation-item'),
           ].map((el) => {
@@ -465,7 +487,11 @@ try {
         `${id} ${scheme} primary ${effects.primary} ~= ${expected.primary}`,
       )
       assert.equal(effects.tab, 'none', 'Selected tabs use a solid fill')
-      assert.equal(effects.tabShadow, 'none', 'Selected tabs have no glass rim')
+      assert.equal(
+        effects.tabShadow,
+        effects.selectedOutline,
+        'Selected tabs use only the 1px inset accent border with no glass rim',
+      )
       assert.ok(
         effects.glowShadow.includes('7px') && effects.glowShadow.includes(effects.glow),
         id + ' ' + scheme + ' glow intensity and color follow the palette',
@@ -754,18 +780,29 @@ try {
         document.documentElement.dataset.themeGradients === 'false' &&
         document.documentElement.dataset.themeGlow === '0',
     )
-    const surfaces = await page.locator('[data-testid=effects]').evaluate((preview) =>
-      [
-        ...preview.querySelectorAll(
-          '.studio-navigation-item, .studio-browser-tab, .studio-thread-card, .studio-selected-surface, .studio-composer, .studio-composer button, .dovo-dialog-content, .dovo-dialog-content button',
-        ),
-      ].map((el) => ({
-        element: el.className,
-        background: getComputedStyle(el).backgroundImage,
-        fill: getComputedStyle(el).backgroundColor,
-        shadow: getComputedStyle(el).boxShadow,
-      })),
-    )
+    const { surfaces, selectedOutline } = await page
+      .locator('[data-testid=effects]')
+      .evaluate((preview) => {
+        const probe = document.createElement('span')
+        probe.style.boxShadow =
+          'inset 0 0 0 1px color-mix(in oklch, var(--ink-accent) 32%, transparent)'
+        document.body.append(probe)
+        const expectedOutline = getComputedStyle(probe).boxShadow
+        probe.remove()
+        return {
+          selectedOutline: expectedOutline,
+          surfaces: [
+            ...preview.querySelectorAll(
+              '.studio-navigation-item, .studio-browser-tab, .studio-thread-card, .studio-selected-surface, .studio-composer, .studio-composer button, .dovo-dialog-content, .dovo-dialog-content button',
+            ),
+          ].map((el) => ({
+            element: el.className,
+            background: getComputedStyle(el).backgroundImage,
+            fill: getComputedStyle(el).backgroundColor,
+            shadow: getComputedStyle(el).boxShadow,
+          })),
+        }
+      })
     assert.ok(
       surfaces.every((surface) => surface.background === 'none'),
       'Flat mode removes decorative gradients',
@@ -773,7 +810,11 @@ try {
     const selectedTab = surfaces.find((surface) => surface.element === 'studio-browser-tab')
     assert.ok(selectedTab, 'Fixture includes a selected browser tab')
     assert.notEqual(selectedTab.fill, 'rgba(0, 0, 0, 0)', 'Selected tabs retain a solid fill')
-    assert.equal(selectedTab.shadow, 'none', 'The browser tab has no glass rim')
+    assert.equal(
+      selectedTab.shadow,
+      selectedOutline,
+      'The browser tab keeps only the 1px inset accent border with no glass rim',
+    )
   }
   await checkFlatEffects()
   await choose('Nord')
@@ -1487,9 +1528,13 @@ try {
       document.documentElement.dataset.skinId === 'custom-studio-blueprint-lab' &&
       document.documentElement.dataset.skinButtonStyle === 'retro-bevel',
   )
-  await page.getByRole('button', { name: 'Remove Studio Blueprint Lab', exact: true }).click()
+  await page
+    .getByRole('button', { name: 'More actions for Studio Blueprint Lab', exact: true })
+    .click()
+  await page.getByRole('menuitem', { name: 'Remove Studio Blueprint Lab', exact: true }).click()
   await page.waitForFunction(() => document.documentElement.dataset.skin === 'none')
-  await page.getByRole('button', { name: 'Remove Sakura Twilight', exact: true }).click()
+  await page.getByRole('button', { name: 'More actions for Sakura Twilight', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Remove Sakura Twilight', exact: true }).click()
   await page.waitForFunction(() => document.documentElement.dataset.skin === 'none')
   assert.equal(await page.locator('[data-skin-overlay]').count(), 0)
   assert.deepEqual(errors, [])

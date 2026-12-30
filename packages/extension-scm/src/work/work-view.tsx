@@ -14,7 +14,13 @@ import {
   type JiraIssueFilters,
 } from '@dovo/protocol'
 import { JiraToolbar } from './jira-toolbar'
-import { EmptyState, PageHeader, SidebarHeader, useLeftSidebar } from '@dovo/studio-ui'
+import {
+  EmptyState,
+  PageHeader,
+  SidebarHeader,
+  useLeftSidebar,
+  useSidebarKeyboard,
+} from '@dovo/studio-ui'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import {
@@ -176,6 +182,10 @@ function WorkView({
             },
     }))
   const setSearch = (search: string) => setPreferences((value) => ({ ...value, search }))
+  const { searchRef, onKeyDown } = useSidebarKeyboard({
+    rows: '[data-work-item]',
+    clearSearch: () => setSearch(''),
+  })
   const setState = (state: string) => setPreferences((value) => ({ ...value, state }))
   const setJiraFilters = (jiraFilters: JiraIssueFilters) =>
     setPreferences((value) => ({ ...value, jiraFilters }))
@@ -560,7 +570,13 @@ function WorkView({
     <section
       className="flex min-h-0 min-w-0 flex-1"
       onKeyDown={(event) => {
-        if (!selected || event.key !== 'Escape' || event.defaultPrevented) return
+        if (
+          !selected ||
+          event.key !== 'Escape' ||
+          event.defaultPrevented ||
+          event.nativeEvent.isComposing
+        )
+          return
         if (
           event.target instanceof Element &&
           event.target.closest(
@@ -573,6 +589,10 @@ function WorkView({
       }}
     >
       <nav
+        onKeyDown={(event) => {
+          if (selected && event.key === 'Escape' && event.target !== searchRef.current) return
+          onKeyDown(event)
+        }}
         aria-label={`${isJira ? 'Jira' : mode} list`}
         className={`studio-navigation-sidebar ${selected && (compact || !sidebarVisible) ? 'hidden' : 'flex'} min-h-0 min-w-0 flex-col ${selected ? 'w-72 shrink-0 xl:w-80' : 'flex-1'}`}
       >
@@ -648,7 +668,7 @@ function WorkView({
               </Button>
             </PageHeader>
             <div
-              className={`shrink-0 ${selected ? 'border-b border-border-hairline px-3 py-2' : 'px-4 pb-2.5 pt-3 sm:px-5'}`}
+              className={`shrink-0 ${selected ? 'border-b border-border-hairline px-2 py-1.5' : 'px-4 pb-2.5 pt-3 sm:px-5'}`}
             >
               <span className="sr-only">
                 {rows.length === matchingRows.length
@@ -656,11 +676,13 @@ function WorkView({
                   : `${rows.length} of ${matchingRows.length} loaded`}{' '}
                 · {visibleSources.length} {visibleSources.length === 1 ? 'source' : 'sources'}
               </span>
-              <div className={`${containerClass} space-y-2`}>
+              <div className={`${containerClass} ${selected ? 'space-y-1' : 'space-y-2'}`}>
                 {isJira ? (
                   <>
                     <SearchField
                       containerClassName="w-full min-w-0"
+                      inputRef={searchRef}
+                      className={selected ? 'h-7.5 text-xs md:text-xs' : undefined}
                       aria-label={`Search ${mode}`}
                       placeholder="Search issue titles, keys, text…"
                       value={search}
@@ -717,6 +739,8 @@ function WorkView({
                     <div className="flex items-center gap-2">
                       <SearchField
                         containerClassName="min-w-0 flex-1"
+                        inputRef={searchRef}
+                        className={selected ? 'h-7.5 text-xs md:text-xs' : undefined}
                         aria-label={`Search ${mode}`}
                         placeholder={
                           mode === 'issues'
@@ -730,7 +754,7 @@ function WorkView({
                       <Button
                         size="sm"
                         variant="ghost"
-                        className="studio-list-filter-trigger h-9 shrink-0 rounded-[var(--radius-control)] border border-border-default bg-control-bg/50 px-3 text-xs font-medium text-ink-secondary hover:bg-control-hover hover:text-ink-primary data-[active=true]:border-border-focus/40 data-[active=true]:bg-surface-selection data-[active=true]:text-ink-primary aria-expanded:border-border-focus/40 aria-expanded:bg-surface-selection aria-expanded:text-ink-primary"
+                        className={`studio-list-filter-trigger ${selected ? 'h-7.5' : 'h-9'} shrink-0 rounded-[var(--radius-control)] border border-border-default bg-control-bg/50 px-3 text-xs font-medium text-ink-secondary hover:bg-control-hover hover:text-ink-primary data-[active=true]:border-border-focus/40 data-[active=true]:bg-surface-selection data-[active=true]:text-ink-primary aria-expanded:border-border-focus/40 aria-expanded:bg-surface-selection aria-expanded:text-ink-primary`}
                         aria-label={uiText('Filters')}
                         aria-expanded={filtersOpen}
                         aria-controls="work-list-filters"

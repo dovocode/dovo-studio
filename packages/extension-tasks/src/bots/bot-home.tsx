@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Schema } from 'effect'
-import { CheckCircle2, Clock, Inbox, Play, Plus, RotateCcw, UserCheck } from 'lucide-react'
 import {
   groupBotItemsForHome,
   projectBotHomeAttention,
@@ -36,6 +35,29 @@ import { useSeenRooms } from './rooms/use-seen-rooms'
 import { OrchestratorPanel } from './orchestrator/orchestrator-panel'
 import { LiveUsageRosterPanel } from './usage-roster-and-handoff'
 
+type HomeTab = 'items' | 'rooms' | 'trust' | 'usage'
+
+/** A heading with its count, then flat rows. */
+function HomeSection({
+  title,
+  count,
+  children,
+}: {
+  title: string
+  count: number
+  children: ReactNode
+}) {
+  return (
+    <div>
+      <h3 className="flex items-baseline gap-1.5 text-xs font-medium text-foreground">
+        {title}
+        <span className="text-micro font-normal tabular-nums text-muted-foreground">{count}</span>
+      </h3>
+      <div className="divide-y divide-border-hairline">{children}</div>
+    </div>
+  )
+}
+
 export function BotHomePanel({
   task,
   onOpenTask,
@@ -53,6 +75,7 @@ export function BotHomePanel({
   const [title, setTitle] = useBotHomeDraft(task.id, 'new-item', 'title')
   const [doneMeans, setDoneMeans] = useBotHomeDraft(task.id, 'new-item', 'done-means')
   const [creating, setCreating] = useState(false)
+  const [quickAddFocused, setQuickAddFocused] = useState(false)
   const [busyId, setBusyId] = useState('')
   const [error, setError] = useState('')
   const [showClosed, setShowClosed] = useState(false)
@@ -71,7 +94,7 @@ export function BotHomePanel({
       live = false
     }
   }, [connected, snapshot?.botAsksLedgerSupported, request, task.id])
-  const [sectionTab, setSectionTab] = useState<'items' | 'rooms' | 'trust' | 'usage'>('items')
+  const [sectionTab, setSectionTab] = useState<HomeTab>('items')
   const [rosterEntries, setRosterEntries] = useState<UsageRosterEntry[]>([])
   const { seen } = useSeenRooms()
   const unread = unreadRooms(snapshot?.botRooms ?? [], seen)
@@ -165,9 +188,9 @@ export function BotHomePanel({
 
   if (!supported) {
     return (
-      <div className="rounded-lg border border-border bg-muted/30 p-3 text-xs text-muted-foreground">
+      <p className="p-3 text-xs text-muted-foreground">
         {uiText('Update this computer’s Dovo runtime to use Bot Home Work Items.')}
-      </div>
+      </p>
     )
   }
 
@@ -262,18 +285,43 @@ export function BotHomePanel({
     }
   }
 
-  const renderItemCard = (item: BotItem) => {
+  const answerSuggestion = async (id: string, path: string, body: object = {}) => {
+    setBusyId(id)
+    setError('')
+    try {
+      await request(path, { id, ...body }, Schema.Unknown)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setBusyId('')
+    }
+  }
+
+  const tabs: { id: HomeTab; label: string; supported: boolean | undefined }[] = [
+    { id: 'items', label: uiText('Work items'), supported: true },
+    { id: 'rooms', label: uiText('Bot Rooms'), supported: snapshot?.botRoomsSupported },
+    {
+      id: 'trust',
+      label: uiText('Security and boundaries'),
+      supported: snapshot?.botExternalTrustSupported,
+    },
+    { id: 'usage', label: uiText('Usage Roster'), supported: snapshot?.usageRosterSupported },
+  ]
+  const supportedTabs = tabs.filter((tab) => tab.supported)
+  // A saved draft keeps its second field visible, so its text is never hidden.
+  const showDoneMeans = quickAddFocused || !!title.trim() || !!doneMeans.trim()
+
+  const renderItemRow = (item: BotItem) => {
     const busy = busyId === item.id
     const isClosed = item.status === 'done' || item.status === 'canceled'
     return (
-      <div
-        key={item.id}
-        className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3 text-xs"
-      >
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <div className="font-medium text-foreground">
-              <span className="mr-1.5 text-muted-foreground tabular-nums">#{item.number}</span>
+      <div key={item.id} className="flex flex-col gap-1.5 py-2.5 text-xs">
+        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+          <div className="min-w-0 flex-1 basis-56">
+            <div className="break-words font-medium text-foreground">
+              <span className="mr-1.5 font-normal text-muted-foreground tabular-nums">
+                #{item.number}
+              </span>
               {item.title}
             </div>
             {!!item.doneMeans && (
@@ -281,41 +329,29 @@ export function BotHomePanel({
                 {uiText('Done means')}: {item.doneMeans}
               </div>
             )}
+            {(item.waitState || item.links.length > 0) && (
+              <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-muted-foreground">
+                {item.waitState && (
+                  <span className="text-status-warning">{item.waitState.label}</span>
+                )}
+                {item.links.map((link) => (
+                  <button
+                    key={`${link.kind}:${link.target}`}
+                    type="button"
+                    className="rounded-[var(--radius-control)] hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+                    onClick={() => {
+                      if ((link.kind === 'worker' || link.kind === 'thread') && onOpenTask) {
+                        onOpenTask(link.target)
+                      }
+                    }}
+                  >
+                    {link.label}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
-          {item.waitState && (
-            <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-status-warning-border bg-status-warning-soft px-2 py-0.5 text-micro font-medium text-status-warning">
-              <Clock className="size-3" />
-              {item.waitState.label}
-            </span>
-          )}
-        </div>
-
-        {item.status === 'needs-you' && (
-          <BotItemDecision
-            item={item}
-            disabled={!connected || busy}
-            onSend={(selectedValues, comment) => resolveItem(item, selectedValues, comment)}
-          />
-        )}
-
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-          <div className="flex flex-wrap items-center gap-1">
-            {item.links.map((link) => (
-              <button
-                key={`${link.kind}:${link.target}`}
-                type="button"
-                className="rounded bg-muted px-1.5 py-0.5 text-micro text-muted-foreground hover:text-foreground"
-                onClick={() => {
-                  if ((link.kind === 'worker' || link.kind === 'thread') && onOpenTask) {
-                    onOpenTask(link.target)
-                  }
-                }}
-              >
-                {link.label}
-              </button>
-            ))}
-          </div>
-          <div className="flex flex-wrap items-center gap-1">
+          <div className="flex shrink-0 items-center gap-1">
             {!isClosed && (
               <Select
                 disabled={!connected || busy}
@@ -324,7 +360,7 @@ export function BotHomePanel({
               >
                 <SelectTrigger
                   aria-label={uiText('Reassign item')}
-                  className="h-7 w-auto min-w-28 px-2 text-micro"
+                  className="h-7 w-auto max-w-36 border-transparent bg-transparent px-2 text-xs text-muted-foreground shadow-none"
                 >
                   <SelectValue />
                 </SelectTrigger>
@@ -339,104 +375,82 @@ export function BotHomePanel({
                 </SelectContent>
               </Select>
             )}
-            {item.status === 'planned' && (
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={!connected || busy}
-                onClick={() => setStatus(item, 'in-progress')}
-              >
-                <Play className="mr-1 size-3" />
-                {uiText('Start')}
-              </Button>
-            )}
             {!isClosed && (
               <Button
                 size="sm"
-                variant="ghost"
+                variant={item.status === 'planned' ? 'ghost' : 'outline'}
+                className="h-7 px-2.5 text-xs"
                 disabled={!connected || busy}
                 onClick={() => setStatus(item, 'done')}
               >
-                <CheckCircle2 className="mr-1 size-3" />
                 {uiText('Done')}
               </Button>
             )}
-            {isClosed && (
+            {(item.status === 'planned' || isClosed) && (
               <Button
                 size="sm"
                 variant="outline"
+                className="h-7 px-2.5 text-xs"
                 disabled={!connected || busy}
                 onClick={() => setStatus(item, 'in-progress')}
               >
-                <RotateCcw className="mr-1 size-3" />
-                {uiText('Reopen')}
+                {isClosed ? uiText('Reopen') : uiText('Start')}
               </Button>
             )}
           </div>
         </div>
+        {item.status === 'needs-you' && (
+          <BotItemDecision
+            item={item}
+            disabled={!connected || busy}
+            onSend={(selectedValues, comment) => resolveItem(item, selectedValues, comment)}
+          />
+        )}
       </div>
     )
   }
 
   return (
-    <section aria-label={uiText('Bot Home')} className="flex flex-col gap-3 p-3">
-      <BotCapabilityBar
-        task={task}
-        snapshot={snapshot}
-        onOpen={(target) => {
-          if (target === 'rooms') setSectionTab('rooms')
-          else if (target === 'routines') onOpenRoutines?.()
-          else onOpenSettings?.()
-        }}
-      />
-      <BotIntelligenceSummary botId={task.id} onSettings={onOpenSettings} />
+    <section aria-label={uiText('Bot Home')} className="flex flex-col gap-2.5 p-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 border-b border-border-hairline pb-2 text-xs">
+        <BotCapabilityBar
+          task={task}
+          snapshot={snapshot}
+          onOpen={(target) => {
+            if (target === 'rooms') setSectionTab('rooms')
+            else if (target === 'routines') onOpenRoutines?.()
+            else onOpenSettings?.()
+          }}
+        />
+        <BotIntelligenceSummary botId={task.id} onSettings={onOpenSettings} />
+      </div>
       <OrchestratorPanel bot={task} onOpenTask={onOpenTask} onChangeHarness={onOpenSettings} />
-      {(snapshot?.botRoomsSupported ||
-        snapshot?.botExternalTrustSupported ||
-        snapshot?.usageRosterSupported) && (
-        <div className="flex flex-wrap items-center gap-1 border-b border-border pb-2">
-          <Button
-            size="sm"
-            variant={sectionTab === 'items' ? 'default' : 'ghost'}
-            onClick={() => setSectionTab('items')}
-          >
-            {uiText('Work items')}
-          </Button>
-          {snapshot?.botRoomsSupported && (
-            <Button
-              size="sm"
-              variant={sectionTab === 'rooms' ? 'default' : 'ghost'}
-              onClick={() => setSectionTab('rooms')}
+      {supportedTabs.length > 1 && (
+        <div
+          role="group"
+          aria-label={uiText('Bot Home sections')}
+          className="flex flex-wrap items-center gap-0.5"
+        >
+          {supportedTabs.map(({ id, label }) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={sectionTab === id}
+              data-active={sectionTab === id || undefined}
+              className="studio-pane-tab inline-flex h-7.5 items-center gap-1.5 px-2.5 text-xs text-muted-foreground transition-colors focus-visible:outline-2 focus-visible:outline-ring data-[active]:text-foreground"
+              onClick={() => setSectionTab(id)}
             >
-              {uiText('Bot Rooms')}
-              {unread > 0 && (
+              {label}
+              {id === 'rooms' && unread > 0 && (
                 <span
                   aria-label={uiText('{value0} unread rooms', { value0: unread })}
-                  className="rounded-full bg-primary px-1.5 text-micro font-semibold text-primary-foreground tabular-nums"
+                  className="text-micro tabular-nums text-status-info"
                 >
                   {unread}
                 </span>
               )}
-            </Button>
-          )}
-          {snapshot?.botExternalTrustSupported && (
-            <Button
-              size="sm"
-              variant={sectionTab === 'trust' ? 'default' : 'ghost'}
-              onClick={() => setSectionTab('trust')}
-            >
-              {uiText('Security and boundaries')}
-            </Button>
-          )}
-          {snapshot?.usageRosterSupported && (
-            <Button
-              size="sm"
-              variant={sectionTab === 'usage' ? 'default' : 'ghost'}
-              onClick={() => setSectionTab('usage')}
-            >
-              {uiText('Usage Roster')}
-            </Button>
-          )}
+            </button>
+          ))}
         </div>
       )}
 
@@ -459,27 +473,30 @@ export function BotHomePanel({
       {sectionTab === 'items' && (
         <>
           {!connected && (
-            <div className="rounded-md bg-muted px-2.5 py-1.5 text-xs text-muted-foreground">
+            <p role="status" className="text-xs text-muted-foreground">
               {uiText('Last saved state')} · {uiText('Reconnect to update Bot items.')}
-            </div>
+            </p>
           )}
           {!!error && (
-            <div
-              role="alert"
-              className="rounded-md bg-destructive/10 px-2.5 py-1.5 text-xs text-destructive"
-            >
+            <p role="alert" className="text-xs text-destructive">
               {error}
-            </div>
+            </p>
           )}
 
-          {/* Quick add item */}
-          <div className="flex flex-col gap-1.5 rounded-lg border border-border bg-muted/20 p-2.5">
+          <div
+            className="flex flex-col gap-1.5"
+            onFocus={() => setQuickAddFocused(true)}
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget)) setQuickAddFocused(false)
+            }}
+          >
             <div className="flex items-center gap-1.5">
               <Input
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
+                aria-label={uiText('Add a work item for this Bot…')}
                 placeholder={uiText('Add a work item for this Bot…')}
-                className="h-8 text-xs"
+                className="h-7.5 text-xs"
                 disabled={!connected || creating}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && title.trim()) void createItem()
@@ -487,214 +504,177 @@ export function BotHomePanel({
               />
               <Button
                 size="sm"
+                variant="outline"
+                className="h-7.5 px-2.5 text-xs"
                 disabled={!connected || creating || !title.trim()}
                 onClick={createItem}
               >
-                <Plus className="mr-1 size-3.5" />
                 {uiText('Add')}
               </Button>
             </div>
-            <Input
-              value={doneMeans}
-              onChange={(e) => setDoneMeans(e.target.value)}
-              placeholder={uiText('Done means (optional completion bar)…')}
-              className="h-7 text-xs"
-              disabled={!connected || creating}
-            />
+            {showDoneMeans && (
+              <Input
+                value={doneMeans}
+                onChange={(e) => setDoneMeans(e.target.value)}
+                aria-label={uiText('Done means (optional completion bar)…')}
+                placeholder={uiText('Done means (optional completion bar)…')}
+                className="h-7.5 text-xs"
+                disabled={!connected || creating}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && title.trim()) void createItem()
+                }}
+              />
+            )}
           </div>
 
-          {/* Proactive Look Around Suggestions */}
           {snapshot?.botLookAroundSupported && suggestions.length > 0 && (
-            <div className="flex flex-col gap-2">
-              <h3 className="text-xs font-semibold text-foreground">
-                {uiText('Suggestions')} ({suggestions.length})
-              </h3>
-              {suggestions.map((suggestion) => (
-                <div
-                  key={suggestion.id}
-                  className="flex flex-col gap-1.5 rounded-lg border border-border bg-muted/30 p-3 text-xs"
-                >
-                  <div className="font-medium text-foreground">{suggestion.title}</div>
-                  <div className="text-muted-foreground">{suggestion.why}</div>
-                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                    <Button
-                      size="sm"
-                      disabled={!connected || busyId === suggestion.id}
-                      onClick={async () => {
-                        setBusyId(suggestion.id)
-                        try {
-                          await request(
-                            '/api/bot-suggestions/accept',
-                            { id: suggestion.id },
-                            Schema.Unknown,
-                          )
-                        } catch (cause) {
-                          setError(cause instanceof Error ? cause.message : String(cause))
-                        } finally {
-                          setBusyId('')
+            <HomeSection title={uiText('Suggestions')} count={suggestions.length}>
+              {suggestions.map((suggestion) => {
+                const disabled = !connected || busyId === suggestion.id
+                const quiet = 'h-7 px-2 text-xs text-muted-foreground hover:text-foreground'
+                const feedback = (value: 'useful' | 'not_useful') =>
+                  void answerSuggestion(suggestion.id, '/api/bots/suggestions/feedback', {
+                    feedback: value,
+                  })
+                return (
+                  <div
+                    key={suggestion.id}
+                    className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 py-2.5 text-xs"
+                  >
+                    <div className="min-w-0 flex-1 basis-56">
+                      <div className="break-words font-medium text-foreground">
+                        {suggestion.title}
+                      </div>
+                      <div className="mt-0.5 text-muted-foreground">{suggestion.why}</div>
+                    </div>
+                    <div className="flex shrink-0 flex-wrap items-center gap-1">
+                      {snapshot?.botDigestSupported && (
+                        <>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className={quiet}
+                            disabled={disabled}
+                            onClick={() => feedback('useful')}
+                          >
+                            {uiText('Useful')}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className={quiet}
+                            disabled={disabled}
+                            onClick={() => feedback('not_useful')}
+                          >
+                            {uiText('Not useful')}
+                          </Button>
+                        </>
+                      )}
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className={quiet}
+                        disabled={disabled}
+                        onClick={() =>
+                          void answerSuggestion(suggestion.id, '/api/bot-suggestions/dismiss')
                         }
-                      }}
-                    >
-                      {uiText('Track as item')}
-                    </Button>
-                    {snapshot?.botDigestSupported && (
-                      <>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={!connected || busyId === suggestion.id}
-                          onClick={async () => {
-                            setBusyId(suggestion.id)
-                            try {
-                              await request(
-                                '/api/bots/suggestions/feedback',
-                                { id: suggestion.id, feedback: 'useful' },
-                                Schema.Unknown,
-                              )
-                            } catch (cause) {
-                              setError(cause instanceof Error ? cause.message : String(cause))
-                            } finally {
-                              setBusyId('')
-                            }
-                          }}
-                        >
-                          {uiText('Useful')}
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          disabled={!connected || busyId === suggestion.id}
-                          onClick={async () => {
-                            setBusyId(suggestion.id)
-                            try {
-                              await request(
-                                '/api/bots/suggestions/feedback',
-                                { id: suggestion.id, feedback: 'not_useful' },
-                                Schema.Unknown,
-                              )
-                            } catch (cause) {
-                              setError(cause instanceof Error ? cause.message : String(cause))
-                            } finally {
-                              setBusyId('')
-                            }
-                          }}
-                        >
-                          {uiText('Not useful')}
-                        </Button>
-                      </>
-                    )}
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      disabled={!connected || busyId === suggestion.id}
-                      onClick={async () => {
-                        setBusyId(suggestion.id)
-                        try {
-                          await request(
-                            '/api/bot-suggestions/dismiss',
-                            { id: suggestion.id },
-                            Schema.Unknown,
-                          )
-                        } catch (cause) {
-                          setError(cause instanceof Error ? cause.message : String(cause))
-                        } finally {
-                          setBusyId('')
+                      >
+                        {uiText('Dismiss')}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 px-2.5 text-xs"
+                        disabled={disabled}
+                        onClick={() =>
+                          void answerSuggestion(suggestion.id, '/api/bot-suggestions/accept')
                         }
-                      }}
-                    >
-                      {uiText('Dismiss')}
-                    </Button>
+                      >
+                        {uiText('Track as item')}
+                      </Button>
+                    </div>
                   </div>
-                </div>
-              ))}
-            </div>
+                )
+              })}
+            </HomeSection>
           )}
 
-          {/* Needs you (Unified from shared Attention Projection + Needs-you Bot Items) */}
+          {/* The shared attention projection and this Bot's own decisions. */}
           {(attentionEntries.length > 0 || grouped.needsYou.length > 0) && (
-            <div className="flex flex-col gap-2">
-              <h3 className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                <Inbox className="size-3.5 text-primary" />
-                {uiText('Needs you')} ({Math.max(attentionEntries.length, grouped.needsYou.length)})
-              </h3>
+            <HomeSection
+              title={uiText('Needs you')}
+              count={Math.max(attentionEntries.length, grouped.needsYou.length)}
+            >
               {attentionEntries
                 .filter((entry) => entry.kind !== 'bot-item-decision')
                 .map((entry) => (
                   <div
                     key={entry.key}
-                    className="flex items-center justify-between gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-xs"
+                    className="flex items-center justify-between gap-3 py-2 text-xs"
                   >
                     <div className="min-w-0">
                       <div className="font-medium text-foreground">{entry.title}</div>
                       <div className="truncate text-muted-foreground">{entry.subtitle}</div>
                     </div>
                     {entry.taskId && onOpenTask && (
-                      <Button size="sm" variant="outline" onClick={() => onOpenTask(entry.taskId!)}>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 px-2.5 text-xs"
+                        onClick={() => onOpenTask(entry.taskId!)}
+                      >
                         {uiText('Open')}
                       </Button>
                     )}
                   </div>
                 ))}
-              {grouped.needsYou.map(renderItemCard)}
-            </div>
+              {grouped.needsYou.map(renderItemRow)}
+            </HomeSection>
           )}
 
-          {/* In progress */}
-          {grouped.inProgress.length > 0 && (
-            <div className="flex flex-col gap-2">
-              <h3 className="text-xs font-semibold text-foreground">
-                {uiText('In progress')} ({grouped.inProgress.length})
-              </h3>
-              {grouped.inProgress.map(renderItemCard)}
-            </div>
+          {(
+            [
+              ['In progress', grouped.inProgress],
+              ['Waiting', grouped.waiting],
+              ['Planned', grouped.planned],
+            ] as const
+          ).map(
+            ([label, group]) =>
+              group.length > 0 && (
+                <HomeSection key={label} title={uiText(label)} count={group.length}>
+                  {group.map(renderItemRow)}
+                </HomeSection>
+              ),
           )}
 
-          {/* Waiting */}
-          {grouped.waiting.length > 0 && (
-            <div className="flex flex-col gap-2">
-              <h3 className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                <Clock className="size-3.5 text-status-warning" />
-                {uiText('Waiting')} ({grouped.waiting.length})
-              </h3>
-              {grouped.waiting.map(renderItemCard)}
-            </div>
-          )}
-
-          {/* Planned */}
-          {grouped.planned.length > 0 && (
-            <div className="flex flex-col gap-2">
-              <h3 className="text-xs font-semibold text-foreground">
-                {uiText('Planned')} ({grouped.planned.length})
-              </h3>
-              {grouped.planned.map(renderItemCard)}
-            </div>
-          )}
-
-          {/* Empty state */}
           {items.length === 0 && attentionEntries.length === 0 && (
-            <div className="flex items-center gap-2 rounded-lg border border-dashed border-border p-4 text-xs text-muted-foreground">
-              <UserCheck className="size-4" />
+            <p className="text-xs text-muted-foreground">
               {uiText(
                 'No open Bot items yet. Add one above or ask this Bot to track a deliverable.',
               )}
-            </div>
+            </p>
           )}
 
           {snapshot?.botAsksLedgerSupported && botAsks.length > 0 && (
             <BotAsksLedgerPanel supported asks={botAsks} />
           )}
 
-          {/* Closed */}
           {grouped.closed.length > 0 && (
-            <div className="flex flex-col gap-2">
+            <div>
               <button
                 type="button"
-                className="text-left text-xs font-semibold text-muted-foreground hover:text-foreground"
+                aria-expanded={showClosed}
+                className="flex items-baseline gap-1.5 text-left text-xs text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
                 onClick={() => setShowClosed((prev) => !prev)}
               >
-                {showClosed ? uiText('Hide closed') : uiText('Closed')} ({grouped.closed.length})
+                {showClosed ? uiText('Hide closed') : uiText('Closed')}
+                <span className="text-micro tabular-nums">{grouped.closed.length}</span>
               </button>
-              {showClosed && grouped.closed.map(renderItemCard)}
+              {showClosed && (
+                <div className="divide-y divide-border-hairline">
+                  {grouped.closed.map(renderItemRow)}
+                </div>
+              )}
             </div>
           )}
         </>

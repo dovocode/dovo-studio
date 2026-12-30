@@ -88,7 +88,6 @@ function App(){
  const respond=useCallback(async(owner,path,input,method)=>{
   window.calls.push({path,input,method});
   window.runtimeCalls.push({owner:owner.id,path,input,method});
-  if(path==='/api/tasks/workspace/route')return {mode:window.routeMode??'thread',reason:'Review this destination'};
   if(path==='/api/workspace'){if(input.create)updateWorkspace(owner.id,workspace=>({...workspace,tasks:[...workspace.tasks,input.create]}));return {revision:2,outcome:'applied'}}
   if(path==='/api/tasks/message'){if(window.messageError)throw Error(window.messageError);updateWorkspace(owner.id,workspace=>({...workspace,tasks:workspace.tasks.map(task=>task.id===input.id?{...task,status:'running',messages:[{id:input.messageId,role:'user',text:input.text}]}:task)}));return {ok:true}}
   if(path==='/api/terminals/shells')return {shells:[{id:'default',label:'Default shell',path:'/bin/bash',args:['-l']}]};
@@ -266,6 +265,10 @@ try {
   await page.addScriptTag({ type: 'module', content: built.outputFiles[0].text })
   const workspaceForm = page.getByRole('form', { name: 'Workspace input', exact: true })
   const input = workspaceForm.getByRole('textbox', { name: 'Workspace request', exact: true })
+  const selectMode = (name) =>
+    workspaceForm
+      .getByRole('radiogroup', { name: 'Workspace mode', exact: true })
+      .getByRole('radio', { name, exact: true })
   // The retained Browser pane has its own Open browser action. Submit through Home's form.
   const openBrowser = workspaceForm.getByRole('button', { name: 'Open browser', exact: true })
   const selectThread = async (title) => {
@@ -278,18 +281,15 @@ try {
       .locator('.studio-thread-card')
       .click()
   }
-  await page.evaluate(() => {
-    window.routeMode = 'browser'
-  })
+  assert.equal(await selectMode('Thread').getAttribute('aria-checked'), 'true')
+  await input.fill('http://lan.local:3000/')
+  await workspaceForm.getByRole('button', { name: 'Open in Browser', exact: true }).waitFor()
+  assert.equal(await selectMode('Thread').getAttribute('aria-checked'), 'true')
   await input.fill('Investigate the submit crash')
-  await input.press('Enter')
-  await openBrowser.waitFor()
-  assert.equal(await page.evaluate(() => window.snapshot.workspace.tasks.length), 0)
-  assert.equal(await page.getByRole('tab').count(), 0)
-  // The AI suggestion remains visible and can be overridden before confirmation.
-  await page.getByRole('button', { name: 'Workspace destination', exact: true }).click()
-  await page.getByRole('option', { name: 'Thread', exact: true }).click()
-  assert.equal(await input.inputValue(), 'Investigate the submit crash')
+  assert.equal(
+    await workspaceForm.getByRole('button', { name: 'Open in Browser', exact: true }).count(),
+    0,
+  )
   await page.evaluate(() => {
     window.messageError = 'Fixture send failure'
   })
@@ -297,6 +297,13 @@ try {
   await page.getByRole('alert').filter({ hasText: 'Thread saved' }).waitFor()
   assert.equal(await input.inputValue(), 'Investigate the submit crash')
   assert.equal(await page.evaluate(() => window.snapshot.workspace.tasks.length), 1)
+  assert.equal(
+    await page.evaluate(() =>
+      window.calls.some((call) => call.path === '/api/tasks/workspace/route'),
+    ),
+    false,
+    'Home submits directly without calling the legacy routing endpoint',
+  )
   await page.evaluate(() => {
     window.messageError = ''
   })
@@ -314,8 +321,7 @@ try {
     .getByRole('textbox', { name: 'Message thread', exact: true })
     .fill('Retained first-thread draft')
   await page.getByRole('button', { name: 'Workspace home', exact: true }).click()
-  await page.getByRole('button', { name: 'Workspace destination', exact: true }).click()
-  await page.getByRole('option', { name: 'Thread', exact: true }).click()
+  assert.equal(await selectMode('Thread').getAttribute('aria-checked'), 'true')
   await input.fill('Second retained thread')
   await input.press('Enter')
   await page.getByRole('textbox', { name: 'Message thread', exact: true }).waitFor()
@@ -352,32 +358,24 @@ try {
   )
 
   await page.getByRole('button', { name: 'Workspace home', exact: true }).click()
-  await page.getByRole('button', { name: 'Workspace destination', exact: true }).click()
-  await page.getByRole('option', { name: 'Thread', exact: true }).click()
+  assert.equal(await selectMode('Thread').getAttribute('aria-checked'), 'true')
   await input.fill('Third thread from Home')
   await input.press('Enter')
   await page.getByRole('textbox', { name: 'Message thread', exact: true }).waitFor()
   assert.equal(await page.evaluate(() => window.snapshot.workspace.tasks.length), 4)
   await page.getByRole('button', { name: 'Workspace home', exact: true }).click()
-  await page.getByRole('button', { name: 'Workspace destination', exact: true }).click()
-  await page.getByRole('option', { name: 'Browser', exact: true }).click()
+  await selectMode('Browser').click()
   await input.fill('http://lan.local:3000/')
   await selectThread('Investigate the submit crash')
   await page.getByRole('button', { name: 'Workspace home', exact: true }).click()
   assert.equal(await input.inputValue(), 'http://lan.local:3000/')
-  assert.equal(
-    await page
-      .getByRole('button', { name: 'Workspace destination', exact: true })
-      .getAttribute('data-value'),
-    'browser',
-  )
+  assert.equal(await selectMode('Browser').getAttribute('aria-checked'), 'true')
   await openBrowser.click()
   await page.locator('[data-browser-viewport]').waitFor()
   await page.waitForFunction(() => window.commands.has('browser.site-information'))
   await assertCommands(browserCommands)
   await page.getByRole('button', { name: 'Workspace home', exact: true }).click()
-  await page.getByRole('button', { name: 'Workspace destination', exact: true }).click()
-  await page.getByRole('option', { name: 'Terminal', exact: true }).click()
+  await selectMode('Terminal').click()
   await input.fill('printf submit-regression')
   await page.getByRole('button', { name: 'Run command', exact: true }).click()
   const terminal = page.locator('[data-terminal-session="created-terminal"]')

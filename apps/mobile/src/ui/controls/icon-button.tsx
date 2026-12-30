@@ -11,7 +11,7 @@ import {
   glassEffect,
   shapes,
 } from '@expo/ui/swift-ui/modifiers'
-import { Platform, Pressable, View } from 'react-native'
+import { Platform, Pressable, StyleSheet, View } from 'react-native'
 import { Icon, type IconName } from './icon'
 import { NativeIcon, NativeMenuButton } from './native-icon'
 import type { MenuAction } from './action-menu'
@@ -195,7 +195,7 @@ export function NativeActionMenu({
 export function IconButton(props: IconButtonProps) {
   const uiText = useInterfaceText()
 
-  const { colors, mode: appearanceMode } = useTheme()
+  const { colors, mode: appearanceMode, highContrast } = useTheme()
   const liquidGlass = useLiquidGlass()
   const held = useRef(false)
 
@@ -294,7 +294,7 @@ export function IconButton(props: IconButtonProps) {
                   : pressed
                     ? colors.selection
                     : colors.surface,
-        borderWidth: variant === 'bordered' ? 1 : 0,
+        borderWidth: variant !== 'bordered' ? 0 : highContrast ? 1 : StyleSheet.hairlineWidth,
         borderColor: colors.border,
         opacity: disabled ? 0.4 : 1,
         transform: [

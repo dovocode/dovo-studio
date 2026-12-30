@@ -8,7 +8,8 @@ import {
 } from '@dovo/protocol'
 import { randomUUID } from 'expo-crypto'
 import { useEffect, useRef, useState, type ComponentRef } from 'react'
-import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native'
+import { ActivityIndicator, Pressable, View } from 'react-native'
+import { AppScrollView as ScrollView, type AppScrollViewRef } from '../ui/layout/scroll'
 import { copyText, readClipboardText } from '../ui/content/clipboard'
 import { Text } from '../ui/content/text'
 import { Action } from '../ui/controls/action'
@@ -95,7 +96,7 @@ export function QuickAiPanel({
   const [showContextField, setShowContextField] = useState(() => !!resolvedChat?.context)
   const [expandedTurns, setExpandedTurns] = useState<Readonly<Record<number, boolean>>>({})
 
-  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null)
+  const scrollRef = useRef<AppScrollViewRef>(null)
   const requestRef = useRef<AbortController | null>(null)
   const clipboardGen = useRef(0)
   const latestProfilesRef = useRef(profiles)

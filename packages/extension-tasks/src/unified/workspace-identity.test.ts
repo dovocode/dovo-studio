@@ -231,7 +231,7 @@ it('reconciles only confirmed online thread-shell references and never changes s
     standaloneTerminalTabAvailability(tab, computers),
   )
   expect(reconciled.tabs).toEqual(state.tabs.slice(0, -1))
-  expect(reconciled.active).toBe(workspaceTabKey(state.tabs[2]))
+  expect(reconciled.active).toBe('')
   expect(JSON.stringify(computers)).toBe(before)
   expect(threadShell.exited).toBe(false)
   expect(standaloneTerminalTabAvailability(state.tabs[0], computers)).toBe('present')
@@ -387,4 +387,23 @@ it('shows Bot identity without its internal backing project or branch', () => {
   expect(identity.project).toBeUndefined()
   expect(identity.repository).toBeUndefined()
   expect(identity.branch).toBeUndefined()
+})
+
+it('names a Brief as a Brief, with or without its computer', () => {
+  const brief = (id: string, computers: WorkspaceIdentitySources['computers'] = [owner]) =>
+    workspaceIdentity({ kind: 'brief', runtimeId: 'mac', id }, { ...sources, computers })
+  expect(brief('')).toMatchObject({
+    kindLabel: 'Brief',
+    title: 'All Briefs',
+    availability: 'present',
+    status: 'Open',
+    computer: 'Build Mac',
+  })
+  expect(brief('3f2a91bc-0000-4000-8000-000000000001').title).toBe('Brief 3f2a91bc')
+  expect(brief('', [{ ...owner, connected: false }])).toMatchObject({
+    kindLabel: 'Brief',
+    status: 'Offline',
+    offline: true,
+  })
+  expect(brief('', [])).toMatchObject({ kindLabel: 'Brief', availability: 'unknown' })
 })

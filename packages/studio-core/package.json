@@ -61,6 +61,8 @@
     "./composer-queue": "./src/composer-queue.ts",
     "./fleet-capabilities": "./src/fleet-capabilities.ts",
     "./fleet-client": "./src/fleet-client.ts",
+    "./review-readiness": "./src/review-readiness.ts",
+    "./work-home": "./src/work-home.ts",
     "./use-fleet": "./src/use-fleet.ts",
     "./normalized-entity-store": "./src/normalized-entity-store.ts"
   },

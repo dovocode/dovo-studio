@@ -458,7 +458,7 @@ try {
       window.headerActions.filter((action) => action.overflow).map((action) => action.group),
     ),
   ])
-  assert.deepEqual(menuGroups, ['Tools', 'Navigate', 'Thread', 'Project', 'Advanced', 'Delete'])
+  assert.deepEqual(menuGroups, ['Navigate', 'Thread', 'Project', 'Advanced', 'Delete'])
   assert.equal(await page.getByRole('button', { name: 'Share thread', exact: true }).count(), 0)
   assert.equal(await page.getByRole('dialog', { name: 'Share thread' }).count(), 0)
   assert.equal(
@@ -556,6 +556,7 @@ try {
     false,
     'Pinned thread info starts below the floating header',
   )
+  await page.getByRole('button', { name: 'Workspace', exact: true }).click()
   await page.getByRole('button', { name: 'Files', exact: true }).click()
   await projectClose.waitFor({ state: 'detached' })
   assert.equal(
@@ -563,7 +564,7 @@ try {
     false,
     'Thread tools start below the floating header',
   )
-  await page.getByRole('button', { name: 'Chat', exact: true }).click()
+  await page.getByRole('button', { name: 'Back to chat', exact: true }).click()
   await page.waitForFunction(() => window.headerScrollUnder, null, { timeout: 5000 })
   assert.equal(await projectClose.count(), 0)
   await page.getByRole('button', { name: 'Thread info', exact: true }).click()
@@ -1037,10 +1038,10 @@ try {
       true,
     )
   })
-  await page.getByRole('button', { name: 'Chat', exact: true }).click()
   await input.fill('Mobile draft while reading a child')
   await input.evaluate((element) => (window.nativeParentEditor = element))
-  await page.getByRole('button', { name: 'Agents', exact: true }).click()
+  await page.getByRole('button', { name: 'Workspace', exact: true }).click()
+  await page.getByRole('button', { name: 'Agents (1)', exact: true }).click()
   await page.getByRole('button', { name: 'Open native Claude thread', exact: true }).click()
   await page.getByText('Native mobile answer', { exact: true }).waitFor()
   assert.equal(await input.isVisible(), false)
@@ -1051,7 +1052,7 @@ try {
   assert.equal(nativeRead.input.provider, 'claude')
   assert.equal(nativeRead.input.sessionId, 'claude-mobile')
   await page.getByRole('button', { name: 'Back to agents', exact: true }).click()
-  await page.getByRole('button', { name: 'Chat', exact: true }).click()
+  await page.getByRole('button', { name: 'Back to chat', exact: true }).click()
   await input.waitFor()
   assert.equal(await input.inputValue(), 'Mobile draft while reading a child')
   assert.equal(await input.evaluate((element) => element === window.nativeParentEditor), true)
@@ -1087,9 +1088,10 @@ try {
   await privateInput.waitFor()
   assert.equal(await privateInput.inputValue(), '')
   await privateInput.fill('synthetic-pane-private-value')
-  await page.getByRole('button', { name: 'Agents', exact: true }).click()
+  await page.getByRole('button', { name: 'Workspace', exact: true }).click()
+  await page.getByRole('button', { name: 'Agents (1)', exact: true }).click()
   await privateInput.waitFor({ state: 'detached' })
-  await page.getByRole('button', { name: 'Chat', exact: true }).click()
+  await page.getByRole('button', { name: 'Back to chat', exact: true }).click()
   await privateInput.waitFor()
   assert.equal(await privateInput.inputValue(), '')
   assert.equal(await input.inputValue(), 'Mobile draft while reading a child')
@@ -1275,19 +1277,14 @@ try {
     },
   )
   await page.locator('header').getByRole('button', { name: 'Thread tools', exact: true }).click()
-  for (const label of [
-    'Settings',
-    'MCP servers',
-    'Skills',
-    'Memory',
-    'Routines',
-    'Files',
-    'Terminal',
-    'Browser',
-    'Devices',
-    'Agents',
-  ])
+  for (const label of ['Settings', 'MCP servers', 'Skills', 'Memory', 'Routines', 'Workspace'])
     await page.locator('header').getByRole('button', { name: label, exact: true }).waitFor()
+  await page.locator('header').getByRole('button', { name: 'Workspace', exact: true }).click()
+  for (const label of ['Files', 'Terminal', 'Browser', 'Devices', 'Agents (1)'])
+    await page.getByRole('button', { name: label, exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Files', exact: true }).click()
+  await page.locator('header').getByRole('button', { name: 'Thread tools', exact: true }).click()
+  await page.locator('header').getByRole('button', { name: 'Back to chat', exact: true }).click()
   await page.evaluate(() => {
     const task = window.task
     window.publish('b', {

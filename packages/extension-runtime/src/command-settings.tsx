@@ -15,6 +15,7 @@ import {
   type CuaAction,
 } from '@dovo/protocol'
 import { useApplicationState } from '@dovo/studio-core/state'
+import { ChevronDown } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import {
   commandFields,
@@ -385,7 +386,7 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
           }}
         >
           {computerUse && (
-            <div className="space-y-2">
+            <div className="space-y-4">
               <SettingsGroup title={uiText('Agent access')}>
                 <SettingRow
                   label={uiText('Enable agent computer use on this computer')}
@@ -398,60 +399,91 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
                     onChange={(checked) => toggleComputerUse(checked, 'cuaEnabled')}
                   />
                 </SettingRow>
+                {snapshot?.cuaLockAwarenessSupported && status && (
+                  <div className="px-4 py-2.5 text-xs text-muted-foreground">
+                    Desktop readiness ·{' '}
+                    <span className="font-medium text-foreground">{status.readiness.state}</span> ·{' '}
+                    {status.readiness.target}
+                  </div>
+                )}
+                {switches.map(
+                  ([supported, field, label]) =>
+                    supported && (
+                      <SettingRow key={field} label={label}>
+                        <Toggle
+                          label={label}
+                          checked={settings[field]}
+                          disabled={busy || !connected}
+                          onChange={(value) => toggleComputerUse(value, field)}
+                        />
+                      </SettingRow>
+                    ),
+                )}
               </SettingsGroup>
-              {snapshot?.cuaLockAwarenessSupported && status && (
-                <p className="text-sm">
-                  Desktop readiness · {status.readiness.state} · {status.readiness.target}
-                </p>
-              )}
-              {switches.map(
-                ([supported, field, label]) =>
-                  supported && (
-                    <SettingRow key={field} label={label}>
-                      <Toggle
-                        label={label}
-                        checked={settings[field]}
-                        disabled={busy || !connected}
-                        onChange={(value) => toggleComputerUse(value, field)}
-                      />
-                    </SettingRow>
-                  ),
-              )}
               {snapshot?.cuaLockedUseSupported && cua?.platform === 'darwin' && locked && (
-                <div className="space-y-2 rounded-md border p-3">
-                  <p className="text-sm">Locked computer access (device-signed) · {locked.state}</p>
-                  <p className="text-sm">
-                    Plug-in {locked.pluginInstalled ? 'installed' : 'missing'} · Broker{' '}
-                    {locked.brokerRunning ? 'running' : 'stopped'} · Grant {locked.grant.state}
-                  </p>
-                  {locked.error && <p className="text-sm">{locked.error}</p>}
+                <SettingsGroup
+                  title="Locked computer access (device-signed)"
+                  description={`State: ${locked.state} · Plug-in ${locked.pluginInstalled ? 'installed' : 'missing'} · Broker ${locked.brokerRunning ? 'running' : 'stopped'} · Grant ${locked.grant.state}`}
+                >
+                  {locked.error && (
+                    <p className="px-4 py-2.5 text-xs text-destructive">{locked.error}</p>
+                  )}
                   {!signing && (
-                    <p className="text-sm">
+                    <p className="px-4 py-2.5 text-xs text-muted-foreground">
                       Secure Ed25519 signing unavailable. Use an enrolled device or unlock locally.
                     </p>
                   )}
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => lockedAction('enroll')}
-                    disabled={
-                      busy ||
-                      !connected ||
-                      !signing ||
-                      status?.readiness.state !== 'ready' ||
-                      locked.grant.state !== 'none'
-                    }
-                  >
-                    {'Enroll this browser/device'}
-                  </Button>
+                  <div className="flex flex-wrap gap-2 px-4 py-3">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => lockedAction('enroll')}
+                      disabled={
+                        busy ||
+                        !connected ||
+                        !signing ||
+                        status?.readiness.state !== 'ready' ||
+                        locked.grant.state !== 'none'
+                      }
+                    >
+                      {'Enroll this browser/device'}
+                    </Button>
+                    {cuaActions
+                      .filter(
+                        (a) =>
+                          a.group === 'locked-use' &&
+                          (snapshot.cuaLockedUseSetupSupported ||
+                            a.id === 'locked-use-revoke' ||
+                            a.id === 'locked-use-status'),
+                      )
+                      .map((a) => (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          key={a.id}
+                          onClick={() => runAction(a.id)}
+                          disabled={busy || !connected || cuaActionDisabled(a.id, cua)}
+                        >
+                          {a.label}
+                        </Button>
+                      ))}
+                  </div>
                   {locked.enrolledDevices.map((device) => (
-                    <div key={device.deviceId}>
-                      <p className="text-sm">
-                        {device.deviceName || device.deviceId} · {device.keyFingerprint}
-                      </p>
+                    <div
+                      key={device.deviceId}
+                      className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs"
+                    >
+                      <span className="min-w-0 break-words">
+                        <span className="font-medium">{device.deviceName || device.deviceId}</span>
+                        <span className="text-muted-foreground"> · {device.keyFingerprint}</span>
+                      </span>
                       <Button
                         type="button"
-                        variant="outline"
+                        size="sm"
+                        variant="ghost"
+                        className="text-muted-foreground hover:text-destructive"
                         onClick={() => lockedAction('unenroll', device.deviceId)}
                         disabled={busy || !connected}
                       >
@@ -459,56 +491,49 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
                       </Button>
                     </div>
                   ))}
-                  {cuaActions
-                    .filter(
-                      (a) =>
-                        a.group === 'locked-use' &&
-                        (snapshot.cuaLockedUseSetupSupported ||
-                          a.id === 'locked-use-revoke' ||
-                          a.id === 'locked-use-status'),
-                    )
-                    .map((a) => (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        key={a.id}
-                        onClick={() => runAction(a.id)}
-                        disabled={busy || !connected || cuaActionDisabled(a.id, cua)}
-                      >
-                        {a.label}
-                      </Button>
-                    ))}
                   {snapshot.lockedUseChallenges
                     ?.filter((c) => c.runtimeId === snapshot.runtimeId)
                     .map((c) => (
-                      <div key={c.challengeId} className="space-y-2 rounded-md border p-3">
-                        <p className="text-sm">
-                          Unlock this Mac for {c.scope} · Task {c.taskId}
-                        </p>
-                        <p className="text-sm">
-                          {c.purpose} · Expires {new Date(c.expiresAt).toLocaleString()}
-                        </p>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          onClick={() => lockedAction('approve', undefined, c)}
-                          disabled={
-                            busy || !connected || !signing || Date.parse(c.expiresAt) <= Date.now()
-                          }
-                        >
-                          {'Approve & Sign'}
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          onClick={() => lockedAction('deny', undefined, c)}
-                          disabled={busy || !connected}
-                        >
-                          {'Deny'}
-                        </Button>
+                      <div
+                        key={c.challengeId}
+                        className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs"
+                      >
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <p className="font-medium">
+                            Unlock this Mac for {c.scope} · Task {c.taskId}
+                          </p>
+                          <p className="text-muted-foreground">
+                            {c.purpose} · Expires {new Date(c.expiresAt).toLocaleString()}
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => lockedAction('approve', undefined, c)}
+                            disabled={
+                              busy ||
+                              !connected ||
+                              !signing ||
+                              Date.parse(c.expiresAt) <= Date.now()
+                            }
+                          >
+                            {'Approve & Sign'}
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => lockedAction('deny', undefined, c)}
+                            disabled={busy || !connected}
+                          >
+                            {'Deny'}
+                          </Button>
+                        </div>
                       </div>
                     ))}
-                </div>
+                </SettingsGroup>
               )}
               {locked &&
                 ((snapshot?.cuaLockedUseSupported && cua?.platform === 'darwin') ||
@@ -521,61 +546,63 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
                   />
                 )}
               {bundledCuaSupported && cua?.bundled && (
-                <div className="space-y-2 rounded-lg border bg-card p-4 text-xs leading-relaxed">
-                  <p className="font-medium">1. Bundled Cua Driver ready</p>
-                  <p>
-                    Dovo Studio bundles Cua Driver and manages its local daemon automatically. No
-                    separate install or Cua account is required.
-                  </p>
-                  {cua.embeddedHost && (
-                    <p className="text-muted-foreground">
-                      Embedded host: {cua.embeddedHost.state}
-                      {cua.embeddedHost.pid ? ` · PID ${cua.embeddedHost.pid}` : ''}
-                      {cua.embeddedHost.permissionsSupported
-                        ? ` · macOS permissions: ${cua.embeddedHost.permissionsGranted ? 'granted' : 'required'}`
-                        : ''}
+                <SettingsGroup title="1. Bundled Cua Driver ready">
+                  <div className="space-y-2 px-4 py-3 text-xs leading-relaxed">
+                    <p>
+                      Dovo Studio bundles Cua Driver and manages its local daemon automatically. No
+                      separate install or Cua account is required.
                     </p>
-                  )}
-                  {cua.embeddedHost?.lastError && (
-                    <p
-                      className={
-                        cua.embeddedHost.state === 'failed'
-                          ? 'whitespace-pre-wrap break-words text-destructive'
-                          : 'whitespace-pre-wrap break-words text-muted-foreground'
-                      }
-                    >
-                      {cua.embeddedHost.lastError}
-                    </p>
-                  )}
-                </div>
+                    {cua.embeddedHost && (
+                      <p className="text-muted-foreground">
+                        Embedded host: {cua.embeddedHost.state}
+                        {cua.embeddedHost.pid ? ` · PID ${cua.embeddedHost.pid}` : ''}
+                        {cua.embeddedHost.permissionsSupported
+                          ? ` · macOS permissions: ${cua.embeddedHost.permissionsGranted ? 'granted' : 'required'}`
+                          : ''}
+                      </p>
+                    )}
+                    {cua.embeddedHost?.lastError && (
+                      <p
+                        className={
+                          cua.embeddedHost.state === 'failed'
+                            ? 'whitespace-pre-wrap break-words text-destructive'
+                            : 'whitespace-pre-wrap break-words text-muted-foreground'
+                        }
+                      >
+                        {cua.embeddedHost.lastError}
+                      </p>
+                    )}
+                  </div>
+                </SettingsGroup>
               )}
               {cua && !(bundledCuaSupported && cua.bundled) && (
-                <div className="space-y-3 rounded-lg border bg-card p-4 text-xs leading-relaxed">
-                  <p className="font-medium">{uiText('1. Install on this computer')}</p>
-                  <p>{cuaInstallHelp(cua.platform).prerequisites}</p>
-                  <p>
-                    Run the official installer on this computer, then check status below. No Cua
-                    account is required.
-                  </p>
-                  <pre className="overflow-x-auto whitespace-pre-wrap break-all select-text">
-                    {cuaInstallHelp(cua.platform).commands}
-                  </pre>
-                  {cua.platform === 'linux' && (
-                    <p>
-                      On minimal systems install libxi6 and at-spi2-core. GNOME also needs Cua’s
-                      bundled WinRects helper; see the installation guide.
+                <SettingsGroup title={uiText('1. Install on this computer')}>
+                  <div className="space-y-2.5 px-4 py-3 text-xs leading-relaxed">
+                    <p>{cuaInstallHelp(cua.platform).prerequisites}</p>
+                    <p className="text-muted-foreground">
+                      Run the official installer on this computer, then check status below. No Cua
+                      account is required.
                     </p>
-                  )}
-                </div>
+                    <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset p-2.5 font-mono text-micro select-text">
+                      {cuaInstallHelp(cua.platform).commands}
+                    </pre>
+                    {cua.platform === 'linux' && (
+                      <p className="text-muted-foreground">
+                        On minimal systems install libxi6 and at-spi2-core. GNOME also needs Cua’s
+                        bundled WinRects helper; see the installation guide.
+                      </p>
+                    )}
+                  </div>
+                </SettingsGroup>
               )}
             </div>
           )}
           {connected && baseline && (
-            <p className="text-control leading-normal text-foreground/80">
+            <p className="text-xs leading-normal text-muted-foreground">
               Edits apply on this computer after saving.
             </p>
           )}
-          <fieldset disabled={busy || !connected} className="space-y-5">
+          <fieldset disabled={busy || !connected} className="space-y-4">
             {(computerUse
               ? [{ title: 'Cua Driver', ids: ['cua'] }]
               : [
@@ -599,61 +626,82 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
                     ],
                   },
                 ]
-            ).map((group) => (
-              <section key={group.title} className="space-y-3">
-                <h2 className="text-sm font-semibold">{group.title}</h2>
-                <div className="grid items-start gap-4 rounded-lg border bg-card p-4 sm:grid-cols-2">
-                  {commandFields
-                    .filter((field) => group.ids.includes(field.id))
-                    .map((field) => (
-                      <FormField key={field.id} label={field.label}>
-                        <Input
-                          aria-label={field.label}
-                          value={settings[field.id]}
-                          spellCheck={false}
-                          autoCapitalize="off"
-                          placeholder={field.id === 'shell' ? defaultShell : field.placeholder}
-                          onChange={(event) =>
-                            change({ ...settings, [field.id]: event.target.value })
-                          }
-                        />
-                      </FormField>
-                    ))}
-                  {group.ids.includes('shell') && (
-                    <>
-                      <FormField label={uiText('Shell arguments (one per line)')}>
-                        <Textarea
-                          aria-label="Shell arguments"
-                          spellCheck={false}
-                          value={settings.shellArgs.join('\n')}
-                          onChange={(event) =>
-                            change({ ...settings, shellArgs: event.target.value.split('\n') })
-                          }
-                          rows={3}
-                        />
-                      </FormField>
-                      <p className="text-xs leading-relaxed text-muted-foreground sm:col-span-2">
-                        Leave the shell empty to use {defaultShell}. Default argument: -l (login
-                        shell). Empty arguments use the shell’s normal interactive startup.
-                      </p>
-                    </>
-                  )}
-                  {computerUse && (
-                    <p className="text-xs leading-relaxed text-muted-foreground sm:col-span-2">
+            ).map((group) =>
+              computerUse ? (
+                <SettingsGroup key={group.title} title={group.title}>
+                  <div className="space-y-2.5 px-4 py-3.5">
+                    {commandFields
+                      .filter((field) => group.ids.includes(field.id))
+                      .map((field) => (
+                        <FormField key={field.id} label={field.label} layout="settings">
+                          <Input
+                            aria-label={field.label}
+                            value={settings[field.id]}
+                            spellCheck={false}
+                            autoCapitalize="off"
+                            placeholder={field.placeholder}
+                            onChange={(event) =>
+                              change({ ...settings, [field.id]: event.target.value })
+                            }
+                          />
+                        </FormField>
+                      ))}
+                    <p className="text-xs leading-relaxed text-muted-foreground">
                       {bundledCuaSupported
                         ? 'Leave the path empty to use Dovo Studio’s bundled Cua Driver (or detect it on PATH / its standard installation folder).'
                         : 'Leave the path empty to detect Cua Driver on PATH or in its standard installation folder.'}
                     </p>
-                  )}
-                </div>
-              </section>
-            ))}
+                  </div>
+                </SettingsGroup>
+              ) : (
+                <section key={group.title} className="space-y-2">
+                  <h2 className="text-sm font-semibold tracking-tight">{group.title}</h2>
+                  <div className="grid items-start gap-4 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2 px-4 py-3.5 sm:grid-cols-2">
+                    {commandFields
+                      .filter((field) => group.ids.includes(field.id))
+                      .map((field) => (
+                        <FormField key={field.id} label={field.label}>
+                          <Input
+                            aria-label={field.label}
+                            value={settings[field.id]}
+                            spellCheck={false}
+                            autoCapitalize="off"
+                            placeholder={field.id === 'shell' ? defaultShell : field.placeholder}
+                            onChange={(event) =>
+                              change({ ...settings, [field.id]: event.target.value })
+                            }
+                          />
+                        </FormField>
+                      ))}
+                    {group.ids.includes('shell') && (
+                      <>
+                        <FormField label={uiText('Shell arguments (one per line)')}>
+                          <Textarea
+                            aria-label="Shell arguments"
+                            spellCheck={false}
+                            value={settings.shellArgs.join('\n')}
+                            onChange={(event) =>
+                              change({ ...settings, shellArgs: event.target.value.split('\n') })
+                            }
+                            rows={3}
+                          />
+                        </FormField>
+                        <p className="text-xs leading-relaxed text-muted-foreground sm:col-span-2">
+                          Leave the shell empty to use {defaultShell}. Default argument: -l (login
+                          shell). Empty arguments use the shell’s normal interactive startup.
+                        </p>
+                      </>
+                    )}
+                  </div>
+                </section>
+              ),
+            )}
           </fieldset>
           {computerUse && (
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center gap-2">
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2 px-4 py-2.5 text-xs">
                 <a
-                  className="text-xs underline"
+                  className="text-muted-foreground underline underline-offset-4 hover:text-foreground"
                   href="https://cua.ai/docs/cua-driver/quickstart"
                   target="_blank"
                   rel="noreferrer"
@@ -662,6 +710,7 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
                 </a>
                 <Button
                   type="button"
+                  size="sm"
                   variant="outline"
                   disabled={busy || !connected}
                   onClick={() => {
@@ -694,7 +743,7 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
                 </Button>
               </div>
               {cua?.available && (
-                <div className="space-y-3">
+                <div className="space-y-4">
                   {(
                     [
                       'setup',
@@ -702,24 +751,26 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
                       'skills',
                     ] as const
                   ).map((group) => (
-                    <section key={group} className="space-y-3 rounded-lg border bg-card p-4">
-                      <h3 className="text-sm font-medium">
-                        {group === 'setup'
+                    <SettingsGroup
+                      key={group}
+                      title={
+                        group === 'setup'
                           ? uiText('2. Permissions & desktop access')
                           : group === 'extensions'
                             ? uiText('Extensions · Cua Perception (optional visual grounding)')
-                            : '3. Agent MCP & skills'}
-                      </h3>
-                      <p className="text-xs text-muted-foreground">
-                        {group === 'setup'
+                            : '3. Agent MCP & skills'
+                      }
+                      description={
+                        group === 'setup'
                           ? 'On macOS, grant Accessibility and Screen Recording and accept the relaunch. Enabling computer use starts the local daemon automatically. Starting or stopping the daemon affects active sessions.'
                           : group === 'extensions'
                             ? uiText(
                                 'Opt-in local visual grounding (OmniParser + PP-OCR, ~405 MB) downloaded from official signed Cua GitHub releases and verified with Ed25519 and SHA-256. Licenses: AGPL-3.0-only (OmniParser) and Apache-2.0 (PP-OCR). Reversible at any time.',
                               )
-                            : 'Toggle computer use on above to connect new writable turns automatically. The optional official skill pack links detected agents on this computer.'}
-                      </p>
-                      <div className="flex flex-wrap gap-2">
+                            : 'Toggle computer use on above to connect new writable turns automatically. The optional official skill pack links detected agents on this computer.'
+                      }
+                    >
+                      <div className="flex flex-wrap gap-2 px-4 py-3">
                         {cuaActions
                           .filter(
                             (action) =>
@@ -757,88 +808,103 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
                           ))}
                       </div>
                       {group === 'skills' && cua.skills && (
-                        <pre className="whitespace-pre-wrap break-all text-xs">{cua.skills}</pre>
+                        <pre className="whitespace-pre-wrap break-all px-4 py-2.5 font-mono text-micro text-muted-foreground">
+                          {cua.skills}
+                        </pre>
                       )}
-                    </section>
+                    </SettingsGroup>
                   ))}
                 </div>
               )}
               {output && (
                 <pre
                   role="status"
-                  className="max-h-80 overflow-auto whitespace-pre-wrap break-all rounded-md border p-3 text-xs"
+                  className="max-h-80 overflow-auto whitespace-pre-wrap break-all rounded-[var(--radius-card)] border border-border-hairline bg-surface-inset p-3 font-mono text-xs"
                 >
                   {output}
                 </pre>
               )}
               {cua && (
-                <div role="status" className="space-y-1 text-xs text-muted-foreground">
-                  <p>
-                    {cua.available ? uiText('Cua Driver found') : uiText('Cua Driver unavailable')}
-                    {cua.version ? ` · ${cua.version}` : ''}
-                    {cua.channel ? ` · ${cua.channel.selected_channel} channel` : ''}
-                  </p>
-                  {cua.path && <p className="break-all">{cua.path}</p>}
-                  <p>{cua.detail}</p>
-                  {cua.updateInfo?.update_available && cua.updateInfo.latest_version && (
-                    <p className="font-medium text-foreground">
-                      Update available: {cua.updateInfo.current_version} →{' '}
-                      {cua.updateInfo.latest_version}
-                    </p>
-                  )}
-                  {cua.healthReport && (
-                    <div className="space-y-1 rounded-md border bg-muted/20 p-2">
+                <details className="studio-disclosure rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2 px-4 py-2.5 text-xs">
+                  <summary className="rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    <ChevronDown aria-hidden="true" />
+                    <span>
+                      {cua.available
+                        ? uiText('Cua Driver found')
+                        : uiText('Cua Driver unavailable')}
+                      {cua.version ? ` · ${cua.version}` : ''}
+                      {cua.channel ? ` · ${cua.channel.selected_channel} channel` : ''}
+                    </span>
+                  </summary>
+                  <div role="status" className="space-y-1.5 text-xs text-muted-foreground">
+                    {cua.path && <p className="break-all font-mono text-micro">{cua.path}</p>}
+                    <p>{cua.detail}</p>
+                    {cua.updateInfo?.update_available && cua.updateInfo.latest_version && (
                       <p className="font-medium text-foreground">
-                        Health report: {cua.healthReport.overall} (v
-                        {cua.healthReport.driver_version})
+                        Update available: {cua.updateInfo.current_version} to{' '}
+                        {cua.updateInfo.latest_version}
                       </p>
-                      <ul className="space-y-0.5">
-                        {cua.healthReport.checks.map((item) => (
-                          <li key={item.name}>
-                            <span>
-                              {item.status === 'pass' ? '✓' : item.status === 'fail' ? '✕' : '–'}{' '}
-                              {item.name}: {item.message}
-                            </span>
-                            {item.hint && item.status === 'fail' ? ` (${item.hint})` : ''}
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-                  {cua.extensions && cua.extensions.length > 0 && (
+                    )}
+                    {cua.healthReport && (
+                      <div className="space-y-1 rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset p-2.5">
+                        <p className="font-medium text-foreground">
+                          Health report: {cua.healthReport.overall} (v
+                          {cua.healthReport.driver_version})
+                        </p>
+                        <ul className="space-y-0.5">
+                          {cua.healthReport.checks.map((item) => (
+                            <li key={item.name}>
+                              <span>
+                                {item.status === 'pass'
+                                  ? '[pass]'
+                                  : item.status === 'fail'
+                                    ? '[fail]'
+                                    : '[skip]'}{' '}
+                                {item.name}: {item.message}
+                              </span>
+                              {item.hint && item.status === 'fail' ? ` (${item.hint})` : ''}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    {cua.extensions && cua.extensions.length > 0 && (
+                      <p>
+                        Extensions:{' '}
+                        {cua.extensions
+                          .map(
+                            (ext) =>
+                              `${ext.display_name} (${ext.installed ? (ext.active_version ?? 'installed') : 'not installed'})`,
+                          )
+                          .join(', ')}
+                      </p>
+                    )}
+                    {cua.cursorThemes && cua.cursorThemes.length > 0 && (
+                      <p>Cursor themes: {cua.cursorThemes.join(', ')}</p>
+                    )}
+                    {cua.daemon && (
+                      <pre className="whitespace-pre-wrap break-all font-mono text-micro">
+                        Daemon: {cua.daemon}
+                      </pre>
+                    )}
+                    {cua.permissions && (
+                      <pre className="whitespace-pre-wrap break-all font-mono text-micro">
+                        Permissions: {cua.permissions}
+                      </pre>
+                    )}
                     <p>
-                      Extensions:{' '}
-                      {cua.extensions
-                        .map(
-                          (ext) =>
-                            `${ext.display_name} (${ext.installed ? (ext.active_version ?? 'installed') : 'not installed'})`,
-                        )
-                        .join(', ')}
+                      {cua.platform === 'darwin'
+                        ? uiText(
+                            'Grant Accessibility and Screen Recording to CuaDriver on this Mac, then restart its daemon.',
+                          )
+                        : cua.platform === 'win32'
+                          ? uiText('Run Cua Driver in an interactive Windows desktop session.')
+                          : uiText(
+                              'Cua Driver needs a Linux desktop session. A WSL runtime checks Linux tools, not the Windows desktop.',
+                            )}
                     </p>
-                  )}
-                  {cua.cursorThemes && cua.cursorThemes.length > 0 && (
-                    <p>Cursor themes: {cua.cursorThemes.join(', ')}</p>
-                  )}
-                  {cua.daemon && (
-                    <pre className="whitespace-pre-wrap break-all">Daemon: {cua.daemon}</pre>
-                  )}
-                  {cua.permissions && (
-                    <pre className="whitespace-pre-wrap break-all">
-                      Permissions: {cua.permissions}
-                    </pre>
-                  )}
-                  <p>
-                    {cua.platform === 'darwin'
-                      ? uiText(
-                          'Grant Accessibility and Screen Recording to CuaDriver on this Mac, then restart its daemon.',
-                        )
-                      : cua.platform === 'win32'
-                        ? uiText('Run Cua Driver in an interactive Windows desktop session.')
-                        : uiText(
-                            'Cua Driver needs a Linux desktop session. A WSL runtime checks Linux tools, not the Windows desktop.',
-                          )}
-                  </p>
-                </div>
+                  </div>
+                </details>
               )}
             </div>
           )}

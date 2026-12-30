@@ -115,7 +115,7 @@ it('keeps valid saved choices, fills in new defaults and ignores invalid values'
     projectPanelOpen: true,
     themePalette: 'dovo',
     lastThreadId: 'saved-thread',
-    threadListWidth: 260,
+    threadListWidth: 288,
     toolsSidebarWidth: 420,
     sendWith: 'enter',
     textSize: 'default',
@@ -145,13 +145,24 @@ it.each([
 })
 
 it.each([
-  ['the old default', { threadSidebarWidth: 188 }, 260],
+  ['the old default', { threadSidebarWidth: 188 }, 288],
   ['a chosen width', { threadSidebarWidth: 340 }, 340],
+  ['an existing saved 260 width', { threadListWidth: 260 }, 260],
   ['a width saved since', { threadSidebarWidth: 340, threadListWidth: 188 }, 188],
 ])('widens the thread list for %s without losing a choice', async (_case, saved, expected) => {
   vi.stubGlobal('localStorage', storage({ 'dovo.app-preferences.v1': JSON.stringify(saved) }))
   const { readAppPreferences } = await import('./preferences')
   expect(readAppPreferences().threadListWidth).toBe(expected)
+})
+
+it.each([
+  [{}, 288],
+  [{ browserSidebarWidth: 280 }, 280],
+  [{ browserSidebarWidth: 184 }, 184],
+])('uses the wider Browser default only for an unset width (%o)', async (saved, expected) => {
+  vi.stubGlobal('localStorage', storage({ 'dovo.app-preferences.v1': JSON.stringify(saved) }))
+  const { readAppPreferences } = await import('./preferences')
+  expect(readAppPreferences().browserSidebarWidth).toBe(expected)
 })
 
 it('moves desktop preferences from browser storage to the settings bridge', async () => {

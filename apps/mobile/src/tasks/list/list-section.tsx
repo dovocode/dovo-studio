@@ -1,4 +1,5 @@
 import { Pressable, View } from 'react-native'
+import { designTokens } from '@dovo/design'
 import { Icon } from '../../ui/controls/icon'
 import { Text } from '../../ui/content/text'
 import { useTheme, type MobileColors } from '../../ui/theme'
@@ -17,6 +18,12 @@ const statusColor = (section: string, colors: MobileColors) => {
       return colors.muted
   }
 }
+
+const headerHeight = 32
+/** Touch height above the heading. A parent view cuts `hitSlop` at its bounds, so the touch
+ * target is part of the layout. It sits in the gap above the heading, because the first row below
+ * a heading takes every touch on the height they would share. A negative margin gives it back. */
+const headerTouchInset = designTokens.touchTarget - headerHeight
 
 /** Collapsible heading shared by Threads and Workspace. */
 export function ListSectionHeader({
@@ -43,58 +50,78 @@ export function ListSectionHeader({
   const { colors, styles } = useTheme()
   const dot = statusColor(section, colors)
   return (
-    <View style={{ marginTop: spaced ? 16 : 4, flexDirection: 'row', alignItems: 'center' }}>
+    <View
+      style={{
+        marginTop: (spaced ? 16 : 4) - headerTouchInset,
+        flexDirection: 'row',
+        alignItems: 'flex-end',
+      }}
+    >
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel}
         accessibilityState={{ expanded }}
-        hitSlop={{ top: 6, bottom: 6 }}
         onPress={onPress}
         onLongPress={onActions}
-        style={({ pressed }) => ({
-          flex: 1,
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 6,
-          minHeight: 32,
-          paddingHorizontal: 8,
-          borderRadius: 6,
-          backgroundColor: pressed ? colors.selection : 'transparent',
-        })}
+        style={{ flex: 1, minHeight: designTokens.touchTarget, justifyContent: 'flex-end' }}
       >
-        {dot && <View style={{ width: 5, height: 5, borderRadius: 2.5, backgroundColor: dot }} />}
-        <Text numberOfLines={1} style={[styles.caption, { flexShrink: 1 }]}>
-          {title}
-        </Text>
-        <Text
-          style={[
-            styles.caption,
-            {
-              fontWeight: '500',
-              fontVariant: ['tabular-nums'],
-            },
-          ]}
-        >
-          {count}
-        </Text>
-        <Icon name={expanded ? 'down' : 'next'} size={12} color={colors.muted} />
+        {({ pressed }) => (
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 6,
+              minHeight: headerHeight,
+              paddingHorizontal: 10,
+              borderRadius: 6,
+              backgroundColor: pressed ? colors.selection : 'transparent',
+            }}
+          >
+            {dot && (
+              <View style={{ width: 5, height: 5, borderRadius: 2.5, backgroundColor: dot }} />
+            )}
+            <Text numberOfLines={1} style={[styles.caption, { flex: 1 }]}>
+              {title}
+            </Text>
+            <Text
+              style={[
+                styles.caption,
+                {
+                  fontWeight: '500',
+                  fontVariant: ['tabular-nums'],
+                },
+              ]}
+            >
+              {count}
+            </Text>
+            <Icon name={expanded ? 'down' : 'next'} size={12} color={colors.muted} />
+          </View>
+        )}
       </Pressable>
       {onActions && (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={actionsLabel}
-          hitSlop={{ top: 6, bottom: 6 }}
           onPress={onActions}
-          style={({ pressed }) => ({
-            width: 44,
-            height: 32,
-            borderRadius: 6,
-            alignItems: 'center',
-            justifyContent: 'center',
-            backgroundColor: pressed ? colors.selection : 'transparent',
-          })}
+          style={{
+            width: designTokens.touchTarget,
+            height: designTokens.touchTarget,
+            justifyContent: 'flex-end',
+          }}
         >
-          <Icon name="more" size={18} color={colors.muted} />
+          {({ pressed }) => (
+            <View
+              style={{
+                height: headerHeight,
+                borderRadius: 6,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: pressed ? colors.selection : 'transparent',
+              }}
+            >
+              <Icon name="more" size={18} color={colors.muted} />
+            </View>
+          )}
         </Pressable>
       )}
     </View>

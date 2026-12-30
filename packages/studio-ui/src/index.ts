@@ -1,6 +1,7 @@
 export { ChoicePicker } from './choice-picker'
 export { WorkspaceRowContent, type WorkspaceRowValues } from './workspace-row-content'
 export { SearchField } from './search-field'
+export { useSidebarKeyboard } from './use-sidebar-keyboard'
 export { FileBrowserTree, FileTypeIcon, FileChangeCounts } from './file-tree'
 export * from './lib/utils'
 export * from './components/icon-button'

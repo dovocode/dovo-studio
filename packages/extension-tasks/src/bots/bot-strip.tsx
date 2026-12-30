@@ -1,9 +1,10 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useAppPreferences, useStudioHost } from '@dovo/studio-core'
-import { useState } from 'react'
-import { CircleAlert, CirclePause, Moon, Pin, Plus } from 'lucide-react'
+import { useState, type Dispatch, type SetStateAction } from 'react'
+import { createPortal } from 'react-dom'
+import { Bot, CircleAlert, CirclePause, Moon, Pin, Plus } from 'lucide-react'
 import { compareBotActivity, hasUnreadTaskActivity } from '@dovo/protocol'
-import { BotAvatar, ContextMenu } from '@dovo/studio-ui'
+import { BotAvatar, Button, ContextMenu } from '@dovo/studio-ui'
 import type { TaskEntry } from '../list/task-collection'
 import { BotCreateDialog } from './bot-create-dialog'
 import { requestBotComputer } from './computer-request'
@@ -19,11 +20,14 @@ export function BotStrip({
   onOpen,
   onPin,
   busy = false,
+  emptyMount,
 }: {
   entries: readonly TaskEntry[]
   onOpen: (entry: TaskEntry) => void
   onPin: (entry: TaskEntry) => void
   busy?: boolean
+  /** Omit for the full tile. Pass null while search hides the empty state. */
+  emptyMount?: HTMLElement | null
 }) {
   const uiText = useInterfaceText()
 
@@ -40,7 +44,7 @@ export function BotStrip({
   const actions = useBotActions()
   const now = useNow(60_000)
   if (botsInThreads === false) return null
-  return (
+  const strip = (
     <section aria-label={uiText('Bots')} className={'mb-2 shrink-0 pt-1 pb-2.5'}>
       <div
         data-bot-layout={botLayout}
@@ -230,7 +234,50 @@ export function BotStrip({
           {actions.error}
         </p>
       )}
-      {creating && <BotCreateDialog onClose={() => setCreating(false)} />}
     </section>
+  )
+  return (
+    <>
+      {entries.length || emptyMount === undefined
+        ? strip
+        : emptyMount && (
+            <EmptyBotButton
+              mount={emptyMount}
+              sectionLabel={uiText('Bots')}
+              buttonLabel={uiText('New Bot')}
+              setCreating={setCreating}
+            />
+          )}
+      {creating && <BotCreateDialog onClose={() => setCreating(false)} />}
+    </>
+  )
+}
+
+function EmptyBotButton({
+  mount,
+  sectionLabel,
+  buttonLabel,
+  setCreating,
+}: {
+  mount: HTMLElement
+  sectionLabel: string
+  buttonLabel: string
+  setCreating: Dispatch<SetStateAction<boolean>>
+}) {
+  return createPortal(
+    <section aria-label={sectionLabel}>
+      <Button
+        type="button"
+        size="icon"
+        variant="ghost"
+        aria-label={buttonLabel}
+        title={buttonLabel}
+        className="size-[26px] text-muted-foreground"
+        onClick={() => setCreating(true)}
+      >
+        <Bot className="size-4" aria-hidden="true" />
+      </Button>
+    </section>,
+    mount,
   )
 }

@@ -167,7 +167,7 @@ const schema = mutableStruct({
   showJira: Schema.Boolean,
   browserWorkspaceEnabled: Schema.Boolean,
   unifiedWorkspaceEnabled: Schema.Boolean,
-  /** Only applies while unified is enabled; normal modes stay discoverable otherwise. */
+  /** Legacy mirror persisted alongside `unifiedWorkspaceEnabled` so older builds hide duplicate rail modes on rollback. */
   unifiedWorkspaceHideNormalModes: Schema.Boolean,
   ...browserTabCleanupSettingsFields,
   diffLayout: Schema.Literals(['unified', 'split']),
@@ -360,8 +360,8 @@ export const defaultAppPreferences: AppPreferences = {
   hideFinishedSubagents: true,
   showToolDetails: false,
   toolActivity: 'collapsed',
-  browserSidebarWidth: 280,
-  threadListWidth: 260,
+  browserSidebarWidth: 288,
+  threadListWidth: 288,
   toolsSidebarWidth: 510,
   viewerSidebarWidth: 560,
   diffFilesSidebarWidth: 256,

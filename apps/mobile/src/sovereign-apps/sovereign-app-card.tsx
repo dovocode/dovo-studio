@@ -18,6 +18,7 @@ export function MobileSovereignAppCard({
   onTogglePinMobile,
   onRollback,
   onPreviewApp,
+  onOpenApp,
 }: {
   supported: boolean
   runnerSupported?: boolean
@@ -27,6 +28,7 @@ export function MobileSovereignAppCard({
   onTogglePinMobile: (appId: string, pinned: boolean) => void | Promise<void>
   onRollback: (appId: string, targetVersion: number) => void | Promise<void>
   onPreviewApp?: (appId: string) => void | Promise<void>
+  onOpenApp?: (appId: string) => void
 }) {
   const uiText = useInterfaceText()
   const { colors, styles } = useTheme()
@@ -34,9 +36,9 @@ export function MobileSovereignAppCard({
   if (!supported) {
     return (
       <View style={[styles.card, { gap: 6 }]}>
-        <Text style={[styles.text, { fontWeight: '600' }]}>{uiText('SovereignApps')}</Text>
+        <Text style={[styles.text, { fontWeight: '600' }]}>{uiText('Local apps')}</Text>
         <Text style={styles.muted}>
-          {uiText('Update this computer runtime to pin local SovereignApps and run rollbacks.')}
+          {uiText('Update this computer runtime to pin local apps and run rollbacks.')}
         </Text>
       </View>
     )
@@ -45,10 +47,8 @@ export function MobileSovereignAppCard({
   if (!app) {
     return (
       <View style={[styles.card, { gap: 6 }]}>
-        <Text style={[styles.text, { fontWeight: '600' }]}>{uiText('SovereignApps')}</Text>
-        <Text style={styles.muted}>
-          {uiText('No local SovereignApps installed on this computer yet.')}
-        </Text>
+        <Text style={[styles.text, { fontWeight: '600' }]}>{uiText('Local apps')}</Text>
+        <Text style={styles.muted}>{uiText('No local apps installed on this computer yet.')}</Text>
       </View>
     )
   }
@@ -104,14 +104,29 @@ export function MobileSovereignAppCard({
         />
       </View>
 
-      {runnerSupported && onPreviewApp && (
+      {runnerSupported && (onOpenApp || onPreviewApp) && (
         <View style={{ gap: 6 }}>
-          <Action
-            secondary
-            disabled={busy}
-            label={uiText('Live preview')}
-            onPress={() => void onPreviewApp(app.id)}
-          />
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            {onOpenApp && (
+              <View style={{ flex: 1 }}>
+                <Action
+                  disabled={busy}
+                  label={uiText('Open live app')}
+                  onPress={() => onOpenApp(app.id)}
+                />
+              </View>
+            )}
+            {onPreviewApp && (
+              <View style={{ flex: 1 }}>
+                <Action
+                  secondary
+                  disabled={busy}
+                  label={uiText('Live preview')}
+                  onPress={() => void onPreviewApp(app.id)}
+                />
+              </View>
+            )}
+          </View>
           {preview && (
             <Text style={[styles.muted, { fontSize: 12 }]}>
               {preview.tables.length > 0

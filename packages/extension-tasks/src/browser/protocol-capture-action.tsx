@@ -1,13 +1,14 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { Network } from 'lucide-react'
-import type {
-  CompiledProtocolServer,
-  MeshwareChannel,
-  ProtocolKernel,
-  SafeProbeLease,
-  WireTraceEvent,
+import {
+  evaluateSafeProbeLease,
+  type CompiledProtocolServer,
+  type MeshwareChannel,
+  type ProtocolKernel,
+  type SafeProbeLease,
+  type WireTraceEvent,
 } from '@dovo/protocol'
-import { useWorkspace } from '@dovo/studio-core'
+import { fleetFeatureAccess } from '@dovo/studio-core/fleet-capabilities'
 import {
   captureBrowserProtocolTraces,
   compileHostProtocol,
@@ -15,6 +16,8 @@ import {
   liftProtocolToMeshware,
   listCompiledProtocols,
   revokeSafeProbeLease,
+  runActiveProtocolProbe,
+  type FleetResult,
 } from '@dovo/studio-core/fleet-client'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
@@ -23,8 +26,11 @@ import {
   DialogContent,
   DialogDescription,
   DialogTitle,
+  FormField,
   IconButton,
+  Input,
 } from '@dovo/studio-ui'
+import type { BrowserTabOwner } from './browser-tab-owner'
 
 export function extractProtocolHost(url: string): string {
   try {
@@ -34,6 +40,18 @@ export function extractProtocolHost(url: string): string {
   }
 }
 
+/** Browser traces keep the port. Probe leases and probe traces use only the host name. */
+export function protocolHosts(url: string): string[] {
+  const host = extractProtocolHost(url)
+  return host ? [...new Set([host, new URL(url).hostname.toLowerCase()])] : []
+}
+
+/** The active probe sends GET requests, so the lease must allow GET for this address now. */
+export function canProbe(lease: SafeProbeLease, address: string, nowMs: number): boolean {
+  const host = protocolHosts(address).at(-1)
+  return !!host && evaluateSafeProbeLease(lease, { host, method: 'GET' }, nowMs).allowed
+}
+
 export function formatLiftedProtocolSummary(input: {
   channel: MeshwareChannel
   kernel: ProtocolKernel
@@ -41,22 +59,22 @@ export function formatLiftedProtocolSummary(input: {
   return `${input.channel.name} (${input.channel.id}) using signed kernel ${input.kernel.id} (${input.kernel.byteSize} bytes)`
 }
 
-/** Browser toolbar action to capture live tab wire traces, manage read-only probe leases, compile local MCP + SQLite DDL, and lift protocols to Meshware. */
+/** Capture the requests of a tab, probe its site read-only, and compile or share its protocol. */
 export function ProtocolCaptureAction({
+  owner,
   taskId,
   url,
   enabled,
 }: {
+  /** Traces, probes and compiled servers all belong to the computer of the tab. */
+  owner: BrowserTabOwner
   taskId?: string
   url: string
   enabled: boolean
 }) {
   const uiText = useInterfaceText()
-  const { request, snapshot, connected } = useWorkspace()
-  const client = useMemo(
-    () => ({ request, snapshot, connected, uiText }),
-    [request, snapshot, connected, uiText],
-  )
+  const { request, snapshot } = owner
+  const client = { request, snapshot, uiText }
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
@@ -65,141 +83,96 @@ export function ProtocolCaptureAction({
   const [leases, setLeases] = useState<SafeProbeLease[]>([])
   const [traces, setTraces] = useState<WireTraceEvent[]>([])
   const [liftedSummary, setLiftedSummary] = useState('')
+  const [probeAddress, setProbeAddress] = useState('')
 
-  const host = extractProtocolHost(url)
+  const hosts = protocolHosts(url)
+  const host = hosts[0] ?? ''
   const canLift = snapshot?.proofCarryingProtocolsSupported === true
+  const canRunProbe = fleetFeatureAccess(snapshot, 'peer-sync', uiText).available
 
   const refresh = async () => {
-    setBusy(true)
-    setMessage('')
-    try {
-      const result = await listCompiledProtocols(client, host || undefined)
-      if (result.status === 'ready') {
-        setServers(result.data.servers)
-        setLeases(result.data.leases)
-        setTraces(result.data.traces)
-      } else {
-        setMessage(result.message)
-      }
-    } catch (cause) {
-      setMessage(cause instanceof Error ? cause.message : String(cause))
-    } finally {
-      setBusy(false)
-    }
+    const results = await Promise.all(hosts.map((name) => listCompiledProtocols(client, name)))
+    const ready = results.flatMap((result) => (result.status === 'ready' ? [result.data] : []))
+    const unavailable = results.find((result) => result.status === 'unavailable')
+    if (unavailable) setMessage(unavailable.message)
+    setServers(ready[0]?.servers ?? [])
+    setLeases(ready.flatMap((data) => data.leases))
+    setTraces(ready.flatMap((data) => data.traces))
   }
-
-  const handleOpen = () => {
-    setOpen(true)
-    void refresh()
-  }
-
-  const handleCaptureLiveTab = async () => {
-    if (!host) return
+  const run = async (action: () => Promise<void>) => {
     setBusy(true)
     setMessage('')
     setStatusNote('')
     try {
-      const result = await captureBrowserProtocolTraces(client, host, {
-        taskId,
-        autoCompile: true,
-      })
-      if (result.status === 'ready') {
-        setStatusNote(
-          result.data.capturedCount > 0
-            ? uiText('Captured {value0} live requests from this tab.', {
-                value0: String(result.data.capturedCount),
-              })
-            : uiText('No live requests recorded for this host yet. Interact with the page first.'),
-        )
-        await refresh()
-      } else {
+      await action()
+    } catch (cause) {
+      setMessage(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const change = <T,>(
+    request: () => Promise<FleetResult<T>>,
+    describe?: (data: T) => string,
+  ): Promise<void> =>
+    run(async () => {
+      const result = await request()
+      if (result.status === 'unavailable') {
         setMessage(result.message)
+        return
       }
-    } catch (cause) {
-      setMessage(cause instanceof Error ? cause.message : String(cause))
-    } finally {
-      setBusy(false)
-    }
-  }
+      if (describe) setStatusNote(describe(result.data))
+      await refresh()
+    })
 
-  const handleIssueLease = async () => {
-    if (!host) return
-    setBusy(true)
-    setMessage('')
-    try {
-      const result = await issueSafeProbeLease(client, host, {
-        maxRequests: 30,
-        durationMinutes: 15,
-      })
-      if (result.status === 'ready') await refresh()
-      else setMessage(result.message)
-    } catch (cause) {
-      setMessage(cause instanceof Error ? cause.message : String(cause))
-    } finally {
-      setBusy(false)
-    }
+  const handleOpen = () => {
+    setOpen(true)
+    setProbeAddress(new URL(url).origin)
+    void run(refresh)
   }
-
-  const handleRevokeLease = async (leaseId: string) => {
-    setBusy(true)
-    setMessage('')
-    try {
-      const result = await revokeSafeProbeLease(client, leaseId)
-      if (result.status === 'ready') await refresh()
-      else setMessage(result.message)
-    } catch (cause) {
-      setMessage(cause instanceof Error ? cause.message : String(cause))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const handleCompile = async () => {
-    if (!host) return
-    setBusy(true)
-    setMessage('')
-    try {
-      const result = await compileHostProtocol(client, host)
-      if (result.status === 'ready') await refresh()
-      else setMessage(result.message)
-    } catch (cause) {
-      setMessage(cause instanceof Error ? cause.message : String(cause))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const handleLiftToMeshware = async (serverId: string) => {
-    setBusy(true)
-    setMessage('')
+  const handleCaptureLiveTab = () =>
+    change(
+      () => captureBrowserProtocolTraces(client, host, { taskId, autoCompile: true }),
+      ({ capturedCount }) =>
+        capturedCount > 0
+          ? uiText('Captured {value0} live requests from this tab.', {
+              value0: String(capturedCount),
+            })
+          : uiText('No live requests recorded for this host yet. Interact with the page first.'),
+    )
+  const handleIssueLease = () =>
+    change(() =>
+      issueSafeProbeLease(client, hosts.at(-1) ?? host, { maxRequests: 30, durationMinutes: 15 }),
+    )
+  const handleProbe = (leaseId: string) =>
+    change(
+      () => runActiveProtocolProbe(client, leaseId, probeAddress.trim(), { autoCompile: true }),
+      ({ probedCount, remainingBudget }) =>
+        uiText('Probed {count} pages. {remaining} requests remain in this lease.', {
+          count: probedCount,
+          remaining: remainingBudget,
+        }),
+    )
+  const handleLiftToMeshware = (serverId: string) => {
     setLiftedSummary('')
-    try {
+    return run(async () => {
       const result = await liftProtocolToMeshware(client, serverId)
-      if (result.status === 'ready') {
-        setLiftedSummary(
-          formatLiftedProtocolSummary({
-            channel: result.data.channel,
-            kernel: result.data.kernel,
-          }),
-        )
-      } else {
-        setMessage(result.message)
-      }
-    } catch (cause) {
-      setMessage(cause instanceof Error ? cause.message : String(cause))
-    } finally {
-      setBusy(false)
-    }
+      if (result.status === 'ready') setLiftedSummary(formatLiftedProtocolSummary(result.data))
+      else setMessage(result.message)
+    })
   }
 
-  const activeLeases = leases.filter((lease) => !lease.revokedAt)
-  const hostServers = servers.filter((server) => !host || server.host === host)
+  const activeLeases = leases.filter(
+    (lease) => !lease.revokedAt && Date.parse(lease.expiresAt) > Date.now(),
+  )
+  const hostServers = servers.filter((server) => hosts.includes(server.host))
+  const compileHost = hosts.find((name) => traces.some((trace) => trace.host === name))
 
   return (
     <>
       <IconButton
         type="button"
-        label={uiText('Protocol compiler')}
+        label={uiText('API & protocol capture')}
         disabled={!enabled || !host}
         onClick={handleOpen}
       >
@@ -207,10 +180,10 @@ export function ProtocolCaptureAction({
       </IconButton>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-h-[85vh] max-w-xl overflow-y-auto">
-          <DialogTitle>{uiText('Protocol compiler')}</DialogTitle>
+          <DialogTitle>{uiText('API & protocol capture')}</DialogTitle>
           <DialogDescription>
             {uiText(
-              'Compile observed browser traces into local MCP tools, SQLite schemas, and signed Meshware protocol channels. Active probes stay read-only and reversible.',
+              'Compile observed browser traces into local MCP tools, SQLite schemas, and signed channels that you can share with peers. Active probes stay read-only and reversible.',
             )}
           </DialogDescription>
 
@@ -228,7 +201,7 @@ export function ProtocolCaptureAction({
 
           {liftedSummary && (
             <p className="rounded-md border border-border-hairline bg-surface-inset/70 p-2 text-xs text-ink-primary">
-              {uiText('Lifted to Meshware')}: {liftedSummary}
+              {uiText('Shared channel ready')}: {liftedSummary}
             </p>
           )}
 
@@ -261,8 +234,10 @@ export function ProtocolCaptureAction({
                 </Button>
                 <Button
                   size="sm"
-                  disabled={busy || !host || traces.length === 0}
-                  onClick={() => void handleCompile()}
+                  disabled={busy || !compileHost}
+                  onClick={() => {
+                    if (compileHost) void change(() => compileHostProtocol(client, compileHost))
+                  }}
                 >
                   {uiText('Compile local MCP')}
                 </Button>
@@ -274,22 +249,51 @@ export function ProtocolCaptureAction({
                 <div className="font-semibold text-ink-primary">
                   {uiText('Active probe leases')}
                 </div>
+                {canRunProbe && (
+                  <>
+                    <FormField label={uiText('Address to probe')}>
+                      <Input
+                        type="url"
+                        value={probeAddress}
+                        onChange={(event) => setProbeAddress(event.target.value)}
+                      />
+                    </FormField>
+                    <p className="text-muted-foreground">
+                      {uiText(
+                        'The connected computer sends only GET requests to this address, without your sign-in. It stops when the lease budget is used.',
+                      )}
+                    </p>
+                  </>
+                )}
                 {activeLeases.map((lease) => (
                   <div
                     key={lease.id}
-                    className="flex items-center justify-between gap-2 rounded-md border border-border-hairline p-2"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border-hairline p-2"
                   >
-                    <span>
-                      {lease.allowedMethods.join(', ')} ({lease.usedRequests}/{lease.maxRequests})
+                    <span className="min-w-0 break-all">
+                      {lease.host} {lease.allowedMethods.join(', ')} ({lease.usedRequests}/
+                      {lease.maxRequests})
                     </span>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      disabled={busy}
-                      onClick={() => void handleRevokeLease(lease.id)}
-                    >
-                      {uiText('Revoke')}
-                    </Button>
+                    <span className="flex flex-wrap gap-2">
+                      {canRunProbe && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={busy || !canProbe(lease, probeAddress, Date.now())}
+                          onClick={() => void handleProbe(lease.id)}
+                        >
+                          {uiText('Run safe active probe')}
+                        </Button>
+                      )}
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={busy}
+                        onClick={() => void change(() => revokeSafeProbeLease(client, lease.id))}
+                      >
+                        {uiText('Revoke')}
+                      </Button>
+                    </span>
                   </div>
                 ))}
               </div>
@@ -312,7 +316,7 @@ export function ProtocolCaptureAction({
                       disabled={busy}
                       onClick={() => void handleLiftToMeshware(server.id)}
                     >
-                      {uiText('Lift to Meshware')}
+                      {uiText('Share as peer channel')}
                     </Button>
                   )}
                 </div>

@@ -12,6 +12,7 @@ import {
 } from 'react-native'
 import { Text } from './text'
 import { useTheme, type MobileTheme } from '../theme'
+import { horizontalScrollProps, scrollIndicatorStyle } from '../layout/scroll'
 
 /** Tracks nested surface depth so only top-level MDX containers draw a card frame. */
 export const MdxSurfaceDepth = createContext(0)
@@ -23,7 +24,16 @@ export const MDX_HORIZONTAL_SCROLL_PROPS = {
   alwaysBounceHorizontal: false,
   alwaysBounceVertical: false,
   showsHorizontalScrollIndicator: true,
+  persistentScrollbar: true,
+  keyboardShouldPersistTaps: 'handled',
 } as const
+
+export function useMdxHorizontalScrollProps(showsIndicator = true) {
+  const { mode } = useTheme()
+  return horizontalScrollProps(mode, { showsIndicator, persistent: showsIndicator })
+}
+
+export { scrollIndicatorStyle }
 
 /**
  * Detects real inline Markdown syntax without falsely matching identifiers like `user_id`.

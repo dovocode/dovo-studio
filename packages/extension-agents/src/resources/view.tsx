@@ -1,6 +1,7 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { PluginActivations } from './plugin-activations'
 import { Disclosure } from '@dovo/studio-ui'
+import { SearchField } from '@dovo/studio-ui/search-field'
 import { CreateOrganizationDialog } from '@dovo/studio-ui/create-organization-dialog'
 import { agentHookSchema, agentHookEventChoices } from '@dovo/protocol'
 import {
@@ -214,23 +215,17 @@ function ComputerResources({
         <div className="studio-agents-layout">
           <nav aria-label="Resource targets" className="studio-agents-navigation min-w-0">
             {scopes.length > 5 && (
-              <div className="shrink-0 border-b border-border/50 px-3 py-2.5">
-                <div className="relative">
-                  <Search
-                    aria-hidden="true"
-                    className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
-                  />
-                  <Input
-                    aria-label="Search resource targets"
-                    className="h-8 pl-8 text-xs"
-                    placeholder="Find a target…"
-                    value={query}
-                    onChange={(event) => setQuery(event.target.value)}
-                  />
-                </div>
+              <div className="shrink-0 border-b border-border-hairline px-2.5 py-2">
+                <SearchField
+                  aria-label="Search resource targets"
+                  className="h-7.5 rounded-[var(--radius-control)] text-xs"
+                  placeholder="Find a target…"
+                  value={query}
+                  onValueChange={setQuery}
+                />
               </div>
             )}
-            <div className="studio-agents-navigation-list divide-y divide-border/50">
+            <div className="studio-agents-navigation-list space-y-0.5 p-1.5">
               {filtered.map((entry) => {
                 const Icon = scopeIcon(entry)
                 const isSelected = selected?.id === entry.id
@@ -240,8 +235,8 @@ function ComputerResources({
                     type="button"
                     aria-pressed={isSelected}
                     onClick={() => setSelectedId(entry.id)}
-                    className={`flex min-h-14 w-full items-center gap-2.5 rounded-none px-3.5 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${
-                      isSelected ? 'studio-nav-selected rounded-none!' : 'hover:bg-muted/35'
+                    className={`flex min-h-10 w-full items-center gap-2 rounded-[var(--radius-control)] px-2.5 py-1.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${
+                      isSelected ? 'studio-nav-selected' : 'hover:bg-control-hover'
                     }`}
                   >
                     <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
@@ -296,7 +291,7 @@ function ComputerResources({
                     </div>
                   </div>
                 </div>
-                <div className="studio-agents-detail-body divide-y divide-border/50">
+                <div className="studio-agents-detail-body divide-y divide-border-hairline">
                   {selected.organizationId && (
                     <div className="px-5 py-3.5">
                       <OrganizationNameEditor
@@ -589,7 +584,7 @@ function ResourceScopeView({
   const origin = (kind: 'mcpServers' | 'skills' | 'hooks', name: string): SettingOrigin['source'] =>
     resourceOrigin(snapshot?.defaults, repository, settingsScope ?? 'environment', kind, name)
   return (
-    <div className="divide-y divide-border/50">
+    <div className="divide-y divide-border-hairline">
       {!scope ? (
         <p className="p-5 text-sm text-muted-foreground">
           Add a project or custom agent to manage its resources.
@@ -795,41 +790,32 @@ function ResourceScopeView({
           {(settingsScope === 'organization' ||
             (snapshot?.sharedOrganizationsSupported &&
               (settingsScope === 'project' || settingsScope === 'environment-project'))) && (
-            <section className="divide-y divide-border/50">
-              <div className="bg-muted/20 px-5 py-2">
-                <h3 className="text-xs font-medium text-muted-foreground">
-                  {uiText('Additional AGENTS.md instructions')}
-                </h3>
-              </div>
-              <div className="space-y-2.5 px-5 py-3.5">
-                <FormField label={uiText('Additional AGENTS.md instructions')}>
-                  <Textarea
-                    aria-label={uiText('Additional AGENTS.md instructions')}
-                    value={instructions ?? savedInstructions}
-                    onChange={(event) => setInstructions(event.target.value)}
-                    maxLength={32000}
-                    rows={6}
-                  />
-                </FormField>
-                <div className="flex justify-end">
-                  <Button
-                    size="sm"
-                    disabled={
-                      disabled || instructions === null || instructions === savedInstructions
-                    }
-                    onClick={() => {
-                      void change((value) => ({
-                        ...value,
-                        additionalInstructions: instructions?.trim() || undefined,
-                      })).then(
-                        () => setInstructions(null),
-                        () => {},
-                      )
-                    }}
-                  >
-                    {uiText('Save instructions')}
-                  </Button>
-                </div>
+            <section className="space-y-2.5 px-5 py-3.5">
+              <FormField label={uiText('Additional AGENTS.md instructions')}>
+                <Textarea
+                  aria-label={uiText('Additional AGENTS.md instructions')}
+                  value={instructions ?? savedInstructions}
+                  onChange={(event) => setInstructions(event.target.value)}
+                  maxLength={32000}
+                  rows={6}
+                />
+              </FormField>
+              <div className="flex justify-end">
+                <Button
+                  size="sm"
+                  disabled={disabled || instructions === null || instructions === savedInstructions}
+                  onClick={() => {
+                    void change((value) => ({
+                      ...value,
+                      additionalInstructions: instructions?.trim() || undefined,
+                    })).then(
+                      () => setInstructions(null),
+                      () => {},
+                    )
+                  }}
+                >
+                  {uiText('Save instructions')}
+                </Button>
               </div>
             </section>
           )}
@@ -1068,7 +1054,7 @@ export function HookSettings({
       {draft && (
         <form
           aria-label={previousName ? `Edit hook ${previousName}` : uiText('New hook')}
-          className="space-y-4 border-t border-border/50 px-5 py-4"
+          className="space-y-4 border-t border-border-hairline px-5 py-4"
           onSubmit={(event) => {
             event.preventDefault()
             void save()

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, ScrollView, View } from 'react-native'
+import { ActivityIndicator, View } from 'react-native'
+import { AppScrollView as ScrollView } from '../ui/layout/scroll'
 import { router } from 'expo-router'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import {

@@ -198,14 +198,49 @@ const CommandOption = memo(function CommandOption({
   )
 })
 
+const noResults: readonly StudioCommand[] = []
+
+type KnowledgeSearch = (query: string) => Promise<readonly StudioCommand[]>
+
+/** Waits for a pause in typing and drops an answer once the query or the computer has changed. */
+function useKnowledgeResults(
+  search: KnowledgeSearch | undefined,
+  query: string,
+): readonly StudioCommand[] {
+  const [found, setFound] = useApplicationState<
+    { search: KnowledgeSearch; query: string; commands: readonly StudioCommand[] } | undefined
+  >(undefined)
+  useEffect(() => {
+    if (!search || !query) return
+    let current = true
+    const timer = setTimeout(() => {
+      search(query).then(
+        (commands) => {
+          if (current) setFound({ search, query, commands })
+        },
+        // Commands stay usable when the computer does not answer.
+        () => undefined,
+      )
+    }, 250)
+    return () => {
+      current = false
+      clearTimeout(timer)
+    }
+  }, [search, query, setFound])
+  return query && found?.query === query && found.search === search ? found.commands : noResults
+}
+
 export function CommandPalette({
   open,
   onOpenChange,
   commands,
+  searchKnowledge,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   commands: readonly StudioCommand[]
+  /** Saved project knowledge, listed below the commands. Leave out for an older computer. */
+  searchKnowledge?: KnowledgeSearch
 }) {
   const [query, setQuery] = useApplicationState(''),
     [selected, setSelected] = useApplicationState<string | undefined>(undefined),
@@ -214,6 +249,10 @@ export function CommandPalette({
     )
   const executed = useRef(false)
   const { scope, statusFilter, terms } = parsePaletteQuery(query)
+  const knowledge = useKnowledgeResults(
+    searchKnowledge,
+    open && !scope && !statusFilter && terms.length >= 3 ? terms : '',
+  )
   const items = useMemo(
     () =>
       commands.map((command) => ({
@@ -284,11 +323,12 @@ export function CommandPalette({
     scored.sort((a, b) => b.score - a.score)
     return scored.map((entry) => entry.command)
   }, [items, query, scope, statusFilter, terms, frecency])
+  const results = useMemo(() => [...filtered, ...knowledge], [filtered, knowledge])
   const index = Math.max(
     0,
-    filtered.findIndex(({ id }) => id === selected),
+    results.findIndex(({ id }) => id === selected),
   )
-  const active = filtered[index]?.id
+  const active = results[index]?.id
   useEffect(() => {
     if (open && active)
       document.getElementById(optionId(active))?.scrollIntoView({
@@ -313,7 +353,7 @@ export function CommandPalette({
     [onOpenChange, setFrecency],
   )
   const palette = useRef<HTMLDivElement>(null)
-  const activeCommand = filtered[index]
+  const activeCommand = results[index]
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -363,27 +403,27 @@ export function CommandPalette({
                   e.key === 'Home'
                     ? 0
                     : e.key === 'End'
-                      ? filtered.length - 1
+                      ? results.length - 1
                       : Math.max(
                           0,
-                          Math.min(filtered.length - 1, index + (e.key === 'ArrowDown' ? 1 : -1)),
+                          Math.min(results.length - 1, index + (e.key === 'ArrowDown' ? 1 : -1)),
                         )
-                setSelected(filtered[next]?.id)
+                setSelected(results[next]?.id)
               }
-              if (e.key === 'Enter' && filtered[index]) {
+              if (e.key === 'Enter' && results[index]) {
                 e.preventDefault()
-                run(filtered[index], e.metaKey || e.ctrlKey)
+                run(results[index], e.metaKey || e.ctrlKey)
               }
               if (
                 (e.metaKey || e.ctrlKey) &&
                 !e.shiftKey &&
                 !e.altKey &&
                 e.key.toLowerCase() === 'e' &&
-                filtered[index]?.runSettle
+                results[index]?.runSettle
               ) {
                 e.preventDefault()
                 executed.current = true
-                filtered[index].runSettle()
+                results[index].runSettle()
                 onOpenChange(false)
               }
             }}
@@ -395,7 +435,7 @@ export function CommandPalette({
           aria-label="Commands"
           className="max-h-80 space-y-0.5 overflow-y-auto overscroll-contain p-0.5"
         >
-          {filtered.map((command) => (
+          {results.map((command) => (
             <CommandOption
               key={command.id}
               command={command}
@@ -404,7 +444,7 @@ export function CommandPalette({
               run={run}
             />
           ))}
-          {!filtered.length && (
+          {!results.length && (
             <p className="p-4 text-xs text-ink-tertiary">No matching commands.</p>
           )}
         </div>

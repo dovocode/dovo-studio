@@ -84,6 +84,26 @@ export default function GeneralSettings() {
         </SettingRow>
       </SettingsGroup>
       <SettingsGroup title={uiText('Navigation & shortcuts')}>
+        <SettingRow
+          label={uiText('Workspace layout')}
+          description="Choose one Workspace for threads, browser tabs, and terminals, or separate Threads, Browser, and Terminals sections in the sidebar. Switching back keeps every open item and draft."
+        >
+          <SettingsSelect
+            label={uiText('Workspace layout')}
+            value={preferences.unifiedWorkspaceEnabled ? 'unified' : 'separate'}
+            options={[
+              ['separate', uiText('Separate sections')],
+              ['unified', uiText('Unified workspace')],
+            ]}
+            onChange={(value) => {
+              const unified = value === 'unified'
+              updateAppPreferences({
+                unifiedWorkspaceEnabled: unified,
+                unifiedWorkspaceHideNormalModes: unified,
+              })
+            }}
+          />
+        </SettingRow>
         {taskLauncher && (
           <SettingRow
             label={uiText('System command palette')}
@@ -127,6 +147,23 @@ export default function GeneralSettings() {
             />
           </SettingRow>
         )}
+        <SettingRow
+          label={uiText('Browser workspace')}
+          description={
+            preferences.unifiedWorkspaceEnabled
+              ? 'Unified workspace includes browser tabs. Switch to Separate sections to show or hide the standalone Browser section.'
+              : 'Show Browser in the sidebar for vertical tabs, profiles, bookmarks, and page-to-thread actions. Turn off to hide it while keeping thread previews available.'
+          }
+        >
+          <Toggle
+            label={uiText('Show Browser')}
+            checked={preferences.browserWorkspaceEnabled}
+            disabled={preferences.unifiedWorkspaceEnabled}
+            onChange={(browserWorkspaceEnabled) =>
+              updateAppPreferences({ browserWorkspaceEnabled })
+            }
+          />
+        </SettingRow>
         <SettingRow label={uiText('Issues')} description="Show code-host issues in the sidebar.">
           <Toggle
             label="Show Issues"
@@ -139,45 +176,6 @@ export default function GeneralSettings() {
             label="Show Jira"
             checked={preferences.showJira}
             onChange={(showJira) => updateAppPreferences({ showJira })}
-          />
-        </SettingRow>
-      </SettingsGroup>
-      <SettingsGroup title={uiText('Experimental')}>
-        <SettingRow
-          label={uiText('Unified workspace')}
-          description="Work with browser pages, threads and terminals in mixed tabs across paired computers. Experimental and off by default."
-        >
-          <Toggle
-            label="Enable experimental unified workspace"
-            checked={preferences.unifiedWorkspaceEnabled}
-            onChange={(unifiedWorkspaceEnabled) =>
-              updateAppPreferences({ unifiedWorkspaceEnabled })
-            }
-          />
-        </SettingRow>
-        <SettingRow
-          label={uiText('Hide normal modes')}
-          description="Hide Threads, Browser and Terminals from the sidebar while the unified workspace is on. Turning off the unified workspace shows them again."
-        >
-          <Toggle
-            label="Hide normal modes while the unified workspace is on"
-            checked={preferences.unifiedWorkspaceHideNormalModes}
-            disabled={!preferences.unifiedWorkspaceEnabled}
-            onChange={(unifiedWorkspaceHideNormalModes) =>
-              updateAppPreferences({ unifiedWorkspaceHideNormalModes })
-            }
-          />
-        </SettingRow>
-        <SettingRow
-          label={uiText('Browser workspace')}
-          description="A shared browser with vertical tabs, profiles, bookmarks and page-to-thread actions. On by default; turn off to hide it while keeping thread previews available."
-        >
-          <Toggle
-            label={uiText('Enable experimental Browser')}
-            checked={preferences.browserWorkspaceEnabled}
-            onChange={(browserWorkspaceEnabled) =>
-              updateAppPreferences({ browserWorkspaceEnabled })
-            }
           />
         </SettingRow>
       </SettingsGroup>

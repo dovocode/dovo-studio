@@ -386,10 +386,12 @@ export function canonicalProofLedgerPayload(payload: SignedProofLedgerPayload): 
 const proofToolId = maxValue(minValue(Schema.String, 1), 200)
 
 export const proofLedgerToolInputSchema = strictStruct({
-  action: Schema.Literals(['sign', 'verify', 'inspect', 'list']),
+  action: Schema.Literals(['sign', 'verify', 'inspect', 'list', 'resolve']),
   commitSha: Schema.optional(maxValue(minValue(Schema.String, 7), 64)),
   repositoryId: Schema.optional(proofToolId),
   taskId: Schema.optional(proofToolId),
+  checkoutId: Schema.optional(proofToolId),
+  expectedTreeOid: Schema.optional(maxValue(minValue(Schema.String, 40), 64)),
   includeDeviceSignature: Schema.optional(Schema.Boolean),
 })
 export type ProofLedgerToolInput = Schema.Schema.Type<typeof proofLedgerToolInputSchema>

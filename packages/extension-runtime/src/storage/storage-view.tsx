@@ -57,7 +57,7 @@ function Storage() {
       ) : (
         <p
           role="status"
-          className="rounded-lg border bg-muted/30 px-4 py-3 text-xs text-muted-foreground"
+          className="rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2 px-4 py-3 text-xs text-muted-foreground"
         >
           {connected
             ? uiText('Update Dovo on this computer to see and clean up its database.')
@@ -235,7 +235,8 @@ function DatabaseCleanup() {
           </p>
           <Button
             size="sm"
-            variant="destructive"
+            variant="outline"
+            className="text-destructive hover:bg-status-danger-soft hover:text-destructive"
             disabled={busy || !estimate?.prunedRows}
             onClick={() => void run()}
           >

@@ -1,7 +1,8 @@
-import { Info, Play, RotateCw, Square } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { ChevronDown, Info, Play, RotateCw, Square } from 'lucide-react'
 import { useConfirmation } from '@dovo/studio-core'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { Badge, Button, Popover } from '@dovo/studio-ui'
+import { Button, Popover } from '@dovo/studio-ui'
 import {
   botComputerGauges,
   botComputerIdle,
@@ -12,21 +13,23 @@ import {
 } from './model'
 import { useSecondClock, type BotComputer } from './use-bot-computer'
 
-const phaseVariant = {
-  stopped: 'secondary',
-  building: 'info',
-  running: 'success',
-  controlled: 'warning',
-} satisfies Record<BotComputerPhase, 'secondary' | 'info' | 'success' | 'warning'>
+const phaseDot = {
+  stopped: 'bg-ink-tertiary',
+  building: 'bg-status-info',
+  running: 'bg-status-success',
+  controlled: 'bg-status-warning',
+} satisfies Record<BotComputerPhase, string>
 
-/** Badge, Start or Stop and Restart, idle time and gauges. Older computers show nothing. */
+/** Status dot, compact state text, ghost lifecycle controls and optional trailing toolbar items. */
 export function BotComputerBar({
   computer,
   compact = false,
+  trailing,
 }: {
   computer: BotComputer
   /** Leave out idle time and gauges where space is short. */
   compact?: boolean
+  trailing?: ReactNode
 }) {
   const uiText = useInterfaceText()
   const confirm = useConfirmation()
@@ -47,48 +50,57 @@ export function BotComputerBar({
     <div
       role="group"
       aria-label={uiText('Bot computer state')}
-      className="flex min-w-0 flex-wrap items-center gap-1.5"
+      className="flex h-7.5 min-w-0 flex-1 items-center justify-between gap-2 text-xs"
     >
-      <Badge role="status" variant={phaseVariant[phase]}>
-        {uiText(phaseLabels[phase])}
-      </Badge>
-      {!compact && <IdlePill computer={computer} />}
-      {phase === 'stopped' || (phase === 'building' && !status?.running) ? (
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={blocked}
-          onClick={() => void computer.control('start')}
-        >
-          <Play aria-hidden="true" className="size-3.5" />
-          {uiText(phase === 'building' ? 'Starting…' : 'Start desktop')}
-        </Button>
-      ) : (
-        <>
+      <div className="flex min-w-0 items-center gap-2">
+        <span role="status" className="inline-flex min-w-0 items-center gap-1.5 font-medium">
+          <span
+            aria-hidden="true"
+            className={`size-1.5 shrink-0 rounded-full ${phaseDot[phase]}`}
+          />
+          <span className="truncate">{uiText(phaseLabels[phase])}</span>
+        </span>
+        {!compact && <IdlePill computer={computer} />}
+      </div>
+      <div className="flex shrink-0 items-center gap-0.5">
+        {phase === 'stopped' || (phase === 'building' && !status?.running) ? (
           <Button
             type="button"
-            size="sm"
-            variant="outline"
+            size="xs"
+            variant="ghost"
             disabled={blocked}
-            onClick={() => void interrupt('stop')}
+            onClick={() => void computer.control('start')}
           >
-            <Square aria-hidden="true" className="size-3.5" />
-            {uiText('Stop')}
+            <Play aria-hidden="true" className="size-3" />
+            {uiText(phase === 'building' ? 'Starting…' : 'Start desktop')}
           </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={blocked}
-            onClick={() => void interrupt('restart')}
-          >
-            <RotateCw aria-hidden="true" className="size-3.5" />
-            {uiText('Restart')}
-          </Button>
-        </>
-      )}
-      {!compact && <GaugesPopover computer={computer} />}
+        ) : (
+          <>
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost"
+              disabled={blocked}
+              onClick={() => void interrupt('stop')}
+            >
+              <Square aria-hidden="true" className="size-3" />
+              {uiText('Stop')}
+            </Button>
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost"
+              disabled={blocked}
+              onClick={() => void interrupt('restart')}
+            >
+              <RotateCw aria-hidden="true" className="size-3" />
+              {uiText('Restart')}
+            </Button>
+          </>
+        )}
+        {trailing}
+        {!compact && <GaugesPopover computer={computer} />}
+      </div>
     </div>
   )
 }
@@ -105,15 +117,18 @@ function IdlePill({ computer }: { computer: BotComputer }) {
   return (
     <span
       data-idle={idle.kind}
-      className="inline-flex items-center gap-1 rounded-full border border-border/70 px-2 py-0.5 text-micro text-muted-foreground tabular-nums"
+      className="inline-flex min-w-0 items-center gap-1.5 truncate text-micro text-muted-foreground tabular-nums"
     >
-      {idle.kind === 'counting'
-        ? uiText('Sleeps in {value0}', { value0 })
-        : uiText('Stays awake while in use · {value0} left after', { value0 })}
+      <span aria-hidden="true">·</span>
+      <span className="truncate">
+        {idle.kind === 'counting'
+          ? uiText('Sleeps in {value0}', { value0 })
+          : uiText('Stays awake while in use · {value0} left after', { value0 })}
+      </span>
       <button
         type="button"
         disabled={!connected || !!busy}
-        className="font-medium text-foreground underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"
+        className="shrink-0 font-medium text-foreground underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"
         onClick={() => void computer.control('extend-idle', { extraMinutes: 10 })}
       >
         {uiText('Extend +10m')}
@@ -153,9 +168,8 @@ function GaugesPopover({ computer }: { computer: BotComputer }) {
       <Popover.Trigger asChild>
         <Button
           type="button"
-          size="icon"
+          size="icon-xs"
           variant="ghost"
-          className="size-7"
           aria-label={uiText('Bot computer details')}
         >
           <Info aria-hidden="true" className="size-3.5" />
@@ -164,7 +178,7 @@ function GaugesPopover({ computer }: { computer: BotComputer }) {
       <Popover.Content
         align="end"
         sideOffset={6}
-        className="studio-menu-surface z-50 w-60 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-3 text-xs"
+        className="studio-menu-surface z-50 w-60 rounded-[var(--radius-overlay)] border border-border-hairline p-3 text-xs"
       >
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
           {facts.map((fact) => (
@@ -191,11 +205,12 @@ export function BotComputerLog({ computer }: { computer: BotComputer }) {
         </p>
       )}
       {logs.length > 0 && (
-        <details open={computer.phase === 'building'} className="text-xs">
-          <summary className="cursor-pointer text-muted-foreground">
-            {uiText('Build log · {value0} lines', { value0: logs.length })}
+        <details open={computer.phase === 'building'} className="studio-disclosure text-xs">
+          <summary className="rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <ChevronDown aria-hidden="true" />
+            <span>{uiText('Build log · {value0} lines', { value0: logs.length })}</span>
           </summary>
-          <div className="mt-1 flex max-h-40 flex-col-reverse overflow-y-auto rounded-md border border-border/70 bg-muted/30">
+          <div className="flex max-h-40 flex-col-reverse overflow-y-auto rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset">
             <pre className="whitespace-pre-wrap break-all p-2 font-mono text-micro">
               {logs.join('\n')}
             </pre>

@@ -16,7 +16,8 @@ import {
   taskRemoteHumanInputs,
   type EditableApprovalField,
 } from '@dovo/protocol'
-import { Pressable, ScrollView, TextInput, View } from 'react-native'
+import { Pressable, TextInput, View } from 'react-native'
+import { AppScrollView as ScrollView } from '../../ui/layout/scroll'
 import { taskHref } from '../../shell/task-route'
 import { Effect } from 'effect'
 import { Text } from '../../ui/content/text'

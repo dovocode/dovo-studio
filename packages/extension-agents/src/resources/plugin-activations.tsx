@@ -93,32 +93,35 @@ export function PluginActivations({
 
   return (
     <section aria-labelledby={headingId} className="min-w-0">
-      <div className="bg-muted/20 px-5 py-2">
-        <h3 id={headingId} className="text-xs font-medium text-muted-foreground">
+      <div className="px-5 py-3">
+        <h3 id={headingId} className="text-xs font-semibold text-foreground">
           {uiText('Agent plugins')}
         </h3>
+        <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+          Turn installed Claude Code plugins on or off for {scopeLabel}. A choice here overrides the
+          computer default and earlier levels. Install and review plugins in Studio extensions →
+          Agent plugins.
+        </p>
       </div>
-      <p className="border-t border-border/50 px-5 py-2.5 text-xs leading-relaxed text-muted-foreground">
-        Turn installed Claude Code plugins on or off for {scopeLabel}. A choice here overrides the
-        computer default and earlier levels. Install and review plugins in Studio extensions → Agent
-        plugins.
-      </p>
       {error && (
-        <p role="alert" className="border-t border-border/50 px-5 py-2.5 text-xs text-destructive">
+        <p
+          role="alert"
+          className="border-t border-border-hairline px-5 py-2.5 text-xs text-destructive"
+        >
           {error}
         </p>
       )}
       {!installed && !error && connected && (
-        <p className="border-t border-border/50 px-5 py-3 text-xs text-muted-foreground">
+        <p className="border-t border-border-hairline px-5 py-3 text-xs text-muted-foreground">
           {uiText('Loading installed plugins…')}
         </p>
       )}
       {installed && !installed.length && !missing.length && (
-        <p className="border-t border-border/50 px-5 py-3 text-xs text-muted-foreground">
+        <p className="border-t border-border-hairline px-5 py-3 text-xs text-muted-foreground">
           {uiText('No plugins installed on this computer.')}
         </p>
       )}
-      <ul className="divide-y divide-border/50 border-t border-border/50">
+      <ul className="divide-y divide-border-hairline border-t border-border-hairline">
         {installed?.map((plugin) => {
           const own = here.get(plugin.id)
           const effective = own ?? above.get(plugin.id) ?? plugin.enabled

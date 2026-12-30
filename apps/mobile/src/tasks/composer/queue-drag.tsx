@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode, type ComponentRef } from 'react'
-import { ScrollView, View, type LayoutRectangle } from 'react-native'
+import { type ScrollView, View, type LayoutRectangle } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 
 type Drop = { messageId: string; edge: 'before' | 'after' }

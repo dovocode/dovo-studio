@@ -102,7 +102,7 @@ appId: com.dovo.studio
     id: Device overview
 - tapOn:
     id: Runtime summary ${FIRST_ADDRESS}
-- tapOn: View tasks on this device
+- tapOn: View threads on this computer
 - scrollUntilVisible:
     element:
       text: '.*First host task.*'

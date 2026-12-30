@@ -1,10 +1,23 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useCallback, useMemo, useState, useRef } from 'react'
-import { FlatList, ScrollView, View, Pressable, Platform, useWindowDimensions } from 'react-native'
+import {
+  type FlatList as RNFlatList,
+  View,
+  Pressable,
+  Platform,
+  useWindowDimensions,
+} from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Text } from '../../ui/content/text'
 import { Switch } from '../../ui/controls/switch'
 import { useTheme } from '../../ui/theme'
+import {
+  AppFlatList as FlatList,
+  AppScrollView as ScrollView,
+  type AppScrollViewRef,
+  useViewportScrollbars,
+  ViewportScrollbarOverlay,
+} from '../../ui/layout/scroll'
 import { parsePatch, type StructuredPatch } from 'diff'
 import type { ReviewDiffProps } from './diff-lines'
 import {
@@ -162,7 +175,8 @@ export function DiffView({
       ),
     [plainRows, width, textScale],
   )
-  const listRef = useRef<FlatList<HighlightedDiffRow>>(null)
+  const listRef = useRef<RNFlatList<HighlightedDiffRow>>(null)
+  const horizontalScrollRef = useRef<AppScrollViewRef>(null)
   useEffect(() => {
     const index = plainRows.findIndex((row) => row[focusedSide] === focusedLine)
     if (focusedLine === undefined || index < 0) return
@@ -318,6 +332,25 @@ export function DiffView({
       styles.text,
     ],
   )
+  const scrollbars = useViewportScrollbars({
+    contentWidth: !wrap ? contentWidth : undefined,
+    contentHeight: !wrap ? rows.length * DIFF_LINE_HEIGHT + insets.bottom + 12 : undefined,
+    resetKey: `${wrap}:${path ?? ''}:${previousPath ?? ''}:${patch.length}`,
+  })
+  const handleScrollVertical = useCallback(
+    (offset: number) => {
+      scrollbars.syncScrollOffset('y', offset)
+      listRef.current?.scrollToOffset({ offset, animated: false })
+    },
+    [scrollbars.syncScrollOffset],
+  )
+  const handleScrollHorizontal = useCallback(
+    (offset: number) => {
+      scrollbars.syncScrollOffset('x', offset)
+      horizontalScrollRef.current?.scrollTo({ x: offset, animated: false })
+    },
+    [scrollbars.syncScrollOffset],
+  )
   const list = (
     <FlatList
       ref={listRef}
@@ -338,9 +371,15 @@ export function DiffView({
       updateCellsBatchingPeriod={60}
       windowSize={7}
       removeClippedSubviews={Platform.OS === 'android'}
+      surfaceColor={codeColors.background}
+      showsVerticalScrollIndicator={wrap}
+      onLayout={scrollbars.onVerticalLayout}
+      onScroll={scrollbars.onVerticalScroll}
+      onContentSizeChange={scrollbars.onVerticalContentSizeChange}
+      scrollEventThrottle={32}
       style={{ flex: 1, width: wrap ? '100%' : contentWidth }}
       contentContainerStyle={{ paddingBottom: insets.bottom + 12 }}
-      scrollIndicatorInsets={{ bottom: insets.bottom }}
+      scrollIndicatorInsets={{ bottom: insets.bottom, right: 1 }}
     />
   )
   return (
@@ -372,19 +411,39 @@ export function DiffView({
           {syntax.error}
         </Text>
       )}
-      {wrap ? (
-        list
-      ) : (
-        <ScrollView
-          horizontal
-          directionalLockEnabled
-          alwaysBounceHorizontal={false}
-          alwaysBounceVertical={false}
-          style={{ flex: 1 }}
-        >
-          {list}
-        </ScrollView>
-      )}
+      <View
+        onLayout={scrollbars.onViewportLayout}
+        style={{ flex: 1, minHeight: 0, position: 'relative' }}
+      >
+        {wrap ? (
+          list
+        ) : (
+          <ScrollView
+            ref={horizontalScrollRef}
+            horizontal
+            surfaceColor={codeColors.background}
+            showsHorizontalScrollIndicator={false}
+            onLayout={scrollbars.onHorizontalLayout}
+            onScroll={scrollbars.onHorizontalScroll}
+            onContentSizeChange={scrollbars.onHorizontalContentSizeChange}
+            scrollEventThrottle={32}
+            style={{ flex: 1, width: '100%' }}
+            contentContainerStyle={{ flexGrow: 1, width: contentWidth }}
+          >
+            {list}
+          </ScrollView>
+        )}
+        <ViewportScrollbarOverlay
+          metrics={scrollbars.metrics}
+          active={scrollbars.active}
+          showVertical={!wrap}
+          showHorizontal={!wrap}
+          thumbColor={codeColors.text}
+          insetBottom={insets.bottom + 6}
+          onScrollVertical={!wrap ? handleScrollVertical : undefined}
+          onScrollHorizontal={!wrap ? handleScrollHorizontal : undefined}
+        />
+      </View>
     </View>
   )
 }

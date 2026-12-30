@@ -149,10 +149,12 @@ function useSummaryValue(summary: ComposerAgentSummary) {
   return `${summary.model}, ${summary.reasoning} ${kind}${summary.fast ? ', Fast mode' : ''}`
 }
 
-/** Inside a resting composer, points out a next-turn model or an access problem. */
+/** Inside a resting composer, one line names what the next message runs with: the model of a
+ * new thread and its access, a next-turn model, or an access problem. */
 export function ComposerAgentLine({
   summary,
   nextTurn,
+  accessAgent,
   issue,
   disabled,
   onPress,
@@ -160,6 +162,8 @@ export function ComposerAgentLine({
   summary: ComposerAgentSummary
   /** The model differs from the thread and applies to the next message. */
   nextTurn: boolean
+  /** Set before the first message, when the line also names the access mode. */
+  accessAgent?: Agent
   /** Why the current access settings cannot run. */
   issue?: string
   disabled: boolean
@@ -168,6 +172,8 @@ export function ComposerAgentLine({
   const uiText = useInterfaceText()
   const { colors } = useTheme()
   const fullAccess = summary.agent?.permission === 'full-access'
+  const access = accessAgent && uiText(permissionPolicyLabel(accessAgent))
+  const accessColor = fullAccess ? colors.warning : colors.muted
   const { showLine, dropLine } = useMorph()
   const value = useSummaryValue(summary)
   return (
@@ -181,7 +187,12 @@ export function ComposerAgentLine({
         accessibilityRole="button"
         accessibilityLabel={uiText('Agent & model')}
         accessibilityValue={{
-          text: [nextTurn && uiText('Next'), value, fullAccess && uiText('Full access'), issue]
+          text: [
+            nextTurn && uiText('Next'),
+            value,
+            access ?? (fullAccess && uiText('Full access')),
+            issue,
+          ]
             .filter(Boolean)
             .join(', '),
         }}
@@ -203,12 +214,25 @@ export function ComposerAgentLine({
           </Text>
         )}
         <SummaryText summary={summary} small />
-        {(fullAccess || issue) && (
-          <Icon
-            name={issue ? 'error' : accessPermissionIcon('full-access')}
-            color={colors.warning}
-            size={12}
-          />
+        {accessAgent && access && !issue ? (
+          <>
+            <Icon
+              name={accessPermissionIcon(accessAgent.permission)}
+              color={accessColor}
+              size={11}
+            />
+            <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 12, color: accessColor }}>
+              {access}
+            </Text>
+          </>
+        ) : (
+          (fullAccess || issue) && (
+            <Icon
+              name={issue ? 'error' : accessPermissionIcon('full-access')}
+              color={colors.warning}
+              size={12}
+            />
+          )
         )}
       </Pressable>
     </Animated.View>

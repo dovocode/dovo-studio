@@ -10,7 +10,8 @@ import { AgentPlugins } from './agent-plugins'
 import { ExtensionComponents, ExtensionSettingsConflicts } from './studio-extension-components'
 import { useState } from 'react'
 import { ExtensionAction } from './studio-extension-action'
-import { Alert, ScrollView, View } from 'react-native'
+import { Alert, View } from 'react-native'
+import { AppScrollView as ScrollView } from '../ui/layout/scroll'
 import { Switch } from '../ui/controls/switch'
 import {
   decode,

@@ -288,6 +288,17 @@ function detectCrossVolumeProjects(
 }
 const emptyCowStatus = markImmutableSnapshotValue({ mismatchedProjects: [] as string[] })
 
+function studioSnapshot(s: Services) {
+  const now = Date.now()
+  return {
+    pinnedSovereignApps: s.sovereignApps.pinnedLinks(),
+    pendingDecisionCount: s.decisionDeck.list(s).length,
+    activeCapabilityLeaseCount: s.capabilityLeases
+      .list()
+      .filter((lease) => !lease.revokedAt && Date.parse(lease.expiresAt) > now).length,
+  }
+}
+
 export function runtimeSnapshot(
   s: Services,
   device: { id: string; owner: boolean },
@@ -312,6 +323,7 @@ export function runtimeSnapshot(
       else canonicalSharedSettingsCache.add(scoped.shared)
     }
     const revision = s.store.version()
+    const studio = studioSnapshot(s)
     const preferences = s.preferences.get()
     const acpInstallations = markImmutableSnapshotValue(s.acpInstallations.list())
     const commandsSnapshot = s.commands.get()
@@ -1057,11 +1069,15 @@ export function runtimeSnapshot(
       projectTransfersSupported: true,
       scheduledThreadMovesSupported: true,
       knowledgeBrainSupported: true,
+      knowledgeBrainGlobalSearchSupported: true,
+      ...studio,
       capabilityLeasesSupported: true,
       egressProxySupported: true,
       decisionDeckSupported: true,
       bugCapsuleSupported: true,
       signedProofLedgerSupported: true,
+      proofIdentityResolutionSupported: true,
+      worktreeGitInsightsSupported: true,
       sovereignAppsSupported: true,
       missionProgramsSupported: true,
       clientVaultsSupported: true,
@@ -1275,6 +1291,7 @@ export function reprojectRuntimeSnapshot(
     )
     const reprojected: RuntimeSnapshot = {
       ...rest,
+      ...studioSnapshot(s),
       activeBarriers: s.threadBarriers.list({ status: 'waiting' }),
       revision,
       remoteDesktopSession: s.remoteDesktop.status(),

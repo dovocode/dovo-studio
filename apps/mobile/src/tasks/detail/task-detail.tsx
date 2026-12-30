@@ -67,6 +67,7 @@ import {
 } from '@dovo/protocol'
 import { CodeReviewCard } from '../../scm/review/code-review-card'
 import { TaskProjectSheet } from './task-project-sheet'
+import { ThreadWorkspaceSheet, type ThreadWorkspaceTile } from './thread-workspace-sheet'
 import { TaskLinkedPullSheet } from './task-linked-pull-sheet'
 import { TaskThreadBehavior } from './task-thread-behavior'
 import { dismissComposerKeyboard } from '../composer/native-composer-input'
@@ -1014,17 +1015,6 @@ function TaskDetailContent({
             ),
         },
         {
-          label: uiText('Side chats'),
-          group: 'Tools',
-          icon: 'chat',
-          overflow: true,
-          disabled: !connected,
-          onPress: () => {
-            dismissComposerKeyboard()
-            setAsking(true)
-          },
-        },
-        {
           label: uiText('Copy conversation'),
           group: 'Thread',
           icon: 'copy',
@@ -1367,13 +1357,17 @@ function TaskDetailContent({
     'settings' | 'mcp' | 'skill' | 'memory' | 'routines'
   >()
   const [artifactsOpen, setArtifactsOpen] = useState(false)
+  const [workspaceOpen, setWorkspaceOpen] = useState(false)
   const [sideChanges, setSideChanges] = useState(false)
   const [projectInfo, setProjectInfo] = useState(false)
   const [findOpen, setFindOpen] = useState(false)
   const [historyBrowsing, setHistoryBrowsing] = useState(false)
+  // A blank draft is already a new thread, so the header offers no second one.
+  const [blankDraft, setBlankDraft] = useState(true)
   // Navigation keeps screens mounted; thread info belongs only to this view.
   useEffect(() => {
     setProjectInfo(false)
+    setWorkspaceOpen(false)
     setSideChanges(false)
   }, [focused, activeId, task.id, pane, native?.parentKey])
   useEffect(() => {
@@ -1428,6 +1422,160 @@ function TaskDetailContent({
     }),
     [scrollUnder, chrome, floatBotWork, botWorkTop, botBarHeight],
   )
+  const selectWorkspacePane = useCallback(
+    (nextPane: 'chat' | 'diff' | 'files' | 'terminal' | 'browser' | 'devices' | 'agents') => {
+      dismissComposerKeyboard()
+      setAsking(false)
+      setChildThread(undefined)
+      setNativeThread(undefined)
+      setReviewLink('')
+      setCheckpoint('')
+      setExpandedPreview(false)
+      if (nextPane === 'terminal') setTerminalId('')
+      setPane(nextPane)
+    },
+    [setAsking, setCheckpoint, setExpandedPreview, setPane, setTerminalId],
+  )
+  const linkedProjectsCount = (task.pendingLinkedCheckouts ?? task.linkedCheckouts)?.length ?? 0
+  const workspaceTiles: ThreadWorkspaceTile[] = [
+    ...(pane !== 'chat'
+      ? [
+          {
+            id: 'chat',
+            group: 'workspace' as const,
+            label: uiText('Chat'),
+            icon: 'chat' as const,
+            onPress: () => selectWorkspacePane('chat'),
+          },
+        ]
+      : []),
+    {
+      id: 'files',
+      group: 'workspace',
+      label: uiText('Files'),
+      icon: 'folder',
+      selected: pane === 'files',
+      onPress: () => selectWorkspacePane('files'),
+    },
+    ...(!task.bot
+      ? [
+          {
+            id: 'linked-projects',
+            group: 'workspace' as const,
+            label: uiText('Linked projects'),
+            icon: 'projects' as const,
+            badge: linkedProjectsCount > 0 ? String(linkedProjectsCount) : undefined,
+            onPress: () => {
+              dismissComposerKeyboard()
+              setLinkingProjects(true)
+            },
+          },
+        ]
+      : []),
+    ...(artifactsEnabled
+      ? [
+          {
+            id: 'artifacts',
+            group: 'workspace' as const,
+            label: uiText('Artifacts'),
+            icon: 'artifact' as const,
+            onPress: () => setArtifactsOpen(true),
+          },
+        ]
+      : []),
+    {
+      id: 'agents',
+      group: 'workspace',
+      label: uiText('Agents'),
+      icon: 'agents',
+      badge: task.subagents?.length ? String(task.subagents.length) : undefined,
+      selected: pane === 'agents',
+      onPress: () => selectWorkspacePane('agents'),
+    },
+    ...(task.messages.length > 0
+      ? [
+          {
+            id: 'side-chats',
+            group: 'workspace' as const,
+            label: uiText('Side chats'),
+            icon: 'tasks' as const,
+            attention: sideChatNeedsAttention,
+            disabled: !connected,
+            onPress: () => {
+              dismissComposerKeyboard()
+              setAsking(true)
+            },
+          },
+        ]
+      : []),
+    ...(!task.bot
+      ? [
+          {
+            id: 'thread-info',
+            group: 'workspace' as const,
+            label: uiText('Thread info'),
+            icon: 'info' as const,
+            selected: projectInfo,
+            onPress: () => {
+              dismissComposerKeyboard()
+              setProjectInfo(true)
+            },
+          },
+        ]
+      : []),
+    ...(hasDiff
+      ? [
+          {
+            id: 'diff',
+            group: 'review' as const,
+            label: uiText('Changes'),
+            icon: 'changes' as const,
+            badge: task.files.length > 0 ? String(task.files.length) : undefined,
+            selected: pane === 'diff',
+            onPress: () => selectWorkspacePane('diff'),
+          },
+        ]
+      : []),
+    ...(pulls.length > 0
+      ? [
+          {
+            id: 'linked-pulls',
+            group: 'review' as const,
+            label: uiText('Linked PRs'),
+            icon: 'pulls' as const,
+            badge: String(pulls.length),
+            onPress: () => {
+              dismissComposerKeyboard()
+              setLinkedPulls(true)
+            },
+          },
+        ]
+      : []),
+    {
+      id: 'terminal',
+      group: 'previews',
+      label: uiText('Terminal'),
+      icon: 'terminal',
+      selected: pane === 'terminal',
+      onPress: () => selectWorkspacePane('terminal'),
+    },
+    {
+      id: 'browser',
+      group: 'previews',
+      label: uiText('Browser'),
+      icon: 'web',
+      selected: pane === 'browser',
+      onPress: () => selectWorkspacePane('browser'),
+    },
+    {
+      id: 'devices',
+      group: 'previews',
+      label: uiText('Devices'),
+      icon: 'device',
+      selected: pane === 'devices',
+      onPress: () => selectWorkspacePane('devices'),
+    },
+  ]
   return (
     <View style={styles.screen}>
       {fullNative && nativeView}
@@ -1477,63 +1625,46 @@ function TaskDetailContent({
         collapsedMenuGroups={['Project', 'Advanced']}
         buttons={
           startup?.temporary
-            ? [{ label: uiText('New thread'), icon: 'add', onPress: startup.onNewThread }]
+            ? blankDraft
+              ? []
+              : [{ label: uiText('New thread'), icon: 'add', onPress: startup.onNewThread }]
             : (
                 [
-                  'chat',
-                  ...(hasDiff ? ['diff' as const] : []),
-                  'files',
-                  'terminal',
-                  'browser',
-                  'devices',
-                  'agents',
-                ] as const
-              )
-                .map((tab): HeaderAction => ({
-                  label:
-                    tab === 'chat'
-                      ? uiText('Chat')
-                      : tab === 'diff'
-                        ? pane === 'diff'
-                          ? uiText('Back to chat')
-                          : uiText('Changes ({value0})', { value0: task.files.length })
-                        : tab === 'files'
-                          ? uiText('Files')
-                          : tab === 'terminal'
-                            ? uiText('Terminal')
-                            : tab === 'agents'
-                              ? uiText('Agents')
-                              : tab === 'devices'
-                                ? uiText('Devices')
-                                : uiText('Browser'),
-                  icon:
-                    tab === 'diff'
-                      ? pane === 'diff'
-                        ? 'chat'
-                        : 'changes'
-                      : tab === 'files'
-                        ? 'folder'
-                        : tab === 'browser'
-                          ? 'web'
-                          : tab === 'devices'
-                            ? 'device'
-                            : tab,
-                  group: tab === 'agents' || tab === 'devices' ? 'Tools' : 'Navigate',
-                  selected: pane === tab,
-                  // Bots keep the header for identity; all tools stay in More.
-                  overflow: compactToolbar || !!task.bot || car || tab !== 'diff',
-                  onPress: () => {
-                    dismissComposerKeyboard()
-                    setAsking(false)
-                    setChildThread(undefined)
-                    setNativeThread(undefined)
-                    setReviewLink('')
-                    setCheckpoint('')
-                    setExpandedPreview(false)
-                    if (tab === 'terminal') setTerminalId('')
-                    setPane(tab === 'diff' && pane === 'diff' ? 'chat' : tab)
+                  ...(pane !== 'chat'
+                    ? [
+                        {
+                          label: uiText('Back to chat'),
+                          icon: 'chat' as const,
+                          group: 'Navigate',
+                          overflow: compactToolbar || !!task.bot || car,
+                          onPress: () => selectWorkspacePane('chat'),
+                        },
+                      ]
+                    : hasDiff
+                      ? [
+                          {
+                            label: uiText('Changes ({value0})', { value0: task.files.length }),
+                            icon: 'changes' as const,
+                            group: 'Navigate',
+                            overflow: compactToolbar || !!task.bot || car,
+                            onPress: () => selectWorkspacePane('diff'),
+                          },
+                        ]
+                      : []),
+                  {
+                    label: uiText('Workspace'),
+                    icon: 'stack' as const,
+                    group: 'Navigate',
+                    selected: workspaceOpen || (pane !== 'chat' && pane !== 'diff'),
+                    // Bots keep the header for identity. Their tools stay in More.
+                    overflow: !!task.bot || car,
+                    onPress: () => {
+                      dismissComposerKeyboard()
+                      setWorkspaceOpen(true)
+                    },
                   },
-                }))
+                ] as HeaderAction[]
+              )
                 .concat(
                   [
                     ...(task.bot
@@ -1572,41 +1703,6 @@ function TaskDetailContent({
                       onPress: () => {
                         dismissComposerKeyboard()
                         setProjectInfo(!projectInfo)
-                      },
-                    },
-                    ...(pulls.length
-                      ? [
-                          {
-                            label: uiText('Linked PRs'),
-                            group: 'Project',
-                            icon: 'pulls' as const,
-                            overflow: true,
-                            onPress: () => {
-                              dismissComposerKeyboard()
-                              setLinkedPulls(true)
-                            },
-                          },
-                        ]
-                      : []),
-                    ...(artifactsEnabled
-                      ? [
-                          {
-                            label: uiText('Artifacts'),
-                            group: 'Tools',
-                            icon: 'artifact' as const,
-                            overflow: true,
-                            onPress: () => setArtifactsOpen(true),
-                          },
-                        ]
-                      : []),
-                    {
-                      label: uiText('Linked projects'),
-                      group: 'Project',
-                      icon: 'projects',
-                      overflow: true,
-                      onPress: () => {
-                        dismissComposerKeyboard()
-                        setLinkingProjects(true)
                       },
                     },
                     ...forkSourceActions,
@@ -2027,16 +2123,16 @@ function TaskDetailContent({
                 )}
                 <Composer
                   onHistoryBrowsingChange={setHistoryBrowsing}
+                  onBlankDraftChange={setBlankDraft}
                   onStartInBackground={startup?.onStartInBackground}
                   questionId={questionId}
                   secureInputActive={focused && pane === 'chat'}
                   floatOverContent
-                  renderAbove={(setup, startModes, bottomInset) =>
+                  renderAbove={(setup, bottomInset) =>
                     renderLoading?.(bottomInset ?? 0) ?? (
                       <>
                         <Conversation
                           setup={setup}
-                          startModes={startModes}
                           bottomInset={bottomInset}
                           showFailure={!preparation?.failed}
                         >
@@ -2409,6 +2505,9 @@ function TaskDetailContent({
           continuation
           onClose={() => setContinuing(null)}
         />
+      )}
+      {workspaceOpen && !native && (
+        <ThreadWorkspaceSheet tiles={workspaceTiles} onClose={() => setWorkspaceOpen(false)} />
       )}
       {artifactsOpen && artifactsEnabled && (
         <ArtifactBrowser

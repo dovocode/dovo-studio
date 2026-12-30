@@ -11,9 +11,12 @@ import { chmodSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { AddressInfo } from 'node:net'
+import { Schema } from 'effect'
 import {
+  decodeResult,
   egressPolicySchema,
   egressAuditEntrySchema,
+  egressProxyToolInputSchema,
   evaluateEgressRequest,
   type EgressPolicy,
   type EgressProxyToolInput,
@@ -23,6 +26,14 @@ import { HttpError } from '../errors.js'
 
 type PolicyScope = Pick<EgressPolicy, 'scopeKind' | 'scopeId'>
 const policyKey = (scope: PolicyScope) => scope.scopeKind + ':' + scope.scopeId
+
+export const egressPromptSchema = Schema.Struct({
+  scopeKind: Schema.Literals(['bot', 'sandbox']),
+  scopeId: egressPolicySchema.fields.scopeId,
+  host: egressAuditEntrySchema.fields.host,
+  protocol: egressAuditEntrySchema.fields.protocol,
+})
+export type EgressPrompt = typeof egressPromptSchema.Type
 
 export interface ContainerProxyBinding {
   socketHostDir: string
@@ -39,6 +50,7 @@ export class EgressProxy {
   constructor(
     private store: RuntimeRecordStore,
     private resolveRef: (ref: string) => string | undefined,
+    private onPrompt?: (prompt: EgressPrompt) => void,
   ) {
     this.policies = store.collection('egress', egressPolicySchema)
   }
@@ -76,7 +88,8 @@ export class EgressProxy {
       )
         throw new HttpError(400, 'Choose an exact credential host and an authorization header')
     }
-    const result = this.policies.put(policyKey(scope), {
+    // Running containers keep their proxy endpoints. Each HTTP request and CONNECT reads the policy.
+    return this.policies.put(policyKey(scope), {
       ...current,
       mode: cmd.mode ?? current.mode,
       allowedDomains: cmd.allowedDomains ?? current.allowedDomains,
@@ -85,14 +98,26 @@ export class EgressProxy {
       credentialInjections: credentialInjections ?? current.credentialInjections,
       updatedAt: now(),
     })
-    this.stop(scope)
-    return result
   }
   audit(scope: PolicyScope, limit = 50) {
     return this.store
       .collection('audit:' + policyKey(scope), egressAuditEntrySchema)
       .list()
       .slice(0, limit)
+  }
+  approveDomain({ scopeKind, scopeId, host, protocol }: EgressPrompt) {
+    const scope = { scopeKind, scopeId }
+    const policy = this.get(scope)
+    const { decision } = evaluateEgressRequest(policy, { host, protocol })
+    if (policy.mode !== 'allowlisted' || decision === 'blocked')
+      throw new HttpError(409, 'Egress policy changed. Review the current policy first.')
+    if (decision === 'allowed') return
+    const patch = decodeResult(egressProxyToolInputSchema, {
+      action: 'set_policy',
+      allowedDomains: [...policy.allowedDomains, host],
+    })
+    if (!patch.success) throw new HttpError(409, 'The domain allowlist is full.')
+    this.set(scope, patch.data)
   }
   evaluate(
     scope: PolicyScope,
@@ -101,7 +126,8 @@ export class EgressProxy {
     method = 'GET',
     port = protocol === 'http' ? 80 : 443,
   ) {
-    const result = evaluateEgressRequest(this.get(scope), { host, protocol, port })
+    const policy = this.get(scope)
+    const result = evaluateEgressRequest(policy, { host, protocol, port })
     const id = randomUUID()
     this.store.collection('audit:' + policyKey(scope), egressAuditEntrySchema).put(id, {
       id,
@@ -115,6 +141,15 @@ export class EgressProxy {
       reason: result.reason,
       injectedCredentialId: method === 'CONNECT' ? undefined : result.injectedCredential?.id,
     })
+    const { scopeKind, scopeId } = scope
+    if (
+      result.decision === 'prompted' &&
+      policy.mode === 'allowlisted' &&
+      (scopeKind === 'bot' || scopeKind === 'sandbox') &&
+      /^(?:[\w.-]+|\[[a-f\d:]+\])$/i.test(host.trim())
+    ) {
+      this.onPrompt?.({ scopeKind, scopeId, host: host.trim().toLowerCase(), protocol })
+    }
     return result
   }
   stop(scope: PolicyScope) {

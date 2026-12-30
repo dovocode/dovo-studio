@@ -44,6 +44,8 @@ export interface StudioNavigation {
   messageId?: string
   threadRequest?: import('@dovo/protocol').SideThreadRequest
   nativeAgentKey?: string
+  /** Show this tool of the `entityId` thread after opening it. */
+  threadSurface?: 'chat' | 'changes' | 'agents'
   threadParent?: StudioThreadReference
   threadConnection?: StudioThreadReference & { parent?: StudioThreadReference }
 }

@@ -6,7 +6,6 @@ import {
   Code2,
   Globe,
   GripVertical,
-  LayoutGrid,
   MessageSquare,
   type LucideIcon,
   Monitor,
@@ -101,18 +100,17 @@ export function LayoutEditor({
   }
   return (
     <div className="grid items-start gap-4 @min-[64rem]:grid-cols-[minmax(0,1fr)_21rem]">
-      <div className="@container min-w-0 overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/60">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-hairline bg-surface-l3 px-4 py-2.5">
-          <div className="flex items-center gap-2">
-            <LayoutGrid className="size-4 text-ink-tertiary" aria-hidden="true" />
-            <h2 className="text-sm font-medium text-ink-primary">Layout</h2>
-            <span className="rounded-full border border-border-hairline bg-surface-l2 px-2 py-px text-micro tabular-nums text-ink-secondary">
+      <div className="@container min-w-0">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex items-baseline gap-2">
+            <h2 className="font-medium text-ink-primary">Layout</h2>
+            <span className="tabular-nums text-ink-tertiary">
               {tiles.length} {tiles.length === 1 ? 'tile' : 'tiles'}
             </span>
           </div>
           {addTile}
         </div>
-        <div className="bg-[radial-gradient(var(--border-hairline)_1px,transparent_1px)] [background-size:16px_16px] p-3.5">
+        <div>
           {tiles.length ? (
             <div aria-label="Dashboard layout" role="group" className={grid}>
               {tiles.map((tile, index) => {
@@ -126,12 +124,12 @@ export function LayoutEditor({
                     style={tileLayout(tile)}
                     className={cn(
                       tileCell,
-                      'relative flex min-w-0 flex-col overflow-hidden rounded-[var(--radius-card)] border bg-surface-l3 motion-safe:transition-colors',
+                      'relative flex min-w-0 flex-col overflow-hidden border motion-safe:transition-colors',
                       current
-                        ? 'border-primary bg-surface-selection/35 ring-1 ring-primary/50'
-                        : 'border-border-hairline hover:border-border-default',
+                        ? 'studio-nav-selected'
+                        : 'rounded-[var(--radius-control)] border-border-hairline hover:border-border-default',
                       dragged === tile.id && 'opacity-55',
-                      hovered === tile.id && 'border-primary bg-surface-selection/60',
+                      hovered === tile.id && 'bg-surface-selection',
                     )}
                     onDragOver={(event) => {
                       if (!dragged || dragged === tile.id) return
@@ -160,28 +158,22 @@ export function LayoutEditor({
                       type="button"
                       aria-pressed={current}
                       aria-label={title}
-                      className="flex min-h-0 flex-1 flex-col items-start gap-2 rounded-[var(--radius-card)] p-3.5 pr-10 text-left hover:bg-control-hover/45 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                      className="flex min-h-0 flex-1 flex-col items-start gap-1 p-3 pr-10 text-left text-xs hover:bg-control-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
                       onClick={() => select(tile.id)}
                     >
-                      <span
-                        className={cn(
-                          'flex size-7 shrink-0 items-center justify-center rounded-[var(--radius-control)] border',
-                          current
-                            ? 'border-ink-accent/35 bg-surface-selection text-ink-accent'
-                            : 'border-border-hairline bg-surface-l2 text-ink-secondary',
-                        )}
-                      >
-                        <Icon className="size-3.5" aria-hidden="true" />
-                      </span>
-                      <span className="w-full break-words text-sm font-medium leading-snug text-ink-primary [overflow-wrap:anywhere]">
-                        {title}
+                      <span className="flex w-full items-start gap-2 font-medium text-ink-primary">
+                        <Icon
+                          className="mt-px size-3.5 shrink-0 text-ink-tertiary"
+                          aria-hidden="true"
+                        />
+                        <span className="min-w-0 break-words [overflow-wrap:anywhere]">
+                          {title}
+                        </span>
                       </span>
                       {tile.title && tile.title !== dashboardTileLabels[tile.kind] && (
-                        <span className="text-xs text-ink-secondary">
-                          {dashboardTileLabels[tile.kind]}
-                        </span>
+                        <span className="text-ink-secondary">{dashboardTileLabels[tile.kind]}</span>
                       )}
-                      <span className="mt-auto inline-flex items-center rounded-[var(--radius-sm)] border border-border-hairline bg-surface-l2 px-1.5 py-0.5 font-mono text-micro tabular-nums text-ink-tertiary">
+                      <span className="mt-auto tabular-nums text-ink-tertiary">
                         {tile.span} × {tile.height}
                       </span>
                     </button>
@@ -206,14 +198,9 @@ export function LayoutEditor({
               })}
             </div>
           ) : (
-            <div className="flex min-h-40 flex-col items-center justify-center gap-1.5 rounded-[var(--radius-card)] border border-dashed border-border-default bg-surface-l3/70 px-4 text-center">
-              <p className="text-sm font-medium text-ink-primary">
-                Add a tile to start arranging this dashboard.
-              </p>
-              <p className="text-xs text-ink-secondary">
-                Choose a data source, live activity stream, or interactive tool from Add tile above.
-              </p>
-            </div>
+            <p className="text-xs text-ink-secondary">
+              Add a tile to start arranging this dashboard.
+            </p>
           )}
         </div>
       </div>

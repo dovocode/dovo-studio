@@ -150,7 +150,7 @@ const mocks = {
   '@dovo/studio-core': `const quietToast={notify:()=>'',dismiss:()=>{}};export const useToast=()=>quietToast;export {imageEditorFont as offlineEditorFont} from '${root}packages/client-runtime/src/images/image-editor-script.ts';export {useAccount} from '${root}packages/studio-core/src/use-account.ts';export {useArtifactFeed} from '${root}packages/studio-core/src/use-artifact-feed.ts';export {studioSyntaxTheme} from '${root}packages/studio-core/src/themes.ts';export const useAppPreferences=()=>({themePalette:'dovo',codeTheme:'app',importedCodeThemes:[]});import React,{createContext,useContext} from 'react';const Context=createContext(null);export const useResolvedTheme=()=> 'dark';export const useStudioHost=()=>({navigate:target=>window.artifactNavigation=target,openThread:window.openArtifactThread,taskNavigationGuard:()=>{const epoch=window.navigationEpoch;return ()=>epoch===window.navigationEpoch}});export const useWorkspace=()=>useContext(Context)??window.artifactWorkspace??({workspace:{tasks:[]},request:window.artifactRequest,connected:true,activeRuntimeId:'runtime',snapshot:{artifactsEnabled:window.artifactsEnabled}});export const useWorkspaceSelector=(select)=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));export const WorkspaceScope=({profile,children})=><Context.Provider value={{...useWorkspace(),activeRuntimeId:profile.id,snapshot:{artifactsEnabled:true},request:(path,input)=>window.artifactRequest(path,input,profile.id)}}>{children}</Context.Provider>;`,
   '@dovo/studio-ui': `
 import React from 'react';import {Button} from '${uiRoot}components/ui/button.tsx';
-export {Button};export * as DropdownMenu from '../studio-ui/src/components/ui/dropdown-menu';export * as Popover from '../studio-ui/src/components/ui/popover';export {cn} from '${uiRoot}lib/utils.ts';
+export {Button};export {Disclosure} from '${uiRoot}disclosure.tsx';export * as DropdownMenu from '../studio-ui/src/components/ui/dropdown-menu';export * as Popover from '../studio-ui/src/components/ui/popover';export {cn} from '${uiRoot}lib/utils.ts';
 export {Checkbox} from '${uiRoot}components/ui/checkbox.tsx';
 export * from '${uiRoot}components/ui/select.tsx';
 export {Input} from '${uiRoot}components/ui/input.tsx';
@@ -161,7 +161,7 @@ export {EmptyState} from '${uiRoot}components/empty-state.tsx';
 export {ChoicePicker} from '${uiRoot}choice-picker.tsx';
 export {MessageResponse} from '${uiRoot}components/ai-elements/message.tsx';
 export const IconButton=({label,...props})=><Button variant="ghost" size="icon" aria-label={label} {...props}/>;
-export const SidebarHeader=()=>null;export const useLeftSidebar=()=>[true,()=>{}];
+export const SidebarHeader=()=>null;export const useLeftSidebar=()=>[true,()=>{}];export const useSidebarKeyboard=()=>({searchRef:{current:null},onKeyDown:()=>{}});
 export const Tooltip=({children})=><>{children}</>;export const TooltipTrigger=({children})=>children;export const TooltipContent=()=>null;
 `,
   // Stable dependencies keep the real account hook from reloading on each fixture render.

@@ -31,6 +31,8 @@ export const useSafeAreaInsets=()=>({top:0,bottom:0,left:0,right:0});
 export const SafeAreaView=({children,style,pointerEvents})=><View style={style} pointerEvents={pointerEvents}>{children}</View>;
 export const Switch=({accessibilityLabel,value,onValueChange})=><input aria-label={accessibilityLabel} type="checkbox" checked={value} onChange={event=>onValueChange(event.target.checked)}/>;
 export const ScrollView=({children,style,contentContainerStyle})=><div style={{...css(style),overflow:'auto'}}><div style={{display:'flex',...css(contentContainerStyle)}}>{children}</div></div>;
+export const AppScrollView=ScrollView;
+export const AppFlatList=({data=[],renderItem,ListHeaderComponent,ListEmptyComponent,style,contentContainerStyle})=><div style={{...css(style),overflow:'auto'}}><div style={{display:'flex',flexDirection:'column',...css(contentContainerStyle)}}>{typeof ListHeaderComponent==='function'?<ListHeaderComponent/>:ListHeaderComponent}{data.length?data.map((item,index)=><React.Fragment key={index}>{renderItem({item,index})}</React.Fragment>):(typeof ListEmptyComponent==='function'?<ListEmptyComponent/>:ListEmptyComponent)}</div></div>;
 export const Pressable=({children,onPress,accessibilityLabel,accessibilityRole,disabled})=><button role={accessibilityRole} aria-label={accessibilityLabel} disabled={disabled} onClick={onPress}>{children}</button>;
 export const Text=({children,style,accessibilityRole,testID})=><div role={accessibilityRole} data-testid={testID} style={css(style)}>{children}</div>;
 export const Action=({label,onPress,disabled})=><button disabled={disabled} onClick={onPress}>{label}</button>;
