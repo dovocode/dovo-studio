@@ -23,6 +23,7 @@ import {
   computeScrollThumb,
   horizontalScrollProps,
   parseHexLuminance,
+  resolveHorizontalScrollStyle,
   scrollIndicatorStyle,
   verticalScrollProps,
 } from './scroll'
@@ -218,6 +219,31 @@ describe('mobile scroll indicators and helpers', () => {
     expect(sectionList.props.style).toBe(HORIZONTAL_SCROLL_BASE_STYLE)
     expect(sectionList.props.indicatorStyle).toBe('black')
     expect(sectionList.props.showsHorizontalScrollIndicator).toBe(true)
+  })
+
+  it('preserves caller flex and flexGrow on horizontal scroll views without collapsing width', () => {
+    expect(resolveHorizontalScrollStyle(undefined)).toBe(HORIZONTAL_SCROLL_BASE_STYLE)
+    expect(resolveHorizontalScrollStyle({ marginTop: 4 })).toEqual([
+      HORIZONTAL_SCROLL_BASE_STYLE,
+      { marginTop: 4 },
+    ])
+    expect(resolveHorizontalScrollStyle({ flex: 1 })).toEqual([
+      { maxWidth: '100%' },
+      { flex: 1 },
+      { flexGrow: 1 },
+    ])
+    expect(resolveHorizontalScrollStyle({ flex: 0 })).toEqual([
+      { maxWidth: '100%' },
+      { flex: 0 },
+      { flexGrow: 0 },
+    ])
+    expect(resolveHorizontalScrollStyle([{ padding: 2 }, { flexGrow: 2 }])).toEqual([
+      { maxWidth: '100%' },
+      [{ padding: 2 }, { flexGrow: 2 }],
+    ])
+
+    const flexScroll = AppScrollView({ horizontal: true, style: { flex: 1 } })
+    expect(flexScroll.props.style).toEqual([{ maxWidth: '100%' }, { flex: 1 }, { flexGrow: 1 }])
   })
 })
 

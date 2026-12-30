@@ -29,11 +29,46 @@ const View = ReactNative.View
 /**
  * Prevents React Native's `baseHorizontal` default (`flexGrow: 1`) from expanding a horizontal
  * ScrollView past its parent width or stretching vertically inside column layouts.
- * Prepended before caller `style` so explicit `flex: 1` or fixed widths still override it.
  */
 export const HORIZONTAL_SCROLL_BASE_STYLE: ViewStyle = {
   flexGrow: 0,
   maxWidth: '100%',
+}
+
+const HORIZONTAL_SCROLL_BOUNDED_STYLE: ViewStyle = {
+  maxWidth: '100%',
+}
+
+function flattenViewStyle(style: StyleProp<ViewStyle>): ViewStyle | undefined {
+  if (!style) return undefined
+  if (typeof style === 'number') {
+    return ReactNative.StyleSheet?.flatten?.(style)
+  }
+  if (!Array.isArray(style)) return style as ViewStyle
+  let merged: ViewStyle | undefined
+  for (const item of style) {
+    const part = flattenViewStyle(item)
+    if (part) merged = merged ? { ...merged, ...part } : { ...part }
+  }
+  return merged
+}
+
+/**
+ * Keeps horizontal ScrollViews bounded while preserving explicit caller `flex` or `flexGrow`.
+ * In Yoga, prepending `flexGrow: 0` overrides a caller's shorthand `flex: 1` while keeping
+ * `flexBasis: 0`, collapsing the ScrollView to zero width on iOS and Android.
+ */
+export function resolveHorizontalScrollStyle(style: StyleProp<ViewStyle>): StyleProp<ViewStyle> {
+  if (!style) return HORIZONTAL_SCROLL_BASE_STYLE
+  const flat = flattenViewStyle(style)
+  if (!flat || (flat.flex === undefined && flat.flexGrow === undefined)) {
+    return [HORIZONTAL_SCROLL_BASE_STYLE, style]
+  }
+  if (flat.flexGrow !== undefined) {
+    return [HORIZONTAL_SCROLL_BOUNDED_STYLE, style]
+  }
+  const flexGrow = typeof flat.flex === 'number' && flat.flex > 0 ? flat.flex : 0
+  return [HORIZONTAL_SCROLL_BOUNDED_STYLE, style, { flexGrow }]
 }
 
 export type ScrollIndicatorTone = 'white' | 'black'
@@ -308,11 +343,7 @@ export function AppScrollView({
   const { mode } = useTheme()
   const resolvedShowsHorizontal = showsHorizontalScrollIndicator ?? Boolean(horizontal)
   const resolvedShowsVertical = showsVerticalScrollIndicator ?? !horizontal
-  const resolvedStyle = horizontal
-    ? style
-      ? [HORIZONTAL_SCROLL_BASE_STYLE, style]
-      : HORIZONTAL_SCROLL_BASE_STYLE
-    : style
+  const resolvedStyle = horizontal ? resolveHorizontalScrollStyle(style) : style
   return (
     <RNScrollView
       ref={ref}
@@ -359,11 +390,7 @@ export function AppFlatList<ItemT>({
   const { mode } = useTheme()
   const resolvedShowsHorizontal = showsHorizontalScrollIndicator ?? Boolean(horizontal)
   const resolvedShowsVertical = showsVerticalScrollIndicator ?? !horizontal
-  const resolvedStyle = horizontal
-    ? style
-      ? [HORIZONTAL_SCROLL_BASE_STYLE, style]
-      : HORIZONTAL_SCROLL_BASE_STYLE
-    : style
+  const resolvedStyle = horizontal ? resolveHorizontalScrollStyle(style) : style
   // UIKit automatic insets target the wrong end of a vertically flipped list; disable unless
   // the caller explicitly opts in.
   const resolvedContentInsetBehavior =
@@ -419,11 +446,7 @@ export function AppSectionList<ItemT, SectionT = Record<string, unknown>>({
   const { mode } = useTheme()
   const resolvedShowsHorizontal = showsHorizontalScrollIndicator ?? Boolean(horizontal)
   const resolvedShowsVertical = showsVerticalScrollIndicator ?? !horizontal
-  const resolvedStyle = horizontal
-    ? style
-      ? [HORIZONTAL_SCROLL_BASE_STYLE, style]
-      : HORIZONTAL_SCROLL_BASE_STYLE
-    : style
+  const resolvedStyle = horizontal ? resolveHorizontalScrollStyle(style) : style
   const resolvedContentInsetBehavior =
     contentInsetAdjustmentBehavior ?? (inverted ? 'never' : undefined)
   const resolvedAutoIndicatorInsets =

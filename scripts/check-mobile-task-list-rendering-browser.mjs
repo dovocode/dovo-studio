@@ -994,28 +994,45 @@ try {
   assert.equal(await filterSheet.count(), 0, 'Navigation must dismiss both nested sheets')
   assert.equal(await page.getByRole('dialog').count(), 0)
   assert.equal(await page.evaluate(() => window.navigations.at(-1)[0]), 'settings')
-  // A live pill focuses the list. The pills hide during a search, so typing resets the focus
-  // instead of filtering rows by a pill nobody sees, and Clear filters resets it as well.
-  const workingPill = page.getByTestId('Live work pills').getByRole('button', { name: /working$/ })
+  // The compact overview line opens a sheet that can focus the list. The overview hides during a
+  // search, so typing resets the focus instead of filtering rows unseen, and Clear filters resets it.
+  const overviewBar = page.getByTestId('Live work overview')
+  const overviewSheet = page.getByRole('dialog', { name: 'Overview', exact: true })
   const settledRow = page.getByTestId('Task task-0')
-  await workingPill.click()
+  await overviewBar.click()
+  await overviewSheet.getByRole('button', { name: 'Filter threads', exact: true }).first().click()
+  await overviewSheet.waitFor({ state: 'detached' })
   await settledRow.waitFor({ state: 'detached' })
-  assert.equal(await workingPill.getAttribute('aria-pressed'), 'true')
+  assert.equal(await overviewBar.getAttribute('aria-pressed'), 'true')
   assert.equal(await filters.getAttribute('aria-pressed'), 'true')
   await historyInput.fill('Task 0')
   await settledRow.waitFor()
   await historyInput.fill('')
-  await workingPill.waitFor()
-  assert.equal(await workingPill.getAttribute('aria-pressed'), 'false', 'A search resets the focus')
+  await overviewBar.waitFor()
+  assert.equal(await overviewBar.getAttribute('aria-pressed'), 'false', 'A search resets the focus')
   assert.equal(await filters.getAttribute('aria-pressed'), 'false')
-  await workingPill.click()
+  await overviewBar.click()
+  await overviewSheet.getByRole('button', { name: 'Filter threads', exact: true }).first().click()
+  await settledRow.waitFor({ state: 'detached' })
+  await page
+    .getByTestId('mobile-work-home')
+    .getByRole('button', { name: 'Clear filters', exact: true })
+    .click()
+  await settledRow.waitFor()
+  assert.equal(
+    await overviewBar.getAttribute('aria-pressed'),
+    'false',
+    'The top bar Clear filters button resets the focus',
+  )
+  await overviewBar.click()
+  await overviewSheet.getByRole('button', { name: 'Filter threads', exact: true }).first().click()
   await settledRow.waitFor({ state: 'detached' })
   await filters.click()
   await filterSheet.getByRole('button', { name: 'Clear filters', exact: true }).click()
   await filterSheet.getByRole('button', { name: 'Close details' }).click()
   await settledRow.waitFor()
   assert.equal(
-    await workingPill.getAttribute('aria-pressed'),
+    await overviewBar.getAttribute('aria-pressed'),
     'false',
     'Clear filters resets the focus',
   )

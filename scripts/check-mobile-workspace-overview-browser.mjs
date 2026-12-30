@@ -18,7 +18,7 @@ export const Alert={alert:(title,message)=>window.alerts.push({title,message})};
 export const Share={share:async()=>{throw Error('Unexpected share fallback')}};
 export const Platform={OS:'ios'};
 export const useWindowDimensions=()=>({width:390,height:844,fontScale:1});
-export const StyleSheet={create:s=>s,flatten:s=>s};
+export const StyleSheet={create:s=>s,flatten:s=>s,hairlineWidth:1};
 export const Linking={openURL:async()=>{}};
 export const AccessibilityInfo={announceForAccessibility:message=>{window.clipboardAnnouncement=message}};
 export const Icon=({name,size,color})=><i data-icon={name} style={window.previewModes?{width:size,height:size,flexShrink:0,background:color,borderRadius:4}:undefined}/>;
@@ -26,7 +26,7 @@ export const ScreenHeader=({title,titleContent,buttons})=><header><h1>{title}</h
 export const SearchField=({label,value,onChangeText,trailingAction})=><><input aria-label={label} value={value} onChange={event=>onChangeText(event.target.value)}/>{trailingAction&&<button aria-label={trailingAction.label} aria-pressed={!!trailingAction.selected} onClick={trailingAction.onPress}>{trailingAction.label}</button>}</>;
 export const Choice=({label,value,items,onChange})=><select aria-label={label} value={value} onChange={event=>onChange(event.target.value)}>{items.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select>;
 export const Action=({label,onPress,disabled})=><button disabled={disabled} onClick={onPress}>{label}</button>;
-export const Sheet=({title,children,onClose,scrollViewProps,wrapScrollView})=><section role="dialog" aria-label={title}>{wrapScrollView?wrapScrollView(<View onLayout={scrollViewProps.onLayout}>{children}</View>):children}<button onClick={onClose}>Close sheet</button></section>;
+export const Sheet=forwardRef(({title,children,onClose,headerAction,scrollViewProps,wrapScrollView},ref)=>{useImperativeHandle(ref,()=>({dismiss:after=>{onClose();after?.()}}));return <section role="dialog" aria-label={title}>{headerAction&&<button aria-label={headerAction.label} disabled={headerAction.disabled} onClick={headerAction.onPress}>{headerAction.label}</button>}{wrapScrollView?wrapScrollView(<View onLayout={scrollViewProps.onLayout}>{children}</View>):children}<button onClick={onClose}>Close sheet</button></section>});
 export const useTheme=()=>({styles:{},colors:window.previewModes?{text:'#f0f0f4',muted:'#a1a1aa',accent:'#91c5eb',selection:'#25313d'}:{}});
 `
 const dragGestures = `
@@ -214,7 +214,7 @@ const task=decode(taskSchema,{id:'same',title:'Thread A',repositoryId:'repo',age
 const profile=runtimeProfile({address:'http://mac.lan',token:'device-token-private-at-least-32-characters'},'Mac');
 const snapshot=decode(snapshotSchema,{revision:1,owner:false,botsSupported:true,workspace:{version:1,runtimeAddress:'',repositories:[{id:'repo',name:'Project',path:'/project',branch:'main'}],agents:[],automations:[],tasks:[task]},questions:[],approvals:[],terminals:[{id:'same',taskId:'studio:terminals',title:'Shell A',exited:false,repositoryId:'repo',directory:'/project/shell',pinned:true},{id:'thread-pty',taskId:'same',title:'Thread PTY',exited:false}],runs:[],devices:[],pendingDevices:[]});
 window.updateOwner=change=>{const[owner]=window.runtime.overviews;window.runtime.overviews=[{...owner,snapshot:change(owner.snapshot)}];window.publish()};
-window.runtime={profiles:[profile],overviews:[{profile,snapshot,connected:true,lastSeen:null,error:null,pulls:null,pullError:null}],refreshAll:async()=>{},refreshRuntime:async()=>window.publish(),readRuntime:async(_profile,path,input)=>{if(path==='/api/previews/browser/profiles/read')return {profiles:[{id:'default',name:'Work',emoji:'🚀'}]};window.updates.push({owner:_profile.id,path,input});if(path==='/api/approvals')return {ok:true};if(path==='/api/terminals/update'){const index=snapshot.terminals.findIndex(item=>item.id===input.id);snapshot.terminals[index]={...snapshot.terminals[index],...(input.pinned!==undefined?{pinned:input.pinned}:{}),...(input.settled!==undefined?{settledAt:input.settled?new Date().toISOString():undefined}:{})};window.runtime.overviews=[{...window.runtime.overviews[0],snapshot:{...snapshot}}];window.publish();return snapshot.terminals[index]}throw Error(path)}};
+window.runtime={profiles:[profile],overviews:[{profile,snapshot,connected:true,lastSeen:null,error:null,pulls:null,pullError:null}],refreshAll:async()=>{},refreshRuntime:async()=>window.publish(),readRuntime:async(_profile,path,input)=>{if(path==='/api/previews/browser/profiles/read')return {profiles:[{id:'default',name:'Work',emoji:'🚀'}]};window.updates.push({owner:_profile.id,path,input});if(path==='/api/approvals'||path==='/api/tasks/cancel')return {ok:true};if(path==='/api/workspace')return {revision:2};if(path==='/api/terminals/update'){const index=snapshot.terminals.findIndex(item=>item.id===input.id);snapshot.terminals[index]={...snapshot.terminals[index],...(input.pinned!==undefined?{pinned:input.pinned}:{}),...(input.settled!==undefined?{settledAt:input.settled?new Date().toISOString():undefined}:{})};window.runtime.overviews=[{...window.runtime.overviews[0],snapshot:{...snapshot}}];window.publish();return snapshot.terminals[index]}throw Error(path)}};
 function App(){const[show,setShow]=useState(true);const[settings,setSettings]=useState(false);const[unified,setUnified]=useState(true);window.setUnified=setUnified;window.mountOverview=setShow;window.mountRowSettings=setSettings;const browser=useBrowserWorkspace();window.setPages=tabs=>browser.change(state=>({...state,tabs,active:tabs[0]?.id??state.active}));window.pages=browser.state.tabs;return <>{show&&<WorkspaceOverview unified={unified}/>}{settings&&<WorkspaceRowLayoutSettings/>}</>};
 createRoot(document.getElementById('app')).render(<WorkspaceViewProvider><BrowserWorkspaceProvider><App/></BrowserWorkspaceProvider></WorkspaceViewProvider>);
 `,
@@ -628,11 +628,12 @@ try {
   )
   await pinnedMarker.waitFor({ state: 'attached' })
   await page.getByRole('button', { name: 'Pinned, 3 items', exact: true }).waitFor()
-  // The types fill the first row. The live pills scroll in the second row beside a fixed Inbox.
-  const livePills = workHome.getByTestId('Live work pills')
-  const inbox = livePills.getByRole('button', { name: 'Inbox', exact: true })
-  assert.equal(await livePills.getByRole('tab').count(), 0)
-  assert.equal(await livePills.getByRole('button', { name: /needs? you$/ }).count(), 1)
+  // The types fill the first row. Live work collapses into a single compact line below them that
+  // opens the Overview management sheet instead of stacking inline cards on the list.
+  const overviewBar = workHome.getByTestId('Live work overview')
+  await overviewBar.waitFor()
+  assert.equal(await overviewBar.getAttribute('aria-label'), '1 needs you · 1 working')
+  assert.equal(await workHome.getByRole('button', { name: 'Approve', exact: true }).count(), 0)
   await page.setViewportSize({ width: 390, height: 844 })
   await page.evaluate(() => {
     window.styledLayout = true
@@ -642,7 +643,7 @@ try {
   const tabBoxes = []
   for (const tab of await page.getByTestId('Workspace type').getByRole('tab').all())
     tabBoxes.push(await tab.boundingBox())
-  const inboxBox = await inbox.boundingBox()
+  const barBox = await overviewBar.boundingBox()
   const near = (a, b) => Math.abs(a - b) <= 0.5
   assert.equal(tabBoxes.length, 4)
   assert.ok(
@@ -653,21 +654,25 @@ try {
     `Four type tabs share one 390pt row: ${JSON.stringify({ typeRow, tabBoxes })}`,
   )
   assert.ok(
-    inboxBox.width >= 44 &&
-      inboxBox.height >= 44 &&
-      inboxBox.y >= tabBoxes[0].y + tabBoxes[0].height &&
-      near(inboxBox.x + inboxBox.width, typeRow.x + typeRow.width),
-    `Inbox ends the second row: ${JSON.stringify({ typeRow, inboxBox })}`,
+    barBox.height >= 44 &&
+      barBox.height <= 54 &&
+      barBox.y >= tabBoxes[0].y + tabBoxes[0].height &&
+      near(barBox.x, typeRow.x) &&
+      near(barBox.x + barBox.width, typeRow.x + typeRow.width),
+    `Overview line stays compact on one full-width row: ${JSON.stringify({ typeRow, barBox })}`,
   )
   await page.evaluate(() => {
     window.styledLayout = false
     window.publish()
   })
-  // The thread already has a card, so the working banner does not repeat it.
-  const pinnedApprove = workHome.getByRole('button', { name: 'Approve', exact: true })
-  const workHomeTitle = (title) => workHome.getByText(title, { exact: true })
+  // Opening the compact line presents the Overview sheet without duplicating an approval thread in
+  // the Working section under the All tab.
+  await overviewBar.click()
+  const overviewSheet = page.getByRole('dialog', { name: 'Overview', exact: true })
+  const pinnedApprove = overviewSheet.getByRole('button', { name: 'Approve', exact: true })
+  const sheetTitle = (title) => overviewSheet.getByText(title, { exact: true })
   await pinnedApprove.waitFor()
-  assert.equal(await workHomeTitle('Thread A').count(), 1)
+  assert.equal(await sheetTitle('Thread A').count(), 1)
   await page.evaluate(() =>
     window.updateOwner((snapshot) => ({
       ...snapshot,
@@ -679,16 +684,17 @@ try {
       },
     })),
   )
-  await workHomeTitle('Other thread').waitFor()
-  assert.equal(await workHomeTitle('Thread A').count(), 1)
-  // Without the cards, the banner leads with the newest working thread again.
-  const working = workHome.getByRole('button', { name: /working$/ })
-  await working.click()
+  await sheetTitle('Other thread').waitFor()
+  assert.equal(await sheetTitle('Thread A').count(), 1)
+  // Switching to the Working tab inside the sheet lists every active thread, including Thread A.
+  await overviewSheet.getByRole('tab', { name: /working$/ }).click()
   await pinnedApprove.waitFor({ state: 'detached' })
-  assert.equal(await workHomeTitle('Thread A').count(), 1)
-  assert.equal(await workHomeTitle('Other thread').count(), 0)
-  await working.click()
+  assert.equal(await sheetTitle('Thread A').count(), 1)
+  assert.equal(await sheetTitle('Other thread').count(), 1)
+  await overviewSheet.getByRole('tab', { name: 'All', exact: true }).click()
   await pinnedApprove.waitFor()
+  await overviewSheet.getByRole('button', { name: 'Close sheet', exact: true }).click()
+  await overviewSheet.waitFor({ state: 'detached' })
 
   // With a Bot, the strip offers New Bot and the header menu does not.
   await page.evaluate(() =>
@@ -948,42 +954,41 @@ try {
   })
   await page.getByTestId('Workspace browser Page A').waitFor()
 
-  // Two pill rows: the types, then the live pills. A live pill lists its threads only.
-  const needsYou = workHome.getByRole('button', { name: /needs? you$/ })
-  const approve = workHome.getByRole('button', { name: 'Approve', exact: true })
-  await needsYou.waitFor()
-  await approve.waitFor()
+  // Compact single-line overview opens a sheet to filter the list or manage waiting/working items.
+  await overviewBar.waitFor()
+  assert.equal(await workHome.getByRole('button', { name: 'Approve', exact: true }).count(), 0)
   assert.equal(await workHome.getByTestId('Workspace type').count(), 1)
-  await needsYou.click()
-  assert.equal(await needsYou.getAttribute('aria-pressed'), 'true')
+  await overviewBar.click()
+  await overviewSheet.waitFor()
+  await overviewSheet.getByRole('button', { name: 'Filter threads', exact: true }).first().click()
+  await overviewSheet.waitFor({ state: 'detached' })
+  assert.equal(await overviewBar.getAttribute('aria-pressed'), 'true')
   assert.equal(await type('All').getAttribute('aria-selected'), 'false')
   assert.deepEqual(await rowIds(), ['Workspace thread Thread A', 'Workspace thread Waiting thread'])
-  // Searching lists every match again and hides the live work until the search is cleared.
+  // Searching lists every match again and hides the live overview until the search is cleared.
   await page.getByLabel('Search workspace').fill('Shell')
-  await needsYou.waitFor({ state: 'detached' })
-  assert.equal(await approve.count(), 0)
+  await overviewBar.waitFor({ state: 'detached' })
   assert.deepEqual(await rowIds(), [
     'Workspace terminal Pinned shell',
     'Workspace terminal Shell A',
   ])
   assert.equal(await workHome.getByTestId('Workspace type').count(), 1)
   await page.getByLabel('Search workspace').fill('')
-  await needsYou.waitFor()
-  assert.equal(await needsYou.getAttribute('aria-pressed'), 'false')
+  await overviewBar.waitFor()
+  assert.equal(await overviewBar.getAttribute('aria-pressed'), 'false')
   assert.equal(await type('All').getAttribute('aria-selected'), 'true')
   // Pages and Terminals have no thread work, so only the types stay in the row.
-  await needsYou.click()
+  await overviewBar.click()
+  await overviewSheet.getByRole('button', { name: 'Filter threads', exact: true }).first().click()
   for (const name of ['Terminals', 'Pages']) {
     await type(name).click()
     assert.equal(await type(name).getAttribute('aria-selected'), 'true')
-    assert.equal(await needsYou.count(), 0)
-    assert.equal(await approve.count(), 0)
-    assert.equal(await workHome.getByRole('button', { name: 'Inbox', exact: true }).count(), 0)
+    assert.equal(await overviewBar.count(), 0)
   }
   assert.deepEqual(await rowIds(), ['Workspace browser Page A'])
   await type('Threads').click()
-  await needsYou.waitFor()
-  assert.equal(await needsYou.getAttribute('aria-pressed'), 'false')
+  await overviewBar.waitFor()
+  assert.equal(await overviewBar.getAttribute('aria-pressed'), 'false')
   assert.equal(
     await page.getByTestId('Workspace thread Thread A').getAttribute('data-type-indicator'),
     'false',
@@ -991,8 +996,9 @@ try {
   assert.equal(await page.getByTestId('Workspace terminal Shell A').count(), 0)
   await type('All').click()
   await page.getByTestId('Workspace terminal Shell A').waitFor()
-  // One tap answers the request on the computer that owns the thread.
-  await approve.click()
+  // One tap inside the Overview sheet answers approvals, settles/snoozes waiting threads, and opens Inbox.
+  await overviewBar.click()
+  await overviewSheet.getByRole('button', { name: 'Approve', exact: true }).click()
   await page.waitForFunction(() =>
     window.updates.some((update) => update.path === '/api/approvals'),
   )
@@ -1004,7 +1010,23 @@ try {
       input: { id: 'approval-1', allow: true, decision: 'approve' },
     },
   )
-  await workHome.getByRole('button', { name: 'Inbox', exact: true }).click()
+  await overviewSheet.getByRole('button', { name: 'Settle', exact: true }).click()
+  await page.waitForFunction(() =>
+    window.updates.some(
+      (update) =>
+        update.path === '/api/workspace' && update.input.changes?.archived?.after === true,
+    ),
+  )
+  await overviewSheet.getByRole('button', { name: 'Snooze', exact: true }).click()
+  await page.waitForFunction(() =>
+    window.updates.some(
+      (update) =>
+        update.path === '/api/workspace' &&
+        typeof update.input.changes?.snoozedUntil?.after === 'string',
+    ),
+  )
+  await overviewSheet.getByRole('button', { name: 'Inbox', exact: true }).click()
+  await overviewSheet.waitFor({ state: 'detached' })
   await page.getByRole('dialog', { name: 'Inbox' }).waitFor()
   await page.getByRole('button', { name: 'Close inbox', exact: true }).click()
   await page.evaluate(() => {
