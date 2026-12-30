@@ -104,7 +104,7 @@ export function MobileFileReview({
     <View
       style={{
         backgroundColor: colors.surface,
-        borderRadius: 12,
+        borderRadius: 10,
         borderWidth: hairline,
         borderColor: colors.border,
         overflow: 'hidden',
@@ -117,12 +117,12 @@ export function MobileFileReview({
         disabled={navigationDisabled}
         onPress={() => setOpen(true)}
         style={({ pressed }) => ({
-          minHeight: 44,
+          minHeight: 38,
           flexDirection: 'row',
           alignItems: 'center',
           gap: 6,
           paddingHorizontal: 10,
-          paddingVertical: 6,
+          paddingVertical: 4,
           backgroundColor: pressed ? colors.selection : 'transparent',
           opacity: navigationDisabled ? 0.5 : 1,
         })}

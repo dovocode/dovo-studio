@@ -100,12 +100,20 @@ try {
   await page.addScriptTag({ content: built.outputFiles[0].text })
   assert.equal(await page.getByRole('button', { name: 'Local edits', exact: true }).count(), 0)
   await page.evaluate(() => window.setReviewsEnabled(true))
+  await page.getByRole('button', { name: 'Findings (1)', exact: true }).waitFor()
+  // Diff tab keeps review actions hidden to avoid stacking a second toolbar above the diff.
+  assert.equal(await page.getByRole('button', { name: 'Local edits', exact: true }).count(), 0)
+  assert.equal(await page.getByRole('button', { name: 'Re-review', exact: true }).count(), 0)
+  assert.equal(
+    await page.getByRole('button', { name: 'More review actions', exact: true }).count(),
+    0,
+  )
+  await page.getByRole('button', { name: 'Findings (1)', exact: true }).click()
   await page.getByRole('button', { name: 'Local edits', exact: true }).waitFor()
   assert.equal(await page.getByRole('combobox', { name: 'Reviewer configuration' }).count(), 0)
   await page.getByRole('button', { name: 'Local edits', exact: true }).click()
   await page.getByRole('button', { name: 'Re-review', exact: true }).click()
   assert.equal(await page.evaluate(() => window.action.input.scope), 'branch')
-  await page.getByRole('button', { name: 'Findings (1)', exact: true }).click()
   assert.equal(
     await page.getByText('Trigger: Close while persistence is pending', { exact: true }).count(),
     0,

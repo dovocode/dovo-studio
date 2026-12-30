@@ -772,6 +772,9 @@
     width: var(--space-6);
   }
   @media (pointer: fine) {
+    .task-composer [data-composer-footer] {
+      padding-inline-start: calc(var(--space-3) + (var(--control-h-md) - var(--control-h-sm)) / 2);
+    }
     .composer-add-actions .composer-attach {
       width: var(--control-h-sm);
     }

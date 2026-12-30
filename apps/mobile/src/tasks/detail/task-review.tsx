@@ -124,6 +124,7 @@ export function TaskReview({
       : undefined,
   )
   const tools = useRef<SheetHandle>(null)
+  const [commitPickerOpen, setCommitPickerOpen] = useState(false)
   const [checkpoint, setCheckpoint] = useApplicationState(initialCheckpoint)
   const [batchedAnnotations, setBatchedAnnotations] = useState<ReviewAnnotation[]>([])
   const [showAiAttribution, setShowAiAttribution] = useState(false)
@@ -510,6 +511,16 @@ export function TaskReview({
       setFocusedLine(undefined)
       setTab('diff')
     })
+  const activeDiffFilters =
+    scope === 'branch' || diffOrderMode === 'intent' || (hasTests && hideTests)
+  const fileSupportsWrap =
+    !edit &&
+    !!file &&
+    (!file.preview ||
+      !!file.preview.savedCheckpoint ||
+      file.preview.kind === 'large' ||
+      file.preview.kind === 'deferred' ||
+      file.preview.kind === 'symlink')
   return (
     <View style={styles.screen}>
       <PullStatus task={task} />
@@ -549,7 +560,7 @@ export function TaskReview({
         </Text>
       )}
       <View style={tab === 'diff' ? { flex: 1, minHeight: 0 } : { display: 'none' }}>
-        <View style={{ paddingHorizontal: 12, paddingTop: 2, paddingBottom: 6, gap: 6 }}>
+        <View style={{ paddingHorizontal: 12, paddingTop: 2, paddingBottom: 4, gap: 6 }}>
           {!!(checkpoint ? selectedTurn?.linked?.length : task.linkedCheckouts?.length) && (
             <Choice
               label={uiText('Project checkout')}
@@ -622,21 +633,6 @@ export function TaskReview({
                 }}
               />
             </View>
-            <LocalCommitPicker
-              taskId={task.id}
-              checkoutId={checkoutId || undefined}
-              disabled={!!edit || !!task.example}
-              onSelect={(selected) => {
-                setCommit({ sha: selected.sha, subject: selected.subject })
-                setScope('working')
-                setSince(null)
-                setCheckpoint('')
-                setPath('')
-                setFocusedFinding(undefined)
-                setFocusedLine(undefined)
-                setTab('diff')
-              }}
-            />
             <Pressable
               testID={uiText('Refresh changes')}
               accessibilityRole="button"
@@ -682,7 +678,7 @@ export function TaskReview({
               testID={uiText('More actions')}
               accessibilityRole="button"
               accessibilityLabel={uiText('More actions')}
-              accessibilityState={{ disabled: !!edit }}
+              accessibilityState={{ disabled: !!edit, selected: activeDiffFilters }}
               disabled={!!edit}
               hitSlop={5}
               onPress={() => setToolsOpen((value) => !value)}
@@ -691,14 +687,14 @@ export function TaskReview({
                 height: 34,
                 borderRadius: 9,
                 borderWidth: hairline,
-                borderColor: colors.border,
-                backgroundColor: pressed ? colors.selection : colors.surface,
+                borderColor: activeDiffFilters ? colors.accent : colors.border,
+                backgroundColor: activeDiffFilters || pressed ? colors.selection : colors.surface,
                 alignItems: 'center',
                 justifyContent: 'center',
                 opacity: edit ? 0.4 : 1,
               })}
             >
-              <Icon name="more" size={15} color={colors.text} />
+              <Icon name="more" size={15} color={activeDiffFilters ? colors.accent : colors.text} />
             </Pressable>
             {edit && (
               <Action
@@ -709,72 +705,128 @@ export function TaskReview({
               />
             )}
           </View>
-          {((hasTests && (!hideTests || !!files.length)) ||
-            (frontierWorkflowsSupported && intentDiffGroups.length > 0)) && (
+          {activeDiffFilters && (
             <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
-              {frontierWorkflowsSupported && intentDiffGroups.length > 0 && (
+              {scope === 'branch' && (
+                <Pressable
+                  testID={uiText('Branch + local edits')}
+                  accessibilityRole="button"
+                  accessibilityLabel={uiText('Branch + local edits')}
+                  accessibilityState={{ disabled: !!edit, selected: true }}
+                  disabled={!!edit}
+                  unstable_pressDelay={0}
+                  hitSlop={7}
+                  onPress={() => {
+                    setCommit(null)
+                    setScope('working')
+                    setSince(null)
+                    setCheckpoint('')
+                    setCheckoutId('')
+                    setPath('')
+                    setFocusedLine(undefined)
+                    setFocusedFinding(undefined)
+                    setBranchDiff(undefined)
+                  }}
+                  style={({ pressed }) => ({
+                    flexDirection: 'row',
+                    minHeight: 28,
+                    paddingHorizontal: 9,
+                    paddingVertical: 4,
+                    borderRadius: 999,
+                    borderWidth: hairline,
+                    borderColor: colors.accent,
+                    backgroundColor: pressed ? colors.elevated : colors.selection,
+                    alignItems: 'center',
+                    gap: 4,
+                    opacity: edit ? 0.45 : 1,
+                  })}
+                >
+                  <Text style={{ fontSize: 12, fontWeight: '500', color: colors.text }}>
+                    {uiText('Branch + local edits')}
+                  </Text>
+                  <Icon name="close" size={11} color={colors.muted} />
+                </Pressable>
+              )}
+              {diffOrderMode === 'intent' && (
                 <Pressable
                   testID={uiText('Group by purpose')}
                   accessibilityRole="button"
                   accessibilityLabel={uiText('Group by purpose')}
-                  accessibilityState={{ disabled: !!edit, selected: diffOrderMode === 'intent' }}
+                  accessibilityState={{ disabled: !!edit, selected: true }}
                   disabled={!!edit}
                   unstable_pressDelay={0}
                   hitSlop={7}
-                  onPress={() =>
-                    setDiffOrderMode((mode) => (mode === 'intent' ? 'tree' : 'intent'))
-                  }
+                  onPress={() => setDiffOrderMode('tree')}
                   style={({ pressed }) => ({
-                    minHeight: 30,
-                    paddingHorizontal: 10,
-                    paddingVertical: 5,
+                    flexDirection: 'row',
+                    minHeight: 28,
+                    paddingHorizontal: 9,
+                    paddingVertical: 4,
                     borderRadius: 999,
                     borderWidth: hairline,
-                    borderColor: diffOrderMode === 'intent' ? colors.accent : colors.border,
-                    backgroundColor:
-                      diffOrderMode === 'intent' || pressed ? colors.selection : colors.surface,
+                    borderColor: colors.accent,
+                    backgroundColor: pressed ? colors.elevated : colors.selection,
                     alignItems: 'center',
-                    justifyContent: 'center',
+                    gap: 4,
                     opacity: edit ? 0.45 : 1,
-                    transform: [{ scale: !edit && pressed ? 0.98 : 1 }],
                   })}
                 >
                   <Text style={{ fontSize: 12, fontWeight: '500', color: colors.text }}>
                     {uiText('Group by purpose')}
                   </Text>
+                  <Icon name="close" size={11} color={colors.muted} />
                 </Pressable>
               )}
-              {hasTests && (!hideTests || !!files.length) && (
+              {hasTests && hideTests && (
                 <Pressable
-                  testID={uiText(hideTests ? 'Show test files' : 'Hide test files')}
+                  testID={uiText('Show test files')}
                   accessibilityRole="button"
-                  accessibilityLabel={uiText(hideTests ? 'Show test files' : 'Hide test files')}
-                  accessibilityState={{ disabled: !!edit, selected: hideTests }}
+                  accessibilityLabel={uiText('Show test files')}
+                  accessibilityState={{ disabled: !!edit, selected: true }}
                   disabled={!!edit}
                   unstable_pressDelay={0}
                   hitSlop={7}
-                  onPress={() => setHideTests((value) => !value)}
+                  onPress={() => setHideTests(false)}
                   style={({ pressed }) => ({
-                    minHeight: 30,
-                    paddingHorizontal: 10,
-                    paddingVertical: 5,
+                    flexDirection: 'row',
+                    minHeight: 28,
+                    paddingHorizontal: 9,
+                    paddingVertical: 4,
                     borderRadius: 999,
                     borderWidth: hairline,
-                    borderColor: hideTests ? colors.accent : colors.border,
-                    backgroundColor: hideTests || pressed ? colors.selection : colors.surface,
+                    borderColor: colors.accent,
+                    backgroundColor: pressed ? colors.elevated : colors.selection,
                     alignItems: 'center',
-                    justifyContent: 'center',
+                    gap: 4,
                     opacity: edit ? 0.45 : 1,
-                    transform: [{ scale: !edit && pressed ? 0.98 : 1 }],
                   })}
                 >
                   <Text style={{ fontSize: 12, fontWeight: '500', color: colors.text }}>
-                    {uiText(hideTests ? 'Show test files' : 'Hide test files')}
+                    {uiText('Show test files')}
                   </Text>
+                  <Icon name="close" size={11} color={colors.muted} />
                 </Pressable>
               )}
             </View>
           )}
+          <LocalCommitPicker
+            hideTrigger
+            open={commitPickerOpen}
+            onOpenChange={setCommitPickerOpen}
+            taskId={task.id}
+            checkoutId={checkoutId || undefined}
+            disabled={!!edit || !!task.example}
+            onSelect={(selected) => {
+              setCommit({ sha: selected.sha, subject: selected.subject })
+              setScope('working')
+              setSince(null)
+              setCheckpoint('')
+              setPath('')
+              setFocusedFinding(undefined)
+              setFocusedLine(undefined)
+              setTab('diff')
+            }}
+          />
           {commit && (
             <Text style={styles.muted}>
               <InterfaceText values={{ value0: commit.subject }}>
@@ -824,6 +876,60 @@ export function TaskReview({
                   </InterfaceText>
                 </Text>
               )}
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                {codeReviewsEnabled && (
+                  <Action
+                    secondary
+                    label={
+                      scope === 'branch' ? uiText('Local edits') : uiText('Branch + local edits')
+                    }
+                    disabled={!!edit || codeReview.busy}
+                    onPress={() => {
+                      const next = scope === 'working' ? 'branch' : 'working'
+                      setCommit(null)
+                      setScope(next)
+                      setSince(null)
+                      setCheckpoint('')
+                      setCheckoutId('')
+                      setPath('')
+                      setFocusedLine(undefined)
+                      setFocusedFinding(undefined)
+                      setBranchDiff(undefined)
+                      setToolsOpen(false)
+                    }}
+                  />
+                )}
+                <Action
+                  secondary
+                  label={uiText('Local commits')}
+                  disabled={!!edit || !!task.example || !connected}
+                  onPress={() => {
+                    tools.current?.dismiss(() => setCommitPickerOpen(true))
+                  }}
+                />
+                {frontierWorkflowsSupported && intentDiffGroups.length > 0 && (
+                  <Action
+                    secondary
+                    label={uiText('Group by purpose')}
+                    disabled={!!edit}
+                    onPress={() => {
+                      setDiffOrderMode((mode) => (mode === 'intent' ? 'tree' : 'intent'))
+                      setToolsOpen(false)
+                    }}
+                  />
+                )}
+                {hasTests && (!hideTests || !!files.length) && (
+                  <Action
+                    secondary
+                    label={uiText(hideTests ? 'Show test files' : 'Hide test files')}
+                    disabled={!!edit}
+                    onPress={() => {
+                      setHideTests((value) => !value)
+                      setToolsOpen(false)
+                    }}
+                  />
+                )}
+              </View>
 
               {!commit && !checkoutId && !checkpoint && <CommitSection task={task} />}
               {!codeReviewsEnabled && (
@@ -1007,9 +1113,7 @@ export function TaskReview({
               disabled={!review.ready || !!edit || !!task.example || !file || !fileState(file)}
               busy={review.busy}
               navigationDisabled={!!edit}
-              wrapLines={
-                !edit && (!file?.preview || file.preview.savedCheckpoint) ? wrapLines : undefined
-              }
+              wrapLines={fileSupportsWrap ? wrapLines : undefined}
               onWrapLinesChange={setWrapLines}
               error={review.error}
               onRetry={review.reload}
@@ -1114,7 +1218,7 @@ export function TaskReview({
             }
             working={!checkpoint && !commit && (!!checkoutId || scope === 'working')}
             checkoutId={checkoutId || undefined}
-            wrapLines={file.preview.savedCheckpoint ? wrapLines : undefined}
+            wrapLines={fileSupportsWrap ? wrapLines : undefined}
             focusedLine={focusedLine}
           />
         ) : (

@@ -58,6 +58,7 @@ const mocks = {
     }`,
   'ui/layout/screen-header': `import {createContext} from 'react';export const InlineScreenHeaderContext=createContext(null);export const HeaderBackButton=({label='Back',onPress})=><button onClick={onPress}>{label}</button>;export const ScreenHeader=({buttons,titleContent,titleMenuDisabled})=><header data-menu-disabled={String(!!titleMenuDisabled)}>{titleContent}{buttons.map(button=><button key={button.label} disabled={button.disabled}>{button.label}</button>)}</header>;`,
   'ui/layout/chrome-insets': `import {createContext,useContext} from 'react';export const ChromeInsetsContext=createContext({top:96,bottom:34});export const useChromeInsets=()=>useContext(ChromeInsetsContext);`,
+  'bots/bot-workspace-panel': `export const useBotWorkspace=()=>({tiles:[],subtitle:'',subtitleTone:'muted',modals:null});`,
   'tasks/detail/use-task-viewed': `export const useTaskViewed=(_task,visible)=>{window.viewed=visible;return {}};`,
   'tasks/detail/use-task-lifecycle': `export const useTaskLifecycle=()=>({enabled:true,readStateEnabled:true,actions:[]});export const chooseSnoozeDuration=()=>{};`,
   'tasks/conversation/state/provider': `

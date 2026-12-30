@@ -14,11 +14,17 @@ export function LocalCommitPicker({
   taskId,
   checkoutId,
   disabled,
+  open: controlledOpen,
+  onOpenChange,
+  hideTrigger = false,
   onSelect,
 }: {
   taskId: string
   checkoutId?: string
   disabled?: boolean
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+  hideTrigger?: boolean
   onSelect: (commit: LocalCommit) => void
 }) {
   const uiText = useInterfaceText()
@@ -35,9 +41,19 @@ export function LocalCommitPicker({
   )
   const { styles, colors, highContrast } = useTheme()
   const hairline = highContrast ? 1 : 0.5
-  const [open, setOpen] = useState(false)
+  const [internalOpen, setInternalOpen] = useState(false)
+  const open = controlledOpen ?? internalOpen
+  const setOpen = (next: boolean) => {
+    if (controlledOpen === undefined) setInternalOpen(next)
+    onOpenChange?.(next)
+  }
   const [cursor, setCursor] = useState<string>()
   const [retry, setRetry] = useState(0)
+  useEffect(() => {
+    if (!open) return
+    setCursor(undefined)
+    setRetry((value) => value + 1)
+  }, [open])
   const owner = JSON.stringify([address, token, taskId, checkoutId, cursor, retry])
   const [result, setResult] = useState<{
     key: string
@@ -73,41 +89,39 @@ export function LocalCommitPicker({
   }, [open, connected, read, owner, taskId, checkoutId, cursor])
   return (
     <>
-      <Pressable
-        testID={uiText('Local commits')}
-        accessibilityRole="button"
-        accessibilityLabel={uiText('Local commits')}
-        accessibilityState={{ disabled: disabled || !connected }}
-        disabled={disabled || !connected}
-        unstable_pressDelay={0}
-        hitSlop={5}
-        onPress={() => {
-          setCursor(undefined)
-          setRetry((value) => value + 1)
-          setOpen(true)
-        }}
-        style={({ pressed }) => ({
-          flexShrink: 0,
-          minHeight: 34,
-          paddingHorizontal: 10,
-          paddingVertical: 6,
-          borderRadius: 9,
-          borderWidth: hairline,
-          borderColor: colors.border,
-          backgroundColor: pressed ? colors.selection : colors.surface,
-          alignItems: 'center',
-          justifyContent: 'center',
-          opacity: disabled || !connected ? 0.45 : 1,
-          transform: [{ scale: !disabled && connected && pressed ? 0.98 : 1 }],
-        })}
-      >
-        <Text
-          numberOfLines={1}
-          style={{ fontSize: 12, lineHeight: 16, fontWeight: '500', color: colors.text }}
+      {!hideTrigger && (
+        <Pressable
+          testID={uiText('Local commits')}
+          accessibilityRole="button"
+          accessibilityLabel={uiText('Local commits')}
+          accessibilityState={{ disabled: disabled || !connected }}
+          disabled={disabled || !connected}
+          unstable_pressDelay={0}
+          hitSlop={5}
+          onPress={() => setOpen(true)}
+          style={({ pressed }) => ({
+            flexShrink: 0,
+            minHeight: 34,
+            paddingHorizontal: 10,
+            paddingVertical: 6,
+            borderRadius: 9,
+            borderWidth: hairline,
+            borderColor: colors.border,
+            backgroundColor: pressed ? colors.selection : colors.surface,
+            alignItems: 'center',
+            justifyContent: 'center',
+            opacity: disabled || !connected ? 0.45 : 1,
+            transform: [{ scale: !disabled && connected && pressed ? 0.98 : 1 }],
+          })}
         >
-          {uiText('Local commits')}
-        </Text>
-      </Pressable>
+          <Text
+            numberOfLines={1}
+            style={{ fontSize: 12, lineHeight: 16, fontWeight: '500', color: colors.text }}
+          >
+            {uiText('Local commits')}
+          </Text>
+        </Pressable>
+      )}
       {open && (
         <Sheet title={uiText('Review a local commit')} onClose={() => setOpen(false)}>
           <Text style={styles.muted}>

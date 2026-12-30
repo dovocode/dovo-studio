@@ -255,7 +255,14 @@ export function CodeReviewReport({
       : []),
   ]
   const controls = (
-    <View style={{ gap: 6, paddingHorizontal: 12, paddingTop: 4, paddingBottom: 4 }}>
+    <View
+      style={{
+        gap: 6,
+        paddingHorizontal: 12,
+        paddingTop: 4,
+        paddingBottom: tab === 'diff' ? 2 : 4,
+      }}
+    >
       <View
         style={{
           flexDirection: 'row',
@@ -294,9 +301,9 @@ export function CodeReviewReport({
               onPress={() => onTab(value)}
               style={({ pressed }) => ({
                 flex: 1,
-                minHeight: 32,
+                minHeight: 30,
                 paddingHorizontal: 8,
-                paddingVertical: 5,
+                paddingVertical: 4,
                 borderRadius: 8,
                 backgroundColor: active
                   ? colors.background
@@ -322,77 +329,85 @@ export function CodeReviewReport({
           )
         })}
       </View>
-      <View
-        style={[
-          chipRow,
-          { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: 6 },
-        ]}
-      >
-        {onScope && (
-          <Chip
-            icon="filters"
-            label={scope === 'branch' ? uiText('Branch + local edits') : uiText('Local edits')}
-            selected={scope === 'branch'}
-            disabled={editing || review.busy}
-            onPress={() => onScope(scope === 'working' ? 'branch' : 'working')}
-          />
-        )}
-        {latest?.status === 'running' ? (
-          <Chip
-            tone="danger"
-            label={uiText('Stop review')}
-            disabled={review.busy || !connected}
-            onPress={() => void review.run('stop', { reviewId: latest.id })}
-          />
-        ) : (
-          <Chip
-            tone="accent"
-            label={latest ? uiText('Re-review') : uiText('Run review')}
-            disabled={startBlocked}
-            onPress={startReview}
-          />
-        )}
-        <View style={{ marginLeft: 'auto' }}>
-          <OverflowMenu label={uiText('More review actions')} actions={reviewMenu} />
-        </View>
-      </View>
-      {optionsOpen && (
-        <Choice
-          label={uiText('Reviewer configuration')}
-          value={agentId}
-          disabled={disabled}
-          items={[
-            { id: '', name: uiText('Thread model · fresh session') },
-            ...(snapshot?.workspace.agents
-              .filter((agent) => supportsAccess(agent.provider, 'read-only'))
-              .map((agent) => ({
-                id: agent.id,
-                name: `${agent.name} · ${agent.model || agent.provider}`,
-              })) ?? []),
-          ]}
-          onChange={setAgentId}
-        />
+      {tab !== 'diff' && (
+        <>
+          <View
+            style={[
+              chipRow,
+              { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: 6 },
+            ]}
+          >
+            {onScope && (
+              <Chip
+                icon="filters"
+                label={scope === 'branch' ? uiText('Branch + local edits') : uiText('Local edits')}
+                selected={scope === 'branch'}
+                disabled={editing || review.busy}
+                onPress={() => onScope(scope === 'working' ? 'branch' : 'working')}
+              />
+            )}
+            {latest?.status === 'running' ? (
+              <Chip
+                tone="danger"
+                label={uiText('Stop review')}
+                disabled={review.busy || !connected}
+                onPress={() => void review.run('stop', { reviewId: latest.id })}
+              />
+            ) : (
+              <Chip
+                tone="accent"
+                label={latest ? uiText('Re-review') : uiText('Run review')}
+                disabled={startBlocked}
+                onPress={startReview}
+              />
+            )}
+            <View style={{ marginLeft: 'auto' }}>
+              <OverflowMenu label={uiText('More review actions')} actions={reviewMenu} />
+            </View>
+          </View>
+          {optionsOpen && (
+            <Choice
+              label={uiText('Reviewer configuration')}
+              value={agentId}
+              disabled={disabled}
+              items={[
+                { id: '', name: uiText('Thread model · fresh session') },
+                ...(snapshot?.workspace.agents
+                  .filter((agent) => supportsAccess(agent.provider, 'read-only'))
+                  .map((agent) => ({
+                    id: agent.id,
+                    name: `${agent.name} · ${agent.model || agent.provider}`,
+                  })) ?? []),
+              ]}
+              onChange={setAgentId}
+            />
+          )}
+          {selected?.status === 'completed' &&
+            (approvalIsCurrent(selected) ? (
+              <Text accessibilityRole="summary" style={styles.muted}>
+                <InterfaceText
+                  values={{ value0: new Date(selected.approval!.approvedAt).toLocaleString() }}
+                >
+                  {'Approved {value0} · This reviewed revision.'}
+                </InterfaceText>
+              </Text>
+            ) : selected.approval ? (
+              <Text accessibilityRole="alert" style={styles.muted}>
+                <InterfaceText>
+                  {
+                    'Approved revision moved or was superseded. Review approval is no longer current.'
+                  }
+                </InterfaceText>
+              </Text>
+            ) : open.length ? (
+              <Text style={styles.muted}>
+                <InterfaceText>
+                  {'Resolve or dismiss open findings to approve changes.'}
+                </InterfaceText>
+              </Text>
+            ) : null)}
+        </>
       )}
-      {selected?.status === 'completed' &&
-        (approvalIsCurrent(selected) ? (
-          <Text accessibilityRole="summary" style={styles.muted}>
-            <InterfaceText
-              values={{ value0: new Date(selected.approval!.approvedAt).toLocaleString() }}
-            >
-              {'Approved {value0} · This reviewed revision.'}
-            </InterfaceText>
-          </Text>
-        ) : selected.approval ? (
-          <Text accessibilityRole="alert" style={styles.muted}>
-            <InterfaceText>
-              {'Approved revision moved or was superseded. Review approval is no longer current.'}
-            </InterfaceText>
-          </Text>
-        ) : open.length ? (
-          <Text style={styles.muted}>
-            <InterfaceText>{'Resolve or dismiss open findings to approve changes.'}</InterfaceText>
-          </Text>
-        ) : null)}
       {!!review.error && (
         <>
           <Text accessibilityRole="alert" style={styles.error}>
@@ -405,7 +420,7 @@ export function CodeReviewReport({
           />
         </>
       )}
-      {selected === latest && latest && !review.report?.current && (
+      {tab !== 'diff' && selected === latest && latest && !review.report?.current && (
         <Text style={styles.muted}>
           <InterfaceText>
             {
@@ -414,7 +429,7 @@ export function CodeReviewReport({
           </InterfaceText>
         </Text>
       )}
-      {selected && selected !== latest && (
+      {tab !== 'diff' && selected && selected !== latest && (
         <Text style={styles.muted}>
           <InterfaceText>
             {'Earlier review · File links open the current checkout; line numbers may have moved.'}
