@@ -196,7 +196,7 @@ export class TaskCheckout {
     return ''
   }
   /** Delegated runs keep primary-project defaults but may execute in a linked project. */
-  executionRepository(id: string, checkoutId?: string) {
+  findExecutionRepository(id: string, checkoutId?: string) {
     let task = this.store.taskSummary(id)
     const visited = new Set<string>()
     while (task.delegation && (checkoutId || !task.delegation.isolatedWorktree)) {
@@ -209,9 +209,12 @@ export class TaskCheckout {
       ? task.linkedCheckouts?.find((item) => item.id === checkoutId)
       : undefined
     if (checkoutId && !link) throw new HttpError(404, 'Linked checkout not found')
-    const repository = this.store
-      .get()
-      .repositories.find((repo) => repo.id === (link?.repositoryId ?? task.repositoryId))
+    const repositoryId = link?.repositoryId ?? task.repositoryId
+    if (!repositoryId) return undefined
+    return this.store.get().repositories.find((repo) => repo.id === repositoryId)
+  }
+  executionRepository(id: string, checkoutId?: string) {
+    const repository = this.findExecutionRepository(id, checkoutId)
     if (!repository) throw new HttpError(404, 'Repository not found')
     return repository
   }

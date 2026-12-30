@@ -510,7 +510,7 @@ export function createServices(
       hostEnvironment: ({ taskId, checkoutId, repositoryId }) =>
         clientVaults.shellEnvForRepository(
           store.get().tasks.some((task) => task.id === taskId)
-            ? checkouts.executionRepository(taskId, checkoutId).id
+            ? (checkouts.findExecutionRepository(taskId, checkoutId)?.id ?? repositoryId)
             : repositoryId,
         ),
     },
@@ -943,7 +943,8 @@ export function createServices(
   tasks.setServerEnvironment(
     (id, sandboxed) => ({
       ...threadServers.environment(id, 'agent'),
-      ...(!sandboxed && clientVaults.shellEnvForRepository(checkouts.executionRepository(id).id)),
+      ...(!sandboxed &&
+        clientVaults.shellEnvForRepository(checkouts.findExecutionRepository(id)?.id)),
     }),
     (id, child) => {
       if (!child.pid || child.exitCode !== null || child.signalCode !== null) return
@@ -1377,8 +1378,8 @@ export function createServices(
     if (!repo || repo.kind || repo.archived) return
     const scope = clientVaults.scope(task.repositoryId)
     if (task.delegation) {
-      const checkout = checkouts.executionRepository(task.id)
-      if (clientVaults.scope(checkout.id).vaultId !== scope.vaultId) return
+      const checkout = checkouts.findExecutionRepository(task.id)
+      if (!checkout || clientVaults.scope(checkout.id).vaultId !== scope.vaultId) return
     }
     const turn = store.taskTurn(task.id, turnId)
     if (turn && turn.status !== 'completed') return

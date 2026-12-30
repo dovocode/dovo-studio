@@ -24,6 +24,7 @@ const workspaceCommands = [
 ]
 const runningThreadCommands = [
   ...workspaceCommands,
+  'tasks.toggle-tools',
   'tasks.pin-current',
   ...[
     'later-today',

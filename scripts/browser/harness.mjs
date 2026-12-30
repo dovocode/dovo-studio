@@ -18,6 +18,77 @@ export const GestureHandlerRootView=({children})=>children,GestureDetector=({chi
 export const Gesture={Native:()=>({}),Pan:()=>{const pan={};for(const key of ['maxPointers','minDistance','activateAfterLongPress','blocksExternalGesture','runOnJS','onStart','onUpdate','onFinalize'])pan[key]=()=>pan;return pan}};
 `
 
+function hasStubExport(source, name) {
+  if (
+    new RegExp(
+      `\\bexport\\s+(?:const|let|var|function|class)\\s+${name}\\b|\\bexport\\s*\\{[^}]*\\b${name}\\b`,
+    ).test(source)
+  ) {
+    return true
+  }
+  // Handle comma-separated declarations: `export const A = 1, ScrollView = View`
+  const exportDecl = /\bexport\s+(?:const|let|var)\s+/g
+  let match
+  while ((match = exportDecl.exec(source))) {
+    let i = match.index + match[0].length
+    let depth = 0
+    let quote = ''
+    let expectingIdent = true
+    while (i < source.length) {
+      const ch = source[i]
+      if (quote) {
+        if (ch === '\\') {
+          i += 2
+          continue
+        }
+        if (ch === quote) quote = ''
+        i++
+        continue
+      }
+      if (ch === "'" || ch === '"' || ch === '`') {
+        quote = ch
+        i++
+        continue
+      }
+      if (ch === '(' || ch === '{' || ch === '[') {
+        depth++
+        expectingIdent = false
+        i++
+        continue
+      }
+      if (ch === ')' || ch === '}' || ch === ']') {
+        depth = Math.max(0, depth - 1)
+        i++
+        continue
+      }
+      if (depth === 0) {
+        if (ch === ';' || ch === '\n') {
+          if (ch === ';') break
+          // newline ends declaration only if not immediately followed by comma
+          const rest = source.slice(i + 1).trimStart()
+          if (!rest.startsWith(',')) break
+        }
+        if (ch === ',') {
+          expectingIdent = true
+          i++
+          continue
+        }
+        if (expectingIdent && /[A-Za-z_$]/.test(ch)) {
+          const ident = /^[A-Za-z_$][\w$]*/.exec(source.slice(i))?.[0]
+          if (ident === name) return true
+          if (ident) {
+            i += ident.length
+            expectingIdent = false
+            continue
+          }
+        }
+      }
+      i++
+    }
+  }
+  return false
+}
+
 function withSelectorStubExports(contents, stubPath) {
   let out = contents
   if (
@@ -35,61 +106,36 @@ function withSelectorStubExports(contents, stubPath) {
       '\nexport const useRuntimeSelector = (select) => select(useRuntime());\nexport const sameRuntimeFields = (a, b) => Object.keys(a).length === Object.keys(b).length && Object.keys(b).every((k) => Object.is(a[k], b[k]));\n'
   }
   if (stubPath === 'react-native') {
-    if (
-      !/\bexport\s+(?:const|let|var|function|class)\s+Platform\b|\bexport\s*\{[^}]*\bPlatform\b/.test(
-        out,
-      )
-    ) {
+    if (!hasStubExport(out, 'Platform')) {
       out +=
         "\nexport const Platform = { OS: 'ios', Version: '18.0', select: (spec) => spec?.ios ?? spec?.default };\n"
     }
-    if (
-      !/\bexport\s+(?:const|let|var|function|class)\s+AppState\b|\bexport\s*\{[^}]*\bAppState\b/.test(
-        out,
-      )
-    ) {
+    if (!hasStubExport(out, 'AppState')) {
       out +=
         "\nexport const AppState = { currentState: 'active', addEventListener: () => ({ remove() {} }) };\n"
     }
-    if (
-      !/\bexport\s+(?:const|let|var|function|class)\s+ScrollView\b|\bexport\s*\{[^}]*\bScrollView\b/.test(
-        out,
-      )
-    ) {
+    if (!hasStubExport(out, 'ScrollView')) {
       out +=
         "\nimport * as __HarnessReactScroll from 'react';\nexport const ScrollView = ({ children, style, contentContainerStyle }) => __HarnessReactScroll.createElement('div', { style: { overflow: 'auto', ...(Array.isArray(style) ? Object.assign({}, ...style.flat(Infinity).filter(Boolean)) : style) } }, __HarnessReactScroll.createElement('div', { style: { ...(Array.isArray(contentContainerStyle) ? Object.assign({}, ...contentContainerStyle.flat(Infinity).filter(Boolean)) : contentContainerStyle) } }, children));\n"
     }
-    if (
-      !/\bexport\s+(?:const|let|var|function|class)\s+StyleSheet\b|\bexport\s*\{[^}]*\bStyleSheet\b/.test(
-        out,
-      )
-    ) {
+    if (!hasStubExport(out, 'StyleSheet')) {
       out +=
         "\nexport const StyleSheet = { hairlineWidth: 1, create: (styles) => styles, flatten: (style) => (Array.isArray(style) ? Object.assign({}, ...style.flat(Infinity).filter(Boolean)) : style ?? {}), absoluteFillObject: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 } };\n"
     }
-    if (
-      !/\bexport\s+(?:const|let|var|function|class)\s+FlatList\b|\bexport\s*\{[^}]*\bFlatList\b/.test(
-        out,
-      )
-    ) {
+    if (!hasStubExport(out, 'FlatList')) {
       out +=
         "\nexport const FlatList = ({ data = [], renderItem, keyExtractor, ListHeaderComponent, ListFooterComponent, ListEmptyComponent, style, contentContainerStyle }) => { const Header = typeof ListHeaderComponent === 'function' ? <ListHeaderComponent /> : ListHeaderComponent; const Footer = typeof ListFooterComponent === 'function' ? <ListFooterComponent /> : ListFooterComponent; const Empty = typeof ListEmptyComponent === 'function' ? <ListEmptyComponent /> : ListEmptyComponent; return <div style={{ overflow: 'auto', ...(Array.isArray(style) ? Object.assign({}, ...style.flat(Infinity).filter(Boolean)) : style) }}><div style={{ display: 'flex', flexDirection: 'column', ...(Array.isArray(contentContainerStyle) ? Object.assign({}, ...contentContainerStyle.flat(Infinity).filter(Boolean)) : contentContainerStyle) }}>{Header}{data.length ? data.map((item, index) => <div key={keyExtractor ? keyExtractor(item, index) : index}>{renderItem({ item, index })}</div>) : Empty}{Footer}</div></div>; };\n"
     }
-    if (
-      !/\bexport\s+(?:const|let|var|function|class)\s+SectionList\b|\bexport\s*\{[^}]*\bSectionList\b/.test(
-        out,
-      )
-    ) {
+    if (!hasStubExport(out, 'SectionList')) {
       out +=
         "\nimport * as __HarnessReactSection from 'react';\nexport const SectionList = ({ sections = [], renderItem, renderSectionHeader, keyExtractor, ListHeaderComponent, ListFooterComponent, ListEmptyComponent, style, contentContainerStyle }) => { const Header = typeof ListHeaderComponent === 'function' ? __HarnessReactSection.createElement(ListHeaderComponent) : ListHeaderComponent; const Footer = typeof ListFooterComponent === 'function' ? __HarnessReactSection.createElement(ListFooterComponent) : ListFooterComponent; const Empty = typeof ListEmptyComponent === 'function' ? __HarnessReactSection.createElement(ListEmptyComponent) : ListEmptyComponent; const hasItems = sections.some((section) => section.data?.length); return __HarnessReactSection.createElement('div', { style: { overflow: 'auto', ...(Array.isArray(style) ? Object.assign({}, ...style.flat(Infinity).filter(Boolean)) : style) } }, __HarnessReactSection.createElement('div', { style: { display: 'flex', flexDirection: 'column', ...(Array.isArray(contentContainerStyle) ? Object.assign({}, ...contentContainerStyle.flat(Infinity).filter(Boolean)) : contentContainerStyle) } }, Header, hasItems ? sections.map((section, sIndex) => __HarnessReactSection.createElement('div', { key: section.key ?? section.title ?? sIndex }, renderSectionHeader?.({ section }), section.data.map((item, index) => __HarnessReactSection.createElement('div', { key: keyExtractor ? keyExtractor(item, index) : `${sIndex}:${index}` }, renderItem({ item, index, section }))))) : Empty, Footer)); };\n"
     }
-    if (
-      !/\bexport\s+(?:const|let|var|function|class)\s+Animated\b|\bexport\s*\{[^}]*\bAnimated\b/.test(
-        out,
-      )
-    ) {
+    if (!hasStubExport(out, 'Animated')) {
       out +=
         '\nclass __HarnessAnimatedValue { constructor(v) { this.value = v } setValue(v) { this.value = v } stopAnimation() {} interpolate({ outputRange }) { return outputRange?.[0] ?? 0 } }\nexport const Animated = { Value: __HarnessAnimatedValue, View: ({ children }) => children ?? null, timing: () => ({ start() {}, stop() {} }), loop: () => ({ start() {}, stop() {} }), sequence: () => ({ start() {}, stop() {} }), parallel: () => ({ start() {}, stop() {} }), delay: () => ({ start() {}, stop() {} }) };\n'
+    }
+    if (!hasStubExport(out, 'PanResponder')) {
+      out += '\nexport const PanResponder = { create: () => ({ panHandlers: {} }) };\n'
     }
   }
   return out

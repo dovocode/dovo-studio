@@ -187,7 +187,7 @@ try {
   await input.evaluate((node) => node.setSelectionRange(4, 7))
   await input.evaluate((node) => (window.composer = node))
   assert.equal(await page.getByRole('button', { name: 'Send' }).isDisabled(), true)
-  assert.equal(await page.getByRole('button', { name: 'Terminal' }).isDisabled(), true)
+  assert.equal(await page.getByRole('button', { name: 'Workspace' }).isDisabled(), true)
   assert.equal(
     await page.getByRole('button', { name: 'Forked from Source' }).isDisabled(),
     false,
@@ -218,7 +218,7 @@ try {
     'One composer keeps its draft, selection and focus when the history arrives',
   )
   assert.equal(await page.getByRole('button', { name: 'Send' }).isDisabled(), false)
-  assert.equal(await page.getByRole('button', { name: 'Terminal' }).isDisabled(), false)
+  assert.equal(await page.getByRole('button', { name: 'Workspace' }).isDisabled(), false)
   assert.equal(await page.evaluate(() => window.viewed), true)
   assert.deepEqual(errors, [])
 

@@ -27,6 +27,7 @@ const stubs = imports
         '../../notifications/viewport',
         '../../ui/layout/chrome-insets',
         '../../ui/layout/clear-scroll-edge',
+        '../../ui/layout/scroll',
       ].includes(path),
   )
   .map(([, names, path]) => ({
@@ -38,7 +39,7 @@ const stubs = imports
         .split(',')
         .map((name) => name.trim())
         .filter((name) => name && !name.startsWith('type '))
-        .map((name) => `export const ${name}=()=>null;`)
+        .map((name) => `export const ${name.split(/\s+as\s+/)[0].trim()}=()=>null;`)
         .join('\n'),
   }))
 stubs.push({
@@ -98,11 +99,11 @@ try {
     content: 12,
     adjustment: 'never',
     automaticIndicators: false,
-    indicators: { top: 132, bottom: 0 },
+    indicators: { top: 132, bottom: 0, right: 1 },
   })
   await page.evaluate(() => window.setChrome({ top: 97, bottom: 34 }))
   await page.waitForFunction(() => window.listInsets.content === 109)
-  assert.deepEqual((await listInsets()).indicators, { top: 132, bottom: 97 })
+  assert.deepEqual((await listInsets()).indicators, { top: 132, bottom: 97, right: 1 })
   await page.evaluate(() => window.setBookmarks(['m6']))
   await page.waitForFunction(() => window.listInsets.content === 12)
   assert.equal(

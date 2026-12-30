@@ -39,6 +39,7 @@ export async function checkScreenInteractions(page, origin) {
   const open = async (id) => {
     await page.goto(`${origin}/iframe.html?id=${id}&viewMode=story&globals=theme:dark`)
     await page.locator('#storybook-root').waitFor()
+    await waitForCatalogScreen(page, id)
   }
   const visible = async (text) => {
     await page.getByText(text, { exact: false }).first().waitFor({ state: 'visible' })

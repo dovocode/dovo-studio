@@ -1149,7 +1149,7 @@ export async function runVerifyRunTool(
 
   const root = await resolveToolCheckoutDir(s, taskId, command.checkoutId)
 
-  const repositoryId = s.checkouts.executionRepository?.(taskId, command.checkoutId).id
+  const repositoryId = s.checkouts.findExecutionRepository?.(taskId, command.checkoutId)?.id
   const shellEnv = s.clientVaults?.shellEnvForRepository(repositoryId)
   if (command.kind === 'bisect') {
     if (!command.goodRef || !command.command?.trim()) {

@@ -588,6 +588,7 @@ const productionRoot=createRoot(document.getElementById('app'));let instance=0;w
               '../chat/artifact-open-context',
               '../chat/conversation-visibility',
               '../workspace-selector',
+              './use-committed-callback',
               './use-user-action',
             ].includes(args.path)
               ? { path: args.path, namespace: 'production' }

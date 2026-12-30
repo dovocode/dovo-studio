@@ -29,9 +29,9 @@ export const Platform={OS:'ios'};
 export const CodeWell=({children})=><div>{children}</div>;export const CodeText=({children})=><code>{children}</code>;
 export const Keyboard={dismiss:()=>{}};export const Linking={openURL:async()=>{}};
 export const View=({children,accessibilityLabel,ref,onLayout})=>{useImperativeHandle(ref,()=>({measureLayout:(_parent,done)=>done(0,0,20,20)}));useLayoutEffect(()=>{onLayout?.({nativeEvent:{layout:{height:44}}})},[onLayout]);return <div aria-label={accessibilityLabel}>{children}</div>};
-export const ScrollView=View;export const Surface=View;export const Image=()=>null;export const useWindowDimensions=()=>({width:390,height:844,fontScale:1,scale:3});
-export const Pressable=({children,onPress,onLongPress,disabled,accessibilityLabel,accessibilityState,testID})=><button data-testid={testID} aria-label={accessibilityLabel} aria-expanded={accessibilityState?.expanded} disabled={disabled} onClick={onPress} onContextMenu={e=>{e.preventDefault();onLongPress?.()}}>{children}</button>;
-export const FlatList=({data,renderItem,ListHeaderComponent,ListEmptyComponent,ListFooterComponent})=><div>{ListHeaderComponent}{data.length?data.map((item,i)=><div key={i}>{renderItem({item})}</div>):ListEmptyComponent}{ListFooterComponent}</div>;
+export const ScrollView=View;export const AppScrollView=ScrollView;export const Surface=View;export const StyleSheet={create:s=>s,flatten:s=>Array.isArray(s)?Object.assign({},...s.flat(Infinity)):s??{},hairlineWidth:1};export const PanResponder={create:()=>({panHandlers:{}})};export const HORIZONTAL_SCROLL_BASE_STYLE={};export const Image=()=>null;export const useWindowDimensions=()=>({width:390,height:844,fontScale:1,scale:3});
+export const Pressable=({children,onPress,onLongPress,disabled,accessibilityLabel,accessibilityState,testID})=><button data-testid={testID} aria-label={accessibilityLabel} aria-expanded={accessibilityState?.expanded} disabled={disabled} onClick={onPress} onContextMenu={e=>{e.preventDefault();onLongPress?.()}}>{typeof children==='function'?children({pressed:false}):children}</button>;
+export const FlatList=({data,renderItem,ListHeaderComponent,ListEmptyComponent,ListFooterComponent})=><div>{ListHeaderComponent}{data.length?data.map((item,i)=><div key={i}>{renderItem({item})}</div>):ListEmptyComponent}{ListFooterComponent}</div>;export const AppFlatList=FlatList;export const SectionList=({sections=[],renderItem,renderSectionHeader,ListHeaderComponent,ListEmptyComponent,ListFooterComponent})=><div>{ListHeaderComponent}{sections.length?sections.map((section,si)=><div key={si}>{renderSectionHeader?.({section})}{(section.data??[]).map((item,i)=><div key={i}>{renderItem({item,index:i,section})}</div>)}</div>):ListEmptyComponent}{ListFooterComponent}</div>;export const AppSectionList=SectionList;
 export const Action=({label,onPress,disabled})=><button disabled={disabled} onClick={onPress}>{label}</button>;
 export const SearchField=({label,value,onChangeText,trailingAction})=><><input aria-label={label} value={value} onChange={e=>onChangeText(e.target.value)}/>{trailingAction&&<button aria-label={trailingAction.label} aria-pressed={!!trailingAction.selected} onClick={trailingAction.onPress}>{trailingAction.label}</button>}</>;
 export const SettingsAction=Action;export const SettingsSearchField=SearchField;export const SettingsChoice=({label,value,items,onChange})=><label>{label}<select aria-label={label} value={value} onChange={e=>onChange(e.target.value)}>{items.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>;
@@ -895,12 +895,12 @@ try {
       const headers = mobile
         ? await page
             .getByRole('button', {
-              name: /^(Needs input|Waiting|Pinned|Open|Project|Working|Snoozed), \d+ tasks$/,
+              name: /^(Needs you|Waiting|Pinned|Open|Project|Working|Snoozed), \d+ tasks$/,
             })
             .allTextContents()
         : await page.locator('summary').allTextContents()
       assert.match(headers[0], /^Pinned/)
-      assert.match(headers[1], /^Needs input/)
+      assert.match(headers[1], mobile ? /^Needs you/ : /^Needs input/)
       if (!mobile) {
         const attention = page
           .locator('details')
@@ -921,7 +921,7 @@ try {
       }
     }
     const attentionHeader = mobile
-      ? page.getByRole('button', { name: 'Needs input, 1 tasks', exact: true })
+      ? page.getByRole('button', { name: 'Needs you, 1 tasks', exact: true })
       : page.locator('summary').filter({ hasText: 'Needs input' })
     await attentionHeader.click()
     await page.getByText('Unpinned needs a reply', { exact: true }).waitFor({ state: 'hidden' })

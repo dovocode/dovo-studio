@@ -5,7 +5,7 @@ import { chromium } from './browser/harness.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url)).replace(/\/$/, '')
 const controls = `
-export const View=({children})=><div>{children}</div>;export const ScrollView=View;export const Platform={OS:'ios',Version:'18.0',select:spec=>spec?.ios??spec?.default};
+export const View=({children})=><div>{children}</div>;export const ScrollView=View;export const Platform={OS:'ios',Version:'18.0',select:spec=>spec?.ios??spec?.default};export const StyleSheet={create:s=>s,flatten:s=>Array.isArray(s)?Object.assign({},...s.flat(Infinity).filter(Boolean)):s??{},hairlineWidth:1};export const PanResponder={create:()=>({panHandlers:{}})};export const SectionList=({sections=[],renderItem,renderSectionHeader})=><div>{sections.map((section,si)=><div key={si}>{renderSectionHeader?.({section})}{(section.data??[]).map((item,i)=><div key={i}>{renderItem({item,index:i,section})}</div>)}</div>)}</div>;
 // Native virtualization/gestures require device verification; this adapter checks data and actions.
 export const FlatList=({data,renderItem,keyExtractor,ListFooterComponent})=><div>{ListFooterComponent}{[...data].reverse().map(item=><div key={keyExtractor(item)}>{renderItem({item})}</div>)}</div>;
 export {Conversation,ConversationContent,ConversationHistory,ConversationScrollButton,useConversationHistory} from './packages/studio-ui/src/components/ai-elements/conversation.tsx';

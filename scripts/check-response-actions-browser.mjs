@@ -10,6 +10,7 @@ export const useSheetNavigation=()=>work=>work();
 export const Action=({label,onPress,disabled})=><button disabled={disabled} onClick={onPress}>{label}</button>;
 export const Field=({label,value,onChangeText,editable})=><label>{label}<textarea aria-label={label.replace(/ \\*$/,'')} value={value} disabled={editable===false} onChange={event=>onChangeText(event.target.value)}/></label>;
 export const Choice=({label,value,items,onChange,disabled})=><label>{label}<select aria-label={label} value={value} disabled={disabled} onChange={event=>onChange(event.target.value)}>{items.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>;
+export const Icon=()=>null;
 export const useTheme=()=>({styles:{},colors:{}});
 `
 const browser = await chromium.launch()
@@ -84,7 +85,7 @@ createRoot(document.getElementById('app')).render(<App/>);
         : [
             {
               path: 'react-native',
-              contents: `export const Platform={OS:'web'};export const StyleSheet={create:styles=>styles,flatten:style=>style};export const useWindowDimensions=()=>({fontScale:1,width:390,height:844});export const Alert={alert(){}};export const View=({children})=><div>{children}</div>;export const Text=({children,accessibilityRole,...props})=><span role={accessibilityRole} aria-label={props.accessibilityLabel}>{children}</span>;`,
+              contents: `export const Platform={OS:'web'};export const StyleSheet={create:styles=>styles,flatten:style=>style};export const useWindowDimensions=()=>({fontScale:1,width:390,height:844});export const Alert={alert(){}};export const View=({children})=><div>{children}</div>;export const Pressable=({children,onPress,disabled,accessibilityLabel,accessibilityRole})=><button role={accessibilityRole} aria-label={accessibilityLabel} disabled={disabled} onClick={onPress}>{typeof children==='function'?children({pressed:false}):children}</button>;export const Text=({children,accessibilityRole,...props})=><span role={accessibilityRole} aria-label={props.accessibilityLabel}>{children}</span>;`,
             },
             {
               path: 'expo-crypto',
@@ -110,6 +111,7 @@ createRoot(document.getElementById('app')).render(<App/>);
               '../../../ui/controls/action',
               '../../../ui/controls/field',
               '../../../ui/controls/choice',
+              '../../../ui/controls/icon',
               '../../../ui/layout/sheet',
               '../../../ui/theme',
             ].map((path) => ({

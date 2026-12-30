@@ -60,7 +60,7 @@ export const readAppPreferences=()=>({shortcutOverrides:{},savedFilterViews:[],i
     'export const createExtensionCatalog=extensions=>({views:extensions.flatMap(e=>e.views),host:{dispose:async()=>{}}});',
   // Workspace mode visibility is covered by activity-bar.test.ts; this fixture keeps modes visible.
   './activity-bar':
-    'export const workspaceModeVisible=()=>true;export const visibleWorkspaceTarget=target=>target;export function ActivityBar({views,onSelect,onDetachBrowser}){window.requestBrowserDetach=onDetachBrowser;return <nav aria-label="Main navigation">{views.map(v=><button key={v.id} onClick={()=>onSelect(v.id)}>{v.title}</button>)}{onDetachBrowser&&<button onClick={onDetachBrowser}>Detach browser</button>}</nav>}',
+    'export const normalWorkspaceModes=new Set(["tasks","browser","terminals"]);export const workspaceModeVisible=()=>true;export const visibleWorkspaceTarget=target=>target;export function ActivityBar({views,onSelect,onDetachBrowser}){window.requestBrowserDetach=onDetachBrowser;return <nav aria-label="Main navigation">{views.map(v=><button key={v.id} onClick={()=>onSelect(v.id)}>{v.title}</button>)}{onDetachBrowser&&<button onClick={onDetachBrowser}>Detach browser</button>}</nav>}',
   './settings-nav': 'export const SettingsNav=()=>null;',
   './title-bar': 'export const TitleBar=()=>null;',
   './command-palette':

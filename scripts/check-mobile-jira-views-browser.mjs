@@ -5,8 +5,13 @@ import { chromium } from 'playwright'
 const resolveDir = new URL('../apps/mobile/', import.meta.url).pathname
 const controls = `
 export const Alert={alert:()=>{throw Error('Unexpected draft limit alert')}};
+export const Platform={OS:'ios'};
+export const StyleSheet={create:s=>s,flatten:s=>Array.isArray(s)?Object.assign({},...s.flat(Infinity).filter(Boolean)):s??{},hairlineWidth:1};
+export const PanResponder={create:()=>({panHandlers:{}})};
 export const View=({children})=><div>{children}</div>;
 export const ScrollView=View;
+export const FlatList=({data=[],renderItem,ListEmptyComponent})=><div>{data.length?data.map((item,i)=><div key={i}>{renderItem({item,index:i})}</div>):ListEmptyComponent}</div>;
+export const SectionList=({sections=[],renderItem,renderSectionHeader})=><div>{sections.map((section,si)=><div key={si}>{renderSectionHeader?.({section})}{(section.data??[]).map((item,i)=><div key={i}>{renderItem({item,index:i,section})}</div>)}</div>)}</div>;
 export const Pressable=({children,onPress,accessibilityLabel,accessibilityState})=><button aria-label={accessibilityLabel} aria-pressed={accessibilityState?.selected} onClick={onPress}>{children}</button>;
 export const Text=({children})=><span>{children}</span>;
 export const Field=({label,value,onChangeText,onSubmitEditing,maxLength,placeholder})=><input aria-label={label} value={value} maxLength={maxLength} placeholder={placeholder} onChange={event=>onChangeText(event.target.value)} onKeyDown={event=>{if(event.key==='Enter')onSubmitEditing?.()}}/>;

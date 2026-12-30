@@ -96,10 +96,14 @@ const mocks = {
   '@dovo/studio-ui': `export {SecretReferenceCheck} from '${ui}src/secret-reference-check';export {Disclosure} from '${ui}src/disclosure';export {SettingsSaveBar} from '${ui}src/settings-layout';export {ComposerSettingsControls} from '${ui}src/composer-settings-controls';export {PermissionPolicyFields,permissionPolicyUIIssue} from '${ui}src/permission-policy-fields';export {AgentAvatar,agentIconChoices} from '${ui}src/agent-avatar';export {FormField} from '${ui}src/components/form-field';export {Button} from '${ui}src/components/ui/button';export {Input} from '${ui}src/components/ui/input';export {Textarea} from '${ui}src/components/ui/textarea';export * from '${ui}src/components/ui/select';export * from '${ui}src/components/ui/dialog';`,
   'react-native': `
     export const Platform={OS:'android'};
+    export const StyleSheet={create:s=>s,flatten:s=>Array.isArray(s)?Object.assign({},...s.flat(Infinity)):s??{},hairlineWidth:1};
+    export const PanResponder={create:()=>({panHandlers:{}})};
     export const Alert={alert:()=>{}};
     export const useWindowDimensions=()=>({width:390,height:844,fontScale:1});
     export const View=({children,style})=><div style={Array.isArray(style)?Object.assign({},...style):style}>{children}</div>;
     export const ScrollView=({children})=><div>{children}</div>;
+    export const FlatList=({data=[],renderItem,ListEmptyComponent})=><div>{data.length?data.map((item,i)=><div key={i}>{renderItem({item,index:i})}</div>):ListEmptyComponent}</div>;
+    export const SectionList=({sections=[],renderItem,renderSectionHeader})=><div>{sections.map((section,si)=><div key={si}>{renderSectionHeader?.({section})}{(section.data??[]).map((item,i)=><div key={i}>{renderItem({item,index:i,section})}</div>)}</div>)}</div>;
     export const Pressable=({children,onPress,disabled,accessibilityLabel,accessibilityRole,accessibilityState,style})=><button aria-label={accessibilityLabel} role={accessibilityRole} aria-expanded={accessibilityState?.expanded} aria-pressed={accessibilityState?.selected} disabled={disabled} onClick={onPress} style={typeof style==='function'?Object.assign({},...[style({pressed:false})].flat()):style}>{children}</button>;
   `,
   'react-native/Libraries/Components/TextInput/TextInputState': `export default {currentlyFocusedInput:()=>null,blurTextInput:()=>{}};`,

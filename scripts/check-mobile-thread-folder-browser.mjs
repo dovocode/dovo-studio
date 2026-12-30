@@ -66,13 +66,13 @@ try {
   }
   await load()
   await page.getByRole('button', { name: 'Folder', exact: true }).click()
-  assert.equal(await page.getByRole('button', { name: 'No Project', exact: true }).count(), 1)
+  assert.equal(await page.getByRole('button', { name: 'No project', exact: true }).count(), 1)
   assert.equal(
     await page.getByRole('button', { name: 'Broken folder', exact: true }).isDisabled(),
     true,
   )
   await page.getByLabel('Search projects').fill('local')
-  assert.equal(await page.getByRole('button', { name: 'No Project', exact: true }).count(), 1)
+  assert.equal(await page.getByRole('button', { name: 'No project', exact: true }).count(), 1)
   await page.getByRole('button', { name: 'Local folder', exact: true }).click()
   assert.equal(await page.getByText('a|local').count(), 1)
   await load()
@@ -86,7 +86,7 @@ try {
   assert.equal(await page.getByText('b|added').count(), 1)
   await page.evaluate(() => window.transfer(false))
   await page.getByRole('button', { name: 'Folder', exact: true }).click()
-  await page.getByRole('button', { name: 'No Project', exact: true }).click()
+  await page.getByRole('button', { name: 'No project', exact: true }).click()
   await page.waitForFunction(() => window.navigation)
   assert.deepEqual(
     await page.evaluate(() =>
@@ -106,7 +106,7 @@ try {
   assert.deepEqual(await page.evaluate(() => window.savedDraft), ['b', 'task', 'Current draft'])
   await load()
   await page.evaluate(() => window.transfer(true))
-  await page.getByRole('button', { name: 'Task server', exact: true }).click()
+  await page.getByRole('button', { name: 'Computer', exact: true }).click()
   await page.getByText(/Recommended Other .*xcodebuild.*1 active task/).waitFor()
   await page.getByRole('button', { name: 'Other', exact: true }).click()
   await page.waitForFunction(() => window.navigation)

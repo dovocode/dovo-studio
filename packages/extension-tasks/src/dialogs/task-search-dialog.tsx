@@ -438,7 +438,7 @@ export function TaskSearchDialog({
             className="h-9 border-0 bg-transparent px-1 shadow-none focus-visible:outline-none focus-visible:ring-0"
           />
         </div>
-        <div className="flex h-7 items-center justify-between gap-2 overflow-x-auto border-b border-border-hairline bg-surface-l3/40 px-2.5 text-micro">
+        <div className="flex h-7 items-center justify-between gap-2 overflow-x-auto border-b border-border-hairline bg-surface-l3/40 px-2.5 text-micro max-sm:h-auto max-sm:min-h-11">
           <div
             role="group"
             aria-label="Search scope"

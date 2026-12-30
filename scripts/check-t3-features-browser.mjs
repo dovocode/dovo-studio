@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { chromium } from './browser/harness.mjs'
 const root = fileURLToPath(new URL('../', import.meta.url))
 const native = `
-export const View=({children})=><div>{children}</div>;export const ScrollView=View;export const useWindowDimensions=()=>({width:390,height:844,scale:2,fontScale:1});
+export const View=({children})=><div>{children}</div>;export const ScrollView=View;export const StyleSheet={create:s=>s,flatten:s=>Array.isArray(s)?Object.assign({},...s.flat(Infinity).filter(Boolean)):s??{},hairlineWidth:1};export const PanResponder={create:()=>({panHandlers:{}})};export const FlatList=({data=[],renderItem,ListEmptyComponent})=><div>{data.length?data.map((item,i)=><div key={i}>{renderItem({item,index:i})}</div>):ListEmptyComponent}</div>;export const SectionList=({sections=[],renderItem,renderSectionHeader})=><div>{sections.map((section,si)=><div key={si}>{renderSectionHeader?.({section})}{(section.data??[]).map((item,i)=><div key={i}>{renderItem({item,index:i,section})}</div>)}</div>)}</div>;export const useWindowDimensions=()=>({width:390,height:844,scale:2,fontScale:1});
 export const Text=({children,accessibilityRole})=><span role={accessibilityRole}>{children}</span>;
 export const Keyboard={dismiss(){}};export const AppState={currentState:'active',addEventListener:()=>({remove(){}})};export const AccessibilityInfo={setAccessibilityFocus(){}};export const findNodeHandle=()=>null;export const Linking={openSettings(){}};export const Platform={OS:'ios'};export const Alert={alert(){}};
 export const Action=({label,onPress,disabled})=><button disabled={disabled} onClick={onPress}>{label}</button>;

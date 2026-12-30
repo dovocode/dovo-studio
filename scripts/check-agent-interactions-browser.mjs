@@ -26,6 +26,11 @@ const native = `
 const css=style=>Object.assign({},...(Array.isArray(style)?style:[style]).flat().filter(Boolean));
 export const View=({children,style,accessibilityLabel,ref,role,accessible,'aria-label':ariaLabel})=><div ref={ref} role={role} tabIndex={accessible?-1:undefined} style={css(style)} aria-label={ariaLabel??accessibilityLabel}>{children}</div>;
 export const ScrollView=({children,style,contentContainerStyle,accessibilityLabel,ref})=><div ref={ref} style={{...css(style),overflowY:'auto',flexShrink:1}} aria-label={accessibilityLabel}><div style={css(contentContainerStyle)}>{children}</div></div>;
+export const Platform={OS:'ios'};
+export const StyleSheet={create:s=>s,flatten:css,hairlineWidth:1};
+export const PanResponder={create:()=>({panHandlers:{}})};
+export const FlatList=({data=[],renderItem,ListEmptyComponent})=><div>{data.length?data.map((item,i)=><div key={i}>{renderItem({item,index:i})}</div>):ListEmptyComponent}</div>;
+export const SectionList=({sections=[],renderItem,renderSectionHeader})=><div>{sections.map((section,si)=><div key={si}>{renderSectionHeader?.({section})}{(section.data??[]).map((item,i)=><div key={i}>{renderItem({item,index:i,section})}</div>)}</div>)}</div>;
 export const AppState={currentState:'active',addEventListener:(type,listener)=>{(window.appStateListeners??=new Set()).add(listener);return {remove:()=>window.appStateListeners.delete(listener)}}};
 export const AccessibilityInfo={setAccessibilityFocus:node=>node?.focus?.()};
 export const findNodeHandle=node=>node;

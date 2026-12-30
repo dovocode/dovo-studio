@@ -84,7 +84,7 @@ createRoot(document.getElementById('app')).render(<StrictMode><Workbench extensi
       importer: root + 'packages/studio-shell/src/',
       // Workspace mode visibility is covered by activity-bar.test.ts; this fixture keeps modes visible.
       contents:
-        'export const workspaceModeVisible=()=>true;export const visibleWorkspaceTarget=target=>target;export const ActivityBar=()=> <nav aria-label="Main navigation"/>;',
+        'export const normalWorkspaceModes=new Set(["tasks","browser","terminals"]);export const workspaceModeVisible=()=>true;export const visibleWorkspaceTarget=target=>target;export const ActivityBar=()=> <nav aria-label="Main navigation"/>;',
     },
     {
       path: './settings-nav',

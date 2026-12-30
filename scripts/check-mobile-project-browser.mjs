@@ -87,22 +87,22 @@ try {
   await page.setContent('<div id="app"></div>')
   await page.addScriptTag({ content: built.outputFiles[0].text })
   const project = page.getByRole('button', { name: 'Folder', exact: true })
-  const server = page.getByRole('button', { name: 'Task server', exact: true })
+  const server = page.getByRole('button', { name: 'Computer', exact: true })
   const search = page.getByRole('textbox', { name: 'Search projects', exact: true })
   const panel = page.getByRole('dialog', { name: 'Project', exact: true })
   await project.click()
   assert.equal(await server.count(), 0)
-  assert.equal(await panel.getByRole('button').nth(1).getAttribute('aria-label'), 'No Project')
+  assert.equal(await panel.getByRole('button').nth(1).getAttribute('aria-label'), 'No project')
   await search.fill('Missing')
   assert.equal(
-    await page.getByRole('button', { name: 'No Project', exact: true }).isVisible(),
+    await page.getByRole('button', { name: 'No project', exact: true }).isVisible(),
     true,
   )
   await page.getByRole('button', { name: 'Close picker' }).click()
 
   await project.click()
   await page.getByRole('button', { name: 'Add project', exact: true }).click()
-  const runtimePanel = page.getByRole('dialog', { name: 'Select runtime', exact: true })
+  const runtimePanel = page.getByRole('dialog', { name: 'Choose a computer', exact: true })
   await runtimePanel.waitFor()
   await runtimePanel.getByRole('button', { name: 'local server', exact: true }).click()
   await page.getByRole('dialog', { name: 'Add project flow' }).waitFor()
@@ -111,11 +111,11 @@ try {
 
   await page.evaluate(() => window.update({ multiple: true }))
   await server.click()
-  await page.getByRole('button', { name: 'Add to another machine', exact: true }).click()
+  await page.getByRole('button', { name: 'Add to another computer', exact: true }).click()
   const transfer = page.getByRole('dialog', { name: 'Add to another machine', exact: true })
   await transfer.waitFor()
   assert.equal(await transfer.locator('output').textContent(), 'local')
-  assert.equal(await page.getByRole('dialog', { name: 'Server', exact: true }).count(), 0)
+  assert.equal(await page.getByRole('dialog', { name: 'Computer', exact: true }).count(), 0)
   await page.getByRole('button', { name: 'Close transfer', exact: true }).click()
 
   const appearance = (locator) =>
@@ -148,7 +148,7 @@ try {
   await project.click()
   await page.getByText('Studio Engineering', { exact: true }).waitFor()
   assert.equal(await page.getByRole('button', { name: 'Shared project', exact: true }).count(), 1)
-  assert.equal(await page.getByRole('button', { name: 'No Project', exact: true }).count(), 1)
+  assert.equal(await page.getByRole('button', { name: 'No project', exact: true }).count(), 1)
   assert.equal(
     await page.getByRole('button', { name: 'Remote notes', exact: true }).isVisible(),
     true,
@@ -165,7 +165,7 @@ try {
     true,
   )
   await page.getByRole('button', { name: 'local server', exact: true }).click()
-  await page.getByRole('dialog', { name: 'Server', exact: true }).waitFor({ state: 'hidden' })
+  await page.getByRole('dialog', { name: 'Computer', exact: true }).waitFor({ state: 'hidden' })
   assert.deepEqual(await page.evaluate(() => window.choices.at(-1)), {
     id: 'local',
     runtimeId: 'local',
@@ -232,7 +232,7 @@ try {
   assert.equal(await server.count(), 0)
   await search.fill('local server')
   assert.equal(await page.getByRole('button', { name: 'Shared project', exact: true }).count(), 0)
-  await page.getByRole('button', { name: 'No Project', exact: true }).click()
+  await page.getByRole('button', { name: 'No project', exact: true }).click()
   await panel.waitFor({ state: 'hidden' })
   assert.equal(await page.evaluate(() => window.repository), 'remote-scratch')
   await page.evaluate(() => window.update({ allow: true }))
@@ -248,15 +248,15 @@ try {
     runtimeId: 'local',
   })
   await project.click()
-  assert.equal(await page.getByRole('button', { name: 'Scope mode', exact: true }).count(), 0)
+  assert.equal(await page.getByRole('button', { name: 'Auto', exact: true }).count(), 0)
   await page.evaluate(() => window.update({ autoEnabled: true }))
   await page
-    .getByRole('button', { name: 'Scope mode', exact: true })
+    .getByRole('button', { name: 'Auto', exact: true })
     .locator('[data-icon=scope]')
     .waitFor({ state: 'attached' })
-  await page.getByRole('button', { name: 'Scope mode', exact: true }).click()
+  await page.getByRole('button', { name: 'Auto', exact: true }).click()
   assert.equal(await project.locator('[data-icon=scope]').count(), 1)
-  assert.match(await project.textContent(), /Scope/)
+  assert.match(await project.textContent(), /Auto/)
   await page.evaluate(() => window.update({ autoEnabled: false }))
   await project.filter({ hasText: 'Scope (disabled)' }).waitFor()
   assert.match(await project.textContent(), /Scope \(disabled\)/)
@@ -264,12 +264,12 @@ try {
   await project.click()
   assert.equal(
     await page
-      .getByRole('button', { name: 'No Project', exact: true })
+      .getByRole('button', { name: 'No project', exact: true })
       .getAttribute('aria-pressed'),
     'false',
   )
-  await page.getByRole('button', { name: 'No Project', exact: true }).click()
-  assert.match(await project.textContent(), /No Project/)
+  await page.getByRole('button', { name: 'No project', exact: true }).click()
+  assert.match(await project.textContent(), /No project/)
   assert.deepEqual(errors, [])
   console.log(
     'Native FolderPicker with browser control adapters: project-first listing, grouped copies, pinned General, preferred server, explicit server changes, offline fallback, retry and machine restrictions passed.',

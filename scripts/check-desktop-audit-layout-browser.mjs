@@ -125,13 +125,13 @@ try {
     )
   }
   await show('bot-tools')
-  const botTools = page.getByRole('group', { name: 'Bot', exact: true })
-  for (const [label, surface] of [
-    ['Routines', 'bot-routines'],
-    ['Files', 'files'],
-    ['Side threads', 'side-chats'],
+  for (const [groupName, label, surface] of [
+    ['Bot', 'Routines', 'bot-routines'],
+    ['Workspace', 'Files', 'files'],
+    ['Workspace', 'Side threads', 'side-chats'],
   ]) {
-    const button = botTools.getByRole('button', { name: label, exact: true })
+    const group = page.getByRole('group', { name: groupName, exact: true })
+    const button = group.getByRole('button', { name: label, exact: true })
     assert.equal(await page.getByRole('button', { name: label, exact: true }).count(), 1)
     await button.click()
     await page.waitForFunction((value) => window.lastSurface === value, surface)

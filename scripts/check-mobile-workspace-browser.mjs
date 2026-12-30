@@ -33,14 +33,16 @@ const stubs = [
 import {forwardRef,useImperativeHandle} from 'react';export const FlatList=forwardRef(({data,renderItem,keyExtractor},ref)=>{useImperativeHandle(ref,()=>({scrollToOffset(){}}));return <main>{data.map((item,index)=><div key={keyExtractor(item)}>{renderItem({item,index})}</div>)}</main>});export const Image=()=>null;export const Keyboard={dismiss(){}};
 export const View=({children})=><div>{children}</div>;
 export const ScrollView=View;
+export const SectionList=({sections=[],renderItem,renderSectionHeader})=><div>{sections.map((section,si)=><div key={si}>{renderSectionHeader?.({section})}{(section.data??[]).map((item,i)=><div key={i}>{renderItem({item,index:i,section})}</div>)}</div>)}</div>;
 export const KeyboardAvoidingView=View;
 export const Platform={OS:'web'};
 export const useWindowDimensions=()=>({width:390,height:844,fontScale:1});
 export const Alert={alert(){}};
 export const TextInput=({accessibilityLabel,value,onChangeText,editable,placeholder,maxLength,onFocus,onBlur})=><textarea aria-label={accessibilityLabel} value={value} onChange={e=>onChangeText(e.target.value)} disabled={editable===false} placeholder={placeholder} maxLength={maxLength} onFocus={onFocus} onBlur={onBlur}/>;
-export const Pressable=({children,onPress,disabled,accessibilityLabel})=><button aria-label={accessibilityLabel} disabled={disabled} onClick={onPress}>{children}</button>;
+export const Pressable=({children,onPress,disabled,accessibilityLabel,accessibilityRole,accessibilityState})=><button role={accessibilityRole==='radio'?'radio':undefined} aria-label={accessibilityLabel} aria-checked={accessibilityRole==='radio'?accessibilityState?.checked:undefined} aria-expanded={accessibilityState?.expanded} disabled={disabled} onClick={onPress}>{typeof children==='function'?children({pressed:false}):children}</button>;
 export const Text=({children,accessibilityRole})=><span role={accessibilityRole}>{children}</span>;
-export const StyleSheet={create:s=>s,flatten:s=>s};
+export const StyleSheet={create:s=>s,flatten:s=>Array.isArray(s)?Object.assign({},...s.flat(Infinity)):s??{},hairlineWidth:1};
+export const PanResponder={create:()=>({panHandlers:{}})};
 export const Linking={openURL:async()=>{}};`,
   },
   { path: 'expo-crypto', contents: 'let id=0;export const randomUUID=()=>`workspace-${++id}`;' },
@@ -92,7 +94,12 @@ export const Linking={openURL:async()=>{}};`,
   {
     path: '../ui/controls/choice',
     importer: workspace,
-    contents: `export const Choice=({label,value,items,onChange,disabled})=><select aria-label={label} value={value} onChange={e=>onChange(e.target.value)} disabled={disabled}>{items.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select>;`,
+    contents: `export const Choice=({label,value,items,onChange,disabled})=><select aria-label={label} value={value} onChange={e=>onChange(e.target.value)} disabled={disabled}>{items.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select>;export const SegmentedChoice=({label,value,items,onChange,role='tab',disabled})=><div role={role==='tab'?'tablist':'radiogroup'} aria-label={label}>{items.map(item=>{const selected=item.id===value;return <button key={item.id} role={role} aria-label={item.accessibilityLabel??item.name} aria-selected={role==='tab'?selected:undefined} aria-checked={role==='radio'?selected:undefined} disabled={disabled||item.disabled} onClick={()=>{if(!selected)onChange(item.id)}}>{item.name}</button>})}</div>;`,
+  },
+  {
+    path: '../ui/controls/icon',
+    importer: workspace,
+    contents: 'export const Icon=()=>null;',
   },
   {
     path: '../ui/controls/action',
@@ -129,6 +136,40 @@ export const Linking={openURL:async()=>{}};`,
     contents: 'export const Icon=()=>null;',
   },
   {
+    path: '../../ui/controls/switch',
+    importer: mobile + 'tasks/creation/',
+    contents:
+      'export const Switch=({accessibilityLabel,accessibilityHint,value,onValueChange,disabled})=><input type="checkbox" aria-label={accessibilityLabel} aria-description={accessibilityHint} checked={value} onChange={e=>onValueChange(e.target.checked)} disabled={disabled}/>;',
+  },
+  {
+    path: '../../ui/layout/sheet',
+    importer: mobile + 'tasks/creation/',
+    contents:
+      'export const Sheet=({children,title,onClose})=><section role="dialog" aria-label={title}>{children}<button onClick={onClose}>Close options</button></section>;',
+  },
+  {
+    path: './folder-picker',
+    importer: mobile + 'tasks/creation/',
+    contents: 'export const FolderPicker=()=>null;export const ProjectMark=()=>null;',
+  },
+  {
+    path: '../../agents/access-mode-list',
+    importer: mobile + 'tasks/creation/',
+    contents: 'export const AccessModeList=()=>null;',
+  },
+  {
+    path: '../../agents/permission-policy-controls',
+    importer: mobile + 'tasks/creation/',
+    contents:
+      'export const PermissionPolicyControls=()=>null;export const permissionPolicyUIIssue=()=>undefined;',
+  },
+  {
+    path: '../../agents/use-harness-availability',
+    importer: mobile + 'tasks/creation/',
+    contents:
+      'export const useHarnessAvailability=()=>({available:new Set(["codex"]),claudeAutoLimits:new Map(),loading:false,sandboxNotes:[],error:""});',
+  },
+  {
     path: './thread-starter-model',
     importer: workspace,
     contents: `export const ThreadStarterModel=({onChange})=><button onClick={()=>onChange({agentId:'',harness:{provider:'claude',model:'chosen',permission:'ask',args:[],env:{},instructions:'',endpoint:'',reasoning:''},harnessCustomized:true})}>Choose test model</button>;`,
@@ -163,10 +204,6 @@ for (const [path, contents] of [
     'export const MobileWorkHome=()=>null;export const WorkHomePill=()=>null;',
   ],
   ['./activity-inbox-sheet', 'export const MobileActivityInboxSheet=()=>null;'],
-  [
-    '../ui/controls/chip',
-    'export const chipRow={};export const Chip=({label,selected,onPress,disabled,role})=><button role={role} aria-selected={selected} disabled={disabled} onClick={onPress}>{label}</button>;',
-  ],
 ])
   stubs.push({ path, importer: workspace, contents })
 for (const [path, contents] of [
@@ -322,9 +359,10 @@ try {
 
   await reset()
   await destination('Terminal').click()
-  await page.getByLabel('Computer', { exact: true }).selectOption('b')
+  await page.getByRole('button', { name: 'Terminal options', exact: true }).click()
+  await page.getByRole('button', { name: 'Computer', exact: true }).click()
+  await page.getByRole('radio', { name: 'b', exact: true }).click()
   const recoverySwitch = page.getByRole('checkbox', { name: 'Remember terminal session' })
-  await page.getByRole('button', { name: 'Workspace options', exact: true }).click()
   assert.match(
     await recoverySwitch.getAttribute('aria-description'),
     /running commands alive when the Dovo runtime restarts/,
@@ -345,8 +383,9 @@ try {
 
   await reset()
   await destination('Terminal').click()
-  await page.getByLabel('Project', { exact: true }).selectOption('project')
-  await page.getByRole('button', { name: 'Workspace options', exact: true }).click()
+  await page.getByRole('button', { name: 'Terminal options', exact: true }).click()
+  await page.getByRole('button', { name: 'Project', exact: true }).click()
+  await page.getByRole('radio', { name: 'Project a', exact: true }).click()
   assert.match(await recoverySwitch.getAttribute('aria-description'), /Other running commands stop/)
   await page.evaluate(() => {
     window.owners[0].snapshot.terminalRecoverySupported = false
@@ -468,8 +507,12 @@ try {
 
   // A thread starts on the chosen computer and project in one submit.
   await reset()
-  await page.getByLabel('Computer', { exact: true }).selectOption('b')
-  await page.getByLabel('Project', { exact: true }).selectOption('project')
+  await page.getByRole('button', { name: 'Workspace options', exact: true }).click()
+  await page.getByRole('button', { name: 'Computer', exact: true }).click()
+  await page.getByRole('radio', { name: 'b', exact: true }).click()
+  await page.getByRole('button', { name: 'Project', exact: true }).click()
+  await page.getByRole('radio', { name: 'Project b', exact: true }).click()
+  await page.getByRole('button', { name: 'Close options', exact: true }).click()
   await request.fill('Fix the app on b')
   await page.getByRole('button', { name: 'Start thread', exact: true }).click()
   await page.waitForFunction(() => window.routes.length)

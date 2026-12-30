@@ -9,7 +9,7 @@ const flat=style=>Object.assign({},...[style].flat(Infinity).filter(Boolean));
 export const Platform={OS:'web'};
 export const Alert={alert:()=>{}};
 export const View=({children,style,accessibilityLabel})=><div aria-label={accessibilityLabel} style={flat(style)}>{children}</div>;
-export const ScrollView=View;
+export const ScrollView=({children,style,contentContainerStyle,accessibilityLabel})=><div aria-label={accessibilityLabel} style={{overflow:'auto',...flat(style)}}><div style={flat(contentContainerStyle)}>{children}</div></div>;
 export const Text=({children,style,accessibilityRole})=><span role={accessibilityRole} style={flat(style)}>{children}</span>;
 export const TextInput=({value,onChangeText,accessibilityLabel,style})=><input aria-label={accessibilityLabel} value={value} style={flat(style)} onChange={event=>onChangeText(event.target.value)}/>;
 export const Pressable=({children,onPress,accessibilityLabel,accessibilityRole,accessibilityState,style})=><button aria-label={accessibilityLabel} aria-expanded={accessibilityState?.expanded} onClick={onPress} style={flat(typeof style==='function'?style({pressed:false}):style)}>{children}</button>;

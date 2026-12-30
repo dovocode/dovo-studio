@@ -259,23 +259,31 @@ try {
   const assertIntroCue = async (cue) => {
     const bounds = await cue.evaluate((element) => {
       const column = element.closest('.studio-settings-content')
-      const description = column?.querySelector('.studio-settings-intro > p')
-      if (!column || !description) return null
+      const intro = column?.querySelector('.studio-settings-intro')
+      const description = intro?.querySelector('p')
+      if (!column || !intro || !description) return null
       const content = column.getBoundingClientRect()
       const copy = description.getBoundingClientRect()
       const target = (
         element.closest('.studio-settings-storage-line') ?? element
       ).getBoundingClientRect()
       return {
+        inIntro: !!element.closest('.studio-settings-intro'),
         left: target.left - content.left,
-        gap: target.top - copy.bottom,
         right: target.right - content.right,
+        sameRow: Math.abs(target.top - copy.top) <= 12 && target.left >= copy.right - 1,
+        wrappedBelow:
+          Math.abs(target.left - content.left) <= 1 &&
+          target.top - copy.bottom >= 0 &&
+          target.top - copy.bottom <= 24,
       }
     })
-    assert.ok(bounds, 'Scope and storage cues belong to the page content column')
-    assert.ok(Math.abs(bounds.left) <= 1, 'Cue aligns with the page title and description')
-    assert.ok(bounds.gap >= 0 && bounds.gap <= 24, 'Cue sits directly below the page description')
-    assert.ok(bounds.right <= 1, 'Cue fits the page content column')
+    assert.ok(bounds?.inIntro, 'Scope and storage cues belong to the page intro')
+    assert.ok(bounds.left >= -1 && bounds.right <= 1, 'Cue fits the page content column')
+    assert.ok(
+      bounds.sameRow || bounds.wrappedBelow,
+      `Cue sits beside or directly below the page description: ${JSON.stringify(bounds)}`,
+    )
   }
   const assertTargetToolbar = async () => {
     const target = page.getByLabel('Settings target', { exact: true })
@@ -299,19 +307,13 @@ try {
     assert.equal(bounds.sticky, 'sticky')
   }
   await assertIntroCue(page.getByText('This device · saved automatically', { exact: true }))
-  const pageJump = page.getByRole('navigation', { name: 'Page sections', exact: true })
-  await pageJump.waitFor()
-  await pageJump.getByRole('button', { name: 'Jump to Date & time', exact: true }).click()
-  await page.locator('.studio-settings-scroll').evaluate((el) => {
-    el.scrollTop = 0
-  })
   const headingScale = await page
     .getByRole('heading', { name: 'General', level: 1 })
     .evaluate((node) => {
       const style = getComputedStyle(node)
       return { size: style.fontSize, lineHeight: style.lineHeight, weight: style.fontWeight }
     })
-  assert.deepEqual(headingScale, { size: '20px', lineHeight: '28px', weight: '600' })
+  assert.deepEqual(headingScale, { size: '14px', lineHeight: '20px', weight: '600' })
   const contentColumn = page.locator('.studio-settings-content')
   for (const width of [720, 719]) {
     await contentColumn.evaluate((node, width) => {
@@ -380,9 +382,12 @@ try {
   const searchBefore = await page
     .getByRole('textbox', { name: 'Search settings', exact: true })
     .boundingBox()
-  const titleBefore = await settingsSidebar
-    .getByRole('heading', { name: 'Settings', exact: true })
-    .boundingBox()
+  assert.equal(
+    await settingsSidebar.getByRole('heading', { name: 'Settings', exact: true }).count(),
+    0,
+    'Expanded sidebar brand omits duplicate Settings heading',
+  )
+  const headerBefore = await page.locator('.studio-page-header').first().boundingBox()
   const moreSections = settingsSidebar.getByRole('button', {
     name: 'More sections',
     exact: true,
@@ -414,9 +419,9 @@ try {
     'Settings search stays fixed',
   )
   assert.deepEqual(
-    await settingsSidebar.getByRole('heading', { name: 'Settings', exact: true }).boundingBox(),
-    titleBefore,
-    'Settings title stays fixed',
+    await page.locator('.studio-page-header').first().boundingBox(),
+    headerBefore,
+    'Settings page header stays fixed',
   )
   assert.deepEqual(
     await page.getByText('This device · saved automatically', { exact: true }).boundingBox(),
@@ -1073,7 +1078,11 @@ try {
   assert.equal(await preference('timeFormat'), '24h')
   await openLocal('Appearance')
   await page.getByRole('tablist', { name: 'Appearance sections', exact: true }).waitFor()
-  assert.equal(await pageJump.count(), 0, 'A page with its own tabs shows no second section row')
+  assert.equal(
+    await page.getByRole('navigation', { name: 'Page sections', exact: true }).count(),
+    0,
+    'A page with its own tabs shows no second section row',
+  )
   await page.getByText('Browse palettes', { exact: true }).click()
   const themeGroup = page.locator('.studio-settings-group[data-setting-label="Theme"]')
   const leftEdge = (text) =>
@@ -1398,9 +1407,9 @@ try {
   await page.setViewportSize({ width: 900, height: 900 })
   await page.waitForFunction(() => {
     const sidebar = document.querySelector('nav[aria-label="Settings sections"]')
-    return innerWidth === 900 && sidebar && getComputedStyle(sidebar).width === '208px'
+    return innerWidth === 900 && sidebar && getComputedStyle(sidebar).width === '240px'
   })
-  assert.equal((await settingsSidebar.boundingBox()).width, 208)
+  assert.equal((await settingsSidebar.boundingBox()).width, 240)
   for (const title of [
     'Thread list & projects',
     'Pull requests & pipelines',
@@ -1417,7 +1426,7 @@ try {
             .map((button) => button.getAttribute('aria-label')),
         ),
       [],
-      `${title}: navigation labels fit the 208px sidebar`,
+      `${title}: navigation labels fit the 240px sidebar`,
     )
     await page.waitForFunction(() => {
       const region = document.querySelector('[aria-label="Settings navigation"]')
