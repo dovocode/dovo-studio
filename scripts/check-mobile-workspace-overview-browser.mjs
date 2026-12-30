@@ -10,7 +10,7 @@ import {forwardRef,useImperativeHandle} from 'react';
 const styled=()=>window.previewModes||window.rowDragLayout||window.styledLayout;const css=style=>{if(!styled())return;const value=Array.isArray(style)?Object.assign({},...style):style??{};const {paddingHorizontal,paddingVertical,...rest}=value;return {...rest,paddingLeft:paddingHorizontal,paddingRight:paddingHorizontal,paddingTop:paddingVertical,paddingBottom:paddingVertical}};
 const layoutRef=onLayout=>onLayout?node=>{if(!node)return;const rect=node.getBoundingClientRect();const parent=node.parentElement.getBoundingClientRect();onLayout({nativeEvent:{layout:{x:rect.left-parent.left,y:rect.top-parent.top,width:rect.width,height:rect.height}}})}:undefined;
 export const View=({children,testID,style,onLayout,accessibilityElementsHidden})=><div ref={layoutRef(onLayout)} data-testid={testID} aria-hidden={accessibilityElementsHidden} style={styled()?{display:'flex',position:'relative',flexDirection:'column',boxSizing:'border-box',...css(style)}:undefined}>{children}</div>;
-export const Surface=View;export const ScrollView=View;export const Image=()=>null;
+export const Surface=View;export const ScrollView=({children,testID,style,contentContainerStyle,onLayout,accessibilityLabel})=><div ref={layoutRef(onLayout)} data-testid={testID} aria-label={accessibilityLabel} style={styled()?{display:'flex',position:'relative',flexDirection:'column',boxSizing:'border-box',...css(style),...css(contentContainerStyle)}:undefined}>{children}</div>;export const Image=()=>null;
 export const Text=({children,accessibilityRole,style})=><span role={accessibilityRole} style={styled()?{...css(style),fontSize:(style?.fontSize??13)*(window.fontScale??1),lineHeight:((style?.lineHeight??18)*(window.fontScale??1))+'px',overflowWrap:'anywhere'}:undefined}>{children}</span>;
 export const Pressable=({children,onPress,onLongPress,accessibilityRole,accessibilityLabel,accessibilityState,testID,style,onLayout})=><button ref={layoutRef(onLayout)} data-testid={testID} role={accessibilityRole==='tab'?'tab':undefined} aria-label={accessibilityLabel} aria-expanded={accessibilityState?.expanded} {...{[accessibilityRole==='tab'?'aria-selected':'aria-pressed']:accessibilityState?.selected}} style={styled()?{display:'flex',position:'relative',flexDirection:'column',border:0,boxSizing:'border-box',font:'inherit',...css(typeof style==='function'?style({pressed:false}):style)}:undefined} onClick={onPress} onContextMenu={event=>{event.preventDefault();onLongPress?.()}}>{children}</button>;
 export const FlatList=forwardRef(({data,renderItem,keyExtractor,ListHeaderComponent,ListEmptyComponent},ref)=>{useImperativeHandle(ref,()=>({scrollToOffset(){}}));return <main>{ListHeaderComponent}{data.length?data.map((item,index)=><div key={keyExtractor(item)}>{renderItem({item,index})}</div>):ListEmptyComponent}</main>});
@@ -282,8 +282,64 @@ try {
   ])
   assert.equal(await type('All').getAttribute('aria-selected'), 'true')
   await page.getByRole('button', { name: 'Pinned, 3 items', exact: true }).waitFor()
-  // A pinned page is a full row with the same swipe actions as a terminal.
-  assert.equal(await page.getByRole('button', { name: 'Settle swipe', exact: true }).count(), 2)
+  // Pinned browser pages sit in a side-by-side stacked strip like Bots; pinned terminals keep swipe actions.
+  await page.getByTestId('Pinned pages strip').waitFor()
+  assert.equal(await page.getByRole('button', { name: 'Settle swipe', exact: true }).count(), 1)
+  // Verify two pinned pages render side by side with icon stacked above label.
+  await page.evaluate(() => {
+    window.styledLayout = true
+    window.setPages([
+      {
+        id: 'same',
+        kind: 'local',
+        profileId: 'device',
+        url: 'http://app.lan',
+        title: 'Page A',
+        visitedAt: 1_700_000_002_000,
+        pinned: true,
+      },
+      {
+        id: 'second-pin',
+        kind: 'local',
+        profileId: 'device',
+        url: 'http://docs.lan',
+        title: 'Page B',
+        visitedAt: 1_700_000_001_000,
+        pinned: true,
+      },
+    ])
+  })
+  await page.getByTestId('Workspace browser Page B').waitFor()
+  const mobilePinnedGeometry = await page
+    .getByTestId('Pinned pages strip')
+    .locator('[data-testid^="Workspace browser "]')
+    .evaluateAll((tiles) =>
+      tiles.map((tile) => {
+        const card = tile.getBoundingClientRect()
+        const icon = tile.firstElementChild.getBoundingClientRect()
+        const label = tile.lastElementChild.getBoundingClientRect()
+        return {
+          x: card.x,
+          y: card.y,
+          stacked: icon.bottom <= label.top + 1,
+        }
+      }),
+    )
+  assert.equal(mobilePinnedGeometry.length, 2)
+  assert.ok(
+    Math.abs(mobilePinnedGeometry[0].y - mobilePinnedGeometry[1].y) < 2 &&
+      mobilePinnedGeometry[1].x > mobilePinnedGeometry[0].x,
+    `Mobile pinned pages sit side by side: ${JSON.stringify(mobilePinnedGeometry)}`,
+  )
+  assert.ok(
+    mobilePinnedGeometry.every((tile) => tile.stacked),
+    `Mobile pinned pages stack icon above label: ${JSON.stringify(mobilePinnedGeometry)}`,
+  )
+  await page.evaluate(() => {
+    window.styledLayout = false
+    window.setPages([window.pages[0]])
+  })
+  await page.getByTestId('Workspace browser Page B').waitFor({ state: 'detached' })
   // The badge tells the types apart while the list mixes them.
   for (const kind of ['browser', 'terminal'])
     assert.equal(await page.getByTestId(`Workspace type badge ${kind}`).count(), 1)

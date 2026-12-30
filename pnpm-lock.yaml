@@ -246,7 +246,7 @@ patchedDependencies:
   expo-quick-actions@6.0.2: 7334cd6d7f1ab73d36db792b585db22dc5bf3d047033745a5253700616374116
   ghostty-web@0.4.0: 5e5b87535821fd4454a1a68fed7e71c3fdf6d12c79539f331a0d5392ffa60c3a
   node-pty@1.2.0-beta.19: 37fdac163ed4da76b410333015449ae5101dd110c1cff818ae62a379e7771bfa
-  react-native-enriched-markdown@1.2.0: b6ffb3c8948ceff0de021ed645d2cf744598613baa0e769532c32d9edde370d7
+  react-native-enriched-markdown@1.2.0: f222dedc5217e485a23207eea406b26a10eab9d2655cdaeadf49753bdf01744a
   react-native-tcp-socket@6.4.3: 7559ebd36c00128712563962d6e79850a01844034ec4301b0de78b618f22446a
   react-native-webrtc@155.0.2: 7bafa11af5ee03f5be19791499ffa2ea839384b28b16b2969bbecc22a33f7143
   react-native-webview@14.0.1: e5cdeb5e97bd3928a5c38709ce389696c7158cbd2bc4879bae30a1b3d226377b
@@ -747,7 +747,7 @@ importers:
         version: 0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.4)(react@19.3.1)(supports-color@8.1.1)
       react-native-enriched-markdown:
         specifier: 1.2.0
-        version: 1.2.0(patch_hash=b6ffb3c8948ceff0de021ed645d2cf744598613baa0e769532c32d9edde370d7)(react-native@0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.4)(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
+        version: 1.2.0(patch_hash=f222dedc5217e485a23207eea406b26a10eab9d2655cdaeadf49753bdf01744a)(react-native@0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.4)(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
       react-native-gesture-handler:
         specifier: ~3.5.1
         version: 3.5.1(react-native@0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.4)(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
@@ -19374,7 +19374,7 @@ snapshots:
       react-native-reanimated: 4.8.1(react-native-worklets@0.14.2(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.4)(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.4)(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
       use-latest-callback: 0.2.6(react@19.3.1)
 
-  react-native-enriched-markdown@1.2.0(patch_hash=b6ffb3c8948ceff0de021ed645d2cf744598613baa0e769532c32d9edde370d7)(react-native@0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.4)(react@19.3.1)(supports-color@8.1.1))(react@19.3.1):
+  react-native-enriched-markdown@1.2.0(patch_hash=f222dedc5217e485a23207eea406b26a10eab9d2655cdaeadf49753bdf01744a)(react-native@0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.4)(react@19.3.1)(supports-color@8.1.1))(react@19.3.1):
     dependencies:
       react: 19.3.1
       react-native: 0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.4)(react@19.3.1)(supports-color@8.1.1)

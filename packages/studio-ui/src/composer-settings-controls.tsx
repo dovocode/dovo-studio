@@ -144,7 +144,7 @@ export function ComposerSettingsControls({
               policyIssue
                 ? 'text-destructive hover:bg-destructive/10'
                 : value.permission === 'full-access'
-                  ? 'text-status-warning hover:bg-status-warning/10'
+                  ? 'text-ink-secondary hover:bg-status-warning/10 hover:text-status-warning'
                   : 'text-ink-secondary hover:bg-control-hover hover:text-ink-primary',
             )}
             disabled={locked}
@@ -152,7 +152,14 @@ export function ComposerSettingsControls({
             data-permission-trigger=""
             title={`${permissionPolicyLabel(value)} · ${permissionPolicySummary(value)}`}
           >
-            <AccessIcon className="size-3.5 shrink-0 opacity-85" />
+            <AccessIcon
+              className={cn(
+                'size-3.5 shrink-0',
+                !policyIssue && value.permission === 'full-access'
+                  ? 'text-status-warning opacity-90'
+                  : 'opacity-85',
+              )}
+            />
             <span className="min-w-0 flex-1 truncate text-left">
               {permissionPolicyLabel(value)}
             </span>

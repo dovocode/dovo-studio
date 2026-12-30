@@ -314,8 +314,15 @@ try {
   }
   await page.addScriptTag({ content: built.outputFiles[0].text })
 
-  // 1. Dedicated Settings window chrome, title, and live global shortcut conflict banner in Launcher.
+  // 1. Dedicated Settings window chrome, title, macOS traffic-light clearance, and live global shortcut conflict banner in Launcher.
   await page.locator('[data-settings-window="true"]').waitFor()
+  const settingsBrandBox = await page
+    .locator('.studio-sidebar-brand-row .studio-titlebar-brand')
+    .boundingBox()
+  assert.ok(
+    settingsBrandBox && settingsBrandBox.x >= 90,
+    `Settings sidebar brand must clear macOS traffic lights (>= 90px), got ${JSON.stringify(settingsBrandBox)}`,
+  )
   await page.getByRole('heading', { name: 'Launcher', exact: true, level: 1 }).waitFor()
   assert.equal(await page.title(), 'Settings · Launcher')
   await page.getByRole('alert').filter({ hasText: '1 global shortcut conflict detected' }).waitFor()

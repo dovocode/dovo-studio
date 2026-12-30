@@ -69,7 +69,11 @@ export function BrowserTabActivity({
                     data-browser-activity="audio"
                     aria-label={`${state.muted ? 'Audio muted' : 'Audio playing'} in ${title}`}
                   >
-                    {state.muted ? <VolumeX size={12} /> : <Volume2 size={12} />}
+                    {state.muted ? (
+                      <VolumeX className={pinned ? 'size-2' : 'size-3'} />
+                    ) : (
+                      <Volume2 className={pinned ? 'size-2' : 'size-3'} />
+                    )}
                   </span>
                 ))}
               {state.microphone && (

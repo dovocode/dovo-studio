@@ -405,7 +405,12 @@ export function BrowserTabRow({
               className="pointer-events-none absolute bottom-1 right-1 text-muted-foreground"
             />
           )}
-          <BrowserTabActivity state={state} title={title} pinned={pinnedTile} onMute={onMute} />
+          <BrowserTabActivity
+            state={state}
+            title={title}
+            pinned={pinnedTile || (!!tab.pinned && !!workspaceType)}
+            onMute={onMute}
+          />
           {!tab.pinned && !pinnedTile && (
             <div className="studio-browser-tab-actions shrink-0 items-center gap-0.5 rounded opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100">
               {category === 'active' && (

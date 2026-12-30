@@ -971,31 +971,44 @@ try {
         }),
       )
     const assertPinnedRowIcons = async () => {
-      const offsets = await pinnedPages.locator('.studio-browser-tab').evaluateAll((rows) =>
+      const tiles = await pinnedPages.locator('.studio-browser-tab').evaluateAll((rows) =>
         rows.map((row) => {
           const icon = row.querySelector('.studio-browser-tab-favicon').getBoundingClientRect()
+          const title = row.querySelector('.studio-browser-tab-title').getBoundingClientRect()
           const card = row.getBoundingClientRect()
           return {
-            y: icon.y + icon.height / 2 - card.y - card.height / 2,
-            width: icon.width,
-            height: icon.height,
+            centerDx: icon.x + icon.width / 2 - (card.x + card.width / 2),
+            iconWidth: icon.width,
+            iconHeight: icon.height,
+            stacked: icon.bottom <= title.top + 1,
+            cardY: Math.round(card.y),
+            cardHeight: card.height,
           }
         }),
       )
       assert.ok(
-        offsets.every(({ y }) => Math.abs(y) < 1.5),
-        JSON.stringify(offsets),
+        tiles.every(({ centerDx }) => Math.abs(centerDx) < 1.5),
+        JSON.stringify(tiles),
       )
       assert.ok(
-        offsets.every(({ width, height }) => width === 24 && height === 24),
-        'Pinned single-line page rows match the 24px compact row icon slot',
+        tiles.every(({ iconWidth, iconHeight }) => iconWidth === 36 && iconHeight === 36),
+        'Pinned pages use 36px stacked icon tiles matching the Bot strip',
+      )
+      assert.ok(
+        tiles.every(({ stacked }) => stacked),
+        'Pinned page icon sits stacked above its label',
+      )
+      const firstRowCount = tiles.filter((tile) => tile.cardY === tiles[0].cardY).length
+      assert.ok(
+        firstRowCount >= 3,
+        `Pinned pages lay out side by side (${firstRowCount} on first row in 288px sidebar)`,
       )
     }
     await assertPinnedRowIcons()
     const idleUnifiedPins = await unifiedPinGeometry()
     assert.ok(
-      idleUnifiedPins.every((row) => row.height === 34),
-      'Unified pinned pages use compact 34px single-line rows',
+      idleUnifiedPins.every((row) => Math.abs(row.height - idleUnifiedPins[0].height) < 1),
+      'Unified pinned page tiles share one consistent stacked height',
     )
     await page.evaluate(() =>
       window.setBrowserActivity({
@@ -1199,19 +1212,27 @@ try {
     await page.screenshot({ path: '/tmp/dovo-unified-hover.png', animations: 'disabled' })
     const tile = pinnedPages.first()
     const tileBounds = await tile.boundingBox()
+    const secondTileBounds = await pinnedPages.nth(1).boundingBox()
     const nextGridRow = await pinnedPages.last().boundingBox()
     const firstThread = await pinnedSection
       .locator('[data-workspace-kind="thread"]')
       .first()
       .boundingBox()
-    assert.ok(tileBounds.width >= 120, 'Pinned pages use labeled grid row width')
-    assert.equal(
-      await tile
-        .locator('[data-browser-tab-select]')
-        .evaluate((button) => button.getBoundingClientRect().height),
-      32,
+    assert.ok(
+      tileBounds.width >= 56 && tileBounds.width <= 96,
+      `Pinned pages use compact stacked tile width (${tileBounds.width}px)`,
     )
-    assert.ok(nextGridRow.y > tileBounds.y, 'Pinned pages stack vertically')
+    assert.ok(
+      secondTileBounds.x > tileBounds.x && Math.abs(secondTileBounds.y - tileBounds.y) < 1,
+      'Pinned pages sit side by side on the same row',
+    )
+    assert.ok(
+      (await tile
+        .locator('[data-browser-tab-select]')
+        .evaluate((button) => button.getBoundingClientRect().height)) >= 60,
+      'Pinned page button holds the stacked icon and label',
+    )
+    assert.ok(nextGridRow.y > tileBounds.y, 'Pinned pages wrap cleanly to the next row')
     assert.ok(
       firstThread.y >= nextGridRow.y + nextGridRow.height,
       'Threads follow the pinned page rows',

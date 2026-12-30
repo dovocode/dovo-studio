@@ -946,9 +946,8 @@ export function Composer({
       settings ||
       permissionsOpen,
   )
-  // A resting composer names its model in one line before the first message, and later only
-  // when the next message runs with other settings or cannot run at all. The model and access
-  // buttons replace the line once the composer is in use.
+  // A resting composer shows its model line only when the next message runs with other settings
+  // or cannot run at all. The model and access buttons appear once the composer is in use.
   const startingThread = firstMessage && task.status === 'draft'
   const blankDraft = startingThread && !hasInput
   useLayoutEffect(() => {
@@ -958,7 +957,7 @@ export function Composer({
     composerAgent &&
     permissionPolicyUIIssue(composerAgent, snapshot?.permissionPolicySupported === true)
   const nextTurnOverride = !!pendingHarness || (nextTurnControls && !!turnSettings)
-  const restingAgentLine = startingThread || nextTurnOverride || !!agentIssue
+  const restingAgentLine = nextTurnOverride || !!agentIssue
   const fieldEditable =
     !actions.backgroundSubmitting &&
     draft.ready &&

@@ -1,6 +1,7 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import type { UnifiedMdxBlockSpec } from '@dovo/protocol'
-import { View } from 'react-native'
+import { useMemo, useState, type ReactNode } from 'react'
+import { View, useWindowDimensions } from 'react-native'
 import { Text } from './text'
 import {
   MDX_HORIZONTAL_SCROLL_PROPS,
@@ -10,9 +11,10 @@ import {
   MdxPressable,
   useMdxType,
 } from './mdx-primitives'
+import { clampMdxTableContainerWidth, computeMdxTableLayout } from './mdx-table-layout'
 import { AppScrollView as ScrollView } from '../layout/scroll'
 import { useTheme } from '../theme'
-import { normalizeUnifiedMdxBlock } from './unified-mdx-logic'
+import { normalizeUnifiedMdxBlock, type NormalizedTableBlock } from './unified-mdx-logic'
 
 export {
   normalizeUnifiedMdxBlock,
@@ -129,49 +131,7 @@ export function UnifiedMdxBlockView({
   }
 
   if (model.kind === 'Table') {
-    return (
-      <MdxPanel style={{ width: '100%', overflow: 'hidden' }}>
-        {header}
-        <ScrollView {...MDX_HORIZONTAL_SCROLL_PROPS} style={{ width: '100%' }}>
-          <View>
-            <View
-              style={{ flexDirection: 'row', paddingHorizontal: 14, paddingVertical: 8, gap: 16 }}
-            >
-              {model.table.columns.map((col) => (
-                <Text
-                  key={col}
-                  style={[type.label, { color: colors.muted, minWidth: 96, fontWeight: '600' }]}
-                >
-                  {col}
-                </Text>
-              ))}
-            </View>
-            {model.table.rows.map((row, rowIdx) => (
-              <View key={`row-${rowIdx}`}>
-                <MdxDivider />
-                <View
-                  style={{
-                    flexDirection: 'row',
-                    paddingHorizontal: 14,
-                    paddingVertical: 9,
-                    gap: 16,
-                  }}
-                >
-                  {row.map((cell, cellIdx) => (
-                    <Text
-                      key={`cell-${rowIdx}-${cellIdx}`}
-                      style={[type.secondary, type.tabular, { color: colors.text, minWidth: 96 }]}
-                    >
-                      {cell}
-                    </Text>
-                  ))}
-                </View>
-              </View>
-            ))}
-          </View>
-        </ScrollView>
-      </MdxPanel>
-    )
+    return <UnifiedMdxTable header={header} table={model.table} />
   }
 
   if (model.kind === 'MetricGrid') {
@@ -235,6 +195,126 @@ export function UnifiedMdxBlockView({
           </View>
         )
       })}
+    </MdxPanel>
+  )
+}
+
+function UnifiedMdxTable({ header, table }: { header: ReactNode; table: NormalizedTableBlock }) {
+  const { colors } = useTheme()
+  const type = useMdxType()
+  const { width: windowWidth } = useWindowDimensions()
+  const [containerWidth, setContainerWidth] = useState(() =>
+    Math.max(260, Math.round(windowWidth - 40)),
+  )
+  const layout = useMemo(
+    () =>
+      computeMdxTableLayout({
+        headers: table.columns,
+        rows: table.rows,
+        containerWidth,
+        fontScale: type.scale,
+      }),
+    [table.columns, table.rows, containerWidth, type.scale],
+  )
+  const handleLayout = (event: { nativeEvent: { layout: { width: number } } }) => {
+    const rawMeasured = event.nativeEvent.layout.width
+    if (rawMeasured <= 0) return
+    const measured = clampMdxTableContainerWidth(rawMeasured, windowWidth)
+    if (Math.abs(measured - containerWidth) > 4) setContainerWidth(measured)
+  }
+  return (
+    <MdxPanel style={{ width: '100%', minWidth: 0, overflow: 'hidden' }}>
+      <View onLayout={handleLayout} style={{ width: '100%', minWidth: 0 }}>
+        {header}
+        {layout.mode === 'stack' ? (
+          <View>
+            {table.rows.map((row, rowIdx) => (
+              <View key={`row-${rowIdx}`}>
+                {(rowIdx > 0 || !!header) && <MdxDivider insetLeft={14} />}
+                <View style={{ paddingHorizontal: 14, paddingVertical: 11, gap: 6 }}>
+                  {!!row[0] && (
+                    <Text style={[type.rowTitle, { color: colors.text }]}>{row[0]}</Text>
+                  )}
+                  {row.slice(1).map((cell, offset) => {
+                    if (!cell) return null
+                    const column = table.columns[offset + 1]
+                    return (
+                      <View key={offset} style={{ gap: 2 }}>
+                        {!!column && (
+                          <Text style={[type.label, { color: colors.muted }]}>{column}</Text>
+                        )}
+                        <Text style={[type.secondary, type.tabular, { color: colors.text }]}>
+                          {cell}
+                        </Text>
+                      </View>
+                    )
+                  })}
+                </View>
+              </View>
+            ))}
+          </View>
+        ) : (
+          <ScrollView
+            {...MDX_HORIZONTAL_SCROLL_PROPS}
+            scrollEnabled={layout.mode === 'scroll'}
+            showsHorizontalScrollIndicator={layout.mode === 'scroll'}
+            persistentScrollbar={layout.mode === 'scroll'}
+            style={{ width: '100%', maxWidth: '100%', flexGrow: 0 }}
+            contentContainerStyle={{ width: layout.totalWidth }}
+          >
+            <View style={{ width: layout.totalWidth }}>
+              <View style={{ flexDirection: 'row' }}>
+                {table.columns.map((col, colIdx) => (
+                  <View
+                    key={`${col}-${colIdx}`}
+                    style={{
+                      width: layout.columnWidths[colIdx] ?? 110,
+                      paddingHorizontal: 12,
+                      paddingVertical: 9,
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Text style={[type.label, { color: colors.muted, fontWeight: '600' }]}>
+                      {col}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+              {table.rows.map((row, rowIdx) => (
+                <View key={`row-${rowIdx}`}>
+                  <MdxDivider />
+                  <View style={{ flexDirection: 'row' }}>
+                    {row.map((cell, cellIdx) => (
+                      <View
+                        key={`cell-${rowIdx}-${cellIdx}`}
+                        style={{
+                          width: layout.columnWidths[cellIdx] ?? 110,
+                          paddingHorizontal: 12,
+                          paddingVertical: 9,
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <Text
+                          style={[
+                            type.secondary,
+                            type.tabular,
+                            {
+                              color: colors.text,
+                              fontWeight: cellIdx === 0 ? '600' : '400',
+                            },
+                          ]}
+                        >
+                          {cell}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                </View>
+              ))}
+            </View>
+          </ScrollView>
+        )}
+      </View>
     </MdxPanel>
   )
 }

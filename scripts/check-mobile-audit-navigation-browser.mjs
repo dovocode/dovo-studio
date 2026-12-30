@@ -352,16 +352,34 @@ try {
   await page.getByRole('button', { name: 'Devices', exact: true }).click()
   await page.evaluate(() => {
     window.os = 'ios'
-    window.renderHeader({ threadContext: 'Claude Code' })
+    window.renderHeader({})
   })
   const menu = page.getByRole('group', { name: 'More actions', exact: true })
   assert.equal(await menu.getAttribute('data-separate'), 'false', 'More is the only group')
+  await page.evaluate(() => {
+    const overflow = window.headerButtons
+    window.headerButtons = [
+      { label: 'Changes', icon: 'changes', onPress: () => window.events.push('changes') },
+      ...overflow,
+    ]
+    window.renderHeader({})
+    window.headerButtons = overflow
+  })
+  assert.equal(await menu.getAttribute('data-separate'), 'true', 'More has its own glass')
+  await page.evaluate(() => {
+    window.renderHeader({ threadContext: 'Claude Code' })
+  })
+  assert.equal(
+    await menu.count(),
+    0,
+    'Title-menu headers keep overflow actions under the thread name instead of a duplicate More button',
+  )
   await page.evaluate(() => window.renderTitle())
   const singleRightTitle = await threadActions.boundingBox()
   assert.equal(
     singleRightTitle.width,
     390 - 144,
-    'The title leaves the same 12pt gap beside Back and a single right button',
+    'The title leaves the same 12pt gap beside Back and mirrors it when there are no right buttons',
   )
   await page.evaluate(() => {
     const overflow = window.headerButtons
@@ -372,10 +390,28 @@ try {
     window.renderHeader({ threadContext: 'Claude Code' })
     window.headerButtons = overflow
   })
-  assert.equal(await menu.getAttribute('data-separate'), 'true', 'More has its own glass')
+  assert.equal(await menu.count(), 0)
+  await page.evaluate(() => window.renderTitle())
+  const oneDirectTitle = await threadActions.boundingBox()
+  assert.equal(
+    oneDirectTitle.width,
+    390 - 144,
+    'Removing the duplicate More button lets a single direct right button share the same full title width',
+  )
+  await page.evaluate(() => {
+    const overflow = window.headerButtons
+    window.headerButtons = [
+      { label: 'Changes', icon: 'changes', onPress: () => window.events.push('changes') },
+      { label: 'Workspace', icon: 'stack', onPress: () => window.events.push('workspace') },
+      ...overflow,
+    ]
+    window.renderHeader({ threadContext: 'Claude Code' })
+    window.headerButtons = overflow
+  })
+  assert.equal(await menu.count(), 0)
   await page.evaluate(() => window.renderTitle())
   const nativeTitle = await threadActions.boundingBox()
-  assert.equal(nativeTitle.width, 390 - 144 - 56, 'The title clears both glass groups')
+  assert.equal(nativeTitle.width, 390 - 144 - 56, 'The title clears two direct right buttons')
   assert.ok(nativeTitle.height >= 44)
   await page.evaluate(() => window.renderHeader({}))
   assert.deepEqual(

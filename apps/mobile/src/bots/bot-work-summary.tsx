@@ -344,13 +344,72 @@ function BotWorkControls({
             {statusSummary}
           </Text>
         ))}
-      {liveSupported && (
-        <Action
-          secondary
-          label={uiText('Live views')}
-          disabled={!connected}
-          onPress={() => void loadViews()}
-        />
+      {(liveSupported || desktop) && (
+        <View
+          pointerEvents={floating ? 'box-none' : undefined}
+          style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}
+        >
+          {liveSupported && (
+            <Surface
+              glass={floating && glass}
+              interactive={floating && glass && connected}
+              borderRadius={999}
+              style={{ overflow: 'hidden' }}
+            >
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={uiText('Live views')}
+                accessibilityState={{ disabled: !connected }}
+                disabled={!connected}
+                onPress={() => void loadViews()}
+                style={({ pressed }) => ({
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 5,
+                  minHeight: 34,
+                  paddingHorizontal: 11,
+                  backgroundColor: pressed ? colors.selection : 'transparent',
+                  opacity: connected ? 1 : 0.45,
+                })}
+              >
+                <Icon name="web" size={14} color={colors.accent} />
+                <Text style={{ fontSize: 13, fontWeight: '600', color: colors.accent }}>
+                  {uiText('Live views')}
+                </Text>
+              </Pressable>
+            </Surface>
+          )}
+          {desktop && (
+            <Surface
+              glass={floating && glass}
+              interactive={floating && glass && connected}
+              borderRadius={999}
+              style={{ overflow: 'hidden' }}
+            >
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={uiText('Open Bot computer')}
+                accessibilityState={{ disabled: !connected }}
+                disabled={!connected}
+                onPress={() => setShowDesktop(true)}
+                style={({ pressed }) => ({
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 5,
+                  minHeight: 34,
+                  paddingHorizontal: 11,
+                  backgroundColor: pressed ? colors.selection : 'transparent',
+                  opacity: connected ? 1 : 0.45,
+                })}
+              >
+                <Icon name="device" size={14} color={colors.accent} />
+                <Text style={{ fontSize: 13, fontWeight: '600', color: colors.accent }}>
+                  {uiText('Open Bot computer')}
+                </Text>
+              </Pressable>
+            </Surface>
+          )}
+        </View>
       )}
       {views && (
         <Sheet title={task.title + ' · ' + views.computer} onClose={() => setViews(undefined)}>
@@ -366,14 +425,6 @@ function BotWorkControls({
             </View>
           ))}
         </Sheet>
-      )}
-      {desktop && (
-        <Action
-          secondary
-          label={uiText('Open Bot computer')}
-          disabled={!connected}
-          onPress={() => setShowDesktop(true)}
-        />
       )}
       {desktop && showDesktop && (
         <Suspense fallback={null}>

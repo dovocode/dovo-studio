@@ -13,6 +13,8 @@ const mocks = {
   // Bot controls have their own real-component suite. Keep their native archive sheet
   // outside this route/composer continuity fixture.
   '../../bots/bot-work-summary': 'export const BotWorkSummary=()=>null;',
+  '../../bots/bot-workspace-panel':
+    'export const useBotWorkspace=({task,pane,onRoutines,onWorkers})=>task?.bot?{tiles:[{id:"bot-routines",group:"bot",label:"Routines",icon:"routines",badge:"0",onPress:onRoutines},{id:"bot-workers",group:"bot",label:"Workers",icon:"agents",badge:"0",selected:pane==="agents",onPress:onWorkers},{id:"bot-archive-new",group:"bot",label:"Archive and start new",icon:"newChat",onPress:()=>{}}],subtitle:"",subtitleTone:"muted",modals:null}:{tiles:[],subtitle:"",subtitleTone:"muted",modals:null};',
   // Bot settings has its own real-component suite. Normal chat startup does not open it.
   '../../bots/bot-settings': 'export const BotSettings=()=>null;',
   // Voice calls have their own web/mobile suite. Keep native audio out of this startup fixture.
@@ -1251,13 +1253,14 @@ try {
   assert.equal(
     await page.evaluate(() =>
       window.headerActions
-        .filter((action) => action.label !== 'Call')
+        .filter((action) => action.label !== 'Call' && action.label !== 'Workspace')
         .every((action) => action.overflow),
     ),
     true,
-    'Bot tools belong in More; Call remains a visible header action',
+    'Bot management actions stay under the name menu while Call and Workspace remain visible header actions',
   )
   await page.locator('header').getByRole('button', { name: 'Call', exact: true }).waitFor()
+  await page.locator('header').getByRole('button', { name: 'Workspace', exact: true }).waitFor()
   assert.deepEqual(
     await page.evaluate(() =>
       Object.fromEntries(
@@ -1277,11 +1280,24 @@ try {
     },
   )
   await page.locator('header').getByRole('button', { name: 'Thread tools', exact: true }).click()
-  for (const label of ['Settings', 'MCP servers', 'Skills', 'Memory', 'Routines', 'Workspace'])
+  for (const label of ['Settings', 'MCP servers', 'Skills', 'Memory', 'Routines'])
     await page.locator('header').getByRole('button', { name: label, exact: true }).waitFor()
   await page.locator('header').getByRole('button', { name: 'Workspace', exact: true }).click()
-  for (const label of ['Files', 'Terminal', 'Browser', 'Devices', 'Agents (1)'])
+  for (const label of [
+    'Routines (0)',
+    'Workers (0)',
+    'Archive and start new',
+    'Files',
+    'Terminal',
+    'Browser',
+    'Devices',
+  ])
     await page.getByRole('button', { name: label, exact: true }).waitFor()
+  assert.equal(
+    await page.getByRole('button', { name: /^Agents/ }).count(),
+    0,
+    'Bot workspace panel replaces generic Agents tile with Workers',
+  )
   await page.getByRole('button', { name: 'Files', exact: true }).click()
   await page.locator('header').getByRole('button', { name: 'Thread tools', exact: true }).click()
   await page.locator('header').getByRole('button', { name: 'Back to chat', exact: true }).click()

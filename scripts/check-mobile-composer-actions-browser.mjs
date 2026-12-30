@@ -1889,8 +1889,8 @@ try {
     )
     assert.equal(
       await modelLine.count(),
-      1,
-      'A new thread shows the resting model line before typing',
+      0,
+      'A new thread hides the model and permission line while the composer is idle',
     )
     // Wave 3 removed the redundant glass scope bar and duplicate server pill from the blank canvas.
     assert.equal(await start.getByTestId('Thread scope').count(), 0)

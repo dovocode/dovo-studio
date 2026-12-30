@@ -85,13 +85,16 @@ export function ProjectSpreadsheet({
     () => (preview ? preview.rows.slice(page * 25, (page + 1) * 25) : []),
     [preview, page],
   )
+  const columnCount = useMemo(
+    () => preview?.rows.reduce((max, cells) => Math.max(max, cells.length), 0) ?? 0,
+    [preview],
+  )
   const estimatedWidth = useMemo(() => {
-    const columns = preview?.rows[0]?.length ?? 0
-    if (!columns) return undefined
+    if (!columnCount) return undefined
     let total = 44
-    for (let i = 0; i < columns; i++) total += widths[i] ?? 140
+    for (let i = 0; i < columnCount; i++) total += widths[i] ?? 140
     return total
-  }, [preview, widths])
+  }, [columnCount, widths])
   const estimatedHeight = useMemo(() => {
     if (!visibleRows.length) return undefined
     let total = 36
@@ -250,28 +253,29 @@ export function ProjectSpreadsheet({
           )}
           <View
             onLayout={scrollbars.onViewportLayout}
-            style={{ width: '100%', maxHeight: 420, position: 'relative' }}
+            style={{ width: '100%', maxHeight: 420, position: 'relative', overflow: 'hidden' }}
           >
             <ScrollView
-              ref={verticalScrollRef}
-              showsVerticalScrollIndicator={false}
-              onLayout={scrollbars.onVerticalLayout}
-              onScroll={scrollbars.onVerticalScroll}
-              onContentSizeChange={scrollbars.onVerticalContentSizeChange}
+              ref={horizontalScrollRef}
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              onLayout={scrollbars.onHorizontalLayout}
+              onScroll={scrollbars.onHorizontalScroll}
+              onContentSizeChange={scrollbars.onHorizontalContentSizeChange}
               scrollEventThrottle={32}
-              style={{ width: '100%', maxHeight: 420 }}
+              style={{ width: '100%', maxWidth: '100%', maxHeight: 420, flexGrow: 0 }}
+              contentContainerStyle={estimatedWidth ? { width: estimatedWidth } : undefined}
             >
               <ScrollView
-                ref={horizontalScrollRef}
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                onLayout={scrollbars.onHorizontalLayout}
-                onScroll={scrollbars.onHorizontalScroll}
-                onContentSizeChange={scrollbars.onHorizontalContentSizeChange}
+                ref={verticalScrollRef}
+                showsVerticalScrollIndicator={false}
+                onLayout={scrollbars.onVerticalLayout}
+                onScroll={scrollbars.onVerticalScroll}
+                onContentSizeChange={scrollbars.onVerticalContentSizeChange}
                 scrollEventThrottle={32}
-                style={{ width: '100%' }}
+                style={{ width: estimatedWidth ?? '100%', maxHeight: 420, flexGrow: 0 }}
               >
-                <View>
+                <View style={estimatedWidth ? { width: estimatedWidth } : undefined}>
                   <View
                     accessibilityLabel={uiText('Spreadsheet column headings')}
                     style={{ flexDirection: 'row' }}
@@ -279,7 +283,7 @@ export function ProjectSpreadsheet({
                     <Text style={[cellStyle, { width: 44, backgroundColor: colors.surface }]}>
                       #
                     </Text>
-                    {preview.rows[0]?.map((_, index) => (
+                    {Array.from({ length: columnCount }, (_, index) => (
                       <Text
                         key={index}
                         style={[
@@ -301,7 +305,7 @@ export function ProjectSpreadsheet({
                         <Text style={[cellStyle, { width: 44, backgroundColor: colors.surface }]}>
                           {number + 1}
                         </Text>
-                        {cells.map((cell, i) => (
+                        {Array.from({ length: columnCount }, (_, i) => (
                           <Text
                             key={i}
                             selectable
@@ -314,7 +318,7 @@ export function ProjectSpreadsheet({
                               },
                             ]}
                           >
-                            {cell}
+                            {cells[i] ?? ''}
                           </Text>
                         ))}
                       </View>

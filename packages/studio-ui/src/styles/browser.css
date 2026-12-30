@@ -493,15 +493,143 @@
     display: none;
   }
 
-  /* Pinned pages fold into two columns when each title has room. */
+  /* Pinned pages sit side by side as stacked icon-over-label tiles like the Bot strip. */
   .studio-workspace-pinned-pages {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr));
-    gap: 2px 4px;
-    margin-bottom: 2px;
+    grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
+    gap: var(--space-1);
+    padding: var(--space-0_5) var(--space-1) var(--space-1_5);
   }
-  .studio-workspace-pinned-pages .studio-browser-tab[data-density] {
-    min-height: 34px;
+  [data-workspace-list] .studio-workspace-pinned-pages .studio-browser-tab[data-density] {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    min-height: 0;
+    margin-bottom: 0;
+    padding: 0;
+    border-radius: var(--radius-control);
+  }
+  [data-workspace-list]
+    .studio-workspace-pinned-pages
+    .studio-browser-tab[data-density]:not([data-pinned='tile'])
+    .studio-browser-tab-select {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 6px;
+    width: 100%;
+    padding: 6px 4px;
+    text-align: center;
+  }
+  [data-workspace-list]
+    .studio-workspace-pinned-pages
+    .studio-browser-tab[data-density]:not([data-pinned='tile'])
+    .studio-browser-tab-source {
+    width: 36px;
+    height: 36px;
+  }
+  [data-workspace-list]
+    .studio-workspace-pinned-pages
+    .studio-browser-tab[data-density]:not([data-pinned='tile'])
+    .studio-browser-tab-favicon {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    background-color: var(--surface-l3-raised);
+    box-shadow: inset 0 0 0 1px var(--border-hairline);
+    transition: transform var(--motion-instant) var(--ease-tactile);
+  }
+  [data-workspace-list]
+    .studio-workspace-pinned-pages
+    .studio-browser-tab[data-density]:hover
+    .studio-browser-tab-favicon {
+    transform: scale(1.03);
+  }
+  [data-workspace-list]
+    .studio-workspace-pinned-pages
+    .studio-browser-tab[data-density][data-active]
+    .studio-browser-tab-favicon {
+    box-shadow: inset 0 0 0 1.5px color-mix(in oklch, var(--ink-accent) 55%, var(--border-strong));
+  }
+  [data-workspace-list]
+    .studio-workspace-pinned-pages
+    .studio-browser-tab[data-density]:not([data-pinned='tile'])
+    .studio-browser-tab-favicon
+    > :is(img, svg) {
+    width: 20px;
+    height: 20px;
+    border-radius: 4px;
+    object-fit: contain;
+  }
+  [data-workspace-list]
+    .studio-workspace-pinned-pages
+    .studio-browser-tab[data-density]:not([data-pinned='tile'])
+    .studio-browser-tab-title {
+    width: 100%;
+    max-width: 100%;
+    padding-right: 0;
+    text-align: center;
+    font-size: var(--type-overline-micro-size);
+    font-weight: 500;
+    line-height: 1rem;
+    letter-spacing: -0.01em;
+    color: var(--ink-secondary);
+  }
+  [data-workspace-list]
+    .studio-workspace-pinned-pages
+    .studio-browser-tab[data-density]:is(:hover, [data-active])
+    .studio-browser-tab-title {
+    color: var(--ink-primary);
+  }
+  [data-workspace-list]
+    .studio-workspace-pinned-pages
+    .studio-browser-tab[data-density]
+    .studio-row-live {
+    position: absolute;
+    top: 5px;
+    right: 9px;
+  }
+  [data-workspace-list]
+    .studio-workspace-pinned-pages
+    .studio-browser-tab[data-density]
+    .studio-browser-tab-activity {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 1px;
+    width: max-content;
+    max-width: calc(100% - 6px);
+    height: auto;
+    padding: 1px;
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--radius-sm);
+    background-color: var(--surface-l3-raised);
+    z-index: var(--z-raised, 10);
+  }
+  [data-workspace-list]
+    .studio-workspace-pinned-pages
+    .studio-browser-tab[data-density]
+    .studio-browser-tab-activity
+    > [data-browser-activity] {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 10px;
+    height: 10px;
+  }
+  [data-workspace-list]
+    .studio-workspace-pinned-pages
+    .studio-browser-tab[data-density]
+    .studio-browser-tab-activity
+    svg {
+    width: 8px;
+    height: 8px;
   }
 
   .studio-row-menu [role^='menuitem'] {
@@ -857,8 +985,8 @@
     .studio-browser-tab[data-pinned='tile'] {
       height: 80px;
     }
-    .studio-workspace-pinned-pages .studio-browser-tab[data-density] {
-      min-height: var(--touch-target);
+    [data-workspace-list] .studio-workspace-pinned-pages .studio-browser-tab[data-density] {
+      min-height: 64px;
     }
     .studio-browser-tab[data-pinned='tile'] .studio-browser-tab-select,
     .studio-browser-sidebar .studio-browser-library > button,

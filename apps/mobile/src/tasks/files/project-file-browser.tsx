@@ -19,6 +19,7 @@ function selectFileBrowserRuntime(runtime: Runtime) {
 import { Action } from '../../ui/controls/action'
 import { Choice } from '../../ui/controls/choice'
 import { SearchField } from '../../ui/controls/field'
+import { Icon } from '../../ui/controls/icon'
 import { Text } from '../../ui/content/text'
 import { MobileFileTypeIcon } from '../../ui/content/file-tree'
 import { ProjectDirectoryTree } from './project-directory-tree'
@@ -34,6 +35,8 @@ export function ProjectFileBrowser({
   onSelect,
   folder = '',
   onPreviewFolder,
+  onRefresh,
+  refreshDisabled = false,
 }: {
   taskId: string
   checkoutId: string
@@ -44,6 +47,8 @@ export function ProjectFileBrowser({
   onSelect: (path: string, line?: number) => void
   folder?: string
   onPreviewFolder: (path: string) => void
+  onRefresh?: () => void
+  refreshDisabled?: boolean
 }) {
   const uiText = useInterfaceText()
 
@@ -51,7 +56,8 @@ export function ProjectFileBrowser({
     runtimeProvider,
     selectFileBrowserRuntime,
   )
-  const { styles, colors, typography } = useTheme()
+  const { styles, colors, typography, highContrast } = useTheme()
+  const hairline = highContrast ? 1 : 0.5
   const [mode, setMode] = useState<ProjectSearchMode>('files')
   const [query, setQuery] = useState('')
   const [retry, setRetry] = useState(0)
@@ -159,42 +165,107 @@ export function ProjectFileBrowser({
     identity,
     coordinator,
   ])
+  const refreshButton = onRefresh ? (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={uiText('Refresh files')}
+      accessibilityState={{ disabled: refreshDisabled }}
+      disabled={refreshDisabled}
+      onPress={onRefresh}
+      style={({ pressed }) => ({
+        width: 38,
+        height: 38,
+        borderRadius: 10,
+        borderWidth: hairline,
+        borderColor: colors.border,
+        backgroundColor: pressed ? colors.selection : colors.surface,
+        alignItems: 'center',
+        justifyContent: 'center',
+        opacity: refreshDisabled ? 0.4 : 1,
+        flexShrink: 0,
+      })}
+    >
+      <Icon name="refresh" size={16} color={colors.accent} />
+    </Pressable>
+  ) : null
   return (
     <View style={{ flex: 1, minHeight: 0 }}>
       {folder ? (
-        <View style={{ paddingHorizontal: 12, gap: 6 }}>
-          <Action
-            secondary
-            label={uiText('Go to parent folder')}
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 8,
+            paddingHorizontal: 12,
+            paddingTop: 6,
+            paddingBottom: 6,
+          }}
+        >
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={uiText('Go to parent folder')}
             onPress={() => onPreviewFolder(folder.split('/').slice(0, -1).join('/'))}
-          />
-          <Text selectable style={styles.text}>
+            style={({ pressed }) => ({
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 4,
+              minHeight: 34,
+              paddingHorizontal: 10,
+              borderRadius: 9,
+              borderWidth: hairline,
+              borderColor: colors.border,
+              backgroundColor: pressed ? colors.selection : colors.surface,
+              flexShrink: 0,
+            })}
+          >
+            <Icon name="back" size={14} color={colors.accent} />
+            <Text style={{ fontSize: 13, fontWeight: '600', color: colors.accent }}>
+              <InterfaceText>{'Back'}</InterfaceText>
+            </Text>
+          </Pressable>
+          <Text
+            selectable
+            numberOfLines={1}
+            ellipsizeMode="middle"
+            style={[styles.text, { flex: 1, minWidth: 0, fontSize: 13, fontWeight: '600' }]}
+          >
             {folder}
           </Text>
+          {refreshButton}
         </View>
       ) : (
-        <View style={{ paddingHorizontal: 12, gap: 6 }}>
-          <Choice
-            compact
-            label={uiText('Project search mode')}
-            value={mode}
-            items={[
-              { id: 'files', name: uiText('File names') },
-              { id: 'content', name: uiText('Code contents') },
-            ]}
-            onChange={(value) => {
-              if (value === 'files' || value === 'content') setMode(value)
-            }}
-          />
-          <SearchField
-            label={mode === 'content' ? uiText('Search project code') : uiText('Search files')}
-            value={query}
-            onChangeText={(value) => {
-              setQuery(value.slice(0, 256))
-            }}
-          />
+        <View style={{ paddingHorizontal: 12, paddingTop: 6, paddingBottom: 4, gap: 4 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <SearchField
+                label={mode === 'content' ? uiText('Search project code') : uiText('Search files')}
+                placeholder={
+                  mode === 'content' ? uiText('Search project code') : uiText('Search files…')
+                }
+                value={query}
+                onChangeText={(value) => {
+                  setQuery(value.slice(0, 256))
+                }}
+              />
+            </View>
+            <Choice
+              compact
+              hideLabel
+              pill
+              label={uiText('Project search mode')}
+              value={mode}
+              items={[
+                { id: 'files', name: uiText('File names') },
+                { id: 'content', name: uiText('Code contents') },
+              ]}
+              onChange={(value) => {
+                if (value === 'files' || value === 'content') setMode(value)
+              }}
+            />
+            {refreshButton}
+          </View>
           {mode === 'content' && (
-            <Text style={styles.muted}>
+            <Text style={[styles.muted, { fontSize: 12 }]}>
               <InterfaceText>
                 {'Case-sensitive literal search · up to 200 matching lines.'}
               </InterfaceText>
@@ -204,7 +275,7 @@ export function ProjectFileBrowser({
       )}
       <ScrollView
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ padding: 12, gap: 4 }}
+        contentContainerStyle={{ paddingHorizontal: 12, paddingTop: 4, paddingBottom: 12, gap: 2 }}
       >
         <View style={!query && mode === 'files' ? undefined : { display: 'none' }}>
           <ProjectDirectoryTree

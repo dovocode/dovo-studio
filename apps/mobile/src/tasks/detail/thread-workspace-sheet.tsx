@@ -7,7 +7,7 @@ import { Sheet, type SheetHandle } from '../../ui/layout/sheet'
 import { useTheme } from '../../ui/theme'
 
 /** The sections of the Desktop thread tools, in the same order. */
-const tileGroups = ['workspace', 'review', 'previews'] as const
+const tileGroups = ['bot', 'workspace', 'review', 'previews'] as const
 type ThreadWorkspaceTileGroup = (typeof tileGroups)[number]
 
 export type ThreadWorkspaceTile = {
@@ -28,9 +28,13 @@ const tileGap = 10
 
 export function ThreadWorkspaceSheet({
   tiles,
+  subtitle,
+  subtitleTone = 'muted',
   onClose,
 }: {
   tiles: readonly ThreadWorkspaceTile[]
+  subtitle?: string
+  subtitleTone?: 'muted' | 'error'
   onClose: () => void
 }) {
   const uiText = useInterfaceText()
@@ -39,6 +43,8 @@ export function ThreadWorkspaceSheet({
   const hairline = highContrast ? 1 : 0.5
   const groupLabel = (group: ThreadWorkspaceTileGroup) => {
     switch (group) {
+      case 'bot':
+        return uiText('Bot')
       case 'workspace':
         return uiText('Workspace')
       case 'review':
@@ -59,6 +65,17 @@ export function ThreadWorkspaceSheet({
   return (
     <Sheet ref={sheet} title={uiText('Workspace')} onClose={onClose}>
       <View style={{ gap: 16 }}>
+        {!!subtitle && (
+          <Text
+            style={[
+              styles.muted,
+              { fontSize: 13, paddingHorizontal: 2 },
+              subtitleTone === 'error' ? styles.error : undefined,
+            ]}
+          >
+            {subtitle}
+          </Text>
+        )}
         {sections.map((section) => (
           <View key={section.key} testID={`workspace-section-${section.key}`} style={{ gap: 8 }}>
             {!!section.label && (

@@ -1241,8 +1241,8 @@ function MobileSortableTable({
     />
   ))
   return (
-    <MdxPanel style={{ width: '100%', overflow: 'hidden' }}>
-      <View onLayout={handleLayout} style={{ width: '100%' }}>
+    <MdxPanel style={{ width: '100%', minWidth: 0, overflow: 'hidden' }}>
+      <View onLayout={handleLayout} style={{ width: '100%', minWidth: 0 }}>
         {node.title ? (
           <View
             style={{ paddingHorizontal: PANEL_INSET, paddingTop: PANEL_INSET, paddingBottom: 4 }}

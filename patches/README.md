@@ -65,7 +65,8 @@ without checking the applied patch and its fixture.
   coverage.
 - **react-native-enriched-markdown 1.2.0:** retain live accessibility geometry and query predicate
   evaluation. Upstream now coalesces streaming renders. The patch also blocks an apply callback if
-  rendering becomes disabled while its work is pending. Verify with
+  rendering becomes disabled while its work is pending, and preserves horizontal table scroll offset
+  across `layoutSubviews` / RTL `onLayout` passes when `horizontalOverflow` is `0`. Verify with
   `node scripts/check-mobile-markdown-highlighting.mjs`.
 - **node-pty 1.2.0-beta.19:** dispose the Windows ConPTY output worker on socket close, including an
   exit with no final data. This keeps the existing prerelease line needed by the runtime.

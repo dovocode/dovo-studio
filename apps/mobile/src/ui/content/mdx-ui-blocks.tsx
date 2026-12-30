@@ -975,8 +975,8 @@ function MobileTableNode({ node }: { node: Extract<MdxUiNode, { kind: 'table' }>
   }
 
   return (
-    <MdxPanel style={{ width: '100%', overflow: 'hidden' }}>
-      <View onLayout={handleLayout} style={{ width: '100%' }}>
+    <MdxPanel style={{ width: '100%', minWidth: 0, overflow: 'hidden' }}>
+      <View onLayout={handleLayout} style={{ width: '100%', minWidth: 0 }}>
         {node.title ? (
           <View style={{ paddingHorizontal: 14, paddingTop: 12, paddingBottom: 8 }}>
             <Text style={[type.title, { color: colors.text }]}>{node.title}</Text>
@@ -2788,11 +2788,19 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
       const allVals = node.rows.flatMap((row) => row.values)
       const maxVal = Math.max(1, ...allVals)
       const accent = toneColor(colors, node.tone)
+      const colCount = Math.max(node.columns.length, ...node.rows.map((row) => row.values.length))
+      const gridWidth = 52 + (colCount > 0 ? colCount * (28 + 6) : 0)
       return (
         <View
           style={[
             styles.panel,
-            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              borderWidth,
+              minWidth: 0,
+              overflow: 'hidden',
+            },
           ]}
         >
           {node.title && (
@@ -2803,9 +2811,9 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
           <ScrollView
             {...MDX_HORIZONTAL_SCROLL_PROPS}
             style={{ width: '100%', maxWidth: '100%', flexGrow: 0 }}
-            contentContainerStyle={{ padding: 12 }}
+            contentContainerStyle={{ padding: 12, width: gridWidth + 24 }}
           >
-            <View style={{ gap: 6 }}>
+            <View style={{ gap: 6, width: gridWidth }}>
               {node.columns.length > 0 && (
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                   <View style={{ width: 52 }} />
@@ -3361,12 +3369,19 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
       )
     }
 
-    case 'permission-matrix':
+    case 'permission-matrix': {
+      const contentWidth = 20 + 96 + node.columns.length * (68 + 10)
       return (
         <View
           style={[
             styles.panel,
-            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              borderWidth,
+              minWidth: 0,
+              overflow: 'hidden',
+            },
           ]}
         >
           {node.title ? (
@@ -3377,8 +3392,9 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
           <ScrollView
             {...MDX_HORIZONTAL_SCROLL_PROPS}
             style={{ width: '100%', maxWidth: '100%', flexGrow: 0 }}
+            contentContainerStyle={{ width: contentWidth }}
           >
-            <View style={{ padding: 10, gap: 6 }}>
+            <View style={{ padding: 10, gap: 6, width: contentWidth }}>
               <View style={{ flexDirection: 'row', gap: 10 }}>
                 <Text style={{ width: 96, fontSize: 12, fontWeight: '700', color: colors.muted }}>
                   {uiText('Role')}
@@ -3428,6 +3444,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
           </ScrollView>
         </View>
       )
+    }
 
     case 'benchmark': {
       const maxVal = Math.max(...node.rows.map((r) => Math.max(r.value, r.baseline ?? 0)), 1)
@@ -3904,12 +3921,19 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
       )
     }
 
-    case 'matrix':
+    case 'matrix': {
+      const contentWidth = 20 + 84 + node.cols.length * (84 + 8)
       return (
         <View
           style={[
             styles.panel,
-            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              borderWidth,
+              minWidth: 0,
+              overflow: 'hidden',
+            },
           ]}
         >
           {node.title ? (
@@ -3920,8 +3944,9 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
           <ScrollView
             {...MDX_HORIZONTAL_SCROLL_PROPS}
             style={{ width: '100%', maxWidth: '100%', flexGrow: 0 }}
+            contentContainerStyle={{ width: contentWidth }}
           >
-            <View style={{ padding: 10, gap: 6 }}>
+            <View style={{ padding: 10, gap: 6, width: contentWidth }}>
               <View style={{ flexDirection: 'row', gap: 8 }}>
                 <Text style={{ width: 84 }} />
                 {node.cols.map((col, idx) => (
@@ -3967,6 +3992,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
           </ScrollView>
         </View>
       )
+    }
 
     case 'kanban':
       return (

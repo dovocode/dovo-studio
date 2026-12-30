@@ -99,9 +99,9 @@ export function ScreenHeader({
   const [menu, setMenu] = useApplicationState(false)
   const glass = useLiquidGlass() && !inSheet
   const native = Platform.OS === 'ios' && !inSheet && !inline
-  const directActions =
-    (buttons?.filter((button) => !button.overflow).length ?? 0) + Number(!!actions)
-  const hasMenu = !!buttons?.some((button) => button.overflow)
+  const directButtons = buttons?.filter((button) => !button.overflow) ?? []
+  const directActions = directButtons.length + Number(!!actions)
+  const hasMenu = !!buttons?.some((button) => button.overflow) && !titleMenu
   const avatar = titleMenu === 'avatar'
   const titleWidth =
     native || avatar
@@ -394,17 +394,15 @@ export function ScreenHeader({
         )}
         {namePill}
       </View>
-      {(!!actions || !!buttons?.length) && (
+      {(!!actions || directButtons.length > 0 || hasMenu) && (
         <View style={{ flexDirection: 'row', alignItems: 'center', flexShrink: 0, gap: 2 }}>
-          {!!buttons?.length && (
+          {(directButtons.length > 0 || hasMenu) && (
             <BarSurface interactive style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
-              {buttons
-                .filter((button) => !button.overflow)
-                .map((button) => (
-                  <IconButton key={button.label} {...button} />
-                ))}
+              {directButtons.map((button) => (
+                <IconButton key={button.label} {...button} />
+              ))}
               {/* Android has no toolbar menu; the same overflow actions open in a sheet. */}
-              {buttons.some((button) => button.overflow) && (
+              {hasMenu && (
                 <IconButton
                   label={uiText('More actions')}
                   icon="more"

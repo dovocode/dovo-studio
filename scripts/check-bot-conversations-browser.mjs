@@ -30,7 +30,7 @@ const shell = (path) => {
   if (path.endsWith('/ui/content/text'))
     return `export const Text=({children,style,accessibilityRole})=><span role={accessibilityRole} style={Object.assign({},...(Array.isArray(style)?style:[style]))}>{children}</span>;`
   if (path.endsWith('/ui/layout/sheet'))
-    return `export const Sheet=({children,title,onClose})=><section role="dialog" aria-label={title}><h2>{title}</h2>{children}<button onClick={onClose}>Close</button></section>;`
+    return `import {forwardRef,useImperativeHandle} from 'react';export const Sheet=forwardRef(({children,title,onClose},ref)=>{useImperativeHandle(ref,()=>({dismiss:after=>{onClose?.();after?.()}}));return <section role="dialog" aria-label={title}><h2>{title}</h2>{children}<button onClick={onClose}>Close</button></section>});`
   if (path.endsWith('/ui/layout/surface'))
     return `import {View} from 'react-native';export const Surface=({glass,borderRadius,style,...props})=><View {...props} style={[{borderRadius},style]}/>;`
   if (path.endsWith('/runtime/state/detail-draft-storage'))
@@ -46,19 +46,27 @@ const built = await build({
     resolveDir: root + 'packages/studio-ui',
     loader: 'tsx',
     contents: `
+import {useState} from 'react';
 import {createRoot} from 'react-dom/client';import {flushSync} from 'react-dom';
 import {BotWorkSummary as DesktopWork} from '${root}packages/extension-tasks/src/bots/bot-work-summary';
 import {BotWorkSummary as MobileWork} from '${root}apps/mobile/src/bots/bot-work-summary';
+import {useBotWorkspace} from '${root}apps/mobile/src/bots/bot-workspace-panel';
+import {ThreadWorkspaceSheet} from '${root}apps/mobile/src/tasks/detail/thread-workspace-sheet';
 import {ChildThreadName as DesktopName} from '${root}packages/extension-tasks/src/detail/child-thread-name';
 import {ChildThreadName as MobileName} from '${root}apps/mobile/src/tasks/detail/child-thread-name';
 window.calls=[];window.mode='desktop-work';const task={id:'bot',title:'Dory',status:'review',messages:[{id:'last',role:'assistant',text:'Done'}],files:[],draft:'Keep my draft',createdAt:'2026-11-15T12:00:00Z',bot:{revision:'first-revision'}};
 const profiles=[{id:'mac',connection:{address:'http://mac.lan'}},{id:'remote',connection:{address:'http://remote.lan'}}];
-const request=(owner,path,input)=>{window.calls.push({owner,path,input});if(window.hold)return new Promise(resolve=>window.finish=()=>resolve({revision:2,outcome:'applied'}));if(window.fail){window.fail=false;return Promise.reject(Error('Temporary disconnection'))}return Promise.resolve({revision:2,outcome:window.conflict?'rejected':'applied'})};
-window.store={activeRuntimeId:'mac',connection:profiles[0].connection,connected:true,snapshot:{runtimeId:'mac-identity',botItemsSupported:true,botConversationArchiveSupported:true,runs:[],botItems:[]},workspace:{tasks:[task],automations:[]},runtimes:[{profile:profiles[1],connected:true,snapshot:{runtimeId:'remote-identity'}}],request:(...args)=>request('mac',...args),readRuntime:(owner,...args)=>request(owner.id,...args),refreshRuntime:async()=>{}};
+const request=(owner,path,input)=>{window.calls.push({owner,path,input});if(path==='/api/previews/live-views')return Promise.resolve({computer:'Mac Studio',views:[{kind:'browser',controller:'Agent',lastFrame:'2026-11-15T12:00:00Z'}]});if(window.hold)return new Promise(resolve=>window.finish=()=>resolve({revision:2,outcome:'applied'}));if(window.fail){window.fail=false;return Promise.reject(Error('Temporary disconnection'))}return Promise.resolve({revision:2,outcome:window.conflict?'rejected':'applied'})};
+window.store={activeRuntimeId:'mac',connection:profiles[0].connection,connected:true,snapshot:{runtimeId:'mac-identity',botItemsSupported:true,botConversationArchiveSupported:true,browserViewerControlSupported:true,runs:[],botItems:[]},workspace:{tasks:[task],automations:[]},runtimes:[{profile:profiles[1],connected:true,snapshot:{runtimeId:'remote-identity'}}],request:(...args)=>request('mac',...args),readRuntime:(owner,...args)=>request(owner.id,...args),refreshRuntime:async()=>{}};
 window.runtime={profile:profiles[0],profiles,overviews:window.store.runtimes,connected:true,snapshot:{...window.store.snapshot,workspace:window.store.workspace},call:window.store.request,readRuntime:window.store.readRuntime};
 window.child={id:'child',title:'Research'};window.owner='mac';window.identity='mac-identity';
+function MobileBotWorkspaceHarness(){
+  const [open,setOpen]=useState(true);
+  const botWorkspace=useBotWorkspace({task,pane:'chat',onLiveView:kind=>window.target='live:'+kind,onRoutines:()=>window.target='routines',onWorkers:()=>window.target='workers'});
+  return <>{!open&&<button onClick={()=>setOpen(true)}>Reopen Workspace</button>}{open&&<ThreadWorkspaceSheet tiles={botWorkspace.tiles} subtitle={botWorkspace.subtitle} subtitleTone={botWorkspace.subtitleTone} onClose={()=>setOpen(false)}/>}{botWorkspace.modals}</>;
+}
 const root=createRoot(document.getElementById('app'));
-window.show=(mode=window.mode)=>{window.mode=mode;flushSync(()=>root.render(mode==='desktop-work'?<DesktopWork task={task} onRoutines={()=>window.target='routines'} onWorkers={()=>window.target='workers'}/>:mode==='mobile-work'?<MobileWork task={task} onRoutines={()=>window.target='routines'} onWorkers={()=>window.target='workers'}/>:mode==='desktop-name'?<DesktopName child={window.child} runtimeId={window.owner} runtimeIdentity={window.identity}/>:<MobileName child={window.child} runtimeId={window.owner} runtimeIdentity={window.identity}/>))};window.show();
+window.show=(mode=window.mode)=>{window.mode=mode;flushSync(()=>root.render(mode==='desktop-work'?<DesktopWork task={task} onRoutines={()=>window.target='routines'} onWorkers={()=>window.target='workers'}/>:mode==='mobile-work'?<MobileWork task={task} onRoutines={()=>window.target='routines'} onWorkers={()=>window.target='workers'}/>:mode==='mobile-workspace'?<MobileBotWorkspaceHarness/>:mode==='desktop-name'?<DesktopName child={window.child} runtimeId={window.owner} runtimeIdentity={window.identity}/>:<MobileName child={window.child} runtimeId={window.owner} runtimeIdentity={window.identity}/>))};window.show();
 `,
   },
   bundle: true,
@@ -154,6 +162,42 @@ try {
     assert.deepEqual(calls[0], calls[1])
     assert.equal(calls[0].input.expectedRevision, 'first-revision')
   }
+  await page.evaluate(() => {
+    window.target = undefined
+    window.show('mobile-workspace')
+  })
+  const workspaceDialog = page.getByRole('dialog', { name: 'Workspace' })
+  await workspaceDialog.waitFor()
+  for (const label of [
+    'Bot Home (0)',
+    'Routines (0)',
+    'Workers (0)',
+    'Live views',
+    'Archive and start new',
+  ]) {
+    await workspaceDialog.getByRole('button', { name: label, exact: true }).waitFor()
+  }
+  await workspaceDialog.getByRole('button', { name: 'Routines (0)', exact: true }).click()
+  assert.equal(await page.evaluate(() => window.target), 'routines')
+  await page.getByRole('button', { name: 'Reopen Workspace', exact: true }).click()
+  await workspaceDialog.getByRole('button', { name: 'Workers (0)', exact: true }).click()
+  assert.equal(await page.evaluate(() => window.target), 'workers')
+  await page.getByRole('button', { name: 'Reopen Workspace', exact: true }).click()
+  await workspaceDialog.getByRole('button', { name: 'Live views', exact: true }).click()
+  const liveDialog = page.getByRole('dialog', { name: 'Dory · Mac Studio' })
+  await liveDialog.waitFor()
+  await liveDialog.getByRole('button', { name: 'Browser', exact: true }).click()
+  assert.equal(await page.evaluate(() => window.target), 'live:browser')
+  await page.getByRole('button', { name: 'Reopen Workspace', exact: true }).click()
+  await workspaceDialog.getByRole('button', { name: 'Archive and start new', exact: true }).click()
+  const archiveDialog = page.getByRole('dialog', { name: 'Archive and start new?' })
+  await archiveDialog.waitFor()
+  await archiveDialog.getByRole('button', { name: 'Archive and start new', exact: true }).click()
+  await archiveDialog.waitFor({ state: 'detached' })
+  assert.equal(
+    await page.evaluate(() => window.calls.at(-1)?.path),
+    '/api/bots/archive-conversation',
+  )
   for (const platform of ['desktop', 'mobile']) {
     for (const owner of ['mac', 'remote']) {
       await page.evaluate(

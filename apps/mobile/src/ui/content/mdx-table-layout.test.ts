@@ -1,9 +1,15 @@
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { dirname, join } from 'node:path'
 import { describe, expect, it } from 'vite-plus/test'
 import {
   clampMdxTableContainerWidth,
   computeMdxTableLayout,
   visibleTableCellLength,
 } from './mdx-table-layout'
+
+const REPO_ROOT = join(import.meta.dirname, '../../../../..')
+const requireFromMobile = createRequire(join(REPO_ROOT, 'apps/mobile/package.json'))
 
 describe('mdx-table-layout', () => {
   it('strips inline markdown syntax when measuring visible cell length', () => {
@@ -108,5 +114,44 @@ describe('mdx-table-layout', () => {
 
     expect(layout.mode).toBe('scroll')
     expect(layout.totalWidth).toBeGreaterThan(clamped)
+  })
+
+  it('keeps native enriched-markdown TableContainerView horizontal scroll working when horizontalOverflow is 0', () => {
+    const patchSource = readFileSync(
+      join(REPO_ROOT, 'patches/react-native-enriched-markdown@1.2.0.patch'),
+      'utf8',
+    )
+    const pkgDir = dirname(requireFromMobile.resolve('react-native-enriched-markdown/package.json'))
+    const iosTable = readFileSync(join(pkgDir, 'ios/segments/TableContainerView.m'), 'utf8')
+    const androidTable = readFileSync(
+      join(
+        pkgDir,
+        'android/src/main/java/com/swmansion/enriched/markdown/segments/TableContainerView.kt',
+      ),
+      'utf8',
+    )
+
+    for (const source of [patchSource, iosTable]) {
+      expect(source).toContain('_scrollView.alwaysBounceVertical = NO;')
+      expect(source).toContain('_scrollView.directionalLockEnabled = YES;')
+      expect(source).toContain(
+        '_scrollView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;',
+      )
+      expect(source).toContain('BOOL canScroll = (_totalTableWidth > containerWidth);')
+      expect(source).toContain('if (!canScroll || insetChanged) {')
+      expect(source).toContain(
+        'else if (!_scrollView.isTracking && !_scrollView.isDragging && !_scrollView.isDecelerating)',
+      )
+    }
+
+    // Must never unconditionally zero contentOffset in the non-overhang branch on every layout pass.
+    expect(iosTable).not.toMatch(
+      /_scrollView\.contentInset = UIEdgeInsetsZero;\s*_scrollView\.contentOffset = CGPointZero;/,
+    )
+
+    for (const source of [patchSource, androidTable]) {
+      expect(source).toContain('lastRtlTableWidth != totalTableWidth')
+      expect(source).toContain('lastRtlEffectiveWidth != effectiveWidth')
+    }
   })
 })

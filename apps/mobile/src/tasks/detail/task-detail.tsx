@@ -13,7 +13,7 @@ import { TaskEvidence } from './task-evidence'
 import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { BotCall } from '../../bots/bot-call'
-import { BotWorkSummary } from '../../bots/bot-work-summary'
+import { useBotWorkspace } from '../../bots/bot-workspace-panel'
 import { useOptionalMobileAccount } from '../../runtime/connection/account-context'
 import { BotAvatar } from '../../bots/bot-avatar'
 import { HarnessIcon } from '../../agents/harness-icon'
@@ -1411,16 +1411,12 @@ function TaskDetailContent({
   // Only an unobstructed conversation insets itself. The native thread has its own header.
   const scrollUnder = fullNative || (chatVisible && !inspectorOpen && !pinnedAboveChat)
   const chrome = useChromeInsets()
-  const botWorkVisible = !fullChild && !native && !expandedPreview && !!task.bot
-  const floatBotWork = botWorkVisible && scrollUnder && !fullNative && chrome.top > 0
-  const botWorkTop = chrome.top + avatarTitleInset
-  const [botBarHeight, setBotBarHeight] = useState(52)
   const bodyChrome = useMemo(
     () => ({
-      top: scrollUnder ? (floatBotWork ? botWorkTop + botBarHeight : chrome.top) : 0,
+      top: scrollUnder ? chrome.top + (task.bot && !fullNative ? avatarTitleInset : 0) : 0,
       bottom: chrome.bottom,
     }),
-    [scrollUnder, chrome, floatBotWork, botWorkTop, botBarHeight],
+    [scrollUnder, chrome, task.bot, fullNative],
   )
   const selectWorkspacePane = useCallback(
     (nextPane: 'chat' | 'diff' | 'files' | 'terminal' | 'browser' | 'devices' | 'agents') => {
@@ -1436,8 +1432,16 @@ function TaskDetailContent({
     },
     [setAsking, setCheckpoint, setExpandedPreview, setPane, setTerminalId],
   )
+  const botWorkspace = useBotWorkspace({
+    task,
+    pane,
+    onLiveView: (kind) => selectWorkspacePane(kind),
+    onRoutines: () => setBotSettings('routines'),
+    onWorkers: () => selectWorkspacePane('agents'),
+  })
   const linkedProjectsCount = (task.pendingLinkedCheckouts ?? task.linkedCheckouts)?.length ?? 0
   const workspaceTiles: ThreadWorkspaceTile[] = [
+    ...botWorkspace.tiles,
     ...(pane !== 'chat'
       ? [
           {
@@ -1483,15 +1487,19 @@ function TaskDetailContent({
           },
         ]
       : []),
-    {
-      id: 'agents',
-      group: 'workspace',
-      label: uiText('Agents'),
-      icon: 'agents',
-      badge: task.subagents?.length ? String(task.subagents.length) : undefined,
-      selected: pane === 'agents',
-      onPress: () => selectWorkspacePane('agents'),
-    },
+    ...(!task.bot
+      ? [
+          {
+            id: 'agents',
+            group: 'workspace' as const,
+            label: uiText('Agents'),
+            icon: 'agents' as const,
+            badge: task.subagents?.length ? String(task.subagents.length) : undefined,
+            selected: pane === 'agents',
+            onPress: () => selectWorkspacePane('agents'),
+          },
+        ]
+      : []),
     ...(task.messages.length > 0
       ? [
           {
@@ -1656,8 +1664,7 @@ function TaskDetailContent({
                     icon: 'stack' as const,
                     group: 'Navigate',
                     selected: workspaceOpen || (pane !== 'chat' && pane !== 'diff'),
-                    // Bots keep the header for identity. Their tools stay in More.
-                    overflow: !!task.bot || car,
+                    overflow: car,
                     onPress: () => {
                       dismissComposerKeyboard()
                       setWorkspaceOpen(true)
@@ -1925,34 +1932,6 @@ function TaskDetailContent({
             {task.bot.role}
             {uiText(' · Paused. New messages stay queued until you resume.')}
           </Text>
-        </View>
-      )}
-      {botWorkVisible && task.bot && (
-        <View
-          pointerEvents={floatBotWork ? 'box-none' : undefined}
-          onLayout={({ nativeEvent }) => {
-            const height = Math.round(nativeEvent.layout.height)
-            if (height > 0 && height !== botBarHeight) setBotBarHeight(height)
-          }}
-          style={
-            floatBotWork
-              ? {
-                  position: 'absolute',
-                  top: botWorkTop,
-                  left: 0,
-                  right: 0,
-                  zIndex: 2,
-                }
-              : undefined
-          }
-        >
-          <BotWorkSummary
-            task={task}
-            floating={floatBotWork}
-            onLiveView={(kind) => setPane(kind)}
-            onRoutines={() => setBotSettings('routines')}
-            onWorkers={() => setPane('agents')}
-          />
         </View>
       )}
       {!fullChild && !native && !expandedPreview && parentNavigation}
@@ -2507,8 +2486,14 @@ function TaskDetailContent({
         />
       )}
       {workspaceOpen && !native && (
-        <ThreadWorkspaceSheet tiles={workspaceTiles} onClose={() => setWorkspaceOpen(false)} />
+        <ThreadWorkspaceSheet
+          tiles={workspaceTiles}
+          subtitle={botWorkspace.subtitle}
+          subtitleTone={botWorkspace.subtitleTone}
+          onClose={() => setWorkspaceOpen(false)}
+        />
       )}
+      {botWorkspace.modals}
       {artifactsOpen && artifactsEnabled && (
         <ArtifactBrowser
           key={`${activeId}:${task.id}`}

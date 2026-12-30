@@ -69,7 +69,7 @@ export function SavedFilePreview({
 }) {
   const uiText = useInterfaceText()
 
-  const { styles } = useTheme()
+  const { styles, colors } = useTheme()
 
   const {
     read,
@@ -352,15 +352,78 @@ export function SavedFilePreview({
               ))
             : (() => {
                 const parsed = parseDelimitedTable(diff.after)
+                const colCount = Math.max(
+                  parsed.headers.length,
+                  ...parsed.rows.slice(0, 100).map((row) => row.length),
+                )
+                const colWidths = Array.from({ length: colCount }, (_, colIdx) => {
+                  const maxLen = Math.max(
+                    (parsed.headers[colIdx] ?? '').length,
+                    ...parsed.rows.slice(0, 100).map((row) => (row[colIdx] ?? '').length),
+                  )
+                  return Math.min(220, Math.max(84, Math.round(maxLen * 8 + 20)))
+                })
+                const totalWidth = Math.max(
+                  240,
+                  colWidths.reduce((sum, w) => sum + w, 0),
+                )
                 return (
-                  <View style={{ gap: 6 }}>
-                    <Text style={{ fontWeight: '600' }}>{parsed.headers.join(' | ')}</Text>
-                    {parsed.rows.slice(0, 100).map((row, ri) => (
-                      <Text key={ri} style={styles.muted}>
-                        {row.join(' | ')}
-                      </Text>
-                    ))}
-                  </View>
+                  <ScrollView
+                    horizontal
+                    style={{ width: '100%', maxWidth: '100%', flexGrow: 0 }}
+                    contentContainerStyle={{ width: totalWidth }}
+                  >
+                    <View style={{ width: totalWidth }}>
+                      <View
+                        style={{
+                          flexDirection: 'row',
+                          borderBottomWidth: 1,
+                          borderColor: colors.border,
+                        }}
+                      >
+                        {Array.from({ length: colCount }, (_, colIdx) => (
+                          <Text
+                            key={colIdx}
+                            style={{
+                              width: colWidths[colIdx],
+                              paddingHorizontal: 8,
+                              paddingVertical: 6,
+                              fontWeight: '600',
+                              color: colors.text,
+                            }}
+                          >
+                            {parsed.headers[colIdx] ?? ''}
+                          </Text>
+                        ))}
+                      </View>
+                      {parsed.rows.slice(0, 100).map((row, ri) => (
+                        <View
+                          key={ri}
+                          style={{
+                            flexDirection: 'row',
+                            borderBottomWidth: 0.5,
+                            borderColor: colors.border,
+                          }}
+                        >
+                          {Array.from({ length: colCount }, (_, colIdx) => (
+                            <Text
+                              key={colIdx}
+                              style={[
+                                styles.muted,
+                                {
+                                  width: colWidths[colIdx],
+                                  paddingHorizontal: 8,
+                                  paddingVertical: 6,
+                                },
+                              ]}
+                            >
+                              {row[colIdx] ?? ''}
+                            </Text>
+                          ))}
+                        </View>
+                      ))}
+                    </View>
+                  </ScrollView>
                 )
               })()}
         </ScrollView>

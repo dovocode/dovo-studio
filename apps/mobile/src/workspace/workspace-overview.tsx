@@ -48,6 +48,7 @@ import { useTheme } from '../ui/theme'
 import { WorkspaceRowLayoutSheet } from './row-layout-settings'
 import { WorkspaceStarter } from './workspace-starter'
 import { ResourceActions } from './resource-actions'
+import { PinnedPageStrip } from './pinned-page-strip'
 import { StandaloneRow } from './standalone-row'
 import { TaskListRow, type TaskListRowActions } from '../tasks/list/task-list-row'
 import { ListSectionHeader, NeedsInputMarker } from '../tasks/list/list-section'
@@ -80,6 +81,7 @@ import {
 
 type Row =
   | { kind: 'section'; id: WorkspaceBucket; count: number }
+  | { kind: 'pinned-pages'; items: Extract<WorkspaceItem, { kind: 'browser' }>[] }
   | { kind: 'item'; item: WorkspaceItem }
 const emptyThreadProjection: ReturnType<typeof taskListProjection> = new Map()
 const emptyThreadTree: ReturnType<typeof mobileThreadTree> = {
@@ -353,7 +355,17 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
     if (!members.length) continue
     rows.push({ kind: 'section', id: bucket, count: members.length })
     if (preferences.collapsedThreadSections.includes(bucket) && !query) continue
-    for (const item of members) rows.push({ kind: 'item', item })
+    const pinnedPages =
+      unified && bucket === 'pinned'
+        ? members.filter(
+            (item): item is Extract<WorkspaceItem, { kind: 'browser' }> => item.kind === 'browser',
+          )
+        : []
+    if (pinnedPages.length) rows.push({ kind: 'pinned-pages', items: pinnedPages })
+    for (const item of members) {
+      if (pinnedPages.length && item.kind === 'browser') continue
+      rows.push({ kind: 'item', item })
+    }
   }
   const open = (item: WorkspaceItem) => {
     listScroll.retainPosition()
@@ -569,7 +581,13 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
           windowSize={5}
           removeClippedSubviews={Platform.OS === 'android'}
           data={rows}
-          keyExtractor={(row) => (row.kind === 'section' ? `section:${row.id}` : row.item.key)}
+          keyExtractor={(row) =>
+            row.kind === 'section'
+              ? `section:${row.id}`
+              : row.kind === 'pinned-pages'
+                ? 'pinned-pages'
+                : row.item.key
+          }
           contentContainerStyle={{
             ...contentColumn.collection,
             paddingHorizontal: 8,
@@ -695,6 +713,13 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
                     !preferences.collapsedThreadSections.includes(row.id),
                   )
                 }
+              />
+            ) : row.kind === 'pinned-pages' ? (
+              <PinnedPageStrip
+                items={row.items}
+                workspaceType={showTypeBadge}
+                onOpen={open}
+                onActions={setActions}
               />
             ) : (
               (() => {

@@ -276,7 +276,7 @@
       min-width: var(--studio-pane-shoulder-radius);
     }
     .studio .studio-thread-pane-frame > .studio-task-thread-header > .studio-titlebar-heading {
-      max-width: 46%;
+      max-width: min(68%, 44rem);
     }
     .studio .studio-thread-pane-frame > .studio-task-thread-header [data-thread-project] {
       display: none;

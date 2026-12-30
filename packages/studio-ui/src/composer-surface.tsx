@@ -255,7 +255,7 @@ export function ComposerSubmit({
       data-composer-submit=""
       busy={busy}
       className={cn(
-        'size-8 rounded-full bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-35',
+        'size-8 rounded-full bg-primary text-primary-foreground hover:bg-primary/90 disabled:border disabled:border-border-hairline disabled:bg-control-disabled disabled:text-ink-disabled disabled:opacity-100',
         className,
       )}
       {...props}

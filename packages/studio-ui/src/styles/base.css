@@ -367,8 +367,8 @@
     padding-bottom: 0;
   }
   .startup-r4-main .studio-composer-above {
-    margin-bottom: var(--space-1);
-    padding-inline: 0;
+    margin-bottom: var(--space-1_5);
+    padding-inline: var(--space-2);
   }
   .startup-r4-main .startup-target[data-composer-workspace] {
     display: flex;
@@ -376,8 +376,8 @@
     justify-content: space-between;
     gap: var(--space-1);
     margin: 0;
-    padding-bottom: var(--space-1);
-    border-bottom: 1px solid var(--border-hairline);
+    padding-bottom: 0;
+    border-bottom: 0;
   }
   .startup-scope-picker {
     display: inline-flex;
@@ -430,8 +430,8 @@
     padding-bottom: var(--space-2_5, 0.625rem);
   }
   .startup-r4-main .studio-composer-below {
-    margin-top: var(--space-1);
-    padding: 0;
+    margin-top: var(--space-1_5);
+    padding: 0 var(--space-2);
     gap: var(--space-0_5) var(--space-1);
   }
   .startup-r4-main .studio-composer-below > :first-child {
@@ -452,7 +452,7 @@
   .startup-shelf {
     width: 100%;
     max-width: calc(var(--chat-max) + 2 * var(--studio-chat-gutter));
-    margin: var(--space-2) auto 0;
+    margin: var(--space-4) auto 0;
     padding-inline: var(--studio-chat-gutter);
   }
   .startup-shelf {
@@ -762,7 +762,7 @@
     height: 100%;
     width: var(--control-h-md);
     padding: 0;
-    border-radius: 0;
+    border-radius: var(--radius-control);
   }
   .composer-add-actions .composer-attach svg {
     width: 1rem;
@@ -770,6 +770,14 @@
   }
   .composer-add-actions .composer-add-menu {
     width: var(--space-6);
+  }
+  @media (pointer: fine) {
+    .composer-add-actions .composer-attach {
+      width: var(--control-h-sm);
+    }
+    .composer-add-actions .composer-add-menu {
+      width: 1.25rem;
+    }
   }
   .composer-add-actions .composer-add-menu svg {
     width: 0.75rem;
@@ -1104,7 +1112,7 @@
     width: 100%;
     max-width: var(--chat-max);
     margin-inline: auto;
-    padding: var(--space-4) var(--studio-chat-gutter) var(--space-2);
+    padding: var(--space-4) var(--studio-chat-gutter) var(--space-4);
   }
   .startup-draft [data-startup-heading] .startup-heading {
     font-size: clamp(1.125rem, 2.5cqi, 1.25rem);
@@ -1113,6 +1121,9 @@
   @media (max-height: 40rem) {
     .startup-draft [data-startup-heading] {
       padding-block: var(--space-1);
+    }
+    .startup-shelf {
+      margin-top: var(--space-2);
     }
   }
   .workspace-mode-switcher[data-slot='segmented-control'] {
@@ -1134,8 +1145,9 @@
   .workspace-mode-switcher [role='radio'][aria-checked='true'],
   .startup-scope-segment[aria-pressed='true'] {
     color: var(--ink-primary);
-    background: var(--row-selected);
-    box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--ink-accent) 32%, transparent);
+    font-weight: 500;
+    background: var(--control-bg-selected);
+    box-shadow: inset 0 0 0 1px var(--border-hairline);
   }
   .startup-draft .workspace-target[data-composer-workspace],
   .launcher-target[data-composer-workspace] {

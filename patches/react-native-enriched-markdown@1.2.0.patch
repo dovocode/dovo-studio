@@ -168,3 +168,97 @@ index ccdffff..ebafc5f 100644
  
    if (type == ElementTypeImage) {
      element.accessibilityTraits =
+diff --git a/android/src/main/java/com/swmansion/enriched/markdown/segments/TableContainerView.kt b/android/src/main/java/com/swmansion/enriched/markdown/segments/TableContainerView.kt
+index 3139c3d..467f455 100644
+--- a/android/src/main/java/com/swmansion/enriched/markdown/segments/TableContainerView.kt
++++ b/android/src/main/java/com/swmansion/enriched/markdown/segments/TableContainerView.kt
+@@ -114,6 +114,8 @@ class TableContainerView(
+   private var rowHeights = emptyList<Float>()
+   private var totalTableWidth = 0f
+   private var totalTableHeight = 0f
++  private var lastRtlTableWidth = -1f
++  private var lastRtlEffectiveWidth = -1f
+   private var tableMarkdown = ""
+ 
+   init {
+@@ -387,7 +389,14 @@ class TableContainerView(
+     if (isRtl) {
+       val effectiveWidth = if (tableOverflows) contentWidth.toFloat() else viewWidth.toFloat()
+       if (totalTableWidth > effectiveWidth) {
+-        scrollView.scrollTo((totalTableWidth - effectiveWidth).toInt(), 0)
++        if (lastRtlTableWidth != totalTableWidth || lastRtlEffectiveWidth != effectiveWidth) {
++          lastRtlTableWidth = totalTableWidth
++          lastRtlEffectiveWidth = effectiveWidth
++          scrollView.scrollTo((totalTableWidth - effectiveWidth).toInt(), 0)
++        }
++      } else {
++        lastRtlTableWidth = -1f
++        lastRtlEffectiveWidth = -1f
+       }
+     }
+   }
+diff --git a/ios/segments/TableContainerView.m b/ios/segments/TableContainerView.m
+index 1499704..7f3912b 100644
+--- a/ios/segments/TableContainerView.m
++++ b/ios/segments/TableContainerView.m
+@@ -288,6 +288,9 @@ static void ENRMTableComputeLayout(NSArray<NSArray<TableCellData *> *> *rows, NS
+   _scrollView.showsHorizontalScrollIndicator = YES;
+ #if !TARGET_OS_OSX
+   _scrollView.alwaysBounceHorizontal = NO;
++  _scrollView.alwaysBounceVertical = NO;
++  _scrollView.directionalLockEnabled = YES;
++  _scrollView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+   _scrollView.isAccessibilityElement = NO;
+   _scrollView.accessibilityElementsHidden = YES;
+ #endif
+@@ -795,23 +798,45 @@ static void ENRMTableComputeLayout(NSArray<NSArray<TableCellData *> *> *rows, NS
+   CGFloat overhang = MAX(self.config.tableHorizontalOverflow, 0);
+   CGFloat containerWidth = self.bounds.size.width;
+   BOOL tableOverflows = (overhang > 0 && _totalTableWidth > containerWidth);
++  BOOL canScroll = (_totalTableWidth > containerWidth);
+ 
+   if (tableOverflows) {
+     UIEdgeInsets inset = UIEdgeInsetsMake(0, overhang, 0, overhang);
+-    if (!UIEdgeInsetsEqualToEdgeInsets(_scrollView.contentInset, inset)) {
++    BOOL insetChanged = !UIEdgeInsetsEqualToEdgeInsets(_scrollView.contentInset, inset);
++    if (insetChanged) {
+       _scrollView.contentInset = inset;
+       _scrollView.contentOffset = CGPointMake(-overhang, 0);
+     }
+     _scrollView.contentSize = CGSizeMake(_totalTableWidth, _totalTableHeight);
+     _scrollView.scrollEnabled = YES;
+     _gridContainer.frame = CGRectMake(0, 0, _totalTableWidth, _totalTableHeight);
++    if (!insetChanged && !_scrollView.isTracking && !_scrollView.isDragging && !_scrollView.isDecelerating) {
++      CGFloat minOffsetX = -overhang;
++      CGFloat maxOffsetX = MAX(minOffsetX, _totalTableWidth - containerWidth + overhang);
++      CGFloat clampedX = MIN(MAX(_scrollView.contentOffset.x, minOffsetX), maxOffsetX);
++      if (fabs(clampedX - _scrollView.contentOffset.x) > 0.5 || fabs(_scrollView.contentOffset.y) > 0.5) {
++        _scrollView.contentOffset = CGPointMake(clampedX, 0);
++      }
++    }
+   } else {
+     CGFloat alignOffset = [self alignOffsetForFreeSpace:containerWidth - overhang * 2 - _totalTableWidth];
+-    _scrollView.contentInset = UIEdgeInsetsZero;
+-    _scrollView.contentOffset = CGPointZero;
+-    _scrollView.contentSize = CGSizeMake(MAX(_totalTableWidth, containerWidth), _totalTableHeight);
+-    _scrollView.scrollEnabled = (_totalTableWidth > containerWidth);
++    BOOL insetChanged = !UIEdgeInsetsEqualToEdgeInsets(_scrollView.contentInset, UIEdgeInsetsZero);
++    if (insetChanged) {
++      _scrollView.contentInset = UIEdgeInsetsZero;
++    }
++    CGFloat contentWidth = MAX(_totalTableWidth, containerWidth);
++    _scrollView.contentSize = CGSizeMake(contentWidth, _totalTableHeight);
++    _scrollView.scrollEnabled = canScroll;
+     _gridContainer.frame = CGRectMake(overhang + alignOffset, 0, _totalTableWidth, _totalTableHeight);
++    if (!canScroll || insetChanged) {
++      _scrollView.contentOffset = CGPointZero;
++    } else if (!_scrollView.isTracking && !_scrollView.isDragging && !_scrollView.isDecelerating) {
++      CGFloat maxOffsetX = MAX(0, contentWidth - containerWidth);
++      CGFloat clampedX = MIN(MAX(_scrollView.contentOffset.x, 0), maxOffsetX);
++      if (fabs(clampedX - _scrollView.contentOffset.x) > 0.5 || fabs(_scrollView.contentOffset.y) > 0.5) {
++        _scrollView.contentOffset = CGPointMake(clampedX, 0);
++      }
++    }
+   }
+ #else
+   CGFloat overhang = MAX(self.config.tableHorizontalOverflow, 0);

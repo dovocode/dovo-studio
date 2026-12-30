@@ -77,6 +77,45 @@ try {
     }
     await page.screenshot({ path: root + 'work/bot-header/' + mode + '.png' })
   }
+  // Regular desktop thread titles can use more than half the pane width while keeping the pane shoulder visible.
+  await page.setContent(`
+    <html class="dark" data-theme="dark"><body style="margin:0">
+      <div class="studio" style="height:200px">
+        <div class="studio-thread-pane-body flex" style="height:200px">
+          <div class="studio-thread-pane-frame relative flex min-h-0 min-w-0 flex-1 flex-col" style="max-width:760px">
+            <header class="studio-task-thread-header studio-pane-header" data-window-edge>
+              <span class="size-4 shrink-0 rounded-full bg-muted"></span>
+              <nav class="studio-titlebar-heading min-w-0" aria-label="Thread breadcrumb">
+                <h1 class="studio-titlebar-task min-w-0">
+                  <button type="button" class="inline-flex max-w-full min-w-0 items-center gap-1">
+                    <span class="truncate">Fix studio thread resume failure across paired runtimes and preserve queued follow-up drafts</span>
+                  </button>
+                </h1>
+              </nav>
+              <button class="shrink-0">+</button>
+              <span class="studio-pane-shoulder" aria-hidden="true"></span>
+              <button class="shrink-0">main</button>
+              <button class="shrink-0">Tools</button>
+            </header>
+          </div>
+        </div>
+      </div>
+    </body></html>
+  `)
+  await page.addStyleTag({ content: css })
+  const threadHeader = page.locator('.studio-task-thread-header')
+  const headingBox = await threadHeader.locator('.studio-titlebar-heading').boundingBox()
+  const headerBox = await threadHeader.boundingBox()
+  const shoulderBox = await threadHeader.locator('.studio-pane-shoulder').boundingBox()
+  assert.ok(
+    headingBox.width > headerBox.width * 0.52,
+    `Desktop thread title uses wider header budget: ${headingBox.width} / ${headerBox.width}`,
+  )
+  assert.ok(
+    shoulderBox.width >= 10,
+    `Pane shoulder stays visible next to wide title: ${shoulderBox.width}`,
+  )
+  await page.screenshot({ path: root + 'work/bot-header/thread-title-dark.png' })
   console.log(
     'Bot header layout: work and archive actions sit beside Call in wide and narrow panes in light and dark themes.',
   )
