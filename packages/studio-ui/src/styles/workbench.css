@@ -591,9 +591,11 @@
   .studio-pane-tab[data-active],
   .studio-tool-row[aria-pressed='true'],
   .studio-nav-selected {
-    --ink-tertiary: var(--ink-secondary);
     background-color: var(--row-selected);
     box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--ink-accent) 32%, transparent);
+  }
+  .studio-nav-selected {
+    --ink-tertiary: var(--ink-secondary);
   }
   .studio-navigation[aria-label='Main navigation'] .studio-navigation-item[aria-current='page'] {
     border-color: color-mix(in oklch, var(--ink-accent) 26%, transparent);

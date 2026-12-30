@@ -6,11 +6,11 @@ const root = fileURLToPath(new URL('../', import.meta.url))
 const mobile = root + 'apps/mobile/src/'
 const native = `
 import {useImperativeHandle} from 'react';
-export const Platform={OS:'web'};export const StyleSheet={flatten:style=>style};export const useWindowDimensions=()=>({fontScale:1,width:390,height:844});export const Alert={alert(){}};
+export const Platform={OS:'web'};export const StyleSheet={create:s=>s,flatten:style=>Array.isArray(style)?Object.assign({},...style.flat(Infinity)):style??{},hairlineWidth:1};export const useWindowDimensions=()=>({fontScale:1,width:390,height:844});export const Alert={alert(){}};
 export const View=({children})=><div>{children}</div>;
 export const Text=({children,accessibilityRole})=><span role={accessibilityRole}>{children}</span>;
 export const TextInput=({ref,accessibilityLabel,value,onChangeText,editable,multiline})=>{useImperativeHandle(ref,()=>({focus(){}}));const props={'aria-label':accessibilityLabel,value,disabled:editable===false,onChange:event=>onChangeText(event.target.value)};return multiline?<textarea {...props}/>:<input {...props}/>};
-export const Pressable=({children,onPress,accessibilityLabel,disabled})=><button aria-label={accessibilityLabel} disabled={disabled} onClick={onPress}>{children}</button>;
+export const Pressable=({children,onPress,accessibilityLabel,disabled})=><button aria-label={accessibilityLabel} disabled={disabled} onClick={onPress}>{typeof children==='function'?children({pressed:false}):children}</button>;
 `
 const controls = `
 export const Text=({children})=><span>{children}</span>;
@@ -77,6 +77,11 @@ createRoot(document.getElementById('app')).render(<RegistryProvider><App/></Regi
       contents: 'export const useNavigation=()=>({navigate:(...args)=>window.routes.push(args)});',
     },
     { path: '../../../ui/theme', importer: mobile + 'tasks/conversation/', contents: controls },
+    {
+      path: '../../../ui/controls/icon',
+      importer: mobile + 'tasks/conversation/',
+      contents: controls,
+    },
     {
       path: '../../../ui/controls/choice',
       importer: mobile + 'tasks/conversation/',
