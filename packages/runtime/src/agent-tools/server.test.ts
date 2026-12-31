@@ -844,6 +844,7 @@ it('keeps read-only providers from sending task terminal or device input', async
       'prepare_proposal',
       'artifact_list',
       'artifact_read',
+      'artifact_comments',
       'devices',
       'device',
     ])
@@ -870,6 +871,19 @@ it('keeps read-only providers from sending task terminal or device input', async
         await client.callTool({
           name: 'artifact_create',
           arguments: { title: 'Blocked', format: 'html', content: '<h1>Blocked</h1>' },
+        })
+      ).isError,
+    ).toBe(true)
+    expect(
+      (
+        await client.callTool({
+          name: 'artifact_comments',
+          arguments: {
+            action: 'create',
+            id: 'artifact-1',
+            anchor: { exact: 'Blocked' },
+            body: 'Blocked',
+          },
         })
       ).isError,
     ).toBe(true)
