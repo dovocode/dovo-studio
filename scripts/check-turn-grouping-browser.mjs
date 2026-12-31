@@ -18,7 +18,7 @@ const initial={id:'thread',title:'Thread',status:'done',messages:[
 {id:'steer',turnId:'attempt',role:'user',text:'Clarification',createdAt:'2026-10-03T10:00:10Z'},
 {id:'after',turnId:'attempt',role:'assistant',text:'Linking works on right-click or long-press.Final answer.',textBreaks:[43,56],createdAt:'2026-10-03T10:00:11Z'}],turns:[turn],files:[],draft:''};
 const events=[{id:'last',time:'2026-10-03T10:00:50Z',scope:'thread',kind:'tool',summary:'Command',payload:JSON.stringify({turnId:'attempt',messageId:'after',toolId:'last',status:'completed',textOffset:56,event:{item:{type:'commandExecution',command:'git diff'}}})},{id:'command',time:'2026-10-03T10:00:20Z',scope:'thread',kind:'tool',summary:'Command',payload:JSON.stringify({turnId:'attempt',messageId:'after',toolId:'command',status:'completed',textOffset:35,event:{item:{type:'commandExecution',command:'git status'}}})},{id:'prior',time:'2026-10-03T10:00:05Z',scope:'thread',kind:'tool',summary:'Command',payload:JSON.stringify({turnId:'attempt',messageId:'before',toolId:'prior',status:'completed',textOffset:13,event:{item:{type:'commandExecution',command:'pnpm test'}}})}];
-window.events=events;export function App(){const[connected,setConnected]=useState(true);window.setConnected=setConnected;const[hasMore,setHasMore]=useState(false);window.setHasMore=setHasMore;const[historyBusy,setHistoryBusy]=useState(false);window.setHistoryBusy=setHistoryBusy;const[task,setTask]=useState(initial),[active,setActive]=useState(true),[collapsedTurns,setCollapsed]=useState({}),[preferences,setPreferences]=useState({toolActivity:'collapsed',showToolDetails:false,responseStreaming:'tokens'});window.setTask=setTask;window.setActive=setActive;window.fixtureVisible=active;window.setPreferences=setPreferences;window.fixturePreferences=preferences;const presentation=conversationPresentation(task);const messages=conversationMessages(task,events);const value={task,presentation,messages,events,messageSources:new Map(task.messages.filter(message=>message.source).map(message=>[message.id,message.source])),childResultIds:new Set(task.messages.filter(message=>message.subagentResultId).map(message=>message.id)),tools:recentTools(events),announcementSteps:recentTools(events),preferences,collapsedTurns,toggleTurn:id=>setCollapsed(old=>({...old,[id]:!(old[id]??[...presentation.values()].find(value=>value.groupId===id)?.groupTurn?.status==='completed')})),workspace:{tasks:[task]},connection:{address:'http://copy.lan:8787',token:'copy-token'},connected,request:async()=>({ok:true}),history:{load:()=>{window.historyLoads=(window.historyLoads??0)+1},hasMore,busy:historyBusy,error:'',bookmarks:[],setBookmark:()=>{},trim:()=>{}},visible:active,legacyEvents:[],activityError:'',followRequest:0,recentReady:true,onRecentLayout:()=>{window.recentLayouts=(window.recentLayouts??0)+1}};return <Context.Provider value={value}>CONTENT</Context.Provider>}
+window.events=events;export function App(){const[connected,setConnected]=useState(true);window.setConnected=setConnected;const[hasMore,setHasMore]=useState(false);window.setHasMore=setHasMore;const[historyBusy,setHistoryBusy]=useState(false);window.setHistoryBusy=setHistoryBusy;const[task,setTask]=useState(initial),[active,setActive]=useState(true),[collapsedTurns,setCollapsed]=useState({}),[preferences,setPreferences]=useState({toolActivity:'collapsed',showToolDetails:false,responseStreaming:'tokens'});window.setTask=setTask;window.setActive=setActive;window.fixtureVisible=active;window.setPreferences=setPreferences;window.fixturePreferences=preferences;const presentation=conversationPresentation(task);const messages=conversationMessages(task,events);const value={task,presentation,messages,events,messageSources:new Map(task.messages.filter(message=>message.source).map(message=>[message.id,message.source])),childResultIds:new Set(task.messages.filter(message=>message.subagentResultId).map(message=>message.id)),tools:recentTools(events),announcementSteps:recentTools(events),preferences,collapsedTurns,toggleTurn:(id,nextCollapsed)=>setCollapsed(old=>({...old,[id]:nextCollapsed!==undefined?nextCollapsed:!(old[id]??[...presentation.values()].find(value=>value.groupId===id)?.groupTurn?.status==='completed')})),workspace:{tasks:[task]},connection:{address:'http://copy.lan:8787',token:'copy-token'},connected,request:async()=>({ok:true}),history:{load:()=>{window.historyLoads=(window.historyLoads??0)+1},hasMore,busy:historyBusy,error:'',bookmarks:[],setBookmark:()=>{},trim:()=>{}},visible:active,legacyEvents:[],activityError:'',followRequest:0,recentReady:true,onRecentLayout:()=>{window.recentLayouts=(window.recentLayouts??0)+1}};return <Context.Provider value={value}>CONTENT</Context.Provider>}
 `
 const ui = `export {cn} from './src/lib/utils';export {Dialog,DialogContent,DialogTitle,DialogHeader,DialogDescription} from '../studio-ui/src/components/ui/dialog';export {Checkbox} from '../studio-ui/src/components/ui/checkbox';export * from '../studio-ui/src/components/ui/select';
 export {FormField} from '../studio-ui/src/components/form-field';export {Textarea} from '../studio-ui/src/components/ui/textarea';export {permissionPolicyUIIssue} from '../studio-ui/src/permission-policy-fields';export const HarnessFields=({value,onChange})=><label>Harness model<input value={value.model} onChange={event=>onChange({...value,model:event.target.value})}/></label>;export {FileTypeIcon} from './src/file-tree';export {RepositoryOpenItems} from './src/repository-open-items';export * as DropdownMenu from '../studio-ui/src/components/ui/dropdown-menu';export {MenuContent,MenuItem,MenuLabel,MenuSeparator} from '../studio-ui/src/components/ui/menu';export {Tooltip,TooltipContent,TooltipTrigger} from '../studio-ui/src/components/ui/tooltip';
@@ -273,7 +273,7 @@ try {
         1,
         'Scrolling back can load earlier rows',
       )
-      assert.deepEqual(await page.evaluate(() => window.listAnchor), { minIndexForVisible: 0 })
+      assert.deepEqual(await page.evaluate(() => window.listAnchor), { minIndexForVisible: 1 })
       await page.evaluate(() => window.setActive(false))
       await page.waitForFunction(() => window.fixtureVisible === false)
       await page.evaluate(() => window.setActive(true))
@@ -782,6 +782,77 @@ try {
       assert.equal(await page.getByText('Resuming agent session…', { exact: true }).count(), 0)
       assert.equal(await page.getByText('Sending message to agent…', { exact: true }).count(), 0)
       assert.equal(await page.getByText('Working…', { exact: true }).count(), 0)
+      // Completing a multi-message turn while scrolled up keeps intermediate messages and work
+      // groups open without collapsing, and the first tap on the turn header folds them cleanly.
+      await page.evaluate(() => {
+        window.setTask((task) => ({
+          ...task,
+          status: 'running',
+          activeRunId: 'read-keep-open',
+          messages: [
+            { id: 'req-read', turnId: 'read-keep-open', role: 'user', text: 'Inspect logs' },
+            {
+              id: 'mid-read',
+              turnId: 'read-keep-open',
+              role: 'assistant',
+              text: 'Interim note.',
+            },
+            { id: 'steer-read', turnId: 'read-keep-open', role: 'user', text: 'Keep going' },
+            {
+              id: 'final-read',
+              turnId: 'read-keep-open',
+              role: 'assistant',
+              text: 'Final result.',
+            },
+          ],
+          turns: [
+            {
+              id: 'read-keep-open',
+              runId: 'read-keep-open',
+              assistantId: 'final-read',
+              agentId: 'agent',
+              provider: 'codex',
+              model: '',
+              status: 'running',
+              startedAt: '2026-10-03T10:00:01Z',
+            },
+          ],
+        }))
+      })
+      await page.getByText('Interim note.', { exact: true }).waitFor()
+      await page.evaluate(() => window.readEarlier())
+      await page.waitForFunction(() => window.listAnchor?.minIndexForVisible === 1)
+      await page.evaluate(() => {
+        window.setTask((task) => ({
+          ...task,
+          status: 'done',
+          activeRunId: undefined,
+          turns: task.turns.map((turn) => ({
+            ...turn,
+            status: 'completed',
+            finishedAt: '2026-10-03T10:01:00Z',
+          })),
+        }))
+      })
+      const keptOpenHeader = page.getByRole('button', { name: /Worked for/ })
+      await keptOpenHeader.waitFor()
+      assert.equal(
+        await keptOpenHeader.getAttribute('aria-expanded'),
+        'true',
+        'Completing a turn while scrolled up keeps it expanded',
+      )
+      assert.equal(
+        await page.getByText('Interim note.', { exact: true }).count(),
+        1,
+        'Intermediate messages remain mounted while reading earlier messages',
+      )
+      await keptOpenHeader.click()
+      assert.equal(
+        await keptOpenHeader.getAttribute('aria-expanded'),
+        'false',
+        'First tap folds a turn kept open while reading',
+      )
+      assert.equal(await page.getByText('Interim note.', { exact: true }).count(), 0)
       // An empty recent window must still allow older history to load after list layout.
       await page.evaluate(() => {
         window.recentLayouts = 0

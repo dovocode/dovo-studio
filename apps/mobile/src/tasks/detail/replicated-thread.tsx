@@ -19,7 +19,10 @@ import { Pill } from '../../ui/controls/pill'
 import { HeaderBackButton, ScreenHeader } from '../../ui/layout/screen-header'
 import { AppFlatList as FlatList } from '../../ui/layout/scroll'
 import { useTheme } from '../../ui/theme'
-import { createConversationScroll } from '../conversation/state/scroll'
+import {
+  createConversationScroll,
+  invertedReadingAnchorMinIndex,
+} from '../conversation/state/scroll'
 import { applyOlderReplicaPage, olderReplicaPageFit, replacedReplicaWindow } from './replica-window'
 
 type Message = Task['messages'][number]
@@ -40,7 +43,11 @@ const ReplicaMessage = memo(function ReplicaMessage({ message }: { message: Mess
 const renderMessage: ListRenderItem<Message> = ({ item }) => <ReplicaMessage message={item} />
 const messageKey = (message: Message) => message.id
 
-const preserveReadingPosition = { minIndexForVisible: 0 }
+const readingPositionConfigs = [
+  { minIndexForVisible: 0 },
+  { minIndexForVisible: 1 },
+  { minIndexForVisible: 2 },
+] as const
 const listContentStyle = { paddingHorizontal: 16, paddingVertical: 8 }
 
 const selectReplicatedRuntime = (runtime: Runtime) => ({
@@ -64,14 +71,53 @@ export function ReplicatedThread({ task, onBack }: { task: Task; onBack: () => v
   const followingRef = useRef(true)
   const [scrolling, setScrolling] = useState(false)
   const scrollingRef = useRef(false)
+  const draggingRef = useRef(false)
+  const [frozenMessages, setFrozenMessages] = useState<readonly Message[] | null>(null)
+  const frozenRef = useRef(false)
+  const liveMessagesRef = useRef(view.messages)
+  const unfreezeFrame = useRef<number | null>(null)
+  const unfreezeSecondFrame = useRef<number | null>(null)
   const momentumFallback = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const momentumIdleTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const clearMomentumFallback = useCallback(() => {
     if (momentumFallback.current !== undefined) {
       clearTimeout(momentumFallback.current)
       momentumFallback.current = undefined
     }
   }, [])
-  useEffect(() => clearMomentumFallback, [clearMomentumFallback])
+  const clearMomentumIdle = useCallback(() => {
+    if (momentumIdleTimer.current !== undefined) {
+      clearTimeout(momentumIdleTimer.current)
+      momentumIdleTimer.current = undefined
+    }
+  }, [])
+  const cancelUnfreeze = useCallback(() => {
+    if (unfreezeFrame.current !== null) {
+      cancelAnimationFrame(unfreezeFrame.current)
+      unfreezeFrame.current = null
+    }
+    if (unfreezeSecondFrame.current !== null) {
+      cancelAnimationFrame(unfreezeSecondFrame.current)
+      unfreezeSecondFrame.current = null
+    }
+  }, [])
+  useEffect(
+    () => () => {
+      clearMomentumFallback()
+      clearMomentumIdle()
+      cancelUnfreeze()
+    },
+    [clearMomentumFallback, clearMomentumIdle, cancelUnfreeze],
+  )
+  const syncStreamFrozen = useCallback(
+    (next: boolean) => {
+      cancelUnfreeze()
+      if (frozenRef.current === next) return
+      frozenRef.current = next
+      setFrozenMessages(next ? liveMessagesRef.current : null)
+    },
+    [cancelUnfreeze],
+  )
   const syncFollowing = useCallback((next: boolean) => {
     if (followingRef.current === next) return
     followingRef.current = next
@@ -82,19 +128,46 @@ export function ReplicatedThread({ task, onBack }: { task: Task; onBack: () => v
     scrollingRef.current = next
     setScrolling(next)
   }, [])
+  useEffect(() => {
+    if (scrolling || !frozenMessages) return
+    if (following) {
+      syncStreamFrozen(false)
+      return
+    }
+    cancelUnfreeze()
+    unfreezeFrame.current = requestAnimationFrame(() => {
+      unfreezeFrame.current = null
+      unfreezeSecondFrame.current = requestAnimationFrame(() => {
+        unfreezeSecondFrame.current = null
+        if (!scrollingRef.current) syncStreamFrozen(false)
+      })
+    })
+    return cancelUnfreeze
+  }, [scrolling, frozenMessages, following, cancelUnfreeze, syncStreamFrozen])
   const list = useRef<RNFlatList<Message>>(null)
   const latest = useCallback(() => {
+    draggingRef.current = false
     clearMomentumFallback()
+    clearMomentumIdle()
     offset.current = 0
     const destination = scroll.latest() ?? 0
     syncScrolling(false)
+    syncStreamFrozen(false)
     syncFollowing(true)
     list.current?.scrollToOffset({ offset: destination, animated: false })
-  }, [clearMomentumFallback, scroll, syncScrolling, syncFollowing])
+  }, [
+    clearMomentumFallback,
+    clearMomentumIdle,
+    scroll,
+    syncScrolling,
+    syncStreamFrozen,
+    syncFollowing,
+  ])
   const shown = useRef(view.messages)
   const shownView = useRef(view)
   useLayoutEffect(() => {
     shownView.current = view
+    liveMessagesRef.current = view.messages
   })
   const readGeneration = useRef(0)
   const owner = task.replica
@@ -151,7 +224,10 @@ export function ReplicatedThread({ task, onBack }: { task: Task; onBack: () => v
     }
   }, [owner?.ownerRuntimeId, owner?.threadId, before, read])
   // The inverted list starts at the newest message; older pages append at its visual top.
-  const newestFirst = useMemo(() => [...view.messages].reverse(), [view.messages])
+  const displayedMessages = frozenMessages ?? view.messages
+  const newestFirst = useMemo(() => [...displayedMessages].reverse(), [displayedMessages])
+  const preserveReadingPosition =
+    readingPositionConfigs[invertedReadingAnchorMinIndex(newestFirst.map((message) => message.id))]!
   // A gap reset or history rewrite replaces the window; the reader returns to its newest message.
   useEffect(() => {
     const previous = shown.current
@@ -175,33 +251,63 @@ export function ReplicatedThread({ task, onBack }: { task: Task; onBack: () => v
     },
     [scroll],
   )
+  const scheduleMomentumIdle = useCallback(() => {
+    clearMomentumIdle()
+    momentumIdleTimer.current = setTimeout(() => {
+      momentumIdleTimer.current = undefined
+      if (draggingRef.current || !scrollingRef.current) return
+      scroll.endInteraction(offset.current)
+      syncFollowing(scroll.following)
+      syncScrolling(false)
+    }, 400)
+  }, [clearMomentumIdle, scroll, syncFollowing, syncScrolling])
   const recordScroll = useCallback(
     ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
       const y = nativeEvent.contentOffset.y
       offset.current = y
       scroll.scroll(y)
       syncFollowing(scroll.following)
+      if (!draggingRef.current && scrollingRef.current) scheduleMomentumIdle()
       if (scroll.anchored && y > 1) list.current?.scrollToOffset({ offset: 0, animated: false })
     },
-    [scroll, syncFollowing],
+    [scroll, syncFollowing, scheduleMomentumIdle],
   )
   const beginDrag = useCallback(() => {
+    draggingRef.current = true
     clearMomentumFallback()
+    clearMomentumIdle()
     scroll.beginInteraction()
+    syncStreamFrozen(true)
     syncScrolling(true)
-  }, [clearMomentumFallback, scroll, syncScrolling])
+  }, [clearMomentumFallback, clearMomentumIdle, scroll, syncStreamFrozen, syncScrolling])
   const beginMomentum = useCallback(() => {
+    draggingRef.current = false
     clearMomentumFallback()
     scroll.beginMomentum()
+    if (scroll.interacting) {
+      syncStreamFrozen(true)
+      scheduleMomentumIdle()
+    } else {
+      clearMomentumIdle()
+    }
     syncScrolling(scroll.interacting)
-  }, [clearMomentumFallback, scroll, syncScrolling])
+  }, [
+    clearMomentumFallback,
+    clearMomentumIdle,
+    scheduleMomentumIdle,
+    scroll,
+    syncStreamFrozen,
+    syncScrolling,
+  ])
   const endDrag = useCallback(
     ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
+      draggingRef.current = false
       const y = nativeEvent.contentOffset.y
       offset.current = y
       scroll.endDrag(y, nativeEvent.velocity?.y, nativeEvent.targetContentOffset?.y)
       syncFollowing(scroll.following)
       clearMomentumFallback()
+      clearMomentumIdle()
       if (scroll.interacting) {
         syncScrolling(true)
         momentumFallback.current = setTimeout(() => {
@@ -214,31 +320,38 @@ export function ReplicatedThread({ task, onBack }: { task: Task; onBack: () => v
         syncScrolling(false)
       }
     },
-    [clearMomentumFallback, scroll, syncFollowing, syncScrolling],
+    [clearMomentumFallback, clearMomentumIdle, scroll, syncFollowing, syncScrolling],
   )
   const endMomentum = useCallback(
     ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
+      draggingRef.current = false
       clearMomentumFallback()
+      clearMomentumIdle()
       const y = nativeEvent.contentOffset.y
       offset.current = y
       scroll.endInteraction(y)
       syncFollowing(scroll.following)
       syncScrolling(false)
     },
-    [clearMomentumFallback, scroll, syncFollowing, syncScrolling],
+    [clearMomentumFallback, clearMomentumIdle, scroll, syncFollowing, syncScrolling],
   )
   const loadOlder = useCallback(() => {
     if (connected && !error) void older()
   }, [connected, error, older])
+  // Always keep a footer view mounted so MVCP with minIndexForVisible: 1 has a stable anchor
+  // even when only one message is loaded in the inverted list.
   const listFooter = useMemo(
-    () =>
-      before ? (
-        <Action
-          label={uiText('Load older messages')}
-          disabled={!connected || paging}
-          onPress={() => void older()}
-        />
-      ) : undefined,
+    () => (
+      <View collapsable={false} style={{ minHeight: 1 }}>
+        {before ? (
+          <Action
+            label={uiText('Load older messages')}
+            disabled={!connected || paging}
+            onPress={() => void older()}
+          />
+        ) : null}
+      </View>
+    ),
     [before, uiText, connected, paging, older],
   )
   return (
@@ -304,7 +417,7 @@ export function ReplicatedThread({ task, onBack }: { task: Task; onBack: () => v
           onScroll={recordScroll}
           onScrollEndDrag={endDrag}
           onMomentumScrollEnd={endMomentum}
-          scrollEventThrottle={100}
+          scrollEventThrottle={16}
           onEndReached={loadOlder}
           onEndReachedThreshold={1.5}
           // An inverted list renders its footer above the oldest loaded message.

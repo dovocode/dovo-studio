@@ -67,10 +67,10 @@ const built = await bundleBrowser(
       loader: 'tsx',
       contents: `
 import {createRoot} from 'react-dom/client';import {useState} from 'react';import {Conversation} from './apps/mobile/src/tasks/conversation/view';import {useConversationHistory} from './apps/mobile/src/tasks/conversation/state/use-conversation-history';import {requestMessageReveal} from './apps/mobile/src/tasks/conversation/message-reveal';import {ChromeInsetsContext} from './apps/mobile/src/ui/layout/chrome-insets';
-window.scrolled=[];window.offsets=[];window.pages=[];
+window.scrolled=[];window.offsets=[];window.pages=[];window.freezeEvents=[];
 const connections={a:{address:'http://a.lan',token:'first'},b:{address:'http://b.lan',token:'second'}};
-const live={id:'child',status:'review',messages:[{id:'m6',role:'assistant',text:'new'}],turns:[],historyBefore:'m6',historyRevision:1};
-function App(){const[owner,setOwner]=useState('a'),[connected,setConnected]=useState(true),[failure,setFailure]=useState(false),[open,setOpen]=useState(true),[chrome,setChrome]=useState({top:0,bottom:0}),[bookmarks,setBookmarks]=useState();window.setChrome=setChrome;window.setBookmarks=setBookmarks;window.setOwner=setOwner;window.setConnected=setConnected;window.setFailure=setFailure;window.setOpen=setOpen;window.seek=(id,host=owner)=>requestMessageReveal(connections[host],'child',id);window.runtime={profile:{connection:connections[owner]},connection:connections[owner],connected,activeId:owner,snapshot:{workspace:{repositories:[]}},readCache:null,read:async(_,{before})=>{window.pages.push(owner+':'+before);if(failure)throw new Error('Page unavailable');const end=Number(before.slice(1));const start=Math.max(0,end-2);return {messages:Array.from({length:end-start},(_,i)=>({id:'m'+(start+i),role:'assistant',text:'old'})),turns:[],before:start?'m'+start:undefined,historyRevision:1}}};const history=useConversationHistory(live,true);window.conversation={history:bookmarks?{...history,bookmarks}:history,task:history.task,legacyEvents:[],visible:true,followRequest:0,recentReady:true,onRecentLayout:()=>{}};return open?<ChromeInsetsContext.Provider value={chrome}><Conversation bottomInset={132}/></ChromeInsetsContext.Provider>:null}createRoot(document.getElementById('app')).render(<App/>);`,
+const initialLive={id:'child',status:'review',messages:[{id:'m6',role:'assistant',text:'new'}],turns:[],historyBefore:'m6',historyRevision:1};
+function App(){const[live,setLive]=useState(initialLive),[owner,setOwner]=useState('a'),[connected,setConnected]=useState(true),[failure,setFailure]=useState(false),[open,setOpen]=useState(true),[chrome,setChrome]=useState({top:0,bottom:0}),[bookmarks,setBookmarks]=useState();window.setLive=setLive;window.setChrome=setChrome;window.setBookmarks=setBookmarks;window.setOwner=setOwner;window.setConnected=setConnected;window.setFailure=setFailure;window.setOpen=setOpen;window.seek=(id,host=owner)=>requestMessageReveal(connections[host],'child',id);window.runtime={profile:{connection:connections[owner]},connection:connections[owner],connected,activeId:owner,snapshot:{workspace:{repositories:[]}},readCache:null,read:async(_,{before})=>{window.pages.push(owner+':'+before);if(failure)throw new Error('Page unavailable');const end=Number(before.slice(1));const start=Math.max(0,end-2);return {messages:Array.from({length:end-start},(_,i)=>({id:'m'+(start+i),role:'assistant',text:'old'})),turns:[],before:start?'m'+start:undefined,historyRevision:1}}};const history=useConversationHistory(live,true);window.conversation={history:bookmarks?{...history,bookmarks}:history,task:history.task,legacyEvents:[],visible:true,followRequest:0,recentReady:true,onRecentLayout:()=>{},setScrollFrozen:frozen=>window.freezeEvents.push(frozen)};return open?<ChromeInsetsContext.Provider value={chrome}><Conversation bottomInset={132}/></ChromeInsetsContext.Provider>:null}createRoot(document.getElementById('app')).render(<App/>);`,
     },
     bundle: true,
     write: false,
@@ -118,16 +118,55 @@ try {
   await page.waitForFunction(() => window.listInsets.content === 12)
   // Following starts at the bottom without MVCP anchoring on index 0 so new messages/header growth never push up.
   assert.equal(await page.evaluate(() => window.listAnchor), undefined)
-  // Keep MVCP off during an active flick/momentum coast so Fabric never stops iOS deceleration,
-  // then re-enable MVCP once momentum settles.
-  await page.evaluate(() => window.flickUp(220, 900))
+  // Keep MVCP off and freeze live stream commits during an active flick/momentum coast so
+  // Fabric never stops iOS deceleration, then arm MVCP before unfreezing buffered tokens.
+  await page.evaluate(() => {
+    window.freezeEvents = []
+    window.flickUp(220, 900)
+  })
   await page.getByTestId('Latest message').waitFor()
   assert.equal(await page.evaluate(() => window.listAnchor), undefined)
+  assert.equal(await page.evaluate(() => window.freezeEvents.at(-1)), true)
   await page.evaluate(() => window.settleFlick(900))
-  assert.deepEqual(await page.evaluate(() => window.listAnchor), { minIndexForVisible: 0 })
+  assert.deepEqual(await page.evaluate(() => window.listAnchor), { minIndexForVisible: 1 })
+  assert.equal(
+    await page.evaluate(() => window.freezeEvents.at(-1)),
+    true,
+    'Buffered stream commits stay frozen on the commit that arms MVCP',
+  )
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  )
+  assert.equal(
+    await page.evaluate(() => window.freezeEvents.at(-1)),
+    false,
+    'Buffered stream commits unfreeze after MVCP has mounted',
+  )
+  // A pending message sitting ahead of an actively streaming turn skips both live cells.
+  await page.evaluate(() =>
+    window.setLive((current) => ({
+      ...current,
+      status: 'running',
+      messages: [
+        { id: 'm6', role: 'assistant', text: 'streaming' },
+        { id: 'm7', role: 'user', text: 'pending' },
+      ],
+      turns: [{ id: 't1', assistantId: 'm6', status: 'running' }],
+    })),
+  )
+  await page.waitForFunction(() => window.listAnchor?.minIndexForVisible === 2)
+  await page.evaluate(() =>
+    window.setLive((current) => ({
+      ...current,
+      status: 'review',
+      messages: [{ id: 'm6', role: 'assistant', text: 'new' }],
+      turns: [],
+    })),
+  )
+  await page.waitForFunction(() => window.listAnchor?.minIndexForVisible === 1)
   // Flicking back down to the bottom restores auto-scroll even if the 150ms fallback fires before coast ends.
   await page.evaluate(() => window.flickDownToBottom(240, 0))
-  await page.waitForFunction(() => window.listAnchor?.minIndexForVisible === 0)
+  await page.waitForFunction(() => window.listAnchor?.minIndexForVisible === 1)
   await page.evaluate(() => {
     window.offsets = []
     window.nativeDrift(20)
@@ -138,7 +177,7 @@ try {
   // Pressing Latest message after scrolling up restores anchored auto-scroll through immediate native drift.
   await page.evaluate(() => window.scrollUp(520))
   await page.getByTestId('Latest message').waitFor()
-  assert.deepEqual(await page.evaluate(() => window.listAnchor), { minIndexForVisible: 0 })
+  assert.deepEqual(await page.evaluate(() => window.listAnchor), { minIndexForVisible: 1 })
   await page.evaluate(() => {
     window.offsets = []
   })
@@ -148,6 +187,7 @@ try {
   )
   assert.equal(await page.getByTestId('Latest message').count(), 0)
   assert.equal(await page.evaluate(() => window.listAnchor), undefined)
+  assert.equal(await page.evaluate(() => window.freezeEvents.at(-1)), false)
   assert.deepEqual(await page.evaluate(() => window.offsets), [0])
   await page.evaluate(() => {
     window.offsets = []
@@ -164,7 +204,7 @@ try {
   // Reopening a thread after scrolling up starts back at the bottom rather than restoring a stale mid-thread anchor.
   await page.evaluate(() => window.scrollUp(520))
   await page.getByTestId('Latest message').waitFor()
-  assert.deepEqual(await page.evaluate(() => window.listAnchor), { minIndexForVisible: 0 })
+  assert.deepEqual(await page.evaluate(() => window.listAnchor), { minIndexForVisible: 1 })
   await page.evaluate(() => {
     window.scrolled = []
     window.offsets = []

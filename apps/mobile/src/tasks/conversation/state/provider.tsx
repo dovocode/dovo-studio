@@ -62,7 +62,8 @@ type Conversation = {
   legacyEvents: ToolEvents
   activityError: string
   collapsedTurns: Record<string, boolean>
-  toggleTurn: (turnId: string) => void
+  toggleTurn: (turnId: string, nextCollapsed?: boolean) => void
+  setScrollFrozen?: (frozen: boolean) => void
   followRequest: number
 }
 const Context = createContext<ReturnType<typeof applicationState<Conversation>>['atom'] | null>(
@@ -360,8 +361,40 @@ export function ConversationProvider({
     timeline,
   ])
   const legacyEvents = timeline.index.activity(announcementSteps).unassigned
-  const runtime = useExternalStoreRuntime({
+  type FrozenFeed = {
+    taskId: string
+    messages: typeof messages
+    presentation: typeof presentation
+    childResultIds: typeof childResultIds
+    cards: typeof cards
+    messageSources: typeof messageSources
+    legacyEvents: typeof legacyEvents
+    activityError: string
+  }
+  const liveFeed: FrozenFeed = {
+    taskId: task.id,
     messages,
+    presentation,
+    childResultIds,
+    cards,
+    messageSources,
+    legacyEvents,
+    activityError: activity.error,
+  }
+  const liveFeedRef = useRef(liveFeed)
+  useLayoutEffect(() => {
+    liveFeedRef.current = liveFeed
+  })
+  const [frozenFeed, setFrozenFeed] = useState<FrozenFeed | null>(null)
+  const setScrollFrozen = useCallback((frozen: boolean) => {
+    setFrozenFeed((previous) => {
+      if (!frozen) return previous ? null : previous
+      return previous ?? liveFeedRef.current
+    })
+  }, [])
+  const activeFeed = frozenFeed && frozenFeed.taskId === task.id ? frozenFeed : liveFeed
+  const runtime = useExternalStoreRuntime({
+    messages: activeFeed.messages,
     convertMessage: convertConversationMessage,
     isRunning: actions.effectiveRunning,
     isDisabled: !actions.connected || !!task.archivedAt || !!task.example,
@@ -379,8 +412,8 @@ export function ConversationProvider({
       await actions.stop()
     },
   })
-  const currentPresentation = useRef(presentation)
-  currentPresentation.current = presentation
+  const currentPresentation = useRef(activeFeed.presentation)
+  currentPresentation.current = activeFeed.presentation
   const navigation = useRef({ openCheckpoint, openTerminal })
   navigation.current = { openCheckpoint, openTerminal }
   const showCheckpoint = useCallback(
@@ -393,23 +426,26 @@ export function ConversationProvider({
     [],
   )
   const toggleTurn = useCallback(
-    (turnId: string) =>
+    (turnId: string, nextCollapsed?: boolean) =>
       setCollapsedTurns((previous) => ({
         ...previous,
-        [turnId]: !(
-          previous[turnId] ??
-          [...currentPresentation.current.values()].find((item) => item.groupId === turnId)
-            ?.groupTurn?.status === 'completed'
-        ),
+        [turnId]:
+          nextCollapsed !== undefined
+            ? nextCollapsed
+            : !(
+                previous[turnId] ??
+                [...currentPresentation.current.values()].find((item) => item.groupId === turnId)
+                  ?.groupTurn?.status === 'completed'
+              ),
       })),
     [setCollapsedTurns],
   )
   const value: Conversation = {
     task,
-    presentation,
-    childResultIds,
-    cards,
-    messageSources,
+    presentation: activeFeed.presentation,
+    childResultIds: activeFeed.childResultIds,
+    cards: activeFeed.cards,
+    messageSources: activeFeed.messageSources,
     history,
     visible,
     recentReady,
@@ -418,10 +454,11 @@ export function ConversationProvider({
     openCheckpoint: showCheckpoint,
     openTerminal: showTerminal,
     announcementSteps,
-    legacyEvents,
-    activityError: activity.error,
+    legacyEvents: activeFeed.legacyEvents,
+    activityError: activeFeed.activityError,
     collapsedTurns,
     toggleTurn,
+    setScrollFrozen,
     followRequest,
     send: (mode, startInBackground) => {
       if (actions.canSend) {

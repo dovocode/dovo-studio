@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { createConversationScroll } from './scroll'
+import {
+  createConversationScroll,
+  createKeptOpenTurnGroupsState,
+  invertedReadingAnchorMinIndex,
+  nextKeptOpenTurnGroups,
+} from './scroll'
 
 describe('conversation following', () => {
   it('uses the full measured height through Markdown, footer and final timestamp growth', () => {
@@ -215,4 +220,81 @@ it('restores auto-scroll when late downward momentum reaches bottom after the dr
   expect(linear.following).toBe(true)
   expect(linear.anchored).toBe(true)
   expect(linear.content(1800)).toBe(1200)
+})
+
+it('uses directional hysteresis on inverted lists and ignores upward fallback drift', () => {
+  const scroll = createConversationScroll({ inverted: true })
+  scroll.content(4000)
+  scroll.viewport(700)
+  // Dragging upward past 32pt from the live bottom pauses immediately without oscillating back.
+  scroll.beginInteraction()
+  scroll.scroll(40)
+  expect(scroll.following).toBe(false)
+  scroll.scroll(60)
+  expect(scroll.following).toBe(false)
+  scroll.scroll(75)
+  expect(scroll.following).toBe(false)
+  scroll.endDrag(75, 0, 75)
+  expect(scroll.following).toBe(false)
+  expect(scroll.interacting).toBe(false)
+
+  // Returning to the bottom from an already-scrolled position keeps the wider 80pt re-attach band.
+  scroll.beginInteraction()
+  scroll.scroll(65)
+  expect(scroll.following).toBe(true)
+  scroll.endDrag(65, 0, 65)
+  expect(scroll.following).toBe(true)
+
+  // Flicking upward from near the bottom pauses immediately using targetOffset even when the
+  // drag ends inside the 32pt band, and its fallback does not re-attach on minor downward MVCP shifts.
+  scroll.latest()
+  scroll.beginInteraction()
+  scroll.scroll(20)
+  scroll.endDrag(20, 2.2, 650)
+  expect(scroll.following).toBe(false)
+  expect(scroll.interacting).toBe(true)
+  scroll.settleDragFallback(88)
+  expect(scroll.interacting).toBe(false)
+  expect(scroll.following).toBe(false)
+  scroll.scroll(72)
+  expect(scroll.following).toBe(false)
+})
+
+it('anchors inverted MVCP past the live streaming tail', () => {
+  expect(invertedReadingAnchorMinIndex([])).toBe(0)
+  expect(invertedReadingAnchorMinIndex(['a1'])).toBe(1)
+  expect(invertedReadingAnchorMinIndex(['a1', 'u1'])).toBe(1)
+  expect(invertedReadingAnchorMinIndex(['a1', 'u1'], new Set(['a1']))).toBe(1)
+  // When a pending/steered message sits ahead of the actively streaming reply, skip both.
+  expect(invertedReadingAnchorMinIndex(['pending-u2', 'a1', 'u1'], new Set(['a1']))).toBe(2)
+})
+
+it('synchronously keeps turns open when they complete while reading earlier messages', () => {
+  const running = new Map([
+    ['m1', { groupId: 'g1', groupTurn: { status: 'running' } }],
+    ['m2', { groupId: 'g1', groupTurn: { status: 'running' } }],
+  ])
+  const completed = new Map([
+    ['m1', { groupId: 'g1', groupTurn: { status: 'completed' } }],
+    ['m2', { groupId: 'g1', groupTurn: { status: 'completed' } }],
+  ])
+
+  let state = createKeptOpenTurnGroupsState('thread-a')
+  state = nextKeptOpenTurnGroups(state, 'thread-a', running, false)
+  expect(state.kept.has('g1')).toBe(false)
+  // Unchanged statuses return the exact same state object to avoid render loops.
+  expect(nextKeptOpenTurnGroups(state, 'thread-a', running, false)).toBe(state)
+  // Completing while paused records the group synchronously on the same render.
+  state = nextKeptOpenTurnGroups(state, 'thread-a', completed, false)
+  expect(state.kept.has('g1')).toBe(true)
+
+  // Completing while following collapses normally instead of keeping open.
+  let followingState = createKeptOpenTurnGroupsState('thread-b')
+  followingState = nextKeptOpenTurnGroups(followingState, 'thread-b', running, true)
+  followingState = nextKeptOpenTurnGroups(followingState, 'thread-b', completed, true)
+  expect(followingState.kept.has('g1')).toBe(false)
+
+  // Switching thread scope resets kept-open groups.
+  const reset = nextKeptOpenTurnGroups(state, 'thread-c', completed, false)
+  expect(reset.kept.size).toBe(0)
 })

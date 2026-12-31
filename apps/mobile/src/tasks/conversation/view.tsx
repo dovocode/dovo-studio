@@ -90,7 +90,12 @@ import { ThreadMcpSignIn } from './components/mcp-sign-in'
 import { Pill } from '../../ui/controls/pill'
 import { ConnectionPill } from '../../runtime/connection/connection-status'
 import { sameRuntimeFields, useRuntimeSelector } from '../../runtime/connection/provider'
-import { createConversationScroll } from './state/scroll'
+import {
+  createConversationScroll,
+  createKeptOpenTurnGroupsState,
+  invertedReadingAnchorMinIndex,
+  nextKeptOpenTurnGroups,
+} from './state/scroll'
 import { createNotificationViewport } from '../../notifications/viewport'
 import { NotificationViewportContext } from '../../notifications/viewport-view'
 import {
@@ -373,7 +378,8 @@ const userParts = {
   ...parts,
   Text: UserText,
 }
-const ConversationFollowingContext = createContext(true)
+const emptyKeptOpenTurns: ReadonlySet<string> = new Set()
+const ConversationKeptOpenTurnsContext = createContext<ReadonlySet<string>>(emptyKeptOpenTurns)
 
 const AssistantParts = memo(function AssistantParts({ footer = false }: { footer?: boolean }) {
   const { colors, styles } = useTheme()
@@ -387,23 +393,8 @@ const AssistantParts = memo(function AssistantParts({ footer = false }: { footer
     useCallback((value) => value.collapsedTurns[turnId], [turnId]),
   )
   const toggleTurn = useConversationSelector((value) => value.toggleTurn)
-  const following = useContext(ConversationFollowingContext)
-  const followingRef = useRef(following)
-  followingRef.current = following
-  const prevStatusRef = useRef(turn?.status)
-  const [keptOpenWhileReading, setKeptOpenWhileReading] = useState(false)
-  useEffect(() => {
-    const prevStatus = prevStatusRef.current
-    prevStatusRef.current = turn?.status
-    if (
-      prevStatus === 'running' &&
-      turn?.status === 'completed' &&
-      collapsed === undefined &&
-      !followingRef.current
-    ) {
-      setKeptOpenWhileReading(true)
-    }
-  }, [turn?.status, collapsed])
+  const keptOpenTurns = useContext(ConversationKeptOpenTurnsContext)
+  const keptOpenWhileReading = keptOpenTurns.has(turnId)
   const open = !(collapsed ?? (turn?.status === 'completed' && !keptOpenWhileReading))
   const car = useCarMode()
   const { finalIndex, end } = turnPartBoundaries(
@@ -486,7 +477,7 @@ const AssistantParts = memo(function AssistantParts({ footer = false }: { footer
           accessibilityRole="button"
           accessibilityLabel={label}
           accessibilityState={{ expanded: open }}
-          onPress={() => toggleTurn(turnId)}
+          onPress={() => toggleTurn(turnId, open)}
           style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 8 }}
         >
           {(turn.status !== 'running' || content.length > 0 || !open) && (
@@ -528,6 +519,8 @@ const Message = memo(function Message() {
   const createdAt = useAuiState((state) => state.message.createdAt)
   const streaming = useAuiState((state) => state.message.status?.type === 'running')
   const presentation = useConversationPresentation(id)
+  const keptOpenTurns = useContext(ConversationKeptOpenTurnsContext)
+  const keptOpenWhileReading = presentation ? keptOpenTurns.has(presentation.groupId) : false
   const collapsed = useConversationSelector(
     useCallback(
       (value) => (presentation ? value.collapsedTurns[presentation.groupId] : undefined),
@@ -547,7 +540,7 @@ const Message = memo(function Message() {
     hasRichResults ||
     user ||
     !presentation?.groupTurn ||
-    !(collapsed ?? presentation.groupTurn.status === 'completed') ||
+    !(collapsed ?? (presentation.groupTurn.status === 'completed' && !keptOpenWhileReading)) ||
     presentation.final ||
     presentation.footer
   const text = useAuiState((state) =>
@@ -714,10 +707,15 @@ const Message = memo(function Message() {
 const messageComponents = { Message }
 const messageKey = (id: string) => id
 // Inverted lists anchor naturally at offset 0 (the visual bottom) when following.
-// Keep native MVCP only while paused on earlier messages so new replies or header
-// growth on reopen never push the viewport upward, and disable during active scroll
-// or momentum deceleration so Fabric never cancels iOS UIScrollView velocity mid-flick.
-const preserveReadingPosition = { minIndexForVisible: 0 }
+// Keep native MVCP only while paused on earlier messages, skipping the live tail so
+// in-place growth of the streaming message shifts the anchor view's origin.y by exact +dH.
+// Disable MVCP during active drag/deceleration (while freezing live stream commits) so
+// Fabric never cancels iOS UIScrollView velocity mid-flick and never jumps under a finger.
+const readingPositionConfigs = [
+  { minIndexForVisible: 0 },
+  { minIndexForVisible: 1 },
+  { minIndexForVisible: 2 },
+] as const
 
 const ConversationRow = memo(function ConversationRow({
   item,
@@ -792,6 +790,7 @@ export function Conversation({
 
   const history = useConversationSelector((value) => value.history)
   const task = useConversationSelector((value) => value.task)
+  const presentation = useConversationSelector((value) => value.presentation)
   const legacyEvents = useConversationSelector((value) => value.legacyEvents)
   const announcementSteps = useConversationSelector((value) => value.announcementSteps)
   const activityError = useConversationSelector((value) => value.activityError)
@@ -799,6 +798,7 @@ export function Conversation({
   const followRequest = useConversationSelector((value) => value.followRequest)
   const recentReady = useConversationSelector((value) => value.recentReady)
   const onRecentLayout = useConversationSelector((value) => value.onRecentLayout)
+  const setScrollFrozen = useConversationSelector((value) => value.setScrollFrozen)
   const bookmarks = history.bookmarks
   const car = useCarMode()
   const {
@@ -873,6 +873,20 @@ export function Conversation({
     !history.cacheError &&
     !activityError
   const newestFirst = useMemo(() => [...messageIds].reverse(), [messageIds])
+  const runningMessageIds = useMemo(() => {
+    const active = new Set<string>()
+    for (const turn of task.turns ?? []) {
+      if (turn.status === 'running' && turn.assistantId) active.add(turn.assistantId)
+    }
+    if (presentation) {
+      for (const [messageId, item] of presentation) {
+        if (item.final && item.groupTurn?.status === 'running') active.add(messageId)
+      }
+    }
+    return active
+  }, [task.turns, presentation])
+  const preserveReadingPosition =
+    readingPositionConfigs[invertedReadingAnchorMinIndex(newestFirst, runningMessageIds)]!
   const list = useRef<RNFlatList<string>>(null)
   const viewportView = useRef<ComponentRef<typeof View>>(null)
   const viewport = useMemo(
@@ -888,6 +902,12 @@ export function Conversation({
   const [following, setFollowing] = useApplicationState(true)
   const followingRef = useRef(following)
   followingRef.current = following
+  const [keptOpenState, setKeptOpenState] = useState(() =>
+    createKeptOpenTurnGroupsState(positionKey),
+  )
+  const nextKeptOpen = nextKeptOpenTurnGroups(keptOpenState, positionKey, presentation, following)
+  if (nextKeptOpen !== keptOpenState) setKeptOpenState(nextKeptOpen)
+  const keptOpenTurns = nextKeptOpen.kept
   const latestAssistantSignal = useMemo(() => {
     for (let i = task.messages.length - 1; i >= 0; i--) {
       const msg = task.messages[i]
@@ -910,13 +930,47 @@ export function Conversation({
   }, [positionKey, following, latestAssistantSignal])
   const [scrolling, setScrolling] = useState(false)
   const scrollingRef = useRef(false)
+  const draggingRef = useRef(false)
+  const [streamFrozen, setStreamFrozen] = useState(false)
+  const streamFrozenRef = useRef(false)
+  const setScrollFrozenRef = useRef(setScrollFrozen)
+  setScrollFrozenRef.current = setScrollFrozen
+  const unfreezeFrame = useRef<number | null>(null)
+  const unfreezeSecondFrame = useRef<number | null>(null)
   const momentumFallback = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const momentumIdleTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const clearMomentumFallback = useCallback(() => {
     if (momentumFallback.current !== undefined) {
       clearTimeout(momentumFallback.current)
       momentumFallback.current = undefined
     }
   }, [])
+  const clearMomentumIdle = useCallback(() => {
+    if (momentumIdleTimer.current !== undefined) {
+      clearTimeout(momentumIdleTimer.current)
+      momentumIdleTimer.current = undefined
+    }
+  }, [])
+  const cancelUnfreeze = useCallback(() => {
+    if (unfreezeFrame.current !== null) {
+      cancelAnimationFrame(unfreezeFrame.current)
+      unfreezeFrame.current = null
+    }
+    if (unfreezeSecondFrame.current !== null) {
+      cancelAnimationFrame(unfreezeSecondFrame.current)
+      unfreezeSecondFrame.current = null
+    }
+  }, [])
+  const syncStreamFrozen = useCallback(
+    (next: boolean) => {
+      cancelUnfreeze()
+      if (streamFrozenRef.current === next) return
+      streamFrozenRef.current = next
+      setStreamFrozen(next)
+      setScrollFrozenRef.current?.(next)
+    },
+    [cancelUnfreeze],
+  )
   const syncFollowing = useCallback(
     (next: boolean) => {
       if (followingRef.current === next) return
@@ -930,6 +984,27 @@ export function Conversation({
     scrollingRef.current = next
     setScrolling(next)
   }, [])
+  // Keep stream updates frozen through the commit that re-enables native MVCP so
+  // RCTScrollViewComponentView.updateProps mounts MVCP before buffered tokens grow the list.
+  useEffect(() => {
+    if (scrolling || !streamFrozen) return
+    if (following) {
+      syncStreamFrozen(false)
+      return
+    }
+    cancelUnfreeze()
+    unfreezeFrame.current = requestAnimationFrame(() => {
+      unfreezeFrame.current = null
+      unfreezeSecondFrame.current = requestAnimationFrame(() => {
+        unfreezeSecondFrame.current = null
+        if (!scrollingRef.current) syncStreamFrozen(false)
+      })
+    })
+    return cancelUnfreeze
+  }, [scrolling, streamFrozen, following, cancelUnfreeze, syncStreamFrozen])
+  const [settledBottomInset, setSettledBottomInset] = useState(bottomInset)
+  if (!streamFrozen && settledBottomInset !== bottomInset) setSettledBottomInset(bottomInset)
+  const listBottomInset = streamFrozen ? settledBottomInset : bottomInset
   const [revealStatus, setRevealStatus] = useApplicationState({
     key: '',
     message: '',
@@ -1001,13 +1076,16 @@ export function Conversation({
     clearTimeout(indexRetry.current)
     indexRetry.current = undefined
     clearMomentumFallback()
-  }, [clearMomentumFallback])
+    clearMomentumIdle()
+  }, [clearMomentumFallback, clearMomentumIdle])
   useEffect(
     () => () => {
       cancelMove()
+      cancelUnfreeze()
+      setScrollFrozenRef.current?.(false)
       viewport.cancel()
     },
-    [cancelMove, viewport],
+    [cancelMove, cancelUnfreeze, viewport],
   )
   const move = useCallback((offset: number | undefined) => {
     if (offset === undefined) return
@@ -1022,14 +1100,27 @@ export function Conversation({
     })
   }, [])
   const latest = useCallback(() => {
+    draggingRef.current = false
     clearMomentumFallback()
+    clearMomentumIdle()
     cancelRestore()
     cancelMove()
     offset.current = 0
     move(scroll.latest() ?? 0)
     syncScrolling(false)
+    syncStreamFrozen(false)
     syncFollowing(true)
-  }, [clearMomentumFallback, cancelRestore, cancelMove, move, scroll, syncScrolling, syncFollowing])
+  }, [
+    clearMomentumFallback,
+    clearMomentumIdle,
+    cancelRestore,
+    cancelMove,
+    move,
+    scroll,
+    syncScrolling,
+    syncStreamFrozen,
+    syncFollowing,
+  ])
   const previousFollow = useRef({ key: positionKey, value: followRequest })
   useEffect(() => {
     const before = previousFollow.current
@@ -1046,10 +1137,13 @@ export function Conversation({
       offset.current = 0
       hadMessages.current = { key: positionKey, value: false }
     }
-    if (!visible) return
+    if (!visible) {
+      syncStreamFrozen(false)
+      return
+    }
     latest()
     return cancelRestore
-  }, [positionKey, visible, latest, cancelMove, cancelRestore])
+  }, [positionKey, visible, latest, cancelMove, cancelRestore, syncStreamFrozen])
   useLayoutEffect(() => {
     const hasMessages = messageCount > 0
     const previous = hadMessages.current
@@ -1066,10 +1160,12 @@ export function Conversation({
   }, [positionKey, visible, messageCount, scroll, move])
   useEffect(() => {
     if (!visible || !recentReady || reveal?.scope !== positionKey) return
+    draggingRef.current = false
     cancelRestore()
     cancelMove()
     scroll.pause()
     syncScrolling(false)
+    syncStreamFrozen(false)
     syncFollowing(false)
     const position: ConversationReadingPosition = {
       anchorId: reveal.messageId,
@@ -1097,6 +1193,7 @@ export function Conversation({
     scroll,
     syncFollowing,
     syncScrolling,
+    syncStreamFrozen,
     history.hasMore,
     history.busy,
     history.load,
@@ -1309,18 +1406,46 @@ export function Conversation({
     },
     [viewport, move, scheduleRestore],
   )
+  const scheduleMomentumIdle = useCallback(() => {
+    clearMomentumIdle()
+    // Failsafe if UIKit drops onMomentumScrollEnd after momentum finishes.
+    momentumIdleTimer.current = setTimeout(() => {
+      momentumIdleTimer.current = undefined
+      if (draggingRef.current || !scrollingRef.current) return
+      scrollEnv.current.scroll.endInteraction(offset.current)
+      syncFollowing(scrollEnv.current.scroll.following)
+      syncScrolling(false)
+      viewport.refresh()
+    }, 400)
+  }, [clearMomentumIdle, syncFollowing, syncScrolling, viewport])
   const handleScrollBeginDrag = useCallback(() => {
     historyInteraction.current = true
+    draggingRef.current = true
     cancelRestore()
     cancelMove()
     scrollEnv.current.scroll.beginInteraction()
+    syncStreamFrozen(true)
     syncScrolling(true)
-  }, [cancelRestore, cancelMove, syncScrolling])
+  }, [cancelRestore, cancelMove, syncStreamFrozen, syncScrolling])
   const handleMomentumScrollBegin = useCallback(() => {
+    draggingRef.current = false
     clearMomentumFallback()
     scrollEnv.current.scroll.beginMomentum()
-    syncScrolling(scrollEnv.current.scroll.interacting)
-  }, [clearMomentumFallback, syncScrolling])
+    const active = scrollEnv.current.scroll.interacting
+    if (active) {
+      syncStreamFrozen(true)
+      scheduleMomentumIdle()
+    } else {
+      clearMomentumIdle()
+    }
+    syncScrolling(active)
+  }, [
+    clearMomentumFallback,
+    clearMomentumIdle,
+    scheduleMomentumIdle,
+    syncStreamFrozen,
+    syncScrolling,
+  ])
   const recordScroll = useCallback(
     ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
       const { visible, scroll } = scrollEnv.current
@@ -1328,14 +1453,16 @@ export function Conversation({
       offset.current = nativeEvent.contentOffset.y
       scroll.scroll(nativeEvent.contentOffset.y)
       syncFollowing(scroll.following)
+      if (!draggingRef.current && scrollingRef.current) scheduleMomentumIdle()
       if (visible && scroll.anchored && !restoration.current && nativeEvent.contentOffset.y > 1)
         move(0)
     },
-    [viewport, syncFollowing, move],
+    [viewport, syncFollowing, scheduleMomentumIdle, move],
   )
   const handleScrollEndDrag = useCallback(
     ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
       const { scroll } = scrollEnv.current
+      draggingRef.current = false
       offset.current = nativeEvent.contentOffset.y
       scroll.endDrag(
         nativeEvent.contentOffset.y,
@@ -1344,6 +1471,7 @@ export function Conversation({
       )
       syncFollowing(scroll.following)
       clearMomentumFallback()
+      clearMomentumIdle()
       if (scroll.interacting) {
         syncScrolling(true)
         // If UIKit decides not to decelerate after announcing a small velocity, settle MVCP cleanly.
@@ -1359,19 +1487,21 @@ export function Conversation({
         viewport.refresh()
       }
     },
-    [clearMomentumFallback, syncFollowing, syncScrolling, viewport],
+    [clearMomentumFallback, clearMomentumIdle, syncFollowing, syncScrolling, viewport],
   )
   const endInteraction = useCallback(
     ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
       const { scroll } = scrollEnv.current
+      draggingRef.current = false
       clearMomentumFallback()
+      clearMomentumIdle()
       offset.current = nativeEvent.contentOffset.y
       scroll.endInteraction(nativeEvent.contentOffset.y)
       syncFollowing(scroll.following)
       syncScrolling(false)
       viewport.refresh()
     },
-    [clearMomentumFallback, syncFollowing, syncScrolling, viewport],
+    [clearMomentumFallback, clearMomentumIdle, syncFollowing, syncScrolling, viewport],
   )
   const chrome = useChromeInsets()
   const revealing = revealStatus.key === positionKey && !!revealStatus.message
@@ -1384,13 +1514,13 @@ export function Conversation({
       emptyDraft && { flexGrow: 1 },
       {
         // Status pills and the floating Liquid Glass composer sit over the list.
-        paddingTop: bottomInset > 0 ? bottomInset + 14 : 44,
+        paddingTop: listBottomInset > 0 ? listBottomInset + 14 : 44,
         paddingHorizontal: 20,
         // Inverted: the bottom padding is what the reader sees above the oldest message.
         paddingBottom: topInset + 12,
       },
     ],
-    [styles.content, emptyDraft, bottomInset, topInset],
+    [styles.content, emptyDraft, listBottomInset, topInset],
   )
   const listEmpty = useMemo(
     () =>
@@ -1419,7 +1549,10 @@ export function Conversation({
   const firstReply = useTemporaryFirstReplyStatus()
   const listFooter = useMemo(
     () => (
-      <View style={{ padding: 12, minHeight: 44, alignItems: 'center', gap: 6 }}>
+      <View
+        collapsable={false}
+        style={{ padding: 12, minHeight: 44, alignItems: 'center', gap: 6 }}
+      >
         {!task.bot && task.autoProjectFallback && (
           <Text style={[styles.muted, { fontSize: 12 }]}>
             <InterfaceText>
@@ -1544,10 +1677,12 @@ export function Conversation({
               })}
               onPress={() => {
                 historyInteraction.current = true
+                draggingRef.current = false
                 cancelRestore()
                 cancelMove()
                 scroll.pause()
                 syncScrolling(false)
+                syncStreamFrozen(false)
                 syncFollowing(false)
                 const index = newestFirst.indexOf(messageId)
                 if (index >= 0) {
@@ -1623,7 +1758,7 @@ export function Conversation({
               )}
             </ScrollView>
           ) : (
-            <ConversationFollowingContext.Provider value={following}>
+            <ConversationKeptOpenTurnsContext.Provider value={keptOpenTurns}>
               <ClearScrollEdge bottom>
                 <FlatList
                   key={positionKey}
@@ -1653,7 +1788,7 @@ export function Conversation({
                   onScroll={recordScroll}
                   onScrollEndDrag={handleScrollEndDrag}
                   onMomentumScrollEnd={endInteraction}
-                  scrollEventThrottle={64}
+                  scrollEventThrottle={16}
                   keyboardDismissMode="interactive"
                   keyboardShouldPersistTaps="handled"
                   contentContainerStyle={contentContainerStyle}
@@ -1661,13 +1796,13 @@ export function Conversation({
                   contentInsetAdjustmentBehavior="never"
                   automaticallyAdjustContentInsets={false}
                   automaticallyAdjustsScrollIndicatorInsets={false}
-                  scrollIndicatorInsets={{ top: bottomInset, bottom: topInset, right: 1 }}
+                  scrollIndicatorInsets={{ top: listBottomInset, bottom: topInset, right: 1 }}
                   ListEmptyComponent={listEmpty}
                   ListFooterComponent={listFooter}
                   ListHeaderComponent={listHeader}
                 />
               </ClearScrollEdge>
-            </ConversationFollowingContext.Provider>
+            </ConversationKeptOpenTurnsContext.Provider>
           )}
         </View>
       </NotificationViewportContext.Provider>
