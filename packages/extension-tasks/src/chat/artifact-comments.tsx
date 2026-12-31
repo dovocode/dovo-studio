@@ -268,7 +268,7 @@ export function ArtifactCommentsPanel({
         <div className="flex items-center gap-1.5 text-xs font-semibold text-ink-primary">
           <MessageSquare className="size-3.5 text-ink-secondary" />
           <span>Comments</span>
-          <span className="rounded-full border border-border-hairline bg-surface-l3 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-ink-secondary">
+          <span className="rounded-full border border-border-hairline bg-surface-l3 px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-ink-secondary">
             v{artifact.revision}
           </span>
         </div>
@@ -297,7 +297,7 @@ export function ArtifactCommentsPanel({
           </Button>
         ))}
         {summary.orphanedCount > 0 && (
-          <span className="ml-auto inline-flex items-center gap-1 rounded-full border border-status-warning/30 bg-status-warning/10 px-2 py-0.5 text-[10px] font-medium text-status-warning">
+          <span className="ml-auto inline-flex items-center gap-1 rounded-full border border-status-warning/30 bg-status-warning/10 px-2 py-0.5 text-[11px] font-medium text-status-warning">
             <AlertTriangle className="size-2.5" />
             {summary.orphanedCount} orphaned
           </span>
@@ -366,7 +366,7 @@ export function ArtifactCommentsPanel({
           className="min-h-14 resize-none text-xs"
         />
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[10px] text-ink-tertiary">Anchored by quote across revisions</span>
+          <span className="text-[11px] text-ink-tertiary">Anchored by quote across revisions</span>
           <Button
             type="button"
             size="sm"
@@ -413,22 +413,22 @@ export function ArtifactCommentsPanel({
               >
                 <div className="mb-2 flex flex-wrap items-center gap-1.5">
                   {orphaned ? (
-                    <span className="inline-flex items-center gap-1 rounded-full border border-status-warning/30 bg-status-warning/10 px-1.5 py-0.5 text-[10px] font-medium text-status-warning">
+                    <span className="inline-flex items-center gap-1 rounded-full border border-status-warning/30 bg-status-warning/10 px-1.5 py-0.5 text-[11px] font-medium text-status-warning">
                       <AlertTriangle className="size-2.5" />
                       Orphaned in v{artifact.revision}
                     </span>
                   ) : (
-                    <span className="inline-flex items-center gap-1 rounded-full border border-status-success/25 bg-status-success/10 px-1.5 py-0.5 text-[10px] font-medium text-status-success">
+                    <span className="inline-flex items-center gap-1 rounded-full border border-status-success/25 bg-status-success/10 px-1.5 py-0.5 text-[11px] font-medium text-status-success">
                       Anchored
                     </span>
                   )}
                   {section && (
-                    <span className="truncate rounded-full border border-border-hairline bg-surface-l2 px-1.5 py-0.5 font-mono text-[10px] text-ink-tertiary">
+                    <span className="truncate rounded-full border border-border-hairline bg-surface-l2 px-1.5 py-0.5 font-mono text-[11px] text-ink-tertiary">
                       #{section}
                     </span>
                   )}
                   {thread.status === 'resolved' && (
-                    <span className="inline-flex items-center gap-1 rounded-full border border-border-hairline bg-surface-l2 px-1.5 py-0.5 text-[10px] font-medium text-ink-secondary">
+                    <span className="inline-flex items-center gap-1 rounded-full border border-border-hairline bg-surface-l2 px-1.5 py-0.5 text-[11px] font-medium text-ink-secondary">
                       <CheckCircle2 className="size-2.5 text-status-success" />
                       Resolved
                       {thread.resolvedInRevision ? ` in v${thread.resolvedInRevision}` : ''}
@@ -472,7 +472,7 @@ export function ArtifactCommentsPanel({
                             <User className="size-3 text-ink-tertiary" />
                           )}
                           <span>{comment.author.label}</span>
-                          <span className="text-[10px] font-normal text-ink-tertiary">
+                          <span className="text-[11px] font-normal text-ink-tertiary">
                             ·{' '}
                             {new Date(comment.createdAt).toLocaleTimeString([], {
                               hour: '2-digit',

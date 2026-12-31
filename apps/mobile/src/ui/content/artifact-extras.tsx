@@ -379,17 +379,17 @@ export function ArtifactExtras({
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
             <Action
               secondary={commentFilter !== 'open'}
-              label={`Open (${openCount})`}
+              label={`${uiText('Open')} (${openCount})`}
               onPress={() => setCommentFilter('open')}
             />
             <Action
               secondary={commentFilter !== 'resolved'}
-              label={`Resolved (${resolvedCount})`}
+              label={`${uiText('Resolved')} (${resolvedCount})`}
               onPress={() => setCommentFilter('resolved')}
             />
             <Action
               secondary={commentFilter !== 'all'}
-              label={`All (${openCount + resolvedCount})`}
+              label={`${uiText('All')} (${openCount + resolvedCount})`}
               onPress={() => setCommentFilter('all')}
             />
           </View>
@@ -415,7 +415,7 @@ export function ArtifactExtras({
                   gap: 6,
                 }}
               >
-                <Text style={[styles.muted, { fontSize: 11 }]}>
+                <Text style={[styles.muted, { fontSize: 12 }]}>
                   {[
                     orphaned ? `Orphaned in v${artifact.revision}` : 'Anchored',
                     section ? `#${section}` : null,
@@ -431,7 +431,7 @@ export function ArtifactExtras({
                 </Text>
                 {thread.comments.map((entry, idx) => (
                   <View key={entry.id} style={{ gap: 2 }}>
-                    <Text style={[styles.muted, { fontSize: 11 }]}>
+                    <Text style={[styles.muted, { fontSize: 12 }]}>
                       {`${entry.author.kind === 'agent' ? 'Agent · ' : ''}${entry.author.label}`}
                     </Text>
                     <Text style={styles.text}>{entry.body}</Text>
@@ -441,7 +441,7 @@ export function ArtifactExtras({
                       >
                         <Action
                           secondary
-                          label="Reply"
+                          label={uiText('Reply')}
                           disabled={!connected || busy}
                           onPress={() =>
                             setReplyOpenId((current) => (current === thread.id ? null : thread.id))
@@ -449,13 +449,13 @@ export function ArtifactExtras({
                         />
                         <Action
                           secondary
-                          label={thread.status === 'open' ? 'Resolve' : 'Reopen'}
+                          label={thread.status === 'open' ? uiText('Resolve') : uiText('Reopen')}
                           disabled={!connected || busy}
                           onPress={() => toggleResolve(thread)}
                         />
                         <Action
                           secondary
-                          label="Delete"
+                          label={uiText('Delete')}
                           disabled={!connected || busy}
                           onPress={() => deleteComment(thread.id, entry.id)}
                         />
@@ -467,7 +467,7 @@ export function ArtifactExtras({
                   <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 2 }}>
                     <Action
                       secondary
-                      label="Reply"
+                      label={uiText('Reply')}
                       disabled={!connected || busy}
                       onPress={() =>
                         setReplyOpenId((current) => (current === thread.id ? null : thread.id))
@@ -475,14 +475,14 @@ export function ArtifactExtras({
                     />
                     <Action
                       secondary
-                      label={thread.status === 'open' ? 'Resolve' : 'Reopen'}
+                      label={thread.status === 'open' ? uiText('Resolve') : uiText('Reopen')}
                       disabled={!connected || busy}
                       onPress={() => toggleResolve(thread)}
                     />
                     {thread.comments[0] && (
                       <Action
                         secondary
-                        label="Delete thread"
+                        label={uiText('Delete thread')}
                         disabled={!connected || busy}
                         onPress={() => deleteComment(thread.id, thread.comments[0]!.id)}
                       />
@@ -491,7 +491,12 @@ export function ArtifactExtras({
                 )}
                 {replyOpenId === thread.id && (
                   <View style={{ gap: 6, marginTop: 4 }}>
-                    <Field label="Reply" value={replyText} onChangeText={setReplyText} multiline />
+                    <Field
+                      label={uiText('Reply')}
+                      value={replyText}
+                      onChangeText={setReplyText}
+                      multiline
+                    />
                     <Action
                       label={uiText('Send')}
                       disabled={!connected || busy || !replyText.trim()}
@@ -502,7 +507,7 @@ export function ArtifactExtras({
               </View>
             )
           })}
-          <Field label="Quote" value={selectedText} onChangeText={setSelectedText} />
+          <Field label={uiText('Quote')} value={selectedText} onChangeText={setSelectedText} />
           <Field label={uiText('Comment')} value={comment} onChangeText={setComment} multiline />
           <Action
             label={uiText('Send')}

@@ -296,7 +296,15 @@ it.each([false, true])(
       const extensionDescription = extensions?.description?.length ?? 0
       expect(extensionCharacters).toBeLessThanOrEqual(950)
       expect(extensionDescription).toBeLessThanOrEqual(300)
-      expect(tools).toHaveLength(full ? 100 : 77)
+      expect(tools).toHaveLength(full ? 101 : 77)
+      const artifactComments = tools.find((tool) => tool.name === 'artifact_comments')
+      expect(!!artifactComments).toBe(full)
+      const artifactCommentsCharacters = artifactComments
+        ? JSON.stringify(artifactComments).length + 1
+        : 0
+      const artifactCommentsDescription = artifactComments?.description?.length ?? 0
+      expect(artifactCommentsCharacters).toBeLessThanOrEqual(950)
+      expect(artifactCommentsDescription).toBeLessThanOrEqual(200)
       const deployment = tools.find((tool) => tool.name === 'device_deploy')
       expect(!!deployment).toBe(full)
       const deploymentCharacters = deployment ? JSON.stringify(deployment).length + 1 : 0
@@ -397,6 +405,7 @@ it.each([false, true])(
           (full ? dryRunText.length : 0) -
           pipelineCiDescriptionCharacters -
           deploymentDescription -
+          artifactCommentsDescription -
           dashboardDescriptionCharacters -
           eventDescriptionCharacters -
           extensionDescription -
@@ -609,6 +618,7 @@ it.each([false, true])(
           themeCharacters -
           pipelineCiCharacters -
           deploymentCharacters -
+          artifactCommentsCharacters -
           dashboardCharacters -
           eventCharacters -
           extensionCharacters -
@@ -629,6 +639,7 @@ it.each([false, true])(
           (conversation?.description?.length ?? 0) -
           pipelineCiDescriptionCharacters -
           deploymentDescription -
+          artifactCommentsDescription -
           dashboardDescriptionCharacters -
           eventDescriptionCharacters -
           extensionDescription -
@@ -657,6 +668,7 @@ it.each([false, true])(
                 'skill_read',
                 'memory_read',
                 'artifact_create',
+                'artifact_comments',
                 'studio_threads',
                 'studio_automations',
                 'devices',

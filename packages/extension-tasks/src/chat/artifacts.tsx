@@ -685,7 +685,7 @@ export function ArtifactBrowser({
                 <MessageSquare className="size-3.5" />
                 <span>Comments</span>
                 {commentSummary.openCount > 0 && (
-                  <span className="rounded-full bg-accent-primary/15 px-1.5 text-[10px] font-semibold tabular-nums text-accent-primary">
+                  <span className="rounded-full bg-accent-primary/15 px-1.5 text-[11px] font-semibold tabular-nums text-accent-primary">
                     {commentSummary.openCount}
                   </span>
                 )}
