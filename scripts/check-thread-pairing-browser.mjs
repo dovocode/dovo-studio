@@ -13,6 +13,7 @@ export const Field=({label,value,onChangeText})=><input aria-label={label} value
 export {Input} from '${root}/packages/studio-ui/src/components/ui/input.tsx';
 export const Button=({children,onClick})=><button onClick={onClick}>{children}</button>;
 export const Action=({label,onPress})=><button onClick={onPress}>{label}</button>;
+export const Pill=({label,onPress,accessibilityLabel})=><button aria-label={accessibilityLabel??label} onClick={onPress}>{label}</button>;
 export const Text=({children})=><span>{children}</span>;export const View=({children})=><div>{children}</div>;export const Platform={OS:'ios',Version:'18.0',select:spec=>spec?.ios??spec?.default};
 export const ScrollView=View;export const AppScrollView=ScrollView;
 export const SettingsPage=({title,description,children})=><section><h1>{title}</h1><p>{description}</p>{children}</section>;

@@ -26,7 +26,7 @@ export function PhysicalControls({
   onClose: () => void
 }) {
   const uiText = useInterfaceText()
-  const { styles, colors } = useTheme()
+  const { styles, colors, typography } = useTheme()
   const { profile, profiles, snapshot, connected, callEffect } = useRuntime()
   const { act, busy, error } = useAction()
   const controlsV2 = snapshot?.deviceHubControlsV2Supported === true
@@ -492,7 +492,11 @@ export function PhysicalControls({
                 >
                   <Text
                     selectable
-                    style={{ fontFamily: 'Menlo', fontSize: 11, color: colors.text }}
+                    style={{
+                      fontFamily: typography?.monospaceFontFamily,
+                      fontSize: 12,
+                      color: colors.text,
+                    }}
                   >
                     {logs.length ? logs.join('\n') : uiText('No matching log lines yet.')}
                   </Text>

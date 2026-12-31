@@ -56,7 +56,7 @@ const mobileMocks = {
   'react-native': `export const View=({children})=><div>{children}</div>;export const ActivityIndicator=()=> <span>Loading</span>;`,
   '../ui/controls/action': `export const Action=({label,onPress,disabled})=><button disabled={disabled} onClick={onPress}>{label}</button>;`,
   '../ui/controls/use-action': `import {useState} from 'react';export const useAction=()=>{const[error,setError]=useState('');return{error,busy:false,act:async action=>{try{await action()}catch(error){setError(error.message)}}}};`,
-  '../ui/layout/screen-header': `export const ScreenHeader=({title,leading})=><header>{title}{leading}</header>;`,
+  '../ui/layout/screen-header': `export const HeaderBackButton=({label='Back',onPress})=><button onClick={onPress}>{label}</button>;export const ScreenHeader=({title,leading})=><header>{title}{leading}</header>;`,
   '../ui/content/text': `export const Text=({children})=><span>{children}</span>;`,
   '../ui/theme': `export const useTheme=()=>({colors:{},styles:{}});`,
   './navigation': `export const useNavigation=()=>({focused:true,navigate:()=>{}});`,

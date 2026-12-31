@@ -197,6 +197,11 @@ export function useTaskLifecycle(task,...args){window.rowRenders[task.id]=(windo
     importer: mobile + 'tasks/list/task-list-row.tsx',
     contents: `export const TaskSwipeActions=({children})=>children;`,
   },
+  {
+    path: './mobile-quick-unlock-sheet',
+    importer: mobile + 'tasks/list/',
+    contents: `export const MobileQuickUnlockSheet=()=>null;`,
+  },
 ]
 for (const [path, importer] of [
   ['../ui/content/text', 'screens/tasks.tsx'],

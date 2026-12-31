@@ -40,7 +40,7 @@ const root=createRoot(document.getElementById('app'));window.render=()=>root.ren
     {
       path: '../ui/layout/sheet',
       importer: root + 'apps/mobile/src/terminal',
-      contents: `export const Sheet=({title,children,onClose,busy})=><div role="dialog" aria-label={title}>{children}<button disabled={busy} onClick={onClose}>Dismiss</button></div>;`,
+      contents: `export const Sheet=({title,children,footer,onClose,busy})=><div role="dialog" aria-label={title}>{children}{footer}<button disabled={busy} onClick={onClose}>Dismiss</button></div>;`,
     },
     {
       importer: root + 'apps/mobile',

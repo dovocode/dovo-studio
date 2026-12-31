@@ -110,6 +110,9 @@ vi.mock('../runtime/connection/peer-relay-choice', () => ({ PeerRelayChoice: 'Pe
 vi.mock('../runtime/connection/connection-help', () => ({ ConnectionHelp: 'ConnectionHelp' }))
 vi.mock('../ui/content/text', () => ({ Text: 'Text' }))
 vi.mock('../ui/layout/screen-header', () => ({ ScreenHeader: 'ScreenHeader' }))
+vi.mock('../tasks/list/mobile-quick-unlock-sheet', () => ({
+  MobileQuickUnlockSheet: 'MobileQuickUnlockSheet',
+}))
 
 function openComputer() {
   hooks.reset()

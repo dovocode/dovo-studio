@@ -108,6 +108,7 @@ const mocks = {
   '../../shell/navigation': `import {createContext,useContext} from 'react';export const FocusContext=createContext(true);export const useNavigation=()=>({focused:useContext(FocusContext),navigate:()=>{}});`,
   '../../ui/content/text': `export const Text=({children,accessibilityLabel,accessibilityRole})=><span role={accessibilityRole} aria-label={accessibilityLabel}>{children}</span>;`,
   '../../ui/controls/action': `export const Action=({label,onPress,disabled})=><button disabled={disabled} onClick={onPress}>{label}</button>;`,
+  '../../ui/controls/pill': `export const Pill=({label,onPress,accessibilityLabel})=><button aria-label={accessibilityLabel??label} onClick={onPress}>{label}</button>;`,
   '../../ui/controls/use-action': `export {useAction} from '${root}apps/mobile/src/ui/controls/use-action.ts';`,
   '../../ui/layout/sheet': `import {useImperativeHandle} from 'react';export const Sheet=({children,ref,onClose})=>{useImperativeHandle(ref,()=>({dismiss:after=>{onClose();after?.()}}));return <section>{children}</section>};export const useSheetNavigation=()=>navigate=>navigate();`,
   '../../ui/theme': `export const useTheme=()=>({colors:{},styles:{}});`,
@@ -235,6 +236,7 @@ mocks['../../ui/content/rich-file'] = 'export const RichFile=()=>null;'
 mocks['./markdown-export-sheet'] = 'export const MarkdownExportSheet=()=>null;'
 mocks['../ui/controls/action'] = mocks['../../ui/controls/action']
 mocks['../ui/content/text'] = mocks['../../ui/content/text']
+mocks['../ui/layout/sheet'] = mocks['../../ui/layout/sheet']
 // The real TaskReview renders the real DraftStorageNotice, and MobileWorkSheet in
 // tasks/conversation/components/agent-lane-bar renders Sheet/Text/useTheme from ../../../ui/*.
 // Keep all of those controls on the same boundaries as every other mobile control here.

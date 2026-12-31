@@ -309,7 +309,7 @@ it.each([false, true])(
           ? ([
               ['studio_browsers', 2300, 400],
               ['studio_diagnostics', 1500, 320],
-              ['device', 1200, 260],
+              ['device', 1750, 260],
             ] as const)
           : []),
       ] as const

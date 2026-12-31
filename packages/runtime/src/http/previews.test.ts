@@ -44,7 +44,7 @@ it('authenticates preview controls and requires a task on this runtime before in
   expect((await call('/api/previews/devices', { taskId: 'task' })).status).toBe(200)
   expect(list).toHaveBeenCalledOnce()
   expect(
-    (await call('/api/previews/action', { taskId: 'task', id: 'ios:test', action: 'erase' }))
+    (await call('/api/previews/action', { taskId: 'task', id: 'ios:test', action: 'unknown' }))
       .status,
   ).toBe(400)
   expect(action).not.toHaveBeenCalled()

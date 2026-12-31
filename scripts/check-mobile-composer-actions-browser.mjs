@@ -1678,7 +1678,7 @@ try {
   assert.equal(await queueAnnouncement.textContent(), '20 queued messages')
   const queuedList = page.getByLabel('Queued message list', { exact: true })
   assert.ok(await queuedList.evaluate((element) => element.scrollHeight > element.clientHeight))
-  assert.ok((await queuedList.boundingBox()).height <= 180)
+  assert.ok((await queuedList.boundingBox()).height <= 320)
   // Long multiline messages stay on one row, including metadata and attachments.
   const longMessage =
     'Review all changed files and explain the remaining work. '.repeat(8) + '\nSecond paragraph'

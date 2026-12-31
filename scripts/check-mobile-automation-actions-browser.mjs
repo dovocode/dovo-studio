@@ -230,11 +230,6 @@ createRoot(document.getElementById('app')).render(<App/>);
         'export const RuntimeRoute=({runtimeId,children})=><div data-runtime={runtimeId}>{children}</div>;',
     },
     {
-      path: '../ui/controls/icon-button',
-      importer: mobile + 'jobs/',
-      contents: 'export const IconButton=()=>null;',
-    },
-    {
       path: '../ui/controls/action',
       importer: mobile + 'jobs/',
       contents:
@@ -243,7 +238,7 @@ createRoot(document.getElementById('app')).render(<App/>);
     {
       path: '../ui/layout/screen-header',
       importer: mobile + 'jobs/',
-      contents: 'export const ScreenHeader=({title})=><h1>{title}</h1>;',
+      contents: `export const HeaderBackButton=({label='Back',onPress})=><button onClick={onPress}>{label}</button>;export const ScreenHeader=({title,leading})=><header>{leading}<h1>{title}</h1></header>;`,
     },
     {
       path: '../ui/content/text',

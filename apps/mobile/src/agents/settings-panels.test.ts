@@ -31,6 +31,7 @@ export const SettingsSheet=Sheet;
 export const useTheme=()=>({colors:{},styles:{}});
 export const useSettingsTheme=useTheme;
 export const StyleSheet={hairlineWidth:1};
+export const useWindowDimensions=()=>({width:390,height:844,scale:2,fontScale:1});
 export const Linking={openURL:async()=>{}};
 export const AccessibilityInfo={announceForAccessibility:()=>{}};
 export const copyText=async()=>'copied';

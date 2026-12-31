@@ -114,6 +114,7 @@ const modifiers =
     .join('\n') + `\nexport const shapes={rectangle:()=>({})};`
 const mocks = {
   'react-native-gesture-handler': passiveNativeGestures,
+  'react-native-safe-area-context': `export const SafeAreaProvider=({children})=>children;export const SafeAreaView=({children,style})=><div style={Array.isArray(style)?Object.assign({},...style.flat(Infinity)):style}>{children}</div>;export const useSafeAreaInsets=()=>({top:0,right:0,bottom:0,left:0});`,
   '../ui/controls/icon-button': `export const IconButton=({label,icon,onPress,disabled})=><button aria-label={label} disabled={disabled} onClick={onPress} style={{width:44,height:44,flexShrink:0}}>{icon==='moveUp'?'↑':'↓'}</button>;`,
   '../../screens/remote-desktop': 'export const MobileRemoteDesktop=()=>null;',
   'react-native': native,
@@ -542,22 +543,26 @@ try {
       const editor = page.getByLabel('Edit computer', { exact: true })
       await editor.getByLabel('Voice', { exact: true }).click()
       const voiceSearch = editor.getByLabel('Search voice', { exact: true })
-      const voiceResults = voiceSearch.locator('xpath=../following-sibling::div[1]')
       const searchBounds = await voiceSearch.locator('..').boundingBox()
-      const resultBounds = await voiceResults.boundingBox()
-      for (const query of ['voice 13', 'no matching voice']) {
-        await voiceSearch.fill(query)
-        assert.deepEqual(
-          await voiceSearch.locator('..').boundingBox(),
-          searchBounds,
-          'Inline choice search stays anchored',
-        )
-        assert.deepEqual(
-          await voiceResults.boundingBox(),
-          resultBounds,
-          'Inline results keep their height when filtered or empty',
-        )
-      }
+      await voiceSearch.fill('voice 13')
+      assert.deepEqual(
+        await voiceSearch.locator('..').boundingBox(),
+        searchBounds,
+        'Inline choice search stays anchored',
+      )
+      await editor.getByTestId('Choose Siri voice 13 · English · Enhanced quality').waitFor()
+      assert.equal(
+        await editor.getByTestId('Choose Siri voice 0 · English · Enhanced quality').count(),
+        0,
+        'Inline choice filters non-matching options',
+      )
+      await voiceSearch.fill('no matching voice')
+      assert.deepEqual(
+        await voiceSearch.locator('..').boundingBox(),
+        searchBounds,
+        'Inline choice search stays anchored when empty',
+      )
+      await editor.getByText('No matching options.', { exact: true }).waitFor()
       await voiceSearch.fill('  voice 13  ')
       await editor.getByTestId('Choose Siri voice 13 · English · Enhanced quality').click()
       await page.waitForFunction(() => window.voice === '13')

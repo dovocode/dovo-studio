@@ -67,7 +67,7 @@ export const TextInput=({accessibilityLabel,value,onChangeText,style})=><textare
 const css=s=>{const value=Array.isArray(s)?Object.assign({},...s):s;return {...value,...(value?.paddingHorizontal!==undefined?{paddingLeft:value.paddingHorizontal,paddingRight:value.paddingHorizontal}:{}),...(value?.paddingVertical!==undefined?{paddingTop:value.paddingVertical,paddingBottom:value.paddingVertical}:{})}};
 export const View=({children,style,accessibilityLabel,onLayout})=>{const ref=useRef(null),callback=useRef(onLayout);callback.current=onLayout;useEffect(()=>{if(!callback.current)return;const observer=new ResizeObserver(([entry])=>callback.current?.({nativeEvent:{layout:entry.contentRect}}));observer.observe(ref.current);return()=>observer.disconnect()},[]);return <div ref={ref} aria-label={accessibilityLabel} style={{display:'flex',flexDirection:'column',minHeight:0,boxSizing:'border-box',borderStyle:'solid',borderWidth:0,...css(style)}}>{children}</div>};
 export const Pressable=({children,onPress,disabled,style,accessibilityLabel})=><button aria-label={accessibilityLabel} disabled={disabled} onClick={onPress} style={{display:'flex',border:0,font:'inherit',background:'transparent',boxSizing:'border-box',...css(typeof style==='function'?style({pressed:false}):style)}}>{children}</button>;
-export const ScrollView=({children,style,contentContainerStyle,accessibilityLabel,keyboardShouldPersistTaps,maximumZoomScale,minimumZoomScale})=><div aria-label={accessibilityLabel} data-keyboard-taps={keyboardShouldPersistTaps} data-max-zoom={maximumZoomScale} data-min-zoom={minimumZoomScale} style={{minHeight:0,overflowY:'auto',...css(style)}}><div style={{display:'flex',flexDirection:'column',...css(contentContainerStyle)}}>{children}</div></div>;
+export const ScrollView=({children,style,contentContainerStyle,accessibilityLabel,keyboardShouldPersistTaps,maximumZoomScale,minimumZoomScale,horizontal})=><div aria-label={accessibilityLabel} data-keyboard-taps={keyboardShouldPersistTaps} data-max-zoom={maximumZoomScale} data-min-zoom={minimumZoomScale} style={{minHeight:0,overflowX:horizontal?'auto':undefined,overflowY:horizontal?'hidden':'auto',...css(style)}}><div style={{display:'flex',flexDirection:horizontal?'row':'column',width:horizontal?'max-content':undefined,...css(contentContainerStyle)}}>{children}</div></div>;
 export const Image=({source,accessibilityLabel,style})=><img src={source?.uri} alt={accessibilityLabel} style={{objectFit:'contain',...css(style)}}/>;`,
     },
     {
@@ -339,10 +339,11 @@ try {
       ...Array.from({ length: 5 }, (_, i) => ({ ...window.files[1], id: 'extra-' + i })),
     ])
   })
-  await page.waitForFunction(
-    () => document.querySelector('[aria-label="Draft attachments"]')?.scrollHeight > 146,
-  )
-  assert.equal((await rows.boundingBox()).height, 146)
+  await page.waitForFunction(() => {
+    const strip = document.querySelector('[aria-label="Draft attachments"]')
+    return Boolean(strip && strip.scrollWidth > strip.clientWidth)
+  })
+  assert.ok((await rows.boundingBox()).height <= 146)
   await page.getByLabel('Preview unavailable: Thumbnail unavailable', { exact: true }).waitFor()
   assert.equal(await page.getByRole('textbox', { name: 'Message' }).inputValue(), 'Keep my draft')
   await remove.click()

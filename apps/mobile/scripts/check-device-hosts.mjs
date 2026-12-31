@@ -62,6 +62,7 @@ Object.assign(mocks, {
   'react-native-webview': `export const WebView=()=>null;`,
   './remote-browser': `export const RemoteBrowser=props=>{window.liveDeviceProps=props;return <div>Live device</div>};`,
   './physical-controls': `export const PhysicalControls=()=> <div>Physical iOS controls</div>;`,
+  '../list/mobile-quick-unlock-sheet': `export const MobileQuickUnlockSheet=()=>null;`,
 })
 
 const result = await build({
