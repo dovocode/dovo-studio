@@ -269,7 +269,7 @@ export function CatalogPicker({
         if (!open && !importing) onClose()
       }}
     >
-      <DialogContent className="flex max-h-[85vh] flex-col sm:max-w-2xl">
+      <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>
             {bundle
@@ -297,7 +297,7 @@ export function CatalogPicker({
               {bundle.source} · {bundle.revision.slice(0, 12)}. Includes scripts, references and
               assets. Matching saved skill names will be replaced.
             </p>
-            <div className="min-h-0 space-y-2 overflow-y-auto">
+            <div className="min-h-0 flex-1 space-y-2 overflow-y-auto">
               {bundle.skills.map((skill) => (
                 <label key={skill.name} className="flex items-start gap-3 rounded-lg border p-3">
                   <Checkbox
@@ -326,7 +326,7 @@ export function CatalogPicker({
             </Button>
           </div>
         ) : selected ? (
-          <div className="grid gap-4 overflow-y-auto">
+          <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto">
             <Button
               variant="ghost"
               size="sm"
@@ -486,7 +486,7 @@ export function CatalogPicker({
               disabled={importing || (kind === 'skill' && view !== 'search')}
               onChange={(event) => setQuery(event.target.value)}
             />
-            <div className="min-h-40 space-y-2 overflow-y-auto">
+            <div className="min-h-0 flex-1 space-y-2 overflow-y-auto">
               {sortCatalogEntries(servers, sort).map((entry) => (
                 <div key={entry.providerId ?? entry.name}>
                   <button

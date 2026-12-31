@@ -123,7 +123,7 @@ export function ProjectSelectionDialog({
         onOpenChange(value)
       }}
     >
-      <DialogContent className="max-w-md gap-2.5">
+      <DialogContent className="flex max-w-md flex-col gap-2.5 overflow-hidden">
         <DialogTitle>{noProject ? 'New thread without a project' : 'New thread'}</DialogTitle>
         <DialogDescription>
           {noProject
@@ -169,25 +169,25 @@ export function ProjectSelectionDialog({
             onChange={(event) => onProjectQueryChange(event.target.value)}
           />
         )}
-        {noProject &&
-          machineSources.flatMap((source) =>
-            source.workspace.repositories
-              .filter((repository) => repository.kind === 'scratch')
-              .map((repository) => (
-                <Button
-                  key={source.runtimeId ?? 'local'}
-                  variant="ghost"
-                  disabled={busy || !source.online}
-                  className="h-8 justify-start gap-2 px-2 text-xs"
-                  onClick={() => onSelect(taskCollectionKey(source.runtimeId, repository.id))}
-                >
-                  <RuntimeIcon icon={source.snapshot?.runtimeIcon} className="size-4" />{' '}
-                  {source.name}
-                  {source.online ? '' : ' · Offline'}
-                </Button>
-              )),
-          )}
-        <div className="max-h-[55dvh] space-y-2 overflow-y-auto">
+        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto">
+          {noProject &&
+            machineSources.flatMap((source) =>
+              source.workspace.repositories
+                .filter((repository) => repository.kind === 'scratch')
+                .map((repository) => (
+                  <Button
+                    key={source.runtimeId ?? 'local'}
+                    variant="ghost"
+                    disabled={busy || !source.online}
+                    className="h-8 w-full justify-start gap-2 px-2 text-xs"
+                    onClick={() => onSelect(taskCollectionKey(source.runtimeId, repository.id))}
+                  >
+                    <RuntimeIcon icon={source.snapshot?.runtimeIcon} className="size-4" />{' '}
+                    {source.name}
+                    {source.online ? '' : ' · Offline'}
+                  </Button>
+                )),
+            )}
           {!noProject &&
             projectOrganizationSections(matchingProjects).map(({ name, projects }) => (
               <div className="divide-y divide-border-hairline" key={name ?? ''}>

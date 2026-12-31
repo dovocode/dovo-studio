@@ -336,7 +336,7 @@ export function PullPatch({
             Retry highlighting
           </Button>
         )}
-        <pre className="overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere]">
+        <pre className="overflow-x-auto whitespace-pre-wrap [overflow-wrap:anywhere]">
           {draftFile.patch}
         </pre>
       </div>

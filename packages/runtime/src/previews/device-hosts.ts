@@ -6,6 +6,7 @@ import {
   decode,
   mutableStruct,
   deviceHostSchema,
+  deviceHostTransport,
   deviceDeployResultSchema,
   previewDevicesSchema,
   previewResultSchema,
@@ -23,7 +24,15 @@ import {
   sameDeviceHostConnection,
 } from './device-host-settings.js'
 import { DeviceHostClient } from './device-host-client.js'
-import { testSsh, startSsh, stopSsh, readyReverseForward, copyArtifact } from './device-host-ssh.js'
+import { connectDeviceHostForwardClient } from './device-host-forward.js'
+import {
+  testSsh,
+  startSsh,
+  stopSsh,
+  readyReverseForward,
+  copyArtifact,
+  requireSshHost,
+} from './device-host-ssh.js'
 import { previewDevices, previewDeviceAction } from './devices.js'
 import { installNative } from './device-host-install.js'
 import { stageDeviceArtifact } from './device-artifact-staging.js'
@@ -75,12 +84,12 @@ type PendingForward = {
   taskId: string
   hostId: string
   controller: AbortController
-  child?: ReturnType<typeof startSsh>
+  stop?: () => Promise<void>
 }
 type Forward = {
   taskId: string
   hostId: string
-  child: ReturnType<typeof startSsh>
+  stop: () => Promise<void>
   timer: ReturnType<typeof setTimeout>
   url: string
   expiresAt: string
@@ -367,13 +376,22 @@ export class DeviceHosts {
     }
     const checks: DeviceHostTestResult['checks'] = []
     const client = new DeviceHostClient()
+    const transport = deviceHostTransport(host)
     try {
-      await testSsh(host)
-      checks.push({
-        name: 'ssh',
-        ok: true,
-        message: 'SSH key authentication succeeded; no remote configuration changed.',
-      })
+      if (transport === 'direct') {
+        checks.push({
+          name: 'transport',
+          ok: true,
+          message: 'Direct paired runtime transport enabled (no SSH required).',
+        })
+      } else {
+        await testSsh(host)
+        checks.push({
+          name: 'ssh',
+          ok: true,
+          message: 'SSH key authentication succeeded; no remote configuration changed.',
+        })
+      }
       if (!host.token) {
         checks.push({
           name: 'pairing',
@@ -389,7 +407,10 @@ export class DeviceHosts {
       checks.push({
         name: 'runtime',
         ok: true,
-        message: 'Existing runtime is reachable and accepted the pairing token through SSH.',
+        message:
+          transport === 'direct'
+            ? 'Paired runtime is reachable directly over the network and accepted the pairing token.'
+            : 'Existing runtime is reachable and accepted the pairing token through SSH.',
       })
       checks.push({
         name: 'devices',
@@ -404,7 +425,7 @@ export class DeviceHosts {
       }
     } catch (error) {
       checks.push({
-        name: checks.length ? 'runtime' : 'ssh',
+        name: checks.length ? 'runtime' : transport === 'direct' ? 'transport' : 'ssh',
         ok: false,
         message:
           error instanceof HttpError
@@ -482,13 +503,25 @@ export class DeviceHosts {
         )
         try {
           assertCurrent()
-          await copyArtifact(
-            host,
-            artifact.file,
-            upload.path,
-            artifact.directory,
-            controller.signal,
-          )
+          if (deviceHostTransport(host) === 'direct') {
+            await this.client.uploadArtifactDirect(
+              host,
+              input.taskId,
+              upload.id,
+              artifact.file,
+              artifact.directory,
+              controller.signal,
+              assertCurrent,
+            )
+          } else {
+            await copyArtifact(
+              host,
+              artifact.file,
+              upload.path,
+              artifact.directory,
+              controller.signal,
+            )
+          }
           assertCurrent()
           return decode(
             previewResultSchema,
@@ -558,7 +591,7 @@ export class DeviceHosts {
     this.pendingForwards.set(id, operation)
     const abort = () => {
       controller.abort()
-      if (operation.child) operation.child.kill('SIGTERM')
+      if (operation.stop) void operation.stop().catch(() => {})
     }
     signal?.addEventListener('abort', abort, { once: true })
     if (signal?.aborted) abort()
@@ -602,12 +635,82 @@ export class DeviceHosts {
         )
       }
       assertCurrent()
-      const child = (operation.child = startSsh(
+      const duration = input.durationSeconds ?? 600
+      const expiresAt = new Date(Date.now() + duration * 1000).toISOString()
+      if (deviceHostTransport(host) === 'direct') {
+        let opened: { ticket: string }
+        try {
+          opened = decode(
+            mutableStruct({ ticket: Schema.String }),
+            await this.client.request(
+              host,
+              '/api/device-host/forward/open',
+              {
+                taskId: input.taskId,
+                remotePort: input.remotePort,
+                exposeToNetwork: Boolean(input.exposeToNetwork),
+              },
+              controller.signal,
+              assertCurrent,
+            ),
+          )
+        } catch (error) {
+          if (error instanceof HttpError && error.status === 404) {
+            throw new HttpError(
+              409,
+              'Update the destination Dovo runtime to support direct dev-server forwarding, or switch this device host to SSH.',
+            )
+          }
+          throw error
+        }
+        assertCurrent()
+        const socketUrl = this.client.directSocketUrl(
+          host,
+          `/ws/device-host/forward?ticket=${encodeURIComponent(opened.ticket)}`,
+        )
+        const fallbackHost = new URL(host.runtimeAddress).hostname.replace(/^\[|\]$/g, '')
+        const active = await connectDeviceHostForwardClient({
+          socketUrl,
+          localPort: input.localPort,
+          exposeToNetwork: Boolean(input.exposeToNetwork),
+          fallbackHost,
+          signal: controller.signal,
+        })
+        operation.stop = active.stop
+        assertCurrent()
+        const timer = setTimeout(() => {
+          void this.stopForward(id, input.taskId).catch((error) =>
+            console.warn('Dev server forward cleanup failed', error),
+          )
+        }, duration * 1000)
+        timer.unref()
+        this.forwards.set(id, {
+          taskId: input.taskId,
+          hostId: input.hostId,
+          stop: active.stop,
+          timer,
+          url: active.url,
+          expiresAt,
+          localPort: input.localPort,
+          remotePort: input.remotePort,
+          exposeToNetwork: input.exposeToNetwork ?? false,
+        })
+        active.onExit(() => {
+          clearTimeout(timer)
+          this.forwards.delete(id)
+        })
+        registered = true
+        return { ok: true as const, id, url: active.url, expiresAt }
+      }
+      const { sshHost } = requireSshHost(host)
+      const child = startSsh(
         host,
         `${input.exposeToNetwork ? '0.0.0.0' : '127.0.0.1'}:${input.remotePort}:localhost:${input.localPort}`,
         true,
         true,
-      ))
+      )
+      const stopChild = () => stopSsh(child)
+      operation.stop = stopChild
       await readyReverseForward(child)
       assertCurrent()
       if (input.exposeToNetwork)
@@ -624,19 +727,17 @@ export class DeviceHosts {
       assertCurrent()
       if (child.exitCode !== null || child.signalCode !== null)
         throw new HttpError(502, 'SSH forwarding stopped during startup')
-      const duration = input.durationSeconds ?? 600
       const timer = setTimeout(() => {
         void this.stopForward(id, input.taskId).catch((error) =>
           console.warn('Dev server forward cleanup failed', error),
         )
       }, duration * 1000)
       timer.unref()
-      const url = `http://${input.exposeToNetwork ? (host.sshHost.includes(':') ? `[${host.sshHost}]` : host.sshHost) : '127.0.0.1'}:${input.remotePort}`
-      const expiresAt = new Date(Date.now() + duration * 1000).toISOString()
+      const url = `http://${input.exposeToNetwork ? (sshHost.includes(':') ? `[${sshHost}]` : sshHost) : '127.0.0.1'}:${input.remotePort}`
       this.forwards.set(id, {
         taskId: input.taskId,
         hostId: input.hostId,
-        child,
+        stop: stopChild,
         timer,
         url,
         expiresAt,
@@ -662,14 +763,14 @@ export class DeviceHosts {
     } finally {
       signal?.removeEventListener('abort', abort)
       this.pendingForwards.delete(id)
-      if (!registered && operation.child) await stopSsh(operation.child)
+      if (!registered && operation.stop) await operation.stop()
     }
   }
   private async cancelPendingForwards(predicate: (operation: PendingForward) => boolean) {
     await cleanupAll(
       [...this.pendingForwards.values()].filter(predicate).map(async (operation) => {
         operation.controller.abort()
-        if (operation.child) await stopSsh(operation.child)
+        if (operation.stop) await operation.stop()
       }),
     )
   }
@@ -704,7 +805,7 @@ export class DeviceHosts {
     if (agent) this.host(entry.hostId, true)
     this.forwards.delete(id)
     clearTimeout(entry.timer)
-    await stopSsh(entry.child)
+    await entry.stop()
     return { ok: true as const }
   }
   async closeTask(taskId: string) {

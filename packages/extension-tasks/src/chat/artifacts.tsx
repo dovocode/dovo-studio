@@ -639,7 +639,7 @@ export function ArtifactBrowser({
         </div>
       )}
       {compareRevision !== null && artifact && (
-        <div className="max-h-72 shrink-0 overflow-auto border-b border-border-hairline bg-surface-l1 p-3 font-mono text-micro">
+        <div className="max-h-[min(18rem,35dvh)] shrink-0 overflow-auto overscroll-contain border-b border-border-hairline bg-surface-l1 p-3 font-mono text-micro">
           {compareLoading ? (
             <p className="text-muted-foreground">Loading v{compareRevision} for comparison…</p>
           ) : compareSource === null ? (
@@ -732,7 +732,7 @@ export function ArtifactBrowser({
             <DropdownMenu.Content
               align="end"
               sideOffset={6}
-              className="studio-menu-surface z-50 min-w-60 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1"
+              className="studio-menu-surface z-50 max-h-[var(--available-height)] min-w-60 overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1"
             >
               <DropdownMenu.Item
                 className="cursor-pointer rounded-[var(--radius-sm)] px-2.5 py-2 text-xs outline-none focus:bg-control-hover"

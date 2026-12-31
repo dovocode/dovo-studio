@@ -33,14 +33,14 @@ export function SnoozeDialog({
   const [error, setError] = useState('')
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-sm">
-        <DialogTitle>Snooze {name}</DialogTitle>
-        <DialogDescription>
+      <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden sm:max-w-sm">
+        <DialogTitle className="shrink-0">Snooze {name}</DialogTitle>
+        <DialogDescription className="shrink-0">
           Choose a future date and time. Times use this device’s time zone.
         </DialogDescription>
         <form
           noValidate
-          className="space-y-4"
+          className="flex min-h-0 flex-1 flex-col gap-4"
           onSubmit={(event) => {
             event.preventDefault()
             const timestamp = new Date(value).getTime()
@@ -60,24 +60,26 @@ export function SnoozeDialog({
             }
           }}
         >
-          <Input
-            aria-label="Wake date and time"
-            type="datetime-local"
-            required
-            min={localDateTime(Date.now())}
-            value={value}
-            aria-invalid={!!error}
-            onChange={(event) => {
-              setValue(event.target.value)
-              setError('')
-            }}
-          />
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
-          <div className="flex justify-end gap-2">
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pr-1">
+            <Input
+              aria-label="Wake date and time"
+              type="datetime-local"
+              required
+              min={localDateTime(Date.now())}
+              value={value}
+              aria-invalid={!!error}
+              onChange={(event) => {
+                setValue(event.target.value)
+                setError('')
+              }}
+            />
+            {error && (
+              <p role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
+            )}
+          </div>
+          <div className="flex shrink-0 justify-end gap-2">
             <Button type="button" variant="outline" onClick={onClose}>
               {uiText('Cancel')}
             </Button>

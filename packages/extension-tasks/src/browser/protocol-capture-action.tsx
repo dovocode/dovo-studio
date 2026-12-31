@@ -179,153 +179,155 @@ export function ProtocolCaptureAction({
         <Network size={16} />
       </IconButton>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-h-[85vh] max-w-xl overflow-y-auto">
-          <DialogTitle>{uiText('API & protocol capture')}</DialogTitle>
-          <DialogDescription>
+        <DialogContent className="flex max-h-[85dvh] max-w-xl flex-col overflow-hidden">
+          <DialogTitle className="shrink-0">{uiText('API & protocol capture')}</DialogTitle>
+          <DialogDescription className="shrink-0">
             {uiText(
               'Compile observed browser traces into local MCP tools, SQLite schemas, and signed channels that you can share with peers. Active probes stay read-only and reversible.',
             )}
           </DialogDescription>
 
-          {message && (
-            <p role="alert" className="break-words text-sm text-destructive">
-              {message}
-            </p>
-          )}
-
-          {statusNote && (
-            <p className="rounded-md border border-border-hairline bg-surface-inset/70 p-2 text-xs text-ink-primary">
-              {statusNote}
-            </p>
-          )}
-
-          {liftedSummary && (
-            <p className="rounded-md border border-border-hairline bg-surface-inset/70 p-2 text-xs text-ink-primary">
-              {uiText('Shared channel ready')}: {liftedSummary}
-            </p>
-          )}
-
-          <div className="grid gap-3 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border-hairline p-2.5">
-              <div>
-                <div className="font-medium text-ink-primary">{host || uiText('No host')}</div>
-                <div className="text-muted-foreground">
-                  {traces.length} {uiText('captured traces')}
-                </div>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {canLift && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={busy || !host}
-                    onClick={() => void handleCaptureLiveTab()}
-                  >
-                    {uiText('Capture live tab')}
-                  </Button>
-                )}
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={busy || !host}
-                  onClick={() => void handleIssueLease()}
-                >
-                  {uiText('Issue read-only probe lease')}
-                </Button>
-                <Button
-                  size="sm"
-                  disabled={busy || !compileHost}
-                  onClick={() => {
-                    if (compileHost) void change(() => compileHostProtocol(client, compileHost))
-                  }}
-                >
-                  {uiText('Compile local MCP')}
-                </Button>
-              </div>
-            </div>
-
-            {activeLeases.length > 0 && (
-              <div className="grid gap-1.5">
-                <div className="font-semibold text-ink-primary">
-                  {uiText('Active probe leases')}
-                </div>
-                {canRunProbe && (
-                  <>
-                    <FormField label={uiText('Address to probe')}>
-                      <Input
-                        type="url"
-                        value={probeAddress}
-                        onChange={(event) => setProbeAddress(event.target.value)}
-                      />
-                    </FormField>
-                    <p className="text-muted-foreground">
-                      {uiText(
-                        'The connected computer sends only GET requests to this address, without your sign-in. It stops when the lease budget is used.',
-                      )}
-                    </p>
-                  </>
-                )}
-                {activeLeases.map((lease) => (
-                  <div
-                    key={lease.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border-hairline p-2"
-                  >
-                    <span className="min-w-0 break-all">
-                      {lease.host} {lease.allowedMethods.join(', ')} ({lease.usedRequests}/
-                      {lease.maxRequests})
-                    </span>
-                    <span className="flex flex-wrap gap-2">
-                      {canRunProbe && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={busy || !canProbe(lease, probeAddress, Date.now())}
-                          onClick={() => void handleProbe(lease.id)}
-                        >
-                          {uiText('Run safe active probe')}
-                        </Button>
-                      )}
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={busy}
-                        onClick={() => void change(() => revokeSafeProbeLease(client, lease.id))}
-                      >
-                        {uiText('Revoke')}
-                      </Button>
-                    </span>
-                  </div>
-                ))}
-              </div>
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
+            {message && (
+              <p role="alert" className="break-words text-sm text-destructive">
+                {message}
+              </p>
             )}
 
-            {hostServers.map((server) => (
-              <div
-                key={server.id}
-                className="grid gap-1.5 rounded-md border border-border-hairline p-2.5"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="font-semibold text-ink-primary">
-                    {server.name} ({server.states.length} states, {server.transitions.length}{' '}
-                    transitions)
+            {statusNote && (
+              <p className="rounded-md border border-border-hairline bg-surface-inset/70 p-2 text-xs text-ink-primary">
+                {statusNote}
+              </p>
+            )}
+
+            {liftedSummary && (
+              <p className="rounded-md border border-border-hairline bg-surface-inset/70 p-2 text-xs text-ink-primary">
+                {uiText('Shared channel ready')}: {liftedSummary}
+              </p>
+            )}
+
+            <div className="grid gap-3 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border-hairline p-2.5">
+                <div>
+                  <div className="font-medium text-ink-primary">{host || uiText('No host')}</div>
+                  <div className="text-muted-foreground">
+                    {traces.length} {uiText('captured traces')}
                   </div>
+                </div>
+                <div className="flex flex-wrap gap-2">
                   {canLift && (
                     <Button
                       size="sm"
                       variant="outline"
-                      disabled={busy}
-                      onClick={() => void handleLiftToMeshware(server.id)}
+                      disabled={busy || !host}
+                      onClick={() => void handleCaptureLiveTab()}
                     >
-                      {uiText('Share as peer channel')}
+                      {uiText('Capture live tab')}
                     </Button>
                   )}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy || !host}
+                    onClick={() => void handleIssueLease()}
+                  >
+                    {uiText('Issue read-only probe lease')}
+                  </Button>
+                  <Button
+                    size="sm"
+                    disabled={busy || !compileHost}
+                    onClick={() => {
+                      if (compileHost) void change(() => compileHostProtocol(client, compileHost))
+                    }}
+                  >
+                    {uiText('Compile local MCP')}
+                  </Button>
                 </div>
-                <div className="text-muted-foreground">{server.generatedMcpTools.join(', ')}</div>
-                <pre className="overflow-x-auto rounded bg-surface-inset/70 p-2 text-micro">
-                  {server.sqliteExportDdl}
-                </pre>
               </div>
-            ))}
+
+              {activeLeases.length > 0 && (
+                <div className="grid gap-1.5">
+                  <div className="font-semibold text-ink-primary">
+                    {uiText('Active probe leases')}
+                  </div>
+                  {canRunProbe && (
+                    <>
+                      <FormField label={uiText('Address to probe')}>
+                        <Input
+                          type="url"
+                          value={probeAddress}
+                          onChange={(event) => setProbeAddress(event.target.value)}
+                        />
+                      </FormField>
+                      <p className="text-muted-foreground">
+                        {uiText(
+                          'The connected computer sends only GET requests to this address, without your sign-in. It stops when the lease budget is used.',
+                        )}
+                      </p>
+                    </>
+                  )}
+                  {activeLeases.map((lease) => (
+                    <div
+                      key={lease.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border-hairline p-2"
+                    >
+                      <span className="min-w-0 break-all">
+                        {lease.host} {lease.allowedMethods.join(', ')} ({lease.usedRequests}/
+                        {lease.maxRequests})
+                      </span>
+                      <span className="flex flex-wrap gap-2">
+                        {canRunProbe && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={busy || !canProbe(lease, probeAddress, Date.now())}
+                            onClick={() => void handleProbe(lease.id)}
+                          >
+                            {uiText('Run safe active probe')}
+                          </Button>
+                        )}
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={busy}
+                          onClick={() => void change(() => revokeSafeProbeLease(client, lease.id))}
+                        >
+                          {uiText('Revoke')}
+                        </Button>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {hostServers.map((server) => (
+                <div
+                  key={server.id}
+                  className="grid gap-1.5 rounded-md border border-border-hairline p-2.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="font-semibold text-ink-primary">
+                      {server.name} ({server.states.length} states, {server.transitions.length}{' '}
+                      transitions)
+                    </div>
+                    {canLift && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() => void handleLiftToMeshware(server.id)}
+                      >
+                        {uiText('Share as peer channel')}
+                      </Button>
+                    )}
+                  </div>
+                  <div className="text-muted-foreground">{server.generatedMcpTools.join(', ')}</div>
+                  <pre className="overflow-x-auto rounded bg-surface-inset/70 p-2 text-micro">
+                    {server.sqliteExportDdl}
+                  </pre>
+                </div>
+              ))}
+            </div>
           </div>
         </DialogContent>
       </Dialog>

@@ -25,21 +25,13 @@ export function QuestionField({
         {q.header}
         {!q.required && <span className="ml-1 text-muted-foreground">(optional)</span>}
       </legend>
-      <div
-        data-question-prompt=""
-        tabIndex={0}
-        aria-label={q.header ? `${q.header} prompt` : 'Question prompt'}
-        className="max-h-[min(22dvh,8.5rem)] overflow-y-auto overscroll-contain pr-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
-      >
+      <div data-question-prompt="" className="min-w-0">
         <p className="whitespace-pre-wrap text-control leading-relaxed font-medium">{q.question}</p>
       </div>
       {q.multiple && (
         <p className="text-micro text-muted-foreground">{uiText('Select all that apply')}</p>
       )}
-      <div
-        data-question-options=""
-        className="grid max-h-[min(32dvh,15rem)] gap-2 overflow-y-auto overscroll-contain pr-1"
-      >
+      <div data-question-options="" className="grid gap-2">
         {q.options.map((option, index) => (
           <Button
             key={option.value}

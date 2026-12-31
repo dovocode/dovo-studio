@@ -520,7 +520,7 @@ export function TaskProjectPanel({
             <DropdownMenu.Content
               align="end"
               sideOffset={6}
-              className="studio-menu-surface z-50 min-w-56 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1 text-xs"
+              className="studio-menu-surface z-50 max-h-[var(--available-height)] min-w-56 overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1 text-xs"
             >
               {gitState?.dirty && (
                 <>
@@ -746,7 +746,7 @@ export function TaskProjectPanel({
                   <DropdownMenu.Content
                     align="end"
                     sideOffset={6}
-                    className="studio-menu-surface z-50 min-w-40 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1 text-xs"
+                    className="studio-menu-surface z-50 max-h-[var(--available-height)] min-w-40 overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1 text-xs"
                   >
                     <RepositoryOpenItems
                       itemClass="flex cursor-default items-center gap-2 rounded px-2 py-1.5 outline-none focus:bg-[var(--studio-selected-fill)] focus:[background-image:var(--studio-selected-gradient)]"
@@ -1109,10 +1109,10 @@ export function TaskProjectPanel({
       {gitOpen && repo && (
         <Dialog open onOpenChange={setGitOpen}>
           <DialogContent
-            className={`flex flex-col overflow-hidden has-[[data-git-changes=true]]:h-[min(48rem,85dvh)] ${gitReview ? 'h-[min(48rem,85dvh)] max-w-6xl' : 'max-w-2xl'}`}
+            className={`flex max-h-[85dvh] flex-col overflow-hidden has-[[data-git-changes=true]]:h-[min(48rem,85dvh)] ${gitReview ? 'h-[min(48rem,85dvh)] max-w-6xl' : 'max-w-2xl'}`}
           >
-            <DialogTitle>Git &amp; project actions</DialogTitle>
-            <DialogDescription>
+            <DialogTitle className="shrink-0">Git &amp; project actions</DialogTitle>
+            <DialogDescription className="shrink-0">
               Review, stage and commit changes in this thread’s working folder.
             </DialogDescription>
             <GitActionsScrollArea reviewing={gitReview}>

@@ -358,7 +358,7 @@ export function CommandPalette({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         ref={palette}
-        className="gap-3 p-4"
+        className="flex flex-col gap-3 overflow-hidden p-4"
         finalFocus={() => {
           if (!executed.current) return null
           const focused = document.activeElement
@@ -433,7 +433,7 @@ export function CommandPalette({
           id="command-options"
           role="listbox"
           aria-label="Commands"
-          className="max-h-80 space-y-0.5 overflow-y-auto overscroll-contain p-0.5"
+          className="min-h-0 max-h-80 flex-1 space-y-0.5 overflow-y-auto overscroll-contain p-0.5"
         >
           {results.map((command) => (
             <CommandOption

@@ -41,7 +41,7 @@ export function DesignTokenPopover({
       <Popover.Content
         align="start"
         aria-label={uiText('Adjust styles')}
-        className="z-50 grid max-h-[min(32rem,80vh)] w-80 gap-3 overflow-y-auto rounded-lg border border-border bg-popover p-3 text-xs shadow-lg"
+        className="z-50 grid max-h-[min(32rem,80dvh,var(--available-height))] w-80 gap-3 overflow-y-auto overscroll-contain rounded-lg border border-border bg-popover p-3 text-xs shadow-lg"
       >
         <DesignTokenFields element={element} edits={edits} onChange={setEdits} />
         <div className="flex justify-end gap-2">

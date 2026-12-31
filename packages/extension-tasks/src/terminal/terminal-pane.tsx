@@ -31,7 +31,7 @@ import {
   PanelRight,
 } from 'lucide-react'
 import { canChangeTaskCheckout, responses, useWorkspace } from '@dovo/studio-core'
-import { Button, IconButton, cn, ChoicePicker } from '@dovo/studio-ui'
+import { Button, IconButton, Input, cn, ChoicePicker } from '@dovo/studio-ui'
 import { TerminalCloseDialog } from './terminal-close-dialog'
 import { TerminalRename } from './terminal-rename'
 import { TerminalSession } from './terminal-session'
@@ -856,18 +856,19 @@ export function TerminalPane({
         <div
           role="region"
           aria-label="Terminal output viewer"
-          className="flex max-h-64 shrink-0 flex-col gap-1.5 border-b bg-muted/20 p-2 text-xs"
+          className="flex max-h-[min(16rem,45dvh)] shrink-0 flex-col gap-1.5 border-b bg-muted/20 p-2 text-xs"
         >
           <div className="flex items-center gap-2">
             <span className="truncate font-medium">{bufferViewer.title}</span>
-            <input
+            <Input
+              type="search"
               aria-label="Filter terminal output"
               value={bufferViewer.query}
               onChange={(e) =>
                 setBufferViewer((prev) => (prev ? { ...prev, query: e.target.value } : null))
               }
               placeholder="Search output…"
-              className="h-6 flex-1 rounded border border-input bg-background px-2 text-xs"
+              className="h-6 flex-1 px-2 text-xs"
             />
             {onAddSelection && (
               <Button
@@ -910,7 +911,7 @@ export function TerminalPane({
               {uiText('Earlier scrollback was truncated by the terminal replay buffer limit.')}
             </p>
           )}
-          <pre className="max-h-44 overflow-auto whitespace-pre-wrap break-all rounded bg-background p-2 font-mono text-micro">
+          <pre className="max-h-[min(16rem,40dvh)] overflow-y-auto overscroll-contain whitespace-pre-wrap break-all rounded bg-background p-2 font-mono text-micro">
             {(bufferViewer.query.trim()
               ? bufferViewer.text
                   .split('\n')
@@ -926,12 +927,13 @@ export function TerminalPane({
           aria-label="Find in terminal"
           className="flex shrink-0 items-center gap-1.5 border-b border-border bg-muted/20 px-2 py-1 text-xs"
         >
-          <input
+          <Input
+            type="search"
             aria-label="Find in terminal output"
             value={inlineFindQuery}
             onChange={(e) => setInlineFindQuery(e.target.value)}
             placeholder="Find in terminal scrollback…"
-            className="h-6 flex-1 rounded border border-border bg-background px-2 text-xs"
+            className="h-6 flex-1 px-2 text-xs"
           />
           <Button
             type="button"

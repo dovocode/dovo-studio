@@ -1,7 +1,7 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { DiffView } from '../preview/diff-view'
 import { useEffect, useMemo, useState } from 'react'
-import { Image, Pressable, View } from 'react-native'
+import { Image, Pressable, View, useWindowDimensions } from 'react-native'
 import { AppScrollView as ScrollView } from '../../ui/layout/scroll'
 import {
   AUTO_HIGHLIGHT_DIFF_LIMIT,
@@ -79,6 +79,7 @@ export function SavedFilePreview({
     fastPatchPreviewSupported: supportsFastPatch,
     richDataViewersSupported,
   } = useSelectedRuntime(runtimeProvider, selectMobileSavedFilePreview)
+  const { height: windowHeight } = useWindowDimensions()
   const [manualFullKey, setManualFullKey] = useState('')
   const [autoUpgradeKey, setAutoUpgradeKey] = useState('')
   const [compactKey, setCompactKey] = useState('')
@@ -322,7 +323,10 @@ export function SavedFilePreview({
   if (displayDiff) {
     if (canRichView && richView && hasFullText) {
       return (
-        <ScrollView contentContainerStyle={{ padding: 12, gap: 10 }}>
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ padding: 12, gap: 10 }}
+        >
           <Action secondary label={uiText('Show diff view')} onPress={() => setRichView(false)} />
           {isNotebook
             ? (parseJupyterNotebook(diff.after)?.cells ?? []).map((cell, idx) => (
@@ -336,7 +340,11 @@ export function SavedFilePreview({
                       <Image
                         key={oi}
                         source={{ uri: `data:image/png;base64,${out.base64}` }}
-                        style={{ height: 180, width: '100%', resizeMode: 'contain' }}
+                        style={{
+                          height: Math.max(120, Math.min(180, Math.round(windowHeight * 0.24))),
+                          width: '100%',
+                          resizeMode: 'contain',
+                        }}
                       />
                     ) : (
                       <Text key={oi} style={styles.muted}>
@@ -370,6 +378,7 @@ export function SavedFilePreview({
                 return (
                   <ScrollView
                     horizontal
+                    keyboardShouldPersistTaps="handled"
                     style={{ width: '100%', maxWidth: '100%', flexGrow: 0 }}
                     contentContainerStyle={{ width: totalWidth }}
                   >
@@ -494,7 +503,10 @@ export function SavedFilePreview({
     )
   }
   return (
-    <ScrollView contentContainerStyle={[styles.content, { gap: 12 }]}>
+    <ScrollView
+      keyboardShouldPersistTaps="handled"
+      contentContainerStyle={[styles.content, { gap: 12 }]}
+    >
       <Text style={styles.muted}>
         {filePreviewLabel(file)} ·{' '}
         {working
@@ -596,7 +608,10 @@ export function SavedFilePreview({
                   value0: name,
                   value1: file.path,
                 })}
-                style={{ width: '100%', height: 256 }}
+                style={{
+                  width: '100%',
+                  height: Math.max(160, Math.min(256, Math.round(windowHeight * 0.34))),
+                }}
                 resizeMode="contain"
               />
             ) : side?.text !== undefined ? (

@@ -1249,15 +1249,17 @@ export default function PullRequestsView({ entityId, pullTarget, navigationKey }
               if (!open) setConnections(null)
             }}
           >
-            <DialogContent className="max-h-[85dvh] overflow-y-auto">
+            <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden">
               <WorkspaceRuntimeScope runtimeId={connections.runtimeId}>
-                <DialogHeader>
+                <DialogHeader className="shrink-0">
                   <DialogTitle>Source control · {connections.runtimeName}</DialogTitle>
                   <DialogDescription>
                     {connections.repository.name} · Accounts on this computer.
                   </DialogDescription>
                 </DialogHeader>
-                <ForgeConnections repositoryId={connections.repository.id} onChange={refresh} />
+                <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+                  <ForgeConnections repositoryId={connections.repository.id} onChange={refresh} />
+                </div>
               </WorkspaceRuntimeScope>
             </DialogContent>
           </Dialog>

@@ -77,33 +77,35 @@ export function LiveViewsDialog({
   }, [load])
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-2xl">
-        <DialogTitle>
+      <DialogContent className="flex max-h-[85dvh] max-w-2xl flex-col overflow-hidden">
+        <DialogTitle className="shrink-0">
           {[task.title, views?.computer].filter(Boolean).join(' · ') || uiText('Live views')}
         </DialogTitle>
-        <DialogDescription>
+        <DialogDescription className="shrink-0">
           {uiText('Open a view and take control separately for each screen.')}
         </DialogDescription>
-        {failed && (
-          <p role="alert" className="text-sm text-destructive">
-            {uiText('Could not load live views. Reconnect and try again.')}
-          </p>
-        )}
-        {!views && !failed && (
-          <p role="status" className="text-sm text-muted-foreground">
-            {uiText('Loading live views…')}
-          </p>
-        )}
-        <ul className="grid gap-3 sm:grid-cols-2">
-          {views?.views.map((view) => (
-            <LiveViewCard
-              key={view.kind}
-              view={view}
-              thumbnailKey={liveThumbnailKey(runtimeId, task.id, view.kind)}
-              onOpen={(takeover) => onOpen(view.kind, takeover)}
-            />
-          ))}
-        </ul>
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain">
+          {failed && (
+            <p role="alert" className="text-sm text-destructive">
+              {uiText('Could not load live views. Reconnect and try again.')}
+            </p>
+          )}
+          {!views && !failed && (
+            <p role="status" className="text-sm text-muted-foreground">
+              {uiText('Loading live views…')}
+            </p>
+          )}
+          <ul className="grid gap-3 sm:grid-cols-2">
+            {views?.views.map((view) => (
+              <LiveViewCard
+                key={view.kind}
+                view={view}
+                thumbnailKey={liveThumbnailKey(runtimeId, task.id, view.kind)}
+                onOpen={(takeover) => onOpen(view.kind, takeover)}
+              />
+            ))}
+          </ul>
+        </div>
       </DialogContent>
     </Dialog>
   )

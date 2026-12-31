@@ -1,4 +1,3 @@
-import * as SecureStore from 'expo-secure-store'
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useSettingsDraft } from './settings-target'
 import { SettingsSaveBar } from '../../screens/settings-save-bar'
@@ -18,7 +17,6 @@ import {
   cuaCheckResponse,
   cuaActionResponse,
   responses,
-  lockedUseCanonicalPayload,
   cuaComputerUseStatusSchema,
   type LockedUseChallenge,
   cuaActions,
@@ -32,6 +30,10 @@ import { useRuntime } from '../connection/provider'
 import { SettingsField as Field } from '../../screens/settings-controls'
 import { SettingsAction as Action } from '../../screens/settings-controls'
 import { LockedUseControls } from '../../tasks/list/locked-use-controls'
+import {
+  enrollMobileLockedUseKey,
+  signMobileLockedUseApproval,
+} from '../../workspace/locked-use-keys'
 import { useAction } from '../../ui/controls/use-action'
 import { useTheme } from '../../ui/theme'
 type ComputerSwitch =
@@ -39,66 +41,10 @@ type ComputerSwitch =
   | 'cuaPrivateDesktop'
   | 'cuaPreventDisplaySleep'
   | 'cuaLockedUseEnabled'
-function base64(bytes: ArrayBuffer) {
-  return btoa(String.fromCharCode(...new Uint8Array(bytes)))
-}
-async function signingKey(id: string, enroll: boolean) {
-  const storage =
-    'dovo.locked.' +
-    base64(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(id))).replace(
-      /[^a-zA-Z0-9]/g,
-      '',
-    )
-  const saved = await SecureStore.getItemAsync(storage)
-  if (saved) {
-    const key = JSON.parse(saved) as { publicKey: string; privateKey: string }
-    return {
-      publicKey: key.publicKey,
-      privateKey: await crypto.subtle.importKey(
-        'pkcs8',
-        Uint8Array.from(atob(key.privateKey), (c) => c.charCodeAt(0)),
-        'Ed25519',
-        false,
-        ['sign'],
-      ),
-    }
-  }
-  if (!enroll) throw new Error('Enroll this device while the Mac is unlocked.')
-  const pair = (await crypto.subtle.generateKey('Ed25519', true, [
-    'sign',
-    'verify',
-  ])) as CryptoKeyPair
-  const publicKey = base64(await crypto.subtle.exportKey('spki', pair.publicKey))
-  await SecureStore.setItemAsync(
-    storage,
-    JSON.stringify({
-      publicKey,
-      privateKey: base64(await crypto.subtle.exportKey('pkcs8', pair.privateKey)),
-    }),
-    { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY },
-  )
-  return { publicKey, privateKey: pair.privateKey }
-}
 async function signedRequest(runtimeId: string, challenge?: LockedUseChallenge) {
-  if (
-    challenge &&
-    (challenge.runtimeId !== runtimeId || !(Date.parse(challenge.expiresAt) > Date.now()))
-  )
-    throw new Error('Unlock request expired or belongs to another Mac.')
-  try {
-    const key = await signingKey(runtimeId, !challenge)
-    if (!challenge) return { algorithm: 'ed25519', publicKey: key.publicKey }
-    const bytes = new TextEncoder().encode(lockedUseCanonicalPayload(challenge))
-    return {
-      challengeId: challenge.challengeId,
-      signature: base64(await crypto.subtle.sign('Ed25519', key.privateKey, bytes)),
-    }
-  } catch (error) {
-    if (error instanceof Error && error.message.startsWith('Enroll')) throw error
-    throw new Error(
-      'Secure Ed25519 signing unavailable. Use another enrolled device or unlock locally.',
-    )
-  }
+  return challenge
+    ? signMobileLockedUseApproval(runtimeId, challenge)
+    : enrollMobileLockedUseKey(runtimeId)
 }
 export function CommandSettings({ computerUse = false }: { computerUse?: boolean }) {
   const uiText = useInterfaceText()
@@ -243,9 +189,7 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
   }, [monitor, readEffect, snapshot?.runtimeId])
   const status = cua?.computerUse
   const locked = status?.lockedUse
-  const signing = Boolean(
-    globalThis.crypto?.subtle && typeof btoa === 'function' && typeof atob === 'function',
-  )
+  const signing = true
   const switches = [
     [
       snapshot?.cuaDisplaySleepGuardSupported === true,

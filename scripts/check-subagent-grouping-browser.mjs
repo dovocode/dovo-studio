@@ -28,13 +28,15 @@ export const Text=({children,accessibilityLabel})=><span aria-label={accessibili
 export const Platform={OS:'ios'};
 export const CodeWell=({children})=><div>{children}</div>;export const CodeText=({children})=><code>{children}</code>;
 export const Keyboard={dismiss:()=>{}};export const Linking={openURL:async()=>{}};
-export const View=({children,accessibilityLabel,ref,onLayout})=>{useImperativeHandle(ref,()=>({measureLayout:(_parent,done)=>done(0,0,20,20)}));useLayoutEffect(()=>{onLayout?.({nativeEvent:{layout:{height:44}}})},[onLayout]);return <div aria-label={accessibilityLabel}>{children}</div>};
+export const View=({children,accessibilityLabel,ref,onLayout})=>{useImperativeHandle(ref,()=>({measureLayout:(_parent,done)=>done(0,0,20,20),scrollTo:()=>{},scrollToEnd:()=>{}}));useLayoutEffect(()=>{onLayout?.({nativeEvent:{layout:{height:44}}})},[onLayout]);return <div aria-label={accessibilityLabel}>{children}</div>};
 export const ScrollView=View;export const AppScrollView=ScrollView;export const Surface=View;export const StyleSheet={create:s=>s,flatten:s=>Array.isArray(s)?Object.assign({},...s.flat(Infinity)):s??{},hairlineWidth:1};export const PanResponder={create:()=>({panHandlers:{}})};export const HORIZONTAL_SCROLL_BASE_STYLE={};export const Image=()=>null;export const useWindowDimensions=()=>({width:390,height:844,fontScale:1,scale:3});
 export const Pressable=({children,onPress,onLongPress,disabled,accessibilityLabel,accessibilityState,testID})=><button data-testid={testID} aria-label={accessibilityLabel} aria-expanded={accessibilityState?.expanded} disabled={disabled} onClick={onPress} onContextMenu={e=>{e.preventDefault();onLongPress?.()}}>{typeof children==='function'?children({pressed:false}):children}</button>;
 export const FlatList=({data,renderItem,ListHeaderComponent,ListEmptyComponent,ListFooterComponent})=><div>{ListHeaderComponent}{data.length?data.map((item,i)=><div key={i}>{renderItem({item})}</div>):ListEmptyComponent}{ListFooterComponent}</div>;export const AppFlatList=FlatList;export const SectionList=({sections=[],renderItem,renderSectionHeader,ListHeaderComponent,ListEmptyComponent,ListFooterComponent})=><div>{ListHeaderComponent}{sections.length?sections.map((section,si)=><div key={si}>{renderSectionHeader?.({section})}{(section.data??[]).map((item,i)=><div key={i}>{renderItem({item,index:i,section})}</div>)}</div>):ListEmptyComponent}{ListFooterComponent}</div>;export const AppSectionList=SectionList;
 export const Action=({label,onPress,disabled})=><button disabled={disabled} onClick={onPress}>{label}</button>;
+export const Pill=({label,onPress,testID})=><button data-testid={testID} onClick={onPress}>{label}</button>;
 export const SearchField=({label,value,onChangeText,trailingAction})=><><input aria-label={label} value={value} onChange={e=>onChangeText(e.target.value)}/>{trailingAction&&<button aria-label={trailingAction.label} aria-pressed={!!trailingAction.selected} onClick={trailingAction.onPress}>{trailingAction.label}</button>}</>;
-export const SettingsAction=Action;export const SettingsSearchField=SearchField;export const SettingsChoice=({label,value,items,onChange})=><label>{label}<select aria-label={label} value={value} onChange={e=>onChange(e.target.value)}>{items.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>;
+export const SettingsAction=Action;export const SettingsSearchField=SearchField;export const SettingsChoice=({label,value,items,onChange})=><label>{label}<select aria-label={label} value={value} onChange={e=>onChange(e.target.value)}>{items.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>;export const Choice=SettingsChoice;
+export const HeaderBackButton=({label='Back',onPress})=><button aria-label={label} onClick={onPress}>{label}</button>;
 export const ScreenHeader=({title,leading,titleContent,buttons=[]})=><header>{leading}<h1>{title}</h1>{titleContent}{buttons.map(button=><button key={button.label} disabled={button.disabled} onClick={button.onPress}>{button.label}</button>)}</header>;
 export const headerSearchWidth=(width)=>width;export const Icon=()=>null;export const RuntimeIcon=()=>null;export const IconButton=({label,onPress})=><button onClick={onPress}>{label}</button>;
 export function Sheet({title,children,onClose,ref}){useImperativeHandle(ref,()=>({dismiss:after=>{onClose?.();after?.()}}));return <div role="dialog" aria-label={title}>{children}</div>};export const colors={};export const styles={};export const useTheme=()=>({styles,colors,mode:'dark'});export const Alert={alert:(title,description,actions)=>{if(actions?.some(a=>a.text==='Stop all subagents')&&(window.confirmationResponse?.({title,description})??true)) actions.find(a=>a.text==='Stop all subagents').onPress()}};export const AccessibilityInfo={announceForAccessibility:()=>{}};
@@ -81,7 +83,9 @@ async function bundle(contents) {
     'react-native': controls,
     'react-native-gesture-handler': controls,
     'lucide-react-native': 'export * from "lucide-react";',
-    expo: 'export const requireOptionalNativeModule=()=>null;',
+    expo: 'export const requireOptionalNativeModule=()=>null;export const requireNativeModule=()=>null;',
+    'expo-secure-store':
+      'export const WHEN_UNLOCKED_THIS_DEVICE_ONLY=2;export const getItemAsync=async()=>null;export const setItemAsync=async()=>{};export const deleteItemAsync=async()=>{};',
     'expo-router': 'export const router={push:target=>window.routes.push(target)};',
     './quick-open': 'export const openQuickOpen=()=>{};',
     './use-task-search': 'export const useTaskSearch=()=>({keys:new Set(),failures:[]});',
@@ -140,7 +144,7 @@ async function bundle(contents) {
             if (/ui\/controls\/use-action$/.test(path)) return { path: 'action', namespace: 'mock' }
             if (/use-list-scroll$/.test(path)) return { path: 'scroll', namespace: 'mock' }
             if (
-              /fleet-overview$|project-thread-filter$|lifecycle-actions$|activity-inbox-sheet$|mobile-work-home$/.test(
+              /fleet-overview$|project-thread-filter$|lifecycle-actions$|activity-inbox-sheet$|mobile-work-home$|mobile-quick-unlock-sheet$/.test(
                 path,
               )
             )
@@ -172,7 +176,7 @@ async function bundle(contents) {
                   'import {Effect} from "effect";export const useAction=()=>({busy:false,error:"",act:fn=>Effect.runPromise(fn())});',
                 scroll: 'export const useListScroll=()=>({retainPosition:()=>{}});',
                 empty:
-                  'export const FleetOverview=()=>null;export const ProjectThreadFilter=()=>null;export const LifecycleActions=()=>null;export const MobileActivityInboxSheet=()=>null;export const MobileWorkHome=()=>null;',
+                  'export const FleetOverview=()=>null;export const ProjectThreadFilter=()=>null;export const LifecycleActions=()=>null;export const MobileActivityInboxSheet=()=>null;export const MobileWorkHome=()=>null;export const MobileQuickUnlockSheet=()=>null;',
                 controls,
               }[path],
           }))

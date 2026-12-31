@@ -1,14 +1,13 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useMemo, useState } from 'react'
 import { Pressable, View } from 'react-native'
-import { AppScrollView as ScrollView } from '../../ui/layout/scroll'
 import { designTokens } from '@dovo/design'
 import { approvalDetails, approvalVisibleText, type ApprovalDetailField } from '@dovo/protocol'
 import { Text } from '../../ui/content/text'
 import { copyText } from '../../ui/content/clipboard'
 import { useTheme } from '../../ui/theme'
 
-function CodePreview({ text, label, raw = false }: { text: string; label: string; raw?: boolean }) {
+function CodePreview({ text, label }: { text: string; label: string }) {
   const uiText = useInterfaceText()
   const { styles, colors, highContrast, typography } = useTheme()
   const [status, setStatus] = useState('')
@@ -74,13 +73,7 @@ function CodePreview({ text, label, raw = false }: { text: string; label: string
           </Text>
         </Pressable>
       </View>
-      {raw ? (
-        code
-      ) : (
-        <ScrollView nestedScrollEnabled style={{ maxHeight: 144, flexGrow: 0 }}>
-          {code}
-        </ScrollView>
-      )}
+      {code}
     </View>
   )
 }
@@ -120,17 +113,13 @@ export function ApprovalDetails({ detail }: { detail: string }) {
   const { styles, colors } = useTheme()
   return (
     <View style={{ minWidth: 0 }}>
-      <ScrollView
-        key={raw ? 'json' : 'fields'}
-        nestedScrollEnabled
-        style={{ maxHeight: 260, flexGrow: 0 }}
-      >
+      <View key={raw ? 'json' : 'fields'}>
         {raw ? (
-          <CodePreview text={presentation.raw} label={uiText('Full JSON')} raw />
+          <CodePreview text={presentation.raw} label={uiText('Full JSON')} />
         ) : (
           <Fields fields={presentation.fields} />
         )}
-      </ScrollView>
+      </View>
       {presentation.json && (
         <Pressable
           accessibilityRole="togglebutton"

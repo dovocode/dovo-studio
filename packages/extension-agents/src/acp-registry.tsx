@@ -655,7 +655,7 @@ function AcpAuthentication({
             </a>
           ))}
           {!!methods.authentication.output && (
-            <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all text-xs text-muted-foreground">
+            <pre className="overflow-x-auto whitespace-pre-wrap break-all text-xs text-muted-foreground">
               {methods.authentication.output}
             </pre>
           )}

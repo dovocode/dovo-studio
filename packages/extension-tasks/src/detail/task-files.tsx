@@ -861,7 +861,7 @@ export function TaskFiles({
       )}
       {drafts.entries().length > 0 && (
         <div
-          className="flex max-h-48 shrink-0 flex-wrap gap-2 overflow-auto border-b px-3 py-2 text-xs"
+          className="flex max-h-[min(12rem,30dvh)] shrink-0 flex-wrap gap-2 overflow-auto overscroll-contain border-b px-3 py-2 text-xs"
           aria-label="Unsaved file drafts"
         >
           <span>Unsaved drafts stay in this window. Save or download before closing.</span>

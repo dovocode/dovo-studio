@@ -2160,7 +2160,7 @@ export function Composer({
                           align="start"
                           sideOffset={12}
                           finalFocus={action?.open ? 'none' : 'trigger'}
-                          className="studio-menu-surface z-50 w-72 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-2"
+                          className="studio-menu-surface z-50 max-h-[var(--available-height)] w-72 overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-2"
                         >
                           {!task.bot && extraActions}
                           {!task.archivedAt && (
@@ -2260,7 +2260,7 @@ export function Composer({
                     align="start"
                     sideOffset={8}
                     aria-label="Thread info"
-                    className="studio-menu-surface z-40 w-72 max-w-[calc(100vw-24px)] rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)]"
+                    className="studio-menu-surface z-40 max-h-[var(--available-height)] w-72 max-w-[calc(100vw-24px)] overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)]"
                   >
                     <div ref={setInfoContainer} />
                   </Popover.Content>
@@ -2399,7 +2399,7 @@ export function Composer({
                           side="top"
                           align="end"
                           sideOffset={6}
-                          className="studio-menu-surface z-50 min-w-48 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1"
+                          className="studio-menu-surface z-50 max-h-[var(--available-height)] min-w-48 overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1"
                         >
                           {hasBackgroundAction && (
                             <DropdownMenu.Item

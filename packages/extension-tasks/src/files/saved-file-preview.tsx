@@ -462,8 +462,12 @@ export function SavedFilePreview({
   if (diff && current?.preview && (hasPatchDiff || hasFullText)) {
     if (canRichView && richView && hasFullText) {
       return (
-        <div className="space-y-3 p-4 text-xs">
-          <div className="flex items-center justify-between gap-2">
+        <div
+          className={
+            isNotebook ? 'space-y-3 p-4 text-xs' : 'flex min-h-0 flex-1 flex-col gap-3 p-4 text-xs'
+          }
+        >
+          <div className="flex shrink-0 items-center justify-between gap-2">
             <span className="font-medium text-foreground">
               {isNotebook ? 'Notebook view' : 'Table view'} · {file.path}
             </span>

@@ -403,7 +403,7 @@ export function RowsTable({
   const uiText = useInterfaceText()
   if (!rows.length) return <p className="text-xs text-muted-foreground">{uiText('No rows')}</p>
   return (
-    <div className="max-h-96 overflow-auto">
+    <div className="overflow-x-auto">
       <DataTable>
         <DataTableHeader>
           <DataTableRow>

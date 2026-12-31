@@ -133,3 +133,71 @@ it.each([{ sshHost: 'another-host' }, { sshUser: 'another-user' }, { sshPort: '2
     ).toBe(destination.connection.token)
   },
 )
+
+describe('direct paired device hosts', () => {
+  const directSaved: PublicDeviceHost = {
+    id: 'direct-1',
+    name: 'Mac mini',
+    transport: 'direct',
+    runtimeAddress: 'http://mac-mini:3000',
+    agentAccess: true,
+    hasToken: true,
+  }
+  const directDraft: DeviceHostDraft = {
+    id: 'direct-1',
+    name: 'Mac mini',
+    transport: 'direct',
+    sshHost: '',
+    sshUser: '',
+    sshPort: '22',
+    identityFile: '',
+    runtimeAddress: 'http://mac-mini:3000',
+    pairedProfileId: 'destination',
+    agentAccess: true,
+    hasToken: false,
+  }
+
+  it('builds a direct host without requiring SSH fields and preserves transport through drafts', () => {
+    const created = deviceHostInput(directDraft, [destination])
+    expect(created).toEqual({
+      id: 'direct-1',
+      name: 'Mac mini',
+      transport: 'direct',
+      runtimeAddress: 'http://mac-mini:3000',
+      agentAccess: true,
+      token: destination.connection.token,
+    })
+    const roundTripped = deviceHostDraft(directSaved)
+    expect(roundTripped.transport).toBe('direct')
+    expect(deviceHostInput(roundTripped, [], directSaved)).toEqual({
+      id: 'direct-1',
+      name: 'Mac mini',
+      transport: 'direct',
+      runtimeAddress: 'http://mac-mini:3000',
+      agentAccess: true,
+    })
+  })
+
+  it('requires fresh pairing when switching transport or destination address', () => {
+    expect(() =>
+      deviceHostInput(
+        { ...deviceHostDraft(directSaved), runtimeAddress: 'http://other-mac:3000' },
+        [],
+        directSaved,
+      ),
+    ).toThrow('Choose a saved paired')
+    expect(() =>
+      deviceHostInput(
+        {
+          ...deviceHostDraft(directSaved),
+          transport: 'ssh',
+          sshHost: 'mac-mini.local',
+          sshUser: 'dominic',
+          sshPort: '22',
+        },
+        [],
+        directSaved,
+      ),
+    ).toThrow('requires its pairing')
+  })
+})

@@ -69,84 +69,86 @@ export function WebApps({
         if (!visible) onClose()
       }}
     >
-      <DialogContent className="max-h-[85vh] overflow-auto">
-        <DialogTitle>Web apps</DialogTitle>
-        <DialogDescription>
+      <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden">
+        <DialogTitle className="shrink-0">Web apps</DialogTitle>
+        <DialogDescription className="shrink-0">
           Save a site in Dovo or install it in your computer’s app launcher. Each option uses
           separate Google Chrome data. Close installed apps before making changes.
         </DialogDescription>
-        <Button disabled={busy} onClick={() => void run('inspect')}>
+        <Button className="shrink-0" disabled={busy} onClick={() => void run('inspect')}>
           Check this site
         </Button>
-        {candidate && (
-          <div className="space-y-2 rounded-md border p-3 text-sm">
-            <p className="break-all">
-              {candidate.name} · {candidate.url}
-            </p>
-            {!apps.some((row) => !row.manifestId && row.url === candidate.url) && (
-              <Button size="sm" disabled={busy} onClick={() => void run('install', candidate)}>
-                Install in Dovo
-              </Button>
-            )}
-            {candidate.manifestId && (
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={busy}
-                onClick={() => void run('install-system', candidate)}
-              >
-                Install on computer
-              </Button>
-            )}
-          </div>
-        )}
-        {notice && (
-          <p className="text-sm" role="status">
-            {notice}
-          </p>
-        )}
-        {apps.map((app) => (
-          <div
-            key={app.manifestId ? 'system:' + app.manifestId : app.url}
-            className="space-y-1 text-sm"
-          >
-            <p className="break-all">
-              {app.name} · {app.url}
-            </p>
-            {app.manifestId ? (
-              <>
-                <p>Open from your computer’s app launcher.</p>
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
+          {candidate && (
+            <div className="space-y-2 rounded-md border p-3 text-sm">
+              <p className="break-all">
+                {candidate.name} · {candidate.url}
+              </p>
+              {!apps.some((row) => !row.manifestId && row.url === candidate.url) && (
+                <Button size="sm" disabled={busy} onClick={() => void run('install', candidate)}>
+                  Install in Dovo
+                </Button>
+              )}
+              {candidate.manifestId && (
                 <Button
                   size="sm"
                   variant="outline"
                   disabled={busy}
-                  onClick={() => void run('uninstall-system', app)}
+                  onClick={() => void run('install-system', candidate)}
                 >
-                  Uninstall from computer
+                  Install on computer
                 </Button>
-              </>
-            ) : (
-              <>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => void run('launch', app)}
-                >
-                  Launch
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={busy}
-                  onClick={() => void run('remove', app)}
-                >
-                  {uiText('Remove')}
-                </Button>
-              </>
-            )}
-          </div>
-        ))}
+              )}
+            </div>
+          )}
+          {notice && (
+            <p className="text-sm" role="status">
+              {notice}
+            </p>
+          )}
+          {apps.map((app) => (
+            <div
+              key={app.manifestId ? 'system:' + app.manifestId : app.url}
+              className="space-y-1 text-sm"
+            >
+              <p className="break-all">
+                {app.name} · {app.url}
+              </p>
+              {app.manifestId ? (
+                <>
+                  <p>Open from your computer’s app launcher.</p>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => void run('uninstall-system', app)}
+                  >
+                    Uninstall from computer
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => void run('launch', app)}
+                  >
+                    Launch
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={busy}
+                    onClick={() => void run('remove', app)}
+                  >
+                    {uiText('Remove')}
+                  </Button>
+                </>
+              )}
+            </div>
+          ))}
+        </div>
       </DialogContent>
     </Dialog>
   )

@@ -6,7 +6,7 @@ import {
   type AutomationReplay,
 } from '@dovo/protocol'
 import { useSelectedWorkspace } from './workspace-selector'
-import { Button } from '@dovo/studio-ui'
+import { Button, Textarea } from '@dovo/studio-ui'
 import type { Schema } from 'effect'
 
 export function RunAudit({ runId, replayEnabled }: { runId: string; replayEnabled?: boolean }) {
@@ -150,10 +150,10 @@ export function RunAudit({ runId, replayEnabled }: { runId: string; replayEnable
             {audit.nextOffset !== undefined ? ' · More events available' : ''}. Select and copy this
             JSON to export this page.
           </p>
-          <textarea
+          <Textarea
             readOnly
             aria-label="Run audit JSON"
-            className="h-64 w-full rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset p-2 font-mono text-xs"
+            className="h-64 font-mono text-xs"
             value={JSON.stringify(audit, null, 2)}
           />
         </>

@@ -15,7 +15,12 @@ const mobile = root + 'apps/mobile/src/'
 const stubs = [
   {
     path: 'react-native',
-    contents: `export const useWindowDimensions=()=>({width:window.innerWidth});export const TextInput=({value,onChangeText,accessibilityLabel})=><input aria-label={accessibilityLabel} value={value} onChange={event=>onChangeText(event.target.value)}/>;export const View=({children,style,accessibilityLabel})=><div aria-label={accessibilityLabel} style={Object.assign({},...[].concat(style??{}))}>{children}</div>;export const ScrollView=View;export const Image=({source,accessibilityLabel})=><img alt={accessibilityLabel} src={source.uri}/>;export const Pressable=({children,onPress,disabled,accessibilityLabel})=><button aria-label={accessibilityLabel} disabled={disabled} onClick={onPress}>{children}</button>;export const SectionList=({sections,renderItem})=><div>{sections.flatMap(section=>section.data.map(item=><div key={item.node.path}>{renderItem({item})}</div>))}</div>;export const Alert={alert:(_title,_body,actions)=>window.confirmDiscard=()=>actions.find(action=>action.text==='Discard').onPress()};`,
+    contents: `export const useWindowDimensions=()=>({width:window.innerWidth||390,height:window.innerHeight||844,scale:2,fontScale:1});export const TextInput=({value,onChangeText,accessibilityLabel})=><input aria-label={accessibilityLabel} value={value} onChange={event=>onChangeText(event.target.value)}/>;export const View=({children,style,accessibilityLabel})=><div aria-label={accessibilityLabel} style={Object.assign({},...[].concat(style??{}))}>{children}</div>;export const ScrollView=View;export const Image=({source,accessibilityLabel})=><img alt={accessibilityLabel} src={source.uri}/>;export const Pressable=({children,onPress,disabled,accessibilityLabel})=><button aria-label={accessibilityLabel} disabled={disabled} onClick={onPress}>{children}</button>;export const SectionList=({sections,renderItem})=><div>{sections.flatMap(section=>section.data.map(item=><div key={item.node.path}>{renderItem({item})}</div>))}</div>;export const Alert={alert:(_title,_body,actions)=>window.confirmDiscard=()=>actions.find(action=>action.text==='Discard').onPress()};`,
+  },
+  {
+    path: '../../ui/layout/sheet',
+    importer: mobile,
+    contents: `export const Sheet=({title,children,onClose})=><section role="dialog" aria-label={title}><button onClick={onClose}>Close</button>{children}</section>;`,
   },
   {
     path: '../../runtime/connection/provider',

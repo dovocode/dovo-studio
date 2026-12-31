@@ -66,8 +66,8 @@ export function JiraSourcesDialog({
         if (!open && !busy && (await canClose())) onClose()
       }}
     >
-      <DialogContent className="max-h-[85dvh] overflow-y-auto">
-        <DialogHeader>
+      <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden">
+        <DialogHeader className="shrink-0">
           <DialogTitle>
             {notice && (
               <p role="status" className="text-xs text-muted-foreground">
@@ -81,125 +81,127 @@ export function JiraSourcesDialog({
             later.
           </DialogDescription>
         </DialogHeader>
-        {selected ? (
-          <>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="justify-start"
-              disabled={busy}
-              onClick={async () => {
-                if (await canClose()) {
-                  setDirty(false)
-                  setSelected(undefined)
-                }
-              }}
-            >
-              ← All issue sources
-            </Button>
-            <WorkspaceRuntimeScope runtimeId={selected.runtimeId}>
-              <JiraForm
-                key={JSON.stringify(selected)}
-                initial={selected.source}
-                onDirty={() => {
-                  setDirty(true)
-                  setDraftRevision((revision) => revision + 1)
-                }}
-                busy={busy}
-                setBusy={setBusy}
-                onDone={async () => {
-                  const owner = runtimes.find(
-                    (runtime) => runtime.profile.id === selected.runtimeId,
-                  )
-                  setDirty(false)
-                  setSelected(undefined)
-                  onSaved?.()
-                  if (owner) {
-                    try {
-                      await refreshRuntime(owner.profile)
-                      setNotice('')
-                    } catch {
-                      setNotice(
-                        'Saved successfully. Reconnect this computer to refresh its issue sources.',
-                      )
-                    }
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
+          {selected ? (
+            <>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="justify-start"
+                disabled={busy}
+                onClick={async () => {
+                  if (await canClose()) {
+                    setDirty(false)
+                    setSelected(undefined)
                   }
                 }}
-              />
-            </WorkspaceRuntimeScope>
-          </>
-        ) : (
-          <div className="space-y-3.5">
-            {runtimes.map((runtime) => {
-              const sources =
-                (runtime.profile.id === activeRuntimeId ? workspace : runtime.snapshot?.workspace)
-                  ?.jiraSources ?? []
-              return (
-                <section
-                  key={runtime.profile.id}
-                  className="overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3"
-                >
-                  <div className="flex items-center justify-between gap-3 border-b border-border-hairline bg-surface-l2/60 px-4 py-2.5">
-                    <h3 className="text-sm font-medium text-ink-primary">
-                      {runtime.name}
-                      {!runtime.connected && (
-                        <span className="ml-2 text-xs font-normal text-ink-tertiary">
-                          {uiText('Offline')}
-                        </span>
-                      )}
-                    </h3>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="h-7 text-xs"
-                      disabled={busy || !runtime.connected}
-                      onClick={() => choose(runtime.profile.id)}
-                    >
-                      Connect Jira
-                    </Button>
-                  </div>
-                  <div className="divide-y divide-border-hairline">
-                    {sources.map((source) => (
+              >
+                ← All issue sources
+              </Button>
+              <WorkspaceRuntimeScope runtimeId={selected.runtimeId}>
+                <JiraForm
+                  key={JSON.stringify(selected)}
+                  initial={selected.source}
+                  onDirty={() => {
+                    setDirty(true)
+                    setDraftRevision((revision) => revision + 1)
+                  }}
+                  busy={busy}
+                  setBusy={setBusy}
+                  onDone={async () => {
+                    const owner = runtimes.find(
+                      (runtime) => runtime.profile.id === selected.runtimeId,
+                    )
+                    setDirty(false)
+                    setSelected(undefined)
+                    onSaved?.()
+                    if (owner) {
+                      try {
+                        await refreshRuntime(owner.profile)
+                        setNotice('')
+                      } catch {
+                        setNotice(
+                          'Saved successfully. Reconnect this computer to refresh its issue sources.',
+                        )
+                      }
+                    }
+                  }}
+                />
+              </WorkspaceRuntimeScope>
+            </>
+          ) : (
+            <div className="space-y-3.5">
+              {runtimes.map((runtime) => {
+                const sources =
+                  (runtime.profile.id === activeRuntimeId ? workspace : runtime.snapshot?.workspace)
+                    ?.jiraSources ?? []
+                return (
+                  <section
+                    key={runtime.profile.id}
+                    className="overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3"
+                  >
+                    <div className="flex items-center justify-between gap-3 border-b border-border-hairline bg-surface-l2/60 px-4 py-2.5">
+                      <h3 className="text-sm font-medium text-ink-primary">
+                        {runtime.name}
+                        {!runtime.connected && (
+                          <span className="ml-2 text-xs font-normal text-ink-tertiary">
+                            {uiText('Offline')}
+                          </span>
+                        )}
+                      </h3>
                       <Button
-                        key={source.id}
-                        variant="ghost"
-                        className="h-auto w-full justify-between rounded-none px-4 py-3 text-left hover:bg-control-hover"
+                        size="sm"
+                        variant="outline"
+                        className="h-7 text-xs"
                         disabled={busy || !runtime.connected}
-                        onClick={() => choose(runtime.profile.id, source)}
+                        onClick={() => choose(runtime.profile.id)}
                       >
-                        <span className="min-w-0">
-                          <span className="block truncate font-medium text-ink-primary">
-                            {source.name || source.project}
-                          </span>
-                          <span className="block truncate text-xs font-normal text-ink-secondary">
-                            {new URL(source.site).hostname} · {source.project}
-                          </span>
-                        </span>
-                        <span className="shrink-0 rounded border border-border-hairline bg-surface-l2 px-1.5 py-0.5 font-mono text-micro font-medium text-ink-secondary">
-                          {source.project}
-                        </span>
+                        Connect Jira
                       </Button>
-                    ))}
-                    {!sources.length && (
-                      <p className="px-4 py-3 text-xs text-ink-tertiary">
-                        No Jira sources connected.
-                      </p>
-                    )}
-                  </div>
-                </section>
-              )
-            })}
-            {!runtimes.length && (
-              <p className="rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 px-4 py-6 text-center text-sm text-ink-secondary">
-                Connect a computer in Settings to use its signed-in Jira account.
+                    </div>
+                    <div className="divide-y divide-border-hairline">
+                      {sources.map((source) => (
+                        <Button
+                          key={source.id}
+                          variant="ghost"
+                          className="h-auto w-full justify-between rounded-none px-4 py-3 text-left hover:bg-control-hover"
+                          disabled={busy || !runtime.connected}
+                          onClick={() => choose(runtime.profile.id, source)}
+                        >
+                          <span className="min-w-0">
+                            <span className="block truncate font-medium text-ink-primary">
+                              {source.name || source.project}
+                            </span>
+                            <span className="block truncate text-xs font-normal text-ink-secondary">
+                              {new URL(source.site).hostname} · {source.project}
+                            </span>
+                          </span>
+                          <span className="shrink-0 rounded border border-border-hairline bg-surface-l2 px-1.5 py-0.5 font-mono text-micro font-medium text-ink-secondary">
+                            {source.project}
+                          </span>
+                        </Button>
+                      ))}
+                      {!sources.length && (
+                        <p className="px-4 py-3 text-xs text-ink-tertiary">
+                          No Jira sources connected.
+                        </p>
+                      )}
+                    </div>
+                  </section>
+                )
+              })}
+              {!runtimes.length && (
+                <p className="rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 px-4 py-6 text-center text-sm text-ink-secondary">
+                  Connect a computer in Settings to use its signed-in Jira account.
+                </p>
+              )}
+              <p className="border-t border-border-hairline pt-3 text-xs text-ink-tertiary">
+                Code-host issues are included automatically for your projects. Connecting Jira keeps
+                those issue trackers available.
               </p>
-            )}
-            <p className="border-t border-border-hairline pt-3 text-xs text-ink-tertiary">
-              Code-host issues are included automatically for your projects. Connecting Jira keeps
-              those issue trackers available.
-            </p>
-          </div>
-        )}
+            </div>
+          )}
+        </div>
       </DialogContent>
     </Dialog>
   )

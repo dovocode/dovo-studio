@@ -465,22 +465,31 @@ export function ComposerActivity({
           <View
             style={{
               display: open ? 'flex' : 'none',
-              maxHeight: maxPanelHeight,
+              maxHeight: showQuestionPanel
+                ? Math.min(Math.round(windowHeight * 0.68), 560)
+                : maxPanelHeight,
               borderBottomWidth: hairline,
               borderBottomColor: colors.border,
             }}
           >
+            {/* QuestionForm and MessageQueue own their single internal ScrollView so mobile never nests scrollbars. */}
+            {(hasQuestion || showQuestionPanel) && (
+              <View style={{ display: showQuestionPanel ? 'flex' : 'none' }}>
+                <TaskQuestions taskId={task.id} questionId={questionId} embedded />
+              </View>
+            )}
+            {queueCount > 0 && (
+              <View style={{ display: showQueuePanel ? 'flex' : 'none' }}>
+                <MessageQueue task={task} visible={showQueuePanel} />
+              </View>
+            )}
             <ScrollView
               nestedScrollEnabled
               keyboardShouldPersistTaps="handled"
+              style={showQuestionPanel || showQueuePanel ? { display: 'none' } : undefined}
               contentContainerStyle={lined ? undefined : { padding: 10, gap: 8 }}
             >
-              {/* Keep question and plan forms mounted while collapsed so draft answers persist. */}
-              {(hasQuestion || showQuestionPanel) && (
-                <View style={{ display: showQuestionPanel ? 'flex' : 'none' }}>
-                  <TaskQuestions taskId={task.id} questionId={questionId} />
-                </View>
-              )}
+              {/* Keep blocking forms mounted while collapsed so partial answers and edits persist. */}
               {hasSecureInput && (
                 <View style={{ display: showSecureInputPanel ? 'flex' : 'none' }}>
                   <TaskSecureInputs taskId={task.id} />
@@ -488,7 +497,7 @@ export function ComposerActivity({
               )}
               {hasApproval && (
                 <View style={{ display: showApprovalPanel ? 'flex' : 'none' }}>
-                  <TaskApprovals taskId={task.id} />
+                  <TaskApprovals taskId={task.id} embedded />
                 </View>
               )}
               {planPending && (
@@ -529,11 +538,6 @@ export function ComposerActivity({
                       )
                     }
                   />
-                </View>
-              )}
-              {queueCount > 0 && (
-                <View style={{ display: showQueuePanel ? 'flex' : 'none' }}>
-                  <MessageQueue task={task} visible={showQueuePanel} />
                 </View>
               )}
               {goal && (

@@ -126,61 +126,63 @@ export function SuggestRoutine({ taskId, message }: { taskId: string; message: C
             if (!open && !busy) setDraft(undefined)
           }}
         >
-          <DialogContent>
-            <DialogTitle>Suggest a routine</DialogTitle>
-            <DialogDescription>
+          <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden">
+            <DialogTitle className="shrink-0">Suggest a routine</DialogTitle>
+            <DialogDescription className="shrink-0">
               Review the instructions and schedule for this Bot. Saving keeps the triggers paused.
             </DialogDescription>
             <form
-              className="grid gap-3"
+              className="flex min-h-0 flex-1 flex-col gap-3"
               onSubmit={(event) => {
                 event.preventDefault()
                 void save()
               }}
             >
-              <fieldset disabled={busy} className="grid gap-3">
-                <label className="grid gap-1 text-sm">
-                  {uiText('Name')}
-                  <Input
-                    maxLength={200}
-                    value={draft.name}
-                    onChange={(e) => edit('name', e.target.value)}
-                  />
-                </label>
-                <label className="grid gap-1 text-sm">
-                  Instructions
-                  <Textarea
-                    maxLength={16000}
-                    value={draft.objective}
-                    onChange={(e) => edit('objective', e.target.value)}
-                  />
-                </label>
-                <label className="grid gap-1 text-sm">
-                  Schedule (cron)
-                  <Input
-                    maxLength={160}
-                    placeholder="0 9 * * 5"
-                    value={draft.schedule}
-                    onChange={(e) => edit('schedule', e.target.value)}
-                  />
-                </label>
-                <label className="grid gap-1 text-sm">
-                  Time zone
-                  <Input
-                    maxLength={100}
-                    value={draft.timezone}
-                    onChange={(e) => edit('timezone', e.target.value)}
-                  />
-                </label>
-              </fieldset>
-              <p className="text-sm text-muted-foreground" role="status">
-                {next
-                  ? `Next scheduled time · ${next.toLocaleString(undefined, { timeZone: draft.timezone.trim(), timeZoneName: 'short' })}`
-                  : 'Enter a schedule and time zone.'}
-              </p>
-              {!connected && <p role="status">Reconnect to save this routine.</p>}
-              {error && <p role="alert">{error}</p>}
-              <div className="flex justify-end gap-2">
+              <div className="grid min-h-0 flex-1 gap-3 overflow-y-auto overscroll-contain pr-1">
+                <fieldset disabled={busy} className="grid gap-3">
+                  <label className="grid gap-1 text-sm">
+                    {uiText('Name')}
+                    <Input
+                      maxLength={200}
+                      value={draft.name}
+                      onChange={(e) => edit('name', e.target.value)}
+                    />
+                  </label>
+                  <label className="grid gap-1 text-sm">
+                    Instructions
+                    <Textarea
+                      maxLength={16000}
+                      value={draft.objective}
+                      onChange={(e) => edit('objective', e.target.value)}
+                    />
+                  </label>
+                  <label className="grid gap-1 text-sm">
+                    Schedule (cron)
+                    <Input
+                      maxLength={160}
+                      placeholder="0 9 * * 5"
+                      value={draft.schedule}
+                      onChange={(e) => edit('schedule', e.target.value)}
+                    />
+                  </label>
+                  <label className="grid gap-1 text-sm">
+                    Time zone
+                    <Input
+                      maxLength={100}
+                      value={draft.timezone}
+                      onChange={(e) => edit('timezone', e.target.value)}
+                    />
+                  </label>
+                </fieldset>
+                <p className="text-sm text-muted-foreground" role="status">
+                  {next
+                    ? `Next scheduled time · ${next.toLocaleString(undefined, { timeZone: draft.timezone.trim(), timeZoneName: 'short' })}`
+                    : 'Enter a schedule and time zone.'}
+                </p>
+                {!connected && <p role="status">Reconnect to save this routine.</p>}
+                {error && <p role="alert">{error}</p>}
+              </div>
+              <div className="flex shrink-0 justify-end gap-2">
                 <Button
                   type="button"
                   variant="outline"

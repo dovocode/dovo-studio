@@ -124,6 +124,7 @@ for (const [path, name] of [
   ['../runtime/connection/local-network-setting', 'LocalNetworkSetting'],
   ['../runtime/connection/peer-relay-choice', 'PeerRelayChoice'],
   ['../runtime/connection/connection-help', 'ConnectionHelp'],
+  ['../tasks/list/mobile-quick-unlock-sheet', 'MobileQuickUnlockSheet'],
 ])
   stubs.push({ path, importer: mobile + 'screens/', contents: `export const ${name}=()=>null;` })
 

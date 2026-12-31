@@ -215,7 +215,7 @@ export function DesktopUnlock({
         aria-label="macOS lock screen"
         className={
           ready && !error
-            ? 'h-[55vh] min-h-64 overflow-hidden rounded-md bg-surface-l0'
+            ? 'h-[55dvh] min-h-64 overflow-hidden rounded-md bg-surface-l0'
             : 'h-0 overflow-hidden'
         }
         onKeyDownCapture={(event) => {

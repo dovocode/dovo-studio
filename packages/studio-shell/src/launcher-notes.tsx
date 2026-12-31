@@ -1,7 +1,7 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, Copy, MessageSquarePlus, Plus, Sparkles, Trash2, X } from 'lucide-react'
-import { Badge, Button, Kbd } from '@dovo/studio-ui'
+import { Badge, Button, Kbd, Textarea } from '@dovo/studio-ui'
 import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 import { randomUUID } from '@dovo/protocol'
 import { LAUNCHER_FOOTER_BAR, LAUNCHER_HEADER_BAR } from './launcher-thread-style'
@@ -196,11 +196,11 @@ export function LauncherNotes({
           value={current.title}
           onChange={(e) => updateCurrent({ title: e.target.value })}
         />
-        <textarea
+        <Textarea
           ref={textareaRef}
           aria-label="Scratchpad notes"
           placeholder="Jot down quick notes, snippets, or meeting thoughts…"
-          className="min-h-0 flex-1 resize-none rounded-[var(--radius-card)] border border-border-hairline bg-surface-l1 p-3.5 text-sm leading-relaxed text-ink-primary placeholder:text-ink-tertiary focus-visible:border-border-focus focus-visible:outline-none"
+          className="min-h-0 flex-1 resize-none p-3.5 text-sm leading-relaxed"
           value={current.text}
           onChange={(e) => {
             updateCurrent({ text: e.target.value })

@@ -101,7 +101,7 @@ export function ExecutionGraphPanel({ task, className }: { task: Task; className
         </span>
       </button>
       {open && (
-        <ul className="max-h-80 overflow-auto pt-1">
+        <ul className="overflow-x-auto pt-1">
           <GraphRow
             node={graph}
             onOpen={(node) => {

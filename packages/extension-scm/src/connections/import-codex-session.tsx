@@ -52,7 +52,7 @@ export function ImportCodexSession({
           if (!picker.importing) setOpen(value)
         }}
       >
-        <DialogContent className="flex max-h-[85dvh] flex-col text-left">
+        <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden text-left">
           <DialogHeader>
             <DialogTitle>Import Codex terminal session</DialogTitle>
             <DialogDescription>
@@ -92,13 +92,13 @@ export function ImportCodexSession({
             </p>
           )}
           {picker.notice && <p className="text-xs text-muted-foreground">{picker.notice}</p>}
-          <div className="min-h-0 overflow-y-auto space-y-3">
+          <div className="min-h-0 flex-1 overflow-y-auto space-y-3">
             {!picker.sessions ? (
               <p role="status">Finding Codex sessions…</p>
             ) : !picker.sessions.length ? (
               <p>No terminal Codex sessions found for this project and configuration.</p>
             ) : (
-              <div className="max-h-48 overflow-y-auto space-y-1" aria-label="Codex sessions">
+              <div className="space-y-1" aria-label="Codex sessions">
                 {picker.sessions.map((session) => (
                   <button
                     key={session.key}

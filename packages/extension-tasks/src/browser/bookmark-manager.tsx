@@ -277,13 +277,16 @@ export function BookmarkManager({
                 {warning}
               </p>
             ))}
-            <div className="max-h-24 overflow-y-auto">
-              {preview.links.map((link, index) => (
+            <div className="space-y-0.5">
+              {preview.links.slice(0, 8).map((link, index) => (
                 <p key={index} className="truncate" title={link.url}>
                   {link.folder && link.folder + ' / '}
                   {link.title} · {new URL(link.url).host}
                 </p>
               ))}
+              {preview.links.length > 8 && (
+                <p className="text-muted-foreground">+{preview.links.length - 8} more</p>
+              )}
             </div>
             <Input
               aria-label="Destination folder"

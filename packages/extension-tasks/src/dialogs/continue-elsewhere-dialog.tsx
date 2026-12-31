@@ -128,8 +128,8 @@ export function ContinueElsewhereDialog({
         if (!open && !busy) onClose()
       }}
     >
-      <DialogContent className="max-h-[85dvh] max-w-lg overflow-y-auto">
-        <DialogHeader>
+      <DialogContent className="flex max-h-[85dvh] max-w-lg flex-col overflow-hidden">
+        <DialogHeader className="shrink-0">
           <DialogTitle>
             {step === 'choose' ? 'Continue elsewhere' : 'Continue with another harness'}
           </DialogTitle>
@@ -139,89 +139,100 @@ export function ContinueElsewhereDialog({
               : `Your next message starts a new ${name} session from the saved conversation, checklist and attachments. Earlier turns keep their original harness. ${keptHere}`}
           </DialogDescription>
         </DialogHeader>
-        {step === 'choose' ? (
-          <div className="grid gap-2">
-            <button
-              type="button"
-              className="flex items-center gap-3 rounded-lg border p-3 text-left transition-colors hover:bg-accent/60 disabled:pointer-events-none disabled:opacity-50"
-              disabled={!connected}
-              onClick={() => {
-                setError('')
-                setStep('harness')
-              }}
-            >
-              <ArrowRightLeft className="size-5 shrink-0 text-muted-foreground" />
-              <span className="min-w-0 flex-1">
-                <span className="block text-sm font-medium">Another harness on this computer</span>
-                <span className="block text-xs text-muted-foreground">
-                  Choose any harness and model. The thread stays here.
-                </span>
-              </span>
-              <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
-            </button>
-            <button
-              type="button"
-              className="flex items-center gap-3 rounded-lg border p-3 text-left transition-colors hover:bg-accent/60 disabled:pointer-events-none disabled:opacity-50"
-              disabled={!connected || !!machineUnavailable}
-              onClick={onMachine}
-            >
-              <MonitorUp className="size-5 shrink-0 text-muted-foreground" />
-              <span className="min-w-0 flex-1">
-                <span className="block text-sm font-medium">Another computer</span>
-                <span className="block text-xs text-muted-foreground">
-                  {machineUnavailable ??
-                    'Move the thread and its checkout to a paired computer. This copy stays read-only for recovery.'}
-                </span>
-              </span>
-              <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
-            </button>
-            {!connected && (
-              <p className="text-xs text-muted-foreground">Connect to this computer to continue.</p>
-            )}
-          </div>
-        ) : (
-          <fieldset className="grid gap-3" disabled={!connected || busy}>
-            <HarnessFields value={value} onChange={setValue} />
-            {running && (
-              <label className="flex items-start gap-3 text-sm">
-                <Checkbox checked={stop} onCheckedChange={(checked) => setStop(checked === true)} />
-                <span>
-                  Stop the current turn first
-                  <span className="mt-1 block text-xs text-muted-foreground">
-                    The agent is working. Its partial reply stays in the conversation.
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto">
+          {step === 'choose' ? (
+            <div className="grid gap-2">
+              <button
+                type="button"
+                className="flex items-center gap-3 rounded-lg border p-3 text-left transition-colors hover:bg-accent/60 disabled:pointer-events-none disabled:opacity-50"
+                disabled={!connected}
+                onClick={() => {
+                  setError('')
+                  setStep('harness')
+                }}
+              >
+                <ArrowRightLeft className="size-5 shrink-0 text-muted-foreground" />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-medium">
+                    Another harness on this computer
+                  </span>
+                  <span className="block text-xs text-muted-foreground">
+                    Choose any harness and model. The thread stays here.
                   </span>
                 </span>
-              </label>
-            )}
-            {queued && (
-              <p role="alert" className="text-xs text-destructive">
-                Send or remove the queued messages before you change the harness.
-              </p>
-            )}
-            {policyIssue && (
-              <p role="alert" className="text-xs text-destructive">
-                {policyIssue}
-              </p>
-            )}
-            <DialogFooter>
-              <Button
+                <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+              </button>
+              <button
                 type="button"
-                variant="outline"
-                disabled={busy}
-                onClick={() => setStep('choose')}
+                className="flex items-center gap-3 rounded-lg border p-3 text-left transition-colors hover:bg-accent/60 disabled:pointer-events-none disabled:opacity-50"
+                disabled={!connected || !!machineUnavailable}
+                onClick={onMachine}
               >
-                {uiText('Back')}
-              </Button>
-              <Button disabled={blocked} onClick={() => void submit()}>
-                {busy ? 'Switching…' : `Continue with ${name}`}
-              </Button>
-            </DialogFooter>
-          </fieldset>
-        )}
-        {error && (
-          <p role="alert" className="text-xs text-destructive">
-            {error}
-          </p>
+                <MonitorUp className="size-5 shrink-0 text-muted-foreground" />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-medium">Another computer</span>
+                  <span className="block text-xs text-muted-foreground">
+                    {machineUnavailable ??
+                      'Move the thread and its checkout to a paired computer. This copy stays read-only for recovery.'}
+                  </span>
+                </span>
+                <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+              </button>
+              {!connected && (
+                <p className="text-xs text-muted-foreground">
+                  Connect to this computer to continue.
+                </p>
+              )}
+            </div>
+          ) : (
+            <fieldset className="grid gap-3" disabled={!connected || busy}>
+              <HarnessFields value={value} onChange={setValue} />
+              {running && (
+                <label className="flex items-start gap-3 text-sm">
+                  <Checkbox
+                    checked={stop}
+                    onCheckedChange={(checked) => setStop(checked === true)}
+                  />
+                  <span>
+                    Stop the current turn first
+                    <span className="mt-1 block text-xs text-muted-foreground">
+                      The agent is working. Its partial reply stays in the conversation.
+                    </span>
+                  </span>
+                </label>
+              )}
+              {queued && (
+                <p role="alert" className="text-xs text-destructive">
+                  Send or remove the queued messages before you change the harness.
+                </p>
+              )}
+              {policyIssue && (
+                <p role="alert" className="text-xs text-destructive">
+                  {policyIssue}
+                </p>
+              )}
+            </fieldset>
+          )}
+          {error && (
+            <p role="alert" className="text-xs text-destructive">
+              {error}
+            </p>
+          )}
+        </div>
+        {step !== 'choose' && (
+          <DialogFooter className="shrink-0">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={!connected || busy}
+              onClick={() => setStep('choose')}
+            >
+              {uiText('Back')}
+            </Button>
+            <Button disabled={!connected || busy || blocked} onClick={() => void submit()}>
+              {busy ? 'Switching…' : `Continue with ${name}`}
+            </Button>
+          </DialogFooter>
         )}
       </DialogContent>
     </Dialog>

@@ -48,8 +48,7 @@ import { useNavigation } from '../../shell/navigation'
 import { Text } from '../../ui/content/text'
 import { useTheme } from '../../ui/theme'
 import { Action } from '../../ui/controls/action'
-import { IconButton } from '../../ui/controls/icon-button'
-import { ScreenHeader } from '../../ui/layout/screen-header'
+import { HeaderBackButton, ScreenHeader } from '../../ui/layout/screen-header'
 import { useChromeInsets, visibleFill } from '../../ui/layout/chrome-insets'
 import { Sheet } from '../../ui/layout/sheet'
 import { Markdown } from '../../ui/content/markdown'
@@ -822,9 +821,7 @@ function WorkItemContent({
             .join(' · ')}
           scrollUnder
           leading={
-            <IconButton
-              icon="back"
-              variant="plain"
+            <HeaderBackButton
               label={mode === 'issues' ? uiText('Back to issues') : uiText('Back to PR runs')}
               onPress={onBack}
             />

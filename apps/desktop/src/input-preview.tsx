@@ -117,7 +117,7 @@ export function InputPreviewWindow({ bridge }: { bridge: InputPreviewBridge }) {
     },
   })
   return (
-    <main className="flex h-screen flex-col overflow-hidden rounded-xl border bg-background text-foreground">
+    <main className="flex h-dvh flex-col overflow-hidden rounded-xl border bg-background text-foreground">
       <header className="input-preview-drag flex shrink-0 items-center gap-2.5 border-b bg-card px-4 py-2.5">
         <span
           className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"
@@ -169,7 +169,7 @@ export function InputPreviewWindow({ bridge }: { bridge: InputPreviewBridge }) {
             className="group/approval flex min-h-0 flex-1 flex-col focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
           >
             {state.request.kind === 'question' ? (
-              <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3">
                 <QuestionForm
                   key={state.key}
                   request={state.request.value}
@@ -192,7 +192,7 @@ export function InputPreviewWindow({ bridge }: { bridge: InputPreviewBridge }) {
                   {error && (
                     <p
                       role="alert"
-                      className="max-h-10 overflow-y-auto break-words text-xs text-destructive"
+                      className="max-h-24 overflow-y-auto overscroll-contain break-words text-xs leading-snug text-destructive"
                     >
                       {error}
                     </p>

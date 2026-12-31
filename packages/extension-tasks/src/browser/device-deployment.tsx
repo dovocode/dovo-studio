@@ -7,7 +7,16 @@ import {
   deviceCanAttemptInstall,
   deviceHostForwardResultSchema,
   deviceHostForwardsResultSchema,
+  mutableArray,
+  mutableStruct,
+  threadServersSchema,
+  type ThreadServer,
 } from '@dovo/protocol'
+import { Schema } from 'effect'
+
+const artifactSearchSchema = mutableStruct({
+  files: mutableArray(Schema.String),
+})
 import {
   Button,
   ChoicePicker,
@@ -30,11 +39,16 @@ export function DeviceDeployment({
 }) {
   const uiText = useInterfaceText()
 
-  const { request, connected } = useSelectedWorkspace((store) => ({
-    request: store.request,
-    connected: store.connected,
-  }))
+  const { request, connected, threadServersSupported, directDeviceHostsSupported } =
+    useSelectedWorkspace((store) => ({
+      request: store.request,
+      connected: store.connected,
+      threadServersSupported: store.snapshot?.threadServersSupported === true,
+      directDeviceHostsSupported: store.snapshot?.directDeviceHostsSupported === true,
+    }))
   const [artifactPath, setArtifactPath] = useApplicationState('')
+  const [discoveredArtifacts, setDiscoveredArtifacts] = useApplicationState<string[]>([])
+  const [detectedServers, setDetectedServers] = useApplicationState<ThreadServer[]>([])
   const [bundleId, setBundleId] = useApplicationState('')
   const [localPort, setLocalPort] = useApplicationState('8081')
   const [remotePort, setRemotePort] = useApplicationState('8081')
@@ -59,6 +73,32 @@ export function DeviceDeployment({
       setExposeToNetwork(value.exposeToNetwork)
     }
   }
+  useEffect(() => {
+    if (!connected || !taskId) return
+    let active = true
+    const ext = device.platform === 'android' ? '.apk' : '.app'
+    void request('/api/tasks/files', { id: taskId, query: ext }, artifactSearchSchema)
+      .then((res) => {
+        if (!active) return
+        setDiscoveredArtifacts(
+          res.files.filter((file) => file.toLowerCase().endsWith(ext)).slice(0, 6),
+        )
+      })
+      .catch(() => {})
+    if (device.hostId && threadServersSupported) {
+      void request('/api/terminals/servers', { taskId }, threadServersSchema)
+        .then((res) => {
+          if (!active) return
+          setDetectedServers(res.servers.slice(0, 6))
+        })
+        .catch(() => {})
+    } else {
+      setDetectedServers([])
+    }
+    return () => {
+      active = false
+    }
+  }, [connected, taskId, device.platform, device.hostId, threadServersSupported, request])
   useEffect(() => {
     const current = ++generation.current
     lock.current = false
@@ -165,6 +205,22 @@ export function DeviceDeployment({
           in this thread’s checkout on the coding computer. Build it first using your project’s
           build command.
         </p>
+        {discoveredArtifacts.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {discoveredArtifacts.map((path) => (
+              <Button
+                key={path}
+                type="button"
+                size="sm"
+                variant={artifactPath === path ? 'secondary' : 'outline'}
+                disabled={busy}
+                onClick={() => setArtifactPath(path)}
+              >
+                {path.split('/').pop() ?? path}
+              </Button>
+            ))}
+          </div>
+        )}
         <FormField label="App path">
           <Input
             required
@@ -257,14 +313,41 @@ export function DeviceDeployment({
         >
           <h3 className="text-sm font-semibold">Connect the development server</h3>
           <p className="text-xs text-muted-foreground">
-            Forward Metro or another local server over SSH. Simulators can use the destination’s
-            localhost; Android emulators use 10.0.2.2. A physical phone needs a reachable LAN/VPN
-            address.
+            {directDeviceHostsSupported
+              ? 'Forward Metro or another local server directly over the paired runtime (or SSH). Simulators use destination localhost; Android emulators use 10.0.2.2; physical phones use the host LAN/VPN address.'
+              : 'Forward Metro or another local server over SSH. Simulators can use the destination’s localhost; Android emulators use 10.0.2.2. A physical phone needs a reachable LAN/VPN address.'}
           </p>
+          {detectedServers.length > 0 && !forwardId && (
+            <div className="space-y-1">
+              <p className="text-micro text-muted-foreground">Running in this thread:</p>
+              <div className="flex flex-wrap gap-1.5">
+                {detectedServers.map((server) => (
+                  <Button
+                    key={`${server.pid}:${server.port}`}
+                    type="button"
+                    size="sm"
+                    variant={localPort === String(server.port) ? 'secondary' : 'outline'}
+                    disabled={busy || forwardLoading}
+                    onClick={() => {
+                      setLocalPort(String(server.port))
+                      setRemotePort(String(server.port))
+                    }}
+                  >
+                    :{server.port}
+                    {server.name ? ` · ${server.name}` : ''}
+                  </Button>
+                ))}
+              </div>
+            </div>
+          )}
           {device.kind === 'physical' && (
             <SettingRow
               label={uiText('Allow phones on the destination network')}
-              description="Expose this forwarded port on the destination’s LAN/VPN. Its SSH server must use GatewayPorts clientspecified."
+              description={
+                directDeviceHostsSupported
+                  ? 'Expose this forwarded port on the destination’s LAN/VPN. Direct hosts bind automatically; SSH hosts require GatewayPorts clientspecified.'
+                  : 'Expose this forwarded port on the destination’s LAN/VPN. Its SSH server must use GatewayPorts clientspecified.'
+              }
             >
               <Toggle
                 label={uiText('Allow phones on the destination network')}
@@ -393,7 +476,7 @@ export function DeviceDeployment({
       <Popover.Content
         align="end"
         sideOffset={8}
-        className="studio-menu-surface z-[70] max-h-[75vh] w-80 max-w-[calc(100vw-24px)] overflow-auto rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-4"
+        className="studio-menu-surface z-[70] max-h-[min(75dvh,var(--available-height))] w-80 max-w-[calc(100vw-24px)] overflow-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-4"
       >
         {content}
       </Popover.Content>

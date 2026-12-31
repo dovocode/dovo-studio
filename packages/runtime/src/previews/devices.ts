@@ -4,6 +4,12 @@ import { deviceApps, launchDeviceApp, manageDeviceApp } from './device-app-actio
 import { deviceReadiness } from './device-readiness.js'
 import { deviceUi } from './device-ui.js'
 import { deviceControls } from './device-controls.js'
+import {
+  DEVICE_UTILITY_ACTIONS,
+  enrichAndroidDeviceMetadata,
+  parseIosRuntimeOsVersion,
+  runDeviceUtilityAction,
+} from './device-utilities.js'
 import { mutableStruct, mutableArray } from '@dovo/protocol'
 import { decode } from '@dovo/protocol'
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
@@ -54,18 +60,24 @@ export function parseIosDevices(raw: string): PreviewDevice[] {
     .flatMap(([runtime, devices]) =>
       devices
         .filter((d) => d.isAvailable)
-        .map((d) => ({
-          id: `ios:${d.udid}`,
-          name: d.name,
-          platform: 'ios' as const,
-          state:
+        .map((d) => {
+          const state =
             d.state === 'Booted'
               ? ('booted' as const)
               : d.state === 'Shutdown'
                 ? ('stopped' as const)
-                : ('starting' as const),
-          runtime,
-        })),
+                : ('starting' as const)
+          const osVersion = parseIosRuntimeOsVersion(runtime)
+          return {
+            id: `ios:${d.udid}`,
+            name: d.name,
+            platform: 'ios' as const,
+            state,
+            readinessState: state === 'booted' ? ('ready' as const) : ('unavailable' as const),
+            ...(osVersion ? { osVersion } : {}),
+            runtime,
+          }
+        }),
     )
 }
 const physicalIosSchema = mutableStruct({
@@ -139,6 +151,10 @@ export function parsePhysicalIosDevices(raw: string): PreviewDevice[] {
     const paired =
       device.properties?.connection.pairingState ?? device.connectionProperties?.pairingState
     const connection = state === 'disconnected' && paired === 'paired' ? 'paired' : state
+    const osNumber =
+      device.properties?.software?.osVersionNumber?.stringValue ??
+      device.deviceProperties?.osVersionNumber
+    const booted = connection === 'connected' || connection === 'available'
     return [
       {
         id: `physical-ios:${hardware.udid}`,
@@ -146,10 +162,9 @@ export function parsePhysicalIosDevices(raw: string): PreviewDevice[] {
         liveSupported: true,
         name: device.properties?.state.name ?? device.deviceProperties?.name ?? 'iPhone',
         platform: 'ios' as const,
-        state:
-          connection === 'connected' || connection === 'available'
-            ? ('booted' as const)
-            : ('stopped' as const),
+        state: booted ? ('booted' as const) : ('stopped' as const),
+        readinessState: booted ? ('ready' as const) : ('unavailable' as const),
+        ...(osNumber ? { osVersion: `iOS ${osNumber}` } : {}),
         connection,
         runtime: hardware.udid,
       },
@@ -168,6 +183,12 @@ export function parsePhysicalAndroidDevices(raw: string): PreviewDevice[] {
         name: match[3]?.match(/model:(\S+)/)?.[1].replaceAll('_', ' ') ?? match[1],
         platform: 'android' as const,
         state: match[2] === 'device' ? ('booted' as const) : ('stopped' as const),
+        readinessState:
+          match[2] === 'device'
+            ? ('ready' as const)
+            : match[2] === 'unauthorized'
+              ? ('trust_required' as const)
+              : ('unavailable' as const),
         connection: match[2] === 'device' ? 'connected' : match[2],
         runtime: match[1],
       },
@@ -352,15 +373,17 @@ async function discoverAndroidEmulators() {
     )
     for (const name of names) {
       const emulator = running.get(name)
+      const state = emulator?.ready
+        ? ('booted' as const)
+        : emulator || launching.has(name)
+          ? ('starting' as const)
+          : ('stopped' as const)
       devices.push({
         id: `android:${name}`,
         name,
         platform: 'android',
-        state: emulator?.ready
-          ? 'booted'
-          : emulator || launching.has(name)
-            ? 'starting'
-            : 'stopped',
+        state,
+        readinessState: state === 'booted' ? 'ready' : 'unavailable',
         runtime: emulator?.serial ?? 'Android emulator',
       })
     }
@@ -407,6 +430,7 @@ export async function previewDevices(deviceId?: string) {
       }),
   )
   diagnostics.push(...endpointDiagnostics.flat())
+  await enrichAndroidDeviceMetadata(devices)
   const priority = {
     booted: 0,
     starting: 1,
@@ -464,6 +488,8 @@ export async function previewDeviceAction(
     }
     if (input.action === 'readiness')
       return { ok: true as const, readiness: await deviceReadiness(device, signal, assertCurrent) }
+    if (DEVICE_UTILITY_ACTIONS.has(input.action))
+      return runDeviceUtilityAction(device, input, signal, assertCurrent)
     if (input.action === 'capabilities') {
       const nativeUi = device.kind !== 'physical' && (await executableAvailable('maestro'))
       assertCurrent()
@@ -635,31 +661,6 @@ export async function previewDeviceAction(
           ok: true as const,
         }
       }
-      if (['portrait', 'landscape'].includes(input.action)) {
-        await command('xcrun', [
-          ...native,
-          'orientation',
-          'set',
-          ...target,
-          input.action === 'portrait' ? 'portrait' : 'landscapeLeft',
-        ])
-        return {
-          ok: true as const,
-        }
-      }
-      if (['light', 'dark'].includes(input.action)) {
-        await command('xcrun', [
-          ...native,
-          'settings',
-          'appearance',
-          ...target,
-          '--mode',
-          input.action,
-        ])
-        return {
-          ok: true as const,
-        }
-      }
       if (input.action !== 'screenshot')
         throw new HttpError(409, 'Open this phone with Device Hub to interact with it.')
       const directory = await mkdtemp(join(tmpdir(), 'dovo-phone-'))
@@ -686,12 +687,6 @@ export async function previewDeviceAction(
         })
       }
     }
-    if (
-      ['apps', 'launch', 'relaunch', 'portrait', 'landscape', 'light', 'dark'].includes(
-        input.action,
-      )
-    )
-      throw new HttpError(409, 'These controls require a physical iPhone or iPad.')
     const id = input.id.slice(input.id.indexOf(':') + 1)
     if (input.action === 'boot' && device.state !== 'stopped')
       return {

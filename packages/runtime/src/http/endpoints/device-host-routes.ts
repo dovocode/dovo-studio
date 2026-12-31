@@ -226,6 +226,29 @@ export async function deviceHostRoute(
       )
     return { ok: true }
   }
+  if (path === '/api/device-host/forward/open') {
+    const input = decode(
+      mutableStruct({
+        taskId: id,
+        remotePort: Schema.Number.pipe(
+          Schema.check(Schema.isInt()),
+          Schema.check(Schema.isBetween({ minimum: 1, maximum: 65535 })),
+        ),
+        exposeToNetwork: Schema.optional(Schema.Boolean),
+      }),
+      await body(request, 4096),
+    )
+    const ticket = s.deviceHostTickets.issue(
+      token,
+      JSON.stringify({
+        kind: 'forward',
+        scope: foreignDeviceScope(pairedDeviceId, input.taskId),
+        remotePort: input.remotePort,
+        exposeToNetwork: Boolean(input.exposeToNetwork),
+      }),
+    )
+    return { ticket }
+  }
   if (path === '/api/device-host/ready') {
     decode(scopeSchema, await body(request, 4096))
     return { ok: true }
@@ -339,6 +362,34 @@ export async function deviceHostRoute(
     return s.deviceHostUploads.create(
       foreignDeviceScope(pairedDeviceId, input.taskId),
       input.extension,
+    )
+  }
+  if (path === '/api/device-host/upload/data') {
+    const url = new URL(request.url ?? '', 'http://runtime.local')
+    const uploadId = url.searchParams.get('id') ?? ''
+    const taskId = url.searchParams.get('taskId') ?? ''
+    const format = url.searchParams.get('format')
+    if (
+      !uploadId ||
+      uploadId.length > 200 ||
+      !taskId ||
+      taskId.length > 200 ||
+      (format !== 'raw' && format !== 'tar.gz')
+    )
+      throw new HttpError(400, 'Invalid direct artifact upload parameters')
+    return deviceOperation(
+      request,
+      s,
+      token,
+      (signal) =>
+        s.deviceHostUploads.receiveUpload(
+          uploadId,
+          foreignDeviceScope(pairedDeviceId, taskId),
+          format,
+          request,
+          signal,
+        ),
+      true,
     )
   }
   if (path === '/api/device-host/upload/remove') {

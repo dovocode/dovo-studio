@@ -176,7 +176,7 @@ export function BrowserExtensions({
         <DropdownMenu.Content
           align="end"
           sideOffset={8}
-          className="studio-menu-surface z-50 w-72 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1"
+          className="studio-menu-surface z-50 max-h-[var(--available-height)] w-72 overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1"
           finalFocus={'none'}
         >
           <div className="px-2 py-2">
@@ -267,12 +267,12 @@ export function BrowserExtensions({
           setOpen(value)
         }}
       >
-        <DialogContent className="max-w-xl">
+        <DialogContent className="flex max-w-xl flex-col overflow-hidden">
           <DialogTitle>Browser extensions</DialogTitle>
           <DialogDescription>
             Installed in {profileName}. Permissions and website access apply only to this profile.
           </DialogDescription>
-          <div className="max-h-[60vh] space-y-3 overflow-y-auto" aria-busy={busy}>
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto" aria-busy={busy}>
             <p className="text-sm text-muted-foreground">
               Paste a Chrome Web Store link or load an extension folder. Review its access before
               installing in this profile. Desktop app connections require your approval.

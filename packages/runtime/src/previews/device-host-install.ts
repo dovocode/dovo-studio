@@ -1,7 +1,19 @@
 import { appleDeviceCommand } from './apple-device-command.js'
 import { execFile } from 'node:child_process'
+import { createWriteStream } from 'node:fs'
+import type { IncomingMessage } from 'node:http'
 import { promisify } from 'node:util'
-import { realpath, stat, lstat, readdir, readFile, mkdtemp, rm } from 'node:fs/promises'
+import {
+  realpath,
+  stat,
+  lstat,
+  readdir,
+  readFile,
+  mkdtemp,
+  mkdir,
+  rename,
+  rm,
+} from 'node:fs/promises'
 import { join, resolve, relative, isAbsolute, extname, basename } from 'node:path'
 import { tmpdir } from 'node:os'
 import { randomUUID } from 'node:crypto'
@@ -182,6 +194,90 @@ export class DeviceHostUploads {
     if (upload.owner !== owner)
       throw new HttpError(403, 'Artifact staging belongs to another paired device or task')
     return upload
+  }
+  async receiveUpload(
+    id: string,
+    owner: string,
+    format: 'raw' | 'tar.gz',
+    stream: IncomingMessage,
+    signal?: AbortSignal,
+  ) {
+    const upload = this.get(id, owner)
+    if (upload.installing) throw new HttpError(409, 'Artifact install is already in progress')
+    if (this.disposed) throw new HttpError(503, 'Runtime is shutting down')
+    const maxBytes = 2 * 1024 * 1024 * 1024
+    const targetFile = format === 'tar.gz' ? join(upload.directory, 'archive.tar.gz') : upload.path
+    const expectedExt = extname(upload.path)
+    if (format === 'raw' && expectedExt !== '.apk')
+      throw new HttpError(400, 'Raw upload is only supported for .apk artifacts')
+    if (format === 'tar.gz' && expectedExt !== '.app')
+      throw new HttpError(400, 'Archive upload is only supported for .app bundles')
+    clearTimeout(upload.timer)
+    const write = createWriteStream(targetFile, { mode: 0o600 })
+    let bytes = 0
+    await new Promise<void>((resolve, reject) => {
+      let settled = false
+      const finish = (error?: Error) => {
+        if (settled) return
+        settled = true
+        signal?.removeEventListener('abort', onAbort)
+        if (error) {
+          write.destroy()
+          reject(error)
+        } else {
+          resolve()
+        }
+      }
+      const onAbort = () => finish(new HttpError(409, 'Artifact upload cancelled'))
+      signal?.addEventListener('abort', onAbort, { once: true })
+      if (signal?.aborted) {
+        onAbort()
+        return
+      }
+      stream.on('data', (chunk: Buffer) => {
+        bytes += chunk.length
+        if (bytes > maxBytes) {
+          stream.destroy()
+          finish(new HttpError(413, 'Artifact exceeds the 2 GB install limit'))
+          return
+        }
+        if (!write.write(chunk)) {
+          stream.pause()
+          write.once('drain', () => stream.resume())
+        }
+      })
+      stream.once('error', (error) => finish(error))
+      stream.once('aborted', () => finish(new HttpError(409, 'Artifact upload interrupted')))
+      stream.once('end', () => write.end())
+      write.once('error', (error) => finish(error))
+      write.once('finish', () => finish())
+    })
+    if (format === 'tar.gz') {
+      const extractDir = join(upload.directory, 'extracted')
+      await mkdir(extractDir, { recursive: true })
+      try {
+        await exec(
+          'tar',
+          ['-xzf', targetFile, '--no-same-owner', '--no-same-permissions', '-C', extractDir],
+          { signal, timeout: 120000, maxBuffer: 1024 * 1024, windowsHide: true },
+        )
+        const entries = (await readdir(extractDir)).filter((name) => name.endsWith('.app'))
+        if (entries.length !== 1)
+          throw new HttpError(400, 'Uploaded .app archive must contain a single .app bundle')
+        await rm(upload.path, { recursive: true, force: true })
+        await rename(join(extractDir, entries[0]!), upload.path)
+      } finally {
+        await rm(targetFile, { force: true })
+        await rm(extractDir, { recursive: true, force: true })
+      }
+    }
+    upload.timer = setTimeout(() => {
+      void this.remove(id, owner).catch((error) =>
+        console.warn('Device artifact cleanup failed', error),
+      )
+    }, 300000)
+    upload.timer.unref()
+    return { ok: true as const, bytes }
   }
   async install(
     id: string,

@@ -386,7 +386,7 @@ export function ModelSettings({
                   />
                 </div>
               )}
-              <div className="max-h-64 divide-y divide-border/50 overflow-y-auto rounded-lg border border-border/60 bg-background/40">
+              <div className="divide-y divide-border/50 rounded-lg border border-border/60 bg-background/40">
                 {sortedCatalogModels.length > 0 ? (
                   sortedCatalogModels.map((model) => {
                     const key = preferenceKey(model.id)

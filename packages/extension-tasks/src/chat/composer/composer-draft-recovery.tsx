@@ -1,3 +1,5 @@
+import { Textarea } from '@dovo/studio-ui'
+
 /** A synced backup is optional recovery, never a replacement for a different workspace draft. */
 export function ComposerDraftRecovery({
   text,
@@ -13,12 +15,7 @@ export function ComposerDraftRecovery({
       <p className="py-2 text-muted-foreground">
         This draft differs from the workspace. Select and copy the text you want to keep.
       </p>
-      <textarea
-        aria-label="Saved local draft"
-        readOnly
-        value={text}
-        className="w-full bg-surface-inset p-2 text-xs"
-      />
+      <Textarea aria-label="Saved local draft" readOnly value={text} className="text-xs" />
       <button type="button" className="mt-2 underline" onClick={onDiscard}>
         Discard saved local draft
       </button>

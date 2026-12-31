@@ -1,6 +1,5 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Keyboard, Pressable, View, type TextInput } from 'react-native'
-import { AppScrollView as ScrollView } from '../../ui/layout/scroll'
 import type { ComponentRef, Ref } from 'react'
 import { Text } from '../../ui/content/text'
 import { toggleQuestionChoice, type AgentQuestion, type QuestionDraft } from '@dovo/protocol'
@@ -14,8 +13,6 @@ export function QuestionField({
   error,
   inputRef,
   labelRef,
-  promptMaxHeight = 128,
-  optionsMaxHeight = 220,
 }: {
   question: AgentQuestion
   draft: QuestionDraft
@@ -26,9 +23,9 @@ export function QuestionField({
   inputRef?: Ref<ComponentRef<typeof TextInput>>
   /** Receives screen reader focus when this question has no text field to focus. */
   labelRef?: Ref<ComponentRef<typeof View>>
-  /** Maximum height of the independently scrollable question prompt. */
+  /** Deprecated: kept optional for caller compatibility; prompt scrolls with the form. */
   promptMaxHeight?: number
-  /** Maximum height of the scrollable choices container. */
+  /** Deprecated: kept optional for caller compatibility; choices scroll with the form. */
   optionsMaxHeight?: number
 }) {
   const uiText = useInterfaceText()
@@ -43,40 +40,29 @@ export function QuestionField({
       aria-label={label}
       style={{ gap: 6 }}
     >
-      <ScrollView
-        nestedScrollEnabled
-        keyboardShouldPersistTaps="handled"
-        style={{ maxHeight: promptMaxHeight }}
+      <View
+        ref={labelRef}
+        accessible
+        accessibilityLabel={[label, q.required ? '' : uiText('Optional'), error]
+          .filter(Boolean)
+          .join('. ')}
+        style={{ gap: 6 }}
       >
-        <View
-          ref={labelRef}
-          accessible
-          accessibilityLabel={[label, q.required ? '' : uiText('Optional'), error]
-            .filter(Boolean)
-            .join('. ')}
-          style={{ gap: 6 }}
-        >
-          <Text style={[styles.text, { color: colors.muted, fontWeight: '500', fontSize: 12 }]}>
-            {q.header}
-            {q.required ? '' : uiText(' (optional)')}
-          </Text>
-          <Text style={[styles.text, { fontSize: 14, lineHeight: 20, fontWeight: '600' }]}>
-            {q.question}
-          </Text>
-        </View>
-      </ScrollView>
+        <Text style={[styles.text, { color: colors.muted, fontWeight: '500', fontSize: 12 }]}>
+          {q.header}
+          {q.required ? '' : uiText(' (optional)')}
+        </Text>
+        <Text style={[styles.text, { fontSize: 14, lineHeight: 20, fontWeight: '600' }]}>
+          {q.question}
+        </Text>
+      </View>
       {q.multiple && (
         <Text style={[styles.muted, { fontSize: 12 }]}>
           <InterfaceText>{'Select all that apply'}</InterfaceText>
         </Text>
       )}
       {q.options.length > 0 && (
-        <ScrollView
-          nestedScrollEnabled
-          keyboardShouldPersistTaps="handled"
-          style={{ maxHeight: optionsMaxHeight }}
-          contentContainerStyle={{ gap: 6 }}
-        >
+        <View style={{ gap: 6 }}>
           {q.options.map((option) => (
             <Pressable
               key={option.value}
@@ -136,7 +122,7 @@ export function QuestionField({
               </View>
             </Pressable>
           ))}
-        </ScrollView>
+        </View>
       )}
       {q.custom && (
         <Field

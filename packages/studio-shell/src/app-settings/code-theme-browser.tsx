@@ -38,7 +38,7 @@ export function CodeThemeBrowser({
         if (!open) onClose()
       }}
     >
-      <DialogContent className="flex max-h-[85dvh] flex-col sm:max-w-2xl">
+      <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden sm:max-w-2xl">
         <DialogTitle>{uiText('Browse VS Code themes')}</DialogTitle>
         <DialogDescription>
           From{' '}
@@ -54,7 +54,7 @@ export function CodeThemeBrowser({
           code is never installed.
         </DialogDescription>
         {catalog.selected ? (
-          <div className="min-h-0 overflow-y-auto space-y-4">
+          <div className="min-h-0 flex-1 overflow-y-auto space-y-4">
             <Button
               variant="ghost"
               size="sm"
@@ -159,7 +159,7 @@ export function CodeThemeBrowser({
                 className="pl-9"
               />
             </div>
-            <div className="min-h-0 overflow-y-auto space-y-1">
+            <div className="min-h-0 flex-1 overflow-y-auto space-y-1">
               {catalog.page?.extensions.map((extension) => (
                 <button
                   type="button"

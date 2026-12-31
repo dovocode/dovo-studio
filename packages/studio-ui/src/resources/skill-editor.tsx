@@ -79,131 +79,134 @@ export function SkillEditor({
         if (!open && !busy) onClose()
       }}
     >
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
+      <DialogContent className="flex max-h-[90dvh] flex-col overflow-hidden">
+        <DialogHeader className="shrink-0">
           <DialogTitle>{initial ? 'Edit skill' : uiText('Add skill')}</DialogTitle>
           <DialogDescription>
             Saved at {scope}. Write the instructions here or import an existing SKILL.md.
           </DialogDescription>
         </DialogHeader>
         <form
+          className="flex min-h-0 flex-1 flex-col overflow-hidden"
           onSubmit={(event) => {
             event.preventDefault()
             void perform(false)
           }}
         >
-          <fieldset disabled={!!busy} className="grid gap-4">
-            <FormField label="Import a SKILL.md from this computer (optional)">
-              <div className="flex gap-2">
+          <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+            <fieldset disabled={!!busy} className="grid gap-4">
+              <FormField label="Import a SKILL.md from this computer (optional)">
+                <div className="flex gap-2">
+                  <Input
+                    aria-label="SKILL.md path"
+                    placeholder="~/skills/example/SKILL.md"
+                    value={path}
+                    onChange={(event) => setPath(event.target.value)}
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={!path.trim()}
+                    onClick={() => void perform(true)}
+                  >
+                    {busy === 'import' ? uiText('Importing…') : 'Import'}
+                  </Button>
+                </div>
+              </FormField>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                Import copies the instructions into the fields below. Supporting files stay where
+                they are on this computer.
+              </p>
+              <FormField label={uiText('Name')}>
                 <Input
-                  aria-label="SKILL.md path"
-                  placeholder="~/skills/example/SKILL.md"
-                  value={path}
-                  onChange={(event) => setPath(event.target.value)}
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={!path.trim()}
-                  onClick={() => void perform(true)}
-                >
-                  {busy === 'import' ? uiText('Importing…') : 'Import'}
-                </Button>
-              </div>
-            </FormField>
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              Import copies the instructions into the fields below. Supporting files stay where they
-              are on this computer.
-            </p>
-            <FormField label={uiText('Name')}>
-              <Input
-                required
-                value={draft.name}
-                onChange={(event) =>
-                  setDraft({
-                    ...draft,
-                    name: event.target.value,
-                  })
-                }
-              />
-            </FormField>
-            <FormField label={uiText('When to use')}>
-              <Textarea
-                required
-                placeholder="Describe when the agent should apply this skill…"
-                value={draft.description}
-                onChange={(event) =>
-                  setDraft({
-                    ...draft,
-                    description: event.target.value,
-                  })
-                }
-              />
-            </FormField>
-            <FormField label={uiText('Instructions')}>
-              <Textarea
-                required
-                className="min-h-48"
-                value={draft.content}
-                onChange={(event) =>
-                  setDraft({
-                    ...draft,
-                    content: event.target.value,
-                  })
-                }
-              />
-            </FormField>
-            {draft.sourceUrl && (
-              <a
-                className="text-xs underline"
-                href={draft.sourceUrl}
-                target="_blank"
-                rel="noreferrer"
-              >
-                skills.sh source · {draft.sourceRevision?.slice(0, 12)}
-              </a>
-            )}
-            {draft.sourcePath && (
-              <div className="space-y-2">
-                <p className="break-all text-xs text-muted-foreground">
-                  Source: {draft.sourcePath}
-                </p>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() =>
+                  required
+                  value={draft.name}
+                  onChange={(event) =>
                     setDraft({
                       ...draft,
-                      sourcePath: undefined,
-                      sourceUrl: undefined,
-                      sourceRevision: undefined,
-                      sourcePackage: undefined,
+                      name: event.target.value,
                     })
                   }
+                />
+              </FormField>
+              <FormField label={uiText('When to use')}>
+                <Textarea
+                  required
+                  placeholder="Describe when the agent should apply this skill…"
+                  value={draft.description}
+                  onChange={(event) =>
+                    setDraft({
+                      ...draft,
+                      description: event.target.value,
+                    })
+                  }
+                />
+              </FormField>
+              <FormField label={uiText('Instructions')}>
+                <Textarea
+                  required
+                  className="min-h-48"
+                  value={draft.content}
+                  onChange={(event) =>
+                    setDraft({
+                      ...draft,
+                      content: event.target.value,
+                    })
+                  }
+                />
+              </FormField>
+              {draft.sourceUrl && (
+                <a
+                  className="text-xs underline"
+                  href={draft.sourceUrl}
+                  target="_blank"
+                  rel="noreferrer"
                 >
-                  {uiText('Use instructions only')}
-                </Button>
-                <p className="text-xs text-muted-foreground">
-                  {uiText(
-                    'Supporting files stay on this environment. This copy will contain only the instructions.',
-                  )}
+                  skills.sh source · {draft.sourceRevision?.slice(0, 12)}
+                </a>
+              )}
+              {draft.sourcePath && (
+                <div className="space-y-2">
+                  <p className="break-all text-xs text-muted-foreground">
+                    Source: {draft.sourcePath}
+                  </p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() =>
+                      setDraft({
+                        ...draft,
+                        sourcePath: undefined,
+                        sourceUrl: undefined,
+                        sourceRevision: undefined,
+                        sourcePackage: undefined,
+                      })
+                    }
+                  >
+                    {uiText('Use instructions only')}
+                  </Button>
+                  <p className="text-xs text-muted-foreground">
+                    {uiText(
+                      'Supporting files stay on this environment. This copy will contain only the instructions.',
+                    )}
+                  </p>
+                </div>
+              )}
+              {error && (
+                <p role="alert" className="text-xs text-destructive whitespace-pre-wrap">
+                  {error}
                 </p>
-              </div>
-            )}
-            {error && (
-              <p role="alert" className="text-xs text-destructive whitespace-pre-wrap">
-                {error}
-              </p>
-            )}
-            <div className="flex justify-end gap-2">
-              <Button type="button" variant="ghost" onClick={onClose}>
-                {uiText('Cancel')}
-              </Button>
-              <Button type="submit">
-                {busy === 'save' ? uiText('Saving…') : uiText('Save skill')}
-              </Button>
-            </div>
-          </fieldset>
+              )}
+            </fieldset>
+          </div>
+          <div className="mt-4 flex shrink-0 justify-end gap-2">
+            <Button type="button" variant="ghost" disabled={!!busy} onClick={onClose}>
+              {uiText('Cancel')}
+            </Button>
+            <Button type="submit" disabled={!!busy}>
+              {busy === 'save' ? uiText('Saving…') : uiText('Save skill')}
+            </Button>
+          </div>
         </form>
       </DialogContent>
     </Dialog>

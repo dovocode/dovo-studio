@@ -57,67 +57,72 @@ export function LinuxSetupGuide({ onConnect }: { onConnect: () => void }) {
           Set up Linux server
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
-        <DialogTitle>Set up a Linux server</DialogTitle>
-        <DialogDescription>
+      <DialogContent className="flex max-h-[90dvh] max-w-2xl flex-col overflow-hidden">
+        <DialogTitle className="shrink-0">Set up a Linux server</DialogTitle>
+        <DialogDescription className="shrink-0">
           Add another environment to your workspace. Requires Linux x64 or ARM64 with glibc, Bash,
           curl, jq, tar, sha256sum and a running systemd user manager.
         </DialogDescription>
-        <div className="grid gap-1 text-xs font-medium">
-          <span>Release channel</span>
-          <Select
-            value={channel}
-            onValueChange={(next) => {
-              if (next !== 'stable' && next !== 'nightly') return
-              setChannel(next)
-              setCopied('')
-              setError('')
-            }}
-          >
-            <SelectTrigger aria-label="Release channel" className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="stable">Stable</SelectItem>
-              <SelectItem value="nightly">Nightly</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-        <p className="text-xs text-muted-foreground">
-          Stable is recommended. Nightly includes the newest changes and may be less stable.
-        </p>
-        {commands.map((step) => (
-          <div key={step.title} className="space-y-2 rounded-md border p-3">
-            <h3 className="text-sm font-medium">{step.title}</h3>
-            <p className="text-xs leading-5 text-muted-foreground">{step.detail}</p>
-            <pre className="overflow-x-auto rounded bg-muted p-3 text-xs">
-              <code>{step.command}</code>
-            </pre>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
+          <div className="grid gap-1 text-xs font-medium">
+            <span>Release channel</span>
+            <Select
+              value={channel}
+              onValueChange={(next) => {
+                if (next !== 'stable' && next !== 'nightly') return
+                setChannel(next)
+                setCopied('')
                 setError('')
-                void copyTextToClipboard(step.command)
-                  .then(() => setCopied(step.title))
-                  .catch(() => setError('Could not copy. Select the command and copy it manually.'))
               }}
             >
-              {copied === step.title ? uiText('Copied') : 'Copy command'}
-            </Button>
+              <SelectTrigger aria-label="Release channel" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="stable">Stable</SelectItem>
+                <SelectItem value="nightly">Nightly</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
-        ))}
-        <p className="text-xs leading-5 text-muted-foreground">
-          Connect over the same LAN or Tailscale/NetBird VPN using HTTP on port 51464. Allow that
-          port through the host firewall for your network. Install and authenticate your agent
-          providers on the Linux host under the same user. Data stays in ~/.dovo.
-        </p>
-        {!!error && (
-          <p role="alert" className="text-xs text-destructive">
-            {error}
+          <p className="text-xs text-muted-foreground">
+            Stable is recommended. Nightly includes the newest changes and may be less stable.
           </p>
-        )}
+          {commands.map((step) => (
+            <div key={step.title} className="space-y-2 rounded-md border p-3">
+              <h3 className="text-sm font-medium">{step.title}</h3>
+              <p className="text-xs leading-5 text-muted-foreground">{step.detail}</p>
+              <pre className="overflow-x-auto rounded bg-muted p-3 text-xs">
+                <code>{step.command}</code>
+              </pre>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setError('')
+                  void copyTextToClipboard(step.command)
+                    .then(() => setCopied(step.title))
+                    .catch(() =>
+                      setError('Could not copy. Select the command and copy it manually.'),
+                    )
+                }}
+              >
+                {copied === step.title ? uiText('Copied') : 'Copy command'}
+              </Button>
+            </div>
+          ))}
+          <p className="text-xs leading-5 text-muted-foreground">
+            Connect over the same LAN or Tailscale/NetBird VPN using HTTP on port 51464. Allow that
+            port through the host firewall for your network. Install and authenticate your agent
+            providers on the Linux host under the same user. Data stays in ~/.dovo.
+          </p>
+          {!!error && (
+            <p role="alert" className="text-xs text-destructive">
+              {error}
+            </p>
+          )}
+        </div>
         <Button
+          className="shrink-0"
           onClick={() => {
             setOpen(false)
             onConnect()

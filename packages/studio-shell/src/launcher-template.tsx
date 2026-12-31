@@ -1,7 +1,7 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useState } from 'react'
 import { ArrowLeft } from 'lucide-react'
-import { Button } from '@dovo/studio-ui'
+import { Button, Textarea } from '@dovo/studio-ui'
 import { readTextFromClipboard } from '@dovo/studio-ui/clipboard'
 import {
   launcherVariables,
@@ -69,11 +69,11 @@ export function LauncherTemplate({
           <div key={name} className="space-y-1.5">
             <label className="block text-xs font-medium capitalize text-ink-secondary">
               {name}
-              <textarea
+              <Textarea
                 aria-label={'Value for ' + name}
                 autoFocus={i === 0}
                 disabled={loading === name}
-                className="mt-1.5 block w-full rounded-[var(--radius-inner)] border border-border-default bg-surface-l1 p-2.5 text-sm text-ink-primary placeholder:text-ink-tertiary focus-visible:border-border-focus focus-visible:outline-none"
+                className="mt-1.5 text-sm"
                 value={resolved[name] ?? ''}
                 onChange={(event) => setFields({ ...fields, [name]: event.target.value })}
               />

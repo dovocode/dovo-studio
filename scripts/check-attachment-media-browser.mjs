@@ -39,7 +39,7 @@ function App(){const [version,setVersion]=useState(0);window.bump=()=>setVersion
     },
     {
       path: '@dovo/studio-ui',
-      contents: `import {createContext,useContext} from 'react';const C=createContext(()=>{});export const Dialog=({open,onOpenChange,children})=>open?<C.Provider value={onOpenChange}>{children}</C.Provider>:null;export const DialogContent=({children})=>{const close=useContext(C);return <div role="dialog">{children}<button onClick={()=>close(false)}>Close</button></div>};export const DialogFooter=({children})=><div>{children}</div>;export const DialogTitle=({children})=><h1>{children}</h1>;export const DialogDescription=({children})=><p>{children}</p>;export const Button=({children,...props})=><button {...props}>{children}</button>;export const MessageResponse=({children})=><div data-markdown>{children}</div>;`,
+      contents: `import {createContext,useContext} from 'react';const C=createContext(()=>{});export const Dialog=({open,onOpenChange,children})=>open?<C.Provider value={onOpenChange}>{children}</C.Provider>:null;export const DialogContent=({children})=>{const close=useContext(C);return <div role="dialog">{children}<button onClick={()=>close(false)}>Close</button></div>};export const DialogFooter=({children})=><div>{children}</div>;export const DialogTitle=({children})=><h1>{children}</h1>;export const DialogDescription=({children})=><p>{children}</p>;export const Button=({children,...props})=><button {...props}>{children}</button>;export const Textarea=(props)=><textarea {...props}/>;export const MessageResponse=({children})=><div data-markdown>{children}</div>;`,
     },
   ],
 )

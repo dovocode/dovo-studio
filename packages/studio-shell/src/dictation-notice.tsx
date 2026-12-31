@@ -2,7 +2,7 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useSyncExternalStore } from 'react'
 import { useAppPreferences, useStudioHost } from '@dovo/studio-core'
 import { dictationSession } from '@dovo/studio-core/dictation-session'
-import { Button } from '@dovo/studio-ui'
+import { Button, Textarea } from '@dovo/studio-ui'
 import { LiveDictationWaveform } from '@dovo/studio-ui/dictation-waveform'
 export function DictationNotice() {
   const uiText = useInterfaceText()
@@ -58,11 +58,11 @@ export function DictationNotice() {
       </p>
       {session.error && <p role="alert">{session.error}</p>}
       {(session.transcript || session.preview) && (
-        <textarea
+        <Textarea
           aria-label={session.transcript ? 'Dictation transcript' : 'Live dictation preview'}
           readOnly
           value={session.transcript || session.preview}
-          className="max-h-40 w-full rounded border bg-background p-2"
+          className="max-h-40 text-xs"
         />
       )}
       <div className="flex flex-wrap gap-2">

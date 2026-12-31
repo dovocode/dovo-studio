@@ -137,6 +137,14 @@ function withSelectorStubExports(contents, stubPath) {
     if (!hasStubExport(out, 'PanResponder')) {
       out += '\nexport const PanResponder = { create: () => ({ panHandlers: {} }) };\n'
     }
+    if (!hasStubExport(out, 'useWindowDimensions')) {
+      out +=
+        "\nexport const useWindowDimensions = () => ({ width: typeof window !== 'undefined' ? window.innerWidth : 390, height: typeof window !== 'undefined' ? window.innerHeight : 844, scale: 2, fontScale: 1 });\n"
+    }
+    if (!hasStubExport(out, 'KeyboardAvoidingView')) {
+      out +=
+        "\nimport * as __HarnessReactKav from 'react';\nexport const KeyboardAvoidingView = ({ children, style }) => __HarnessReactKav.createElement('div', { style: Array.isArray(style) ? Object.assign({}, ...style.flat(Infinity).filter(Boolean)) : style }, children);\n"
+    }
   }
   return out
 }

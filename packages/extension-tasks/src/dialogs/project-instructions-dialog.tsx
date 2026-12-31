@@ -121,13 +121,13 @@ export function ProjectInstructionsDialog({
         if (!open) void close()
       }}
     >
-      <DialogContent className="flex max-h-[90vh] max-w-3xl flex-col">
+      <DialogContent className="flex max-h-[90dvh] max-w-3xl flex-col overflow-hidden">
         <DialogTitle>Project instructions</DialogTitle>
         <DialogDescription>
           Edit the project root file. Review the diff before saving. Drafts are kept when switching
           files.
         </DialogDescription>
-        <div className="flex gap-2">
+        <div className="flex shrink-0 gap-2">
           {(['AGENTS.md', 'CLAUDE.md'] as const).map((item) => (
             <Button
               key={item}
@@ -144,46 +144,48 @@ export function ProjectInstructionsDialog({
             </Button>
           ))}
         </div>
-        <Textarea
-          aria-label={name}
-          value={draft?.text ?? ''}
-          disabled={busy || !connected || !draft}
-          onChange={(event) => update({ text: event.target.value, diff: '' })}
-          className="min-h-48 flex-1 font-mono text-xs"
-        />
-        {draft?.diff && (
-          <pre
-            aria-label="Instruction diff"
-            className="max-h-48 overflow-auto rounded border bg-muted p-2 text-xs"
-          >
-            {draft.diff}
-          </pre>
-        )}
-        {error && (
-          <div role="alert" className="text-xs text-destructive">
-            <p>{error}</p>
-            {!draft && (
-              <Button
-                disabled={busy || !connected}
-                variant="outline"
-                onClick={() => setReload((value) => value + 1)}
-              >
-                Retry loading instructions
-              </Button>
-            )}
-          </div>
-        )}
-        {saved && (
-          <p role="status" className="text-xs text-muted-foreground">
-            {saved}
-          </p>
-        )}
-        {!connected && (
-          <p role="status" className="text-xs text-muted-foreground">
-            Reconnect to review or save instructions. Your drafts are kept.
-          </p>
-        )}
-        <div className="flex justify-end gap-2">
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
+          <Textarea
+            aria-label={name}
+            value={draft?.text ?? ''}
+            disabled={busy || !connected || !draft}
+            onChange={(event) => update({ text: event.target.value, diff: '' })}
+            className="min-h-48 flex-1 font-mono text-xs"
+          />
+          {draft?.diff && (
+            <pre
+              aria-label="Instruction diff"
+              className="overflow-x-auto rounded border bg-muted p-2 text-xs"
+            >
+              {draft.diff}
+            </pre>
+          )}
+          {error && (
+            <div role="alert" className="text-xs text-destructive">
+              <p>{error}</p>
+              {!draft && (
+                <Button
+                  disabled={busy || !connected}
+                  variant="outline"
+                  onClick={() => setReload((value) => value + 1)}
+                >
+                  Retry loading instructions
+                </Button>
+              )}
+            </div>
+          )}
+          {saved && (
+            <p role="status" className="text-xs text-muted-foreground">
+              {saved}
+            </p>
+          )}
+          {!connected && (
+            <p role="status" className="text-xs text-muted-foreground">
+              Reconnect to review or save instructions. Your drafts are kept.
+            </p>
+          )}
+        </div>
+        <div className="flex shrink-0 justify-end gap-2">
           <Button variant="outline" disabled={busy} onClick={close}>
             {uiText('Close')}
           </Button>

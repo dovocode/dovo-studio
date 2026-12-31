@@ -422,6 +422,14 @@ contextBridge.exposeInMainWorld('dovo', {
   readRuntimeRegistry: (): Promise<string | null> => ipcRenderer.invoke('runtime:registry-read'),
   writeRuntimeRegistry: (value: string, before: string): Promise<string> =>
     ipcRenderer.invoke('runtime:registry-write', value, before),
+  lockedUseKeys: {
+    read: (runtimeId: string): Promise<string | null> =>
+      ipcRenderer.invoke('locked-use:key-read', runtimeId),
+    write: (runtimeId: string, secretKey: string): Promise<boolean> =>
+      ipcRenderer.invoke('locked-use:key-write', runtimeId, secretKey),
+    delete: (runtimeId: string): Promise<boolean> =>
+      ipcRenderer.invoke('locked-use:key-delete', runtimeId),
+  },
   subscribeRuntimeRegistry: (listener: () => void) => {
     const handler = () => listener()
     ipcRenderer.on('runtime:registry-changed', handler)

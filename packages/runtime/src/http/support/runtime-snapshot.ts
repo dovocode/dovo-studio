@@ -629,10 +629,12 @@ export function runtimeSnapshot(
     const agentWidgets = markImmutableSnapshotValue(s.agentWidgets.list())
     const mdxSignals = markImmutableSnapshotValue(s.mdxSignals.listAll())
     const terminalBrowserOpens = markImmutableSnapshotValue(s.terminalBrowserOpen.list())
+    s.computerUseBroker.refreshSummaryIfStale()
     const computerUseTasks = markImmutableSnapshotValue(s.computerUseBroker.listTaskStatuses())
     const lockedUseChallenges = markImmutableSnapshotValue(
       s.computerUseBroker.listPendingChallenges(),
     )
+    const desktopLockSummary = markImmutableSnapshotValue(s.computerUseBroker.lockSummary())
     const activeSessionGrants = markImmutableSnapshotValue(s.sessionGrants.list())
     let publicDefaults = publicDefaultsCache.get(currentDefaults)
     if (!publicDefaults) {
@@ -1126,6 +1128,10 @@ export function runtimeSnapshot(
       ...(process.platform === 'linux' ? { cuaPrivateDesktopSupported: true as const } : {}),
       ...(process.platform === 'darwin' ? { cuaLockedUseSupported: true as const } : {}),
       ...(process.platform === 'darwin' ? { cuaLockedUseSetupSupported: true as const } : {}),
+      crossMachineUnlockSupported: true,
+      desktopLockSummary,
+      directDeviceHostsSupported: true,
+      deviceHubControlsV2Supported: true,
       ...(computerUseTasks.length ? { computerUseTasks } : {}),
       ...(lockedUseChallenges.length ? { lockedUseChallenges } : {}),
       mdxArtifactsSupported: true,
@@ -1283,18 +1289,22 @@ export function reprojectRuntimeSnapshot(
       detailTaskIds: _detailTaskIds,
       computerUseTasks: _computerUseTasks,
       lockedUseChallenges: _lockedUseChallenges,
+      desktopLockSummary: _desktopLockSummary,
       ...rest
     } = base
+    s.computerUseBroker.refreshSummaryIfStale()
     const computerUseTasks = markImmutableSnapshotValue(s.computerUseBroker.listTaskStatuses())
     const lockedUseChallenges = markImmutableSnapshotValue(
       s.computerUseBroker.listPendingChallenges(),
     )
+    const desktopLockSummary = markImmutableSnapshotValue(s.computerUseBroker.lockSummary())
     const reprojected: RuntimeSnapshot = {
       ...rest,
       ...studioSnapshot(s),
       activeBarriers: s.threadBarriers.list({ status: 'waiting' }),
       revision,
       remoteDesktopSession: s.remoteDesktop.status(),
+      desktopLockSummary,
       ...(computerUseTasks.length ? { computerUseTasks } : {}),
       ...(lockedUseChallenges.length ? { lockedUseChallenges } : {}),
       detailTaskIds: stableDetailTaskIds(s, taskIds),

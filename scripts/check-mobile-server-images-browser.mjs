@@ -8,6 +8,7 @@ import {Effect} from 'effect';
 import {useState} from 'react';
 const css=style=>Object.assign({},...(Array.isArray(style)?style:[style]).flat().filter(Boolean));
 export const View=({children,style})=><div style={css(style)}>{children}</div>;
+export const useWindowDimensions=()=>({width:window.innerWidth||390,height:window.innerHeight||844,scale:2,fontScale:1});
 export const ScrollView=({children,contentContainerStyle,maximumZoomScale})=><div data-zoom={maximumZoomScale} style={css(contentContainerStyle)}>{children}</div>;
 export const Text=({children})=><span>{children}</span>;
 export const ActivityIndicator=({accessibilityLabel})=><span>{accessibilityLabel}</span>;

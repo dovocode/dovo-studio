@@ -89,7 +89,7 @@ export function ArtifactFeedSetup({
                 Tool description and argument schema
               </summary>
               <p>{feed.target.description}</p>
-              <pre className="max-h-40 overflow-auto whitespace-pre-wrap text-xs">
+              <pre className="overflow-x-auto whitespace-pre-wrap text-xs">
                 {JSON.stringify(feed.target.inputSchema, null, 2)}
               </pre>
             </details>
@@ -148,7 +148,7 @@ export function ArtifactFeedSetup({
           </p>
           <pre
             aria-label="Selected feed data"
-            className="max-h-52 overflow-auto whitespace-pre-wrap rounded border p-2 text-xs"
+            className="overflow-x-auto whitespace-pre-wrap rounded border p-2 text-xs"
           >
             {JSON.stringify(feed.plan.data, null, 2)}
           </pre>

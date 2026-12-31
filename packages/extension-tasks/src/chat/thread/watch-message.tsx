@@ -53,9 +53,11 @@ function formatSubstatus(value: string) {
 export function WatchMessageCard({
   update,
   renderTitle,
+  unboundedDetails = false,
 }: {
   update: WatchMessage
   renderTitle?: (content: ReactNode) => ReactNode
+  unboundedDetails?: boolean
 }) {
   const Icon =
     update.kind === 'pipeline'
@@ -275,7 +277,13 @@ export function WatchMessageCard({
               className="shrink-0 transition-transform group-open:rotate-90"
             />
           </summary>
-          <div className="max-h-96 space-y-2 overflow-y-auto px-3 pb-3 text-xs">
+          <div
+            className={
+              unboundedDetails
+                ? 'space-y-2 px-3 pb-3 text-xs'
+                : 'max-h-[min(24rem,50dvh)] space-y-2 overflow-y-auto overscroll-contain px-3 pb-3 text-xs'
+            }
+          >
             {update.kind === 'pipeline' && detailBlocks.length > 0
               ? detailBlocks.map((block, index) =>
                   block.kind === 'job' ? (

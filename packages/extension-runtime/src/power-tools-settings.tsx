@@ -5,6 +5,7 @@ import type { WorkspaceContextValue } from '@dovo/studio-core'
 import { useSelectedWorkspace } from './workspace-selector'
 import {
   Button,
+  Input,
   Select,
   SelectContent,
   SelectItem,
@@ -249,19 +250,19 @@ export function WorkspacePowerToolsSettings() {
                     <SelectItem value="custom">{uiText('Custom')}</SelectItem>
                   </SelectContent>
                 </Select>
-                <input
+                <Input
                   type="text"
                   value={offloadTargetId}
                   onChange={(e) => setOffloadTargetId(e.target.value)}
                   placeholder="Peer runtime ID"
-                  className="h-7 w-36 rounded border border-border bg-background px-2 text-xs"
+                  className="h-7 w-36 px-2 text-xs"
                 />
-                <input
+                <Input
                   type="text"
                   value={offloadTargetLabel}
                   onChange={(e) => setOffloadTargetLabel(e.target.value)}
                   placeholder="Label (e.g., Mac Studio)"
-                  className="h-7 flex-1 rounded border border-border bg-background px-2 text-xs"
+                  className="h-7 flex-1 px-2 text-xs"
                 />
                 <Button
                   type="button"
@@ -359,26 +360,26 @@ export function WorkspacePowerToolsSettings() {
           {tab === 'lsp' && (
             <div className="space-y-2">
               <div className="flex flex-wrap items-center gap-1.5">
-                <input
+                <Input
                   type="text"
                   value={customLspId}
                   onChange={(e) => setCustomLspId(e.target.value)}
                   placeholder="Language ID (e.g. lua)"
-                  className="h-7 w-32 rounded border border-border bg-background px-2 text-xs"
+                  className="h-7 w-32 px-2 text-xs"
                 />
-                <input
+                <Input
                   type="text"
                   value={customLspExt}
                   onChange={(e) => setCustomLspExt(e.target.value)}
                   placeholder=".lua"
-                  className="h-7 w-20 rounded border border-border bg-background px-2 text-xs"
+                  className="h-7 w-20 px-2 text-xs"
                 />
-                <input
+                <Input
                   type="text"
                   value={customLspCmd}
                   onChange={(e) => setCustomLspCmd(e.target.value)}
                   placeholder="Command (e.g. lua-language-server)"
-                  className="h-7 flex-1 rounded border border-border bg-background px-2 text-xs"
+                  className="h-7 flex-1 px-2 text-xs"
                 />
                 <Button
                   type="button"

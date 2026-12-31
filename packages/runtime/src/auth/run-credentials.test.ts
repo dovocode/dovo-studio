@@ -209,10 +209,11 @@ it('allows read-only browser/device reads and cleanup but blocks mutations and t
     ).toBe(200)
   expect((await post('/api/previews/devices', { taskId })).status).toBe(200)
   expect(devices).toHaveBeenCalledWith(taskId, undefined, true)
-  for (const name of ['screenshot', 'apps', 'capabilities'])
+  for (const name of ['screenshot', 'apps', 'capabilities', 'logs', 'clipboard_get', 'wait_ready'])
     expect(
       (await post('/api/previews/action', { taskId, id: 'ios:test', action: name })).status,
     ).toBe(200)
+  expect((await post('/api/device-hosts/forwards', { taskId })).status).toBe(200)
   expect(action).toHaveBeenCalledWith(
     expect.objectContaining({ taskId }),
     true,
@@ -231,6 +232,8 @@ it('allows read-only browser/device reads and cleanup but blocks mutations and t
     ['/api/previews/action', { id: 'ios:test', action: 'stop', bundleId: 'com.example' }],
     ['/api/previews/action', { id: 'ios:test', action: 'uninstall', bundleId: 'com.example' }],
     ['/api/previews/action', { id: 'ios:test', action: 'deep-link', url: 'example://test' }],
+    ['/api/previews/action', { id: 'ios:test', action: 'clipboard_set', text: 'secret' }],
+    ['/api/previews/action', { id: 'ios:test', action: 'erase' }],
     ['/api/previews/simulator/open', { id: 'ios:test' }],
     ['/api/device-hosts/install', { id: 'ios:test', artifactPath: '/tmp/app' }],
     ['/api/device-hosts/deploy', { action: 'status', requestId: 'deploy-1' }],
@@ -911,7 +914,6 @@ it.each(['abort', 'revoke'] as const)(
   async (mode) => {
     const { s, taskId, token, controller, post } = await setup()
     const { createServer } = await import('node:http')
-    const { ChildProcess } = await import('node:child_process')
     const requests: string[] = []
     const server = createServer((request, response) => {
       requests.push(request.url ?? '')
@@ -958,10 +960,11 @@ it.each(['abort', 'revoke'] as const)(
     if (mode === 'abort') controller.abort()
     else s.runCredentials.revoke(token)
     tunnel.resolve({
-      tunnel: {
-        child: new ChildProcess(),
+      endpoint: {
+        hostname: '127.0.0.1',
         port: address.port,
         address: `http://127.0.0.1:${address.port}`,
+        direct: false,
       },
       release,
     })

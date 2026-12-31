@@ -232,9 +232,10 @@ import { RemoteBrowser, type RemoteBrowserControls } from './remote-browser'
 import { DeviceList } from './device-list'
 import { PhysicalControls } from './physical-controls'
 import { DeviceDeployment } from './device-deployment'
+import { QuickUnlockDialog } from '@dovo/extension-runtime/quick-unlock'
 import { BrowserFindBar } from './browser-find-bar'
 import type { PreviewPlacement } from '../detail/floating-preview'
-import { deviceHostSettingsResultSchema } from '@dovo/protocol'
+import { deviceHostSettingsResultSchema, type RuntimeProfile } from '@dovo/protocol'
 // A popped-out thread has its own renderer and must never share main-window tabs.
 const threadBrowserWindowId = randomUUID()
 const addresses = new Map<string, string>()
@@ -1656,6 +1657,40 @@ function BrowserContent({
   const [deploymentDevice, setDeploymentDevice] = useApplicationState<PreviewDevice | undefined>(
     undefined,
   )
+  const [controlsDevice, setControlsDevice] = useApplicationState<PreviewDevice | undefined>(
+    undefined,
+  )
+  const [unlockTarget, setUnlockTarget] = useApplicationState<{
+    profile?: RuntimeProfile
+    computerName: string
+  } | null>(null)
+  const findDeviceHostRuntime = (device: PreviewDevice) => {
+    if (!device.hostId) {
+      return runtimes.find((entry) => entry.profile.id === activeRuntimeId)
+    }
+    const configured = deviceHosts.find((host) => host.id === device.hostId)
+    if (!configured) return undefined
+    return runtimes.find((entry) => entry.profile.connection.address === configured.runtimeAddress)
+  }
+  const isDeviceHostLocked = (device: PreviewDevice) => {
+    const entry = findDeviceHostRuntime(device)
+    const state = entry?.snapshot?.desktopLockSummary?.state
+    if (state === 'locked') return true
+    if (!device.hostId && snapshot?.desktopLockSummary?.state === 'locked') return true
+    return false
+  }
+  const openDeviceHostUnlock = (device: PreviewDevice) => {
+    const entry = findDeviceHostRuntime(device)
+    setUnlockTarget({
+      profile: entry?.profile,
+      computerName:
+        device.hostName ??
+        runtimeComputerName({
+          profile: entry?.profile,
+          snapshot: entry?.snapshot ?? snapshot,
+        }),
+    })
+  }
   const [expanded, setExpanded] = useApplicationState(false)
   const [busy, setBusy] = useApplicationState(false),
     [image, setImage] = useApplicationState('')
@@ -3441,7 +3476,7 @@ function BrowserContent({
           finalFocus={() =>
             activeTabRef.current !== newTabMenuSource.current ? starterAddressField.current : null
           }
-          className="studio-menu-surface studio-row-menu studio-browser-tab-menu z-50 max-h-[var(--available-height)] min-w-44 overflow-y-auto rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1 text-sm"
+          className="studio-menu-surface studio-row-menu studio-browser-tab-menu z-50 max-h-[var(--available-height)] min-w-44 overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1 text-sm"
         >
           <DropdownMenu.Label className="px-2 py-1 text-micro text-muted-foreground">
             New tab
@@ -3948,7 +3983,7 @@ function BrowserContent({
                   <p className="px-1 pt-1 text-micro text-ink-tertiary">
                     Keep this page on the left. Choose a tab for the right.
                   </p>
-                  <div className="mt-1.5 max-h-40 space-y-0.5 overflow-auto">
+                  <div className="mt-1.5 space-y-0.5">
                     {splitCandidates.map((tab) => (
                       <Popover.Close asChild key={tab.id}>
                         <Button
@@ -4987,9 +5022,7 @@ function BrowserContent({
           {!standaloneDevices && (
             <DeviceDeployment key={liveDevice.id} taskId={taskId} device={liveDevice} />
           )}
-          {liveDevice.kind === 'physical' && liveDevice.platform === 'ios' && (
-            <PhysicalControls taskId={taskId} device={liveDevice} />
-          )}
+          <PhysicalControls taskId={taskId} device={liveDevice} />
           <IconButton
             label={expanded ? 'Exit expanded view' : 'Expand preview'}
             className="size-7"
@@ -5640,7 +5673,7 @@ function BrowserContent({
                           )}
                         </div>
                       )}
-                      <p className="max-h-20 overflow-y-auto font-mono text-micro leading-4 text-ink-tertiary [overflow-wrap:anywhere]">
+                      <p className="font-mono text-micro leading-4 text-ink-tertiary [overflow-wrap:anywhere]">
                         {pendingUrl || 'New page'}
                       </p>
                     </div>
@@ -5778,13 +5811,13 @@ function BrowserContent({
             if (!open) setHomeEditor(null)
           }}
         >
-          <DialogContent>
-            <DialogTitle>Edit pinned tab home</DialogTitle>
-            <DialogDescription>
+          <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden">
+            <DialogTitle className="shrink-0">Edit pinned tab home</DialogTitle>
+            <DialogDescription className="shrink-0">
               Return to this address whenever you want to start fresh in this pinned tab.
             </DialogDescription>
             <form
-              className="mt-4 space-y-4"
+              className="mt-4 flex min-h-0 flex-1 flex-col gap-4"
               onSubmit={(event) => {
                 event.preventDefault()
                 try {
@@ -5805,23 +5838,25 @@ function BrowserContent({
                 }
               }}
             >
-              <label className="flex flex-col gap-2 text-xs">
-                Home URL
-                <Input
-                  autoFocus
-                  value={homeEditor.url}
-                  onChange={(event) => {
-                    setHomeEditor({ ...homeEditor, url: event.target.value })
-                    setHomeError('')
-                  }}
-                />
-              </label>
-              {homeError && (
-                <p role="alert" className="text-xs text-destructive">
-                  {homeError}
-                </p>
-              )}
-              <div className="flex justify-end gap-2">
+              <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain pr-1">
+                <label className="flex flex-col gap-2 text-xs">
+                  Home URL
+                  <Input
+                    autoFocus
+                    value={homeEditor.url}
+                    onChange={(event) => {
+                      setHomeEditor({ ...homeEditor, url: event.target.value })
+                      setHomeError('')
+                    }}
+                  />
+                </label>
+                {homeError && (
+                  <p role="alert" className="text-xs text-destructive">
+                    {homeError}
+                  </p>
+                )}
+              </div>
+              <div className="flex shrink-0 justify-end gap-2">
                 <Button type="button" variant="ghost" onClick={() => setHomeEditor(null)}>
                   {uiText('Cancel')}
                 </Button>
@@ -5844,20 +5879,56 @@ function BrowserContent({
             if (!open) setDeploymentDevice(undefined)
           }}
         >
-          <DialogContent className="max-h-[85vh] overflow-auto">
-            <DialogTitle>Run app · {deploymentDevice.name}</DialogTitle>
-            <DialogDescription>
+          <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden">
+            <DialogTitle className="shrink-0">Run app · {deploymentDevice.name}</DialogTitle>
+            <DialogDescription className="shrink-0">
               {deploymentDevice.hostName ?? 'This computer'} · Install a build or connect its
               development server.
             </DialogDescription>
-            <DeviceDeployment
-              key={deploymentDevice.id}
-              taskId={taskId}
-              device={deploymentDevice}
-              inline
-            />
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1">
+              <DeviceDeployment
+                key={deploymentDevice.id}
+                taskId={taskId}
+                device={deploymentDevice}
+                inline
+              />
+            </div>
           </DialogContent>
         </Dialog>
+      )}
+      {controlsDevice && (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setControlsDevice(undefined)
+          }}
+        >
+          <DialogContent className="flex max-h-[85dvh] max-w-lg flex-col overflow-hidden">
+            <DialogTitle className="shrink-0">Controls · {controlsDevice.name}</DialogTitle>
+            <DialogDescription className="shrink-0">
+              {controlsDevice.hostName ?? 'This computer'} · Manage apps, hardware controls, and
+              device logs.
+            </DialogDescription>
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1">
+              <PhysicalControls
+                key={controlsDevice.id}
+                taskId={taskId}
+                device={controlsDevice}
+                inline
+              />
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
+      {unlockTarget && (
+        <QuickUnlockDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setUnlockTarget(null)
+          }}
+          profile={unlockTarget.profile}
+          computerName={unlockTarget.computerName}
+        />
       )}
 
       {selectedTab.previewOf && <div className="@container/browser shrink-0">{navigation()}</div>}
@@ -6486,6 +6557,9 @@ function BrowserContent({
             onAction={deviceAction}
             onStopAll={stopDevices}
             onDeploy={standaloneDevices ? undefined : setDeploymentDevice}
+            onControls={setControlsDevice}
+            isHostLocked={isDeviceHostLocked}
+            onUnlockHost={openDeviceHostUnlock}
           />
           {busy && (
             <p role="status" className="py-2 text-xs">

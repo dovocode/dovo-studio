@@ -160,8 +160,20 @@ const deviceActions = [
   'landscape',
   'light',
   'dark',
+  'home',
+  'back',
+  'shake',
+  'wake',
   'capabilities',
   'readiness',
+  'wait_ready',
+  'logs',
+  'clipboard_get',
+  'clipboard_set',
+  'location_set',
+  'status_bar',
+  'permissions',
+  'erase',
   'ui_snapshot',
   'ui_tap',
   'ui_wait',
@@ -1684,7 +1696,7 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
     {
       name: 'device',
       description:
-        'Control discovered native device id: capabilities, screenshot, tap/swipe/gesture/key/button/text, reserve/release/reservations, launch/stop/uninstall, deep-link.',
+        'Control discovered native device id: capabilities, readiness/wait_ready, logs, clipboard, location, status_bar, permissions, screenshot, tap/swipe/gesture/key/button/text, reserve/release/reservations, launch/stop/uninstall, deep-link.',
       inputSchema: {
         type: 'object' as const,
         properties: {
@@ -1697,7 +1709,7 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
           bundleId: { type: 'string' as const },
           label: { type: 'string' as const },
           byId: { type: 'boolean' as const },
-          timeoutMs: { type: 'integer' as const, minimum: 1, maximum: 20000 },
+          timeoutMs: { type: 'integer' as const, minimum: 1, maximum: 60000 },
           x: { type: 'number' as const },
           y: { type: 'number' as const },
           endX: { type: 'number' as const },
@@ -1707,6 +1719,16 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
           button: { type: 'string' as const },
           gesture: { type: 'string' as const },
           leaseMs: { type: 'integer' as const, minimum: 5000, maximum: 3600000 },
+          filter: { type: 'string' as const },
+          level: { type: 'string' as const, enum: ['debug', 'info', 'warn', 'error'] },
+          lines: { type: 'integer' as const, minimum: 1, maximum: 1000 },
+          process: { type: 'string' as const },
+          text: { type: 'string' as const },
+          latitude: { type: 'number' as const, minimum: -90, maximum: 90 },
+          longitude: { type: 'number' as const, minimum: -180, maximum: 180 },
+          clean: { type: 'boolean' as const },
+          permission: { type: 'string' as const },
+          permissionMode: { type: 'string' as const, enum: ['grant', 'revoke', 'reset'] },
         },
         required: ['action'],
       },
@@ -1749,11 +1771,11 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
           {
             name: 'device_forward',
             description:
-              'Forward a dev-server port to an authorized SSH host. start needs hostId/localPort/remotePort; stop needs id. Up to one hour, loopback only. Physical phones need a reachable server address.',
+              'Forward a dev-server port to an authorized device host (direct paired runtime or SSH). start needs hostId/localPort/remotePort; list shows active forwards; stop needs id. Up to one hour, loopback only. Physical phones need a reachable server address.',
             inputSchema: {
               type: 'object' as const,
               properties: {
-                action: { type: 'string' as const, enum: ['start', 'stop'] },
+                action: { type: 'string' as const, enum: ['start', 'list', 'stop'] },
                 hostId: { type: 'string' as const },
                 localPort: { type: 'integer' as const, minimum: 1, maximum: 65535 },
                 remotePort: { type: 'integer' as const, minimum: 1, maximum: 65535 },
@@ -3059,6 +3081,8 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
             ),
           )
         case 'device_forward':
+          if (input.action === 'list')
+            return text(await post('/api/device-hosts/forwards', { taskId: task }))
           writable()
           if (input.action === 'stop')
             return text(
@@ -3067,7 +3091,7 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
                 id: string(input.id, 'id'),
               }),
             )
-          if (input.action !== 'start') throw new Error('Choose start or stop')
+          if (input.action !== 'start') throw new Error('Choose start, list, or stop')
           return text(
             await post(
               '/api/device-hosts/forward',
@@ -3110,9 +3134,17 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
             })
           }
           if (
-            !['screenshot', 'apps', 'capabilities', 'readiness', 'ui_snapshot', 'ui_wait'].includes(
-              action,
-            )
+            ![
+              'screenshot',
+              'apps',
+              'capabilities',
+              'readiness',
+              'wait_ready',
+              'logs',
+              'clipboard_get',
+              'ui_snapshot',
+              'ui_wait',
+            ].includes(action)
           )
             writable()
           const result = decode(
@@ -3128,6 +3160,20 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
               ...(input.bundleId === undefined
                 ? {}
                 : { bundleId: string(input.bundleId, 'bundleId') }),
+              ...(input.filter === undefined ? {} : { filter: string(input.filter, 'filter') }),
+              ...(input.level === undefined ? {} : { level: input.level }),
+              ...(input.lines === undefined ? {} : { lines: input.lines }),
+              ...(input.process === undefined ? {} : { process: string(input.process, 'process') }),
+              ...(input.text === undefined ? {} : { text: string(input.text, 'text') }),
+              ...(input.latitude === undefined ? {} : { latitude: input.latitude }),
+              ...(input.longitude === undefined ? {} : { longitude: input.longitude }),
+              ...(input.clean === undefined ? {} : { clean: input.clean }),
+              ...(input.permission === undefined
+                ? {}
+                : { permission: string(input.permission, 'permission') }),
+              ...(input.permissionMode === undefined
+                ? {}
+                : { permissionMode: input.permissionMode }),
             }),
           )
           if (result.image)

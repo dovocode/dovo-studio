@@ -1,6 +1,7 @@
 import { router } from 'expo-router'
 import { automationHref } from '../shell/source-route'
 import { useMemo } from 'react'
+import { View } from 'react-native'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
   taskInputOwner,
@@ -54,19 +55,21 @@ export function MobileActivityInboxSheet({ onClose }: { onClose: () => void }) {
   )
 
   return (
-    <Sheet title={uiText('Activity Inbox')} onClose={onClose}>
-      <MobileActivityInbox
-        sources={sources}
-        onOpenEntry={(entry) => {
-          onClose()
-          if (entry.automationId)
-            router.navigate(automationHref(entry.runtimeId, entry.automationId, entry.runId))
-          else if (entry.taskId) {
-            const source = sources.find((s) => s.runtimeId === entry.runtimeId)
-            navigate('tasks', taskInputOwner(source?.tasks ?? [], entry.taskId), entry.runtimeId)
-          }
-        }}
-      />
+    <Sheet title={uiText('Activity Inbox')} scrollable={false} onClose={onClose}>
+      <View style={{ flex: 1, paddingHorizontal: 16, paddingTop: 8 }}>
+        <MobileActivityInbox
+          sources={sources}
+          onOpenEntry={(entry) => {
+            onClose()
+            if (entry.automationId)
+              router.navigate(automationHref(entry.runtimeId, entry.automationId, entry.runId))
+            else if (entry.taskId) {
+              const source = sources.find((s) => s.runtimeId === entry.runtimeId)
+              navigate('tasks', taskInputOwner(source?.tasks ?? [], entry.taskId), entry.runtimeId)
+            }
+          }}
+        />
+      </View>
     </Sheet>
   )
 }

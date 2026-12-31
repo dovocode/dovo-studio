@@ -287,7 +287,7 @@ export function FrontierLabsDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent data-surface="solid" className="max-w-2xl">
+      <DialogContent data-surface="solid" className="flex max-w-2xl flex-col overflow-hidden">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-sm">
             <FlaskConical className="size-4 text-primary" aria-hidden />
@@ -326,7 +326,7 @@ export function FrontierLabsDialog({
           ))}
         </div>
 
-        <div className="space-y-3 text-xs">
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto text-xs">
           {tab === 'experiment' && (
             <form
               className="space-y-2.5"
@@ -516,7 +516,7 @@ export function FrontierLabsDialog({
                   </div>
                   <p className="text-muted-foreground">{outcome.hypothesis}</p>
                   {outcome.output && (
-                    <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded bg-background p-2 font-mono text-micro text-muted-foreground">
+                    <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded bg-background p-2 font-mono text-micro text-muted-foreground">
                       {outcome.output}
                     </pre>
                   )}
@@ -669,7 +669,7 @@ export function FrontierLabsDialog({
             </div>
           )}
           {tab === 'platform' && (
-            <div className="max-h-[60vh] space-y-3 overflow-y-auto pr-1">
+            <div className="space-y-3 pr-1">
               <OrchestratorDualModelPanel
                 supported
                 preset={orchestratorPreset}

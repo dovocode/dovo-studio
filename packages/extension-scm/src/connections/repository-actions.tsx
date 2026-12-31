@@ -794,7 +794,7 @@ function CheckoutActions({
                   Choose replacement upstream
                 </Button>
               </DropdownMenu.Trigger>
-              <DropdownMenu.Content className="studio-menu-surface z-50 max-h-64 overflow-auto">
+              <DropdownMenu.Content className="studio-menu-surface z-50 max-h-[min(16rem,var(--available-height))] overflow-y-auto overscroll-contain">
                 {actionState.replacements.map((replacement) => (
                   <DropdownMenu.Item
                     key={replacement}
@@ -836,7 +836,7 @@ function CheckoutActions({
             </DropdownMenu.Trigger>
             <DropdownMenu.Content
               sideOffset={4}
-              className="studio-menu-surface z-50 min-w-48 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1 text-popover-foreground"
+              className="studio-menu-surface z-50 max-h-[var(--available-height)] min-w-48 overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1 text-popover-foreground"
             >
               <RepositoryOpenItems
                 itemClass="flex items-center gap-2 rounded px-2 py-1.5 text-xs outline-none focus:bg-accent"

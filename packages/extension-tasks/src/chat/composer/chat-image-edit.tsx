@@ -117,11 +117,13 @@ export function ChatImageEditProvider({
           if (!open) setError('')
         }}
       >
-        <DialogContent>
-          <DialogTitle>Couldn’t attach image</DialogTitle>
-          <p role="alert" className="text-sm text-muted-foreground">
-            {error}
-          </p>
+        <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden">
+          <DialogTitle className="shrink-0">Couldn’t attach image</DialogTitle>
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+            <p role="alert" className="text-sm text-muted-foreground">
+              {error}
+            </p>
+          </div>
         </DialogContent>
       </Dialog>
     </ChatImageEditContext>

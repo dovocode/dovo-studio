@@ -11,7 +11,7 @@ import {
   type DelimitedTable,
 } from '@dovo/protocol'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { Button } from '@dovo/studio-ui'
+import { Button, Input } from '@dovo/studio-ui'
 
 export interface CsvDraftState {
   table: DelimitedTable
@@ -76,13 +76,14 @@ export function EditableCsvViewer({
   }
 
   return (
-    <div className="flex flex-col gap-2 text-xs">
+    <div className="flex min-h-0 flex-1 flex-col gap-2 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <input
+        <Input
+          type="search"
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
           placeholder={uiText('Filter rows…')}
-          className="h-8 max-w-xs rounded-md border border-input bg-background px-2.5 text-xs outline-none focus:ring-1 focus:ring-ring"
+          className="h-8 max-w-xs text-xs"
         />
         <div className="flex items-center gap-1.5">
           {table.editable && (
@@ -164,7 +165,7 @@ export function EditableCsvViewer({
         </div>
       )}
 
-      <div className="max-h-[60vh] overflow-auto rounded-lg border border-border">
+      <div className="min-h-0 flex-1 overflow-auto rounded-lg border border-border">
         <table className="w-full border-collapse text-left">
           <thead className="sticky top-0 bg-muted">
             <tr>

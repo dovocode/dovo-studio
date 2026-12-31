@@ -46,7 +46,7 @@ export function BrowserReader({
         if (!open) onClose()
       }}
     >
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="flex max-h-[90dvh] flex-col overflow-hidden sm:max-w-2xl">
         <DialogTitle>Reader mode</DialogTitle>
         <DialogDescription className="truncate">
           {page.title} · {page.url}
@@ -114,7 +114,7 @@ export function BrowserReader({
           </Button>
         </div>
         <article
-          className="max-h-[45vh] overflow-auto whitespace-pre-wrap break-words leading-relaxed"
+          className="min-h-0 flex-1 overflow-y-auto whitespace-pre-wrap break-words leading-relaxed"
           style={{ fontSize: size }}
         >
           {page.text}

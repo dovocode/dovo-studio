@@ -20,13 +20,15 @@ export function TaskEvidence({
     <Dialog open={expanded} onOpenChange={setExpanded}>
       <DialogContent
         aria-describedby={undefined}
-        className="max-h-[85dvh] max-w-2xl overflow-y-auto text-sm"
+        className="flex max-h-[85dvh] max-w-2xl flex-col overflow-hidden text-sm"
       >
-        <DialogTitle>{label}</DialogTitle>
-        <div className="min-w-0 space-y-2 break-words">
+        <DialogTitle className="shrink-0">{label}</DialogTitle>
+        <div className="shrink-0">
           <Button size="sm" variant="outline" onClick={history.reload}>
             {uiText('Refresh')}
           </Button>
+        </div>
+        <div className="min-h-0 min-w-0 flex-1 space-y-2 overflow-y-auto overscroll-contain pr-1 break-words">
           {error && <p role="alert">{uiText(error)}</p>}
           {!data && !error && <p role="status">{uiText('Loading…')}</p>}
           {data && (

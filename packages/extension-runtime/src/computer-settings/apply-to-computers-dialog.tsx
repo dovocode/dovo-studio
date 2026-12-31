@@ -57,7 +57,7 @@ export function ApplyToComputersDialog({
     })
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="flex max-w-lg flex-col overflow-hidden">
         <DialogTitle>{uiText('Apply “{value0}” to every computer', { value0: label })}</DialogTitle>
         <p className="text-xs text-muted-foreground">
           {receipt
@@ -68,7 +68,7 @@ export function ApplyToComputersDialog({
         </p>
         <ul
           aria-label={uiText('Computers')}
-          className="max-h-[50vh] divide-y divide-border-hairline overflow-y-auto rounded-[var(--radius-card)] border border-border-hairline"
+          className="min-h-0 flex-1 divide-y divide-border-hairline overflow-y-auto rounded-[var(--radius-card)] border border-border-hairline"
         >
           {values.map((value) => {
             const change = changes.find((entry) => entry.id === value.id)

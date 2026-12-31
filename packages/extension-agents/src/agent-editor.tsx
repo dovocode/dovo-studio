@@ -723,7 +723,7 @@ function EditorShell({
         if (!open && !busy) onClose()
       }}
     >
-      <DialogContent className="studio-agent-editor flex max-h-[90vh] max-w-2xl flex-col overflow-hidden p-6">
+      <DialogContent className="studio-agent-editor flex max-h-[90dvh] max-w-2xl flex-col overflow-hidden p-6">
         <DialogHeader>
           <DialogTitle>{creating ? 'Add agent profile' : 'Edit agent profile'}</DialogTitle>
           <DialogDescription>

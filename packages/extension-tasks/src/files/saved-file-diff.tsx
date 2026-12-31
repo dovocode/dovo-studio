@@ -96,14 +96,14 @@ export function HighlightedCodeExcerpt({
     return (
       <pre
         aria-label={label}
-        className="max-h-96 overflow-auto whitespace-pre p-3 font-mono text-xs leading-[1.45]"
+        className="overflow-x-auto whitespace-pre p-3 font-mono text-xs leading-[1.45]"
       >
         {contents || '(empty file)'}
       </pre>
     )
   }
   return (
-    <div aria-label={label} className="studio-code max-h-96 min-w-0 overflow-auto">
+    <div aria-label={label} className="studio-code min-w-0 overflow-x-auto">
       <PierreFile file={file} options={options} />
     </div>
   )
@@ -354,7 +354,7 @@ export function CheckpointDiff({
               </Button>
             )}
             {patchMode && patch ? (
-              <pre className="overflow-auto whitespace-pre rounded-md border p-3 font-mono">
+              <pre className="overflow-x-auto whitespace-pre rounded-md border p-3 font-mono">
                 {patch}
               </pre>
             ) : (
@@ -364,7 +364,7 @@ export function CheckpointDiff({
                     <h3 className="border-b px-3 py-2 font-medium">
                       {side === 'before' ? 'Before' : 'After'}
                     </h3>
-                    <pre className="overflow-auto whitespace-pre p-3 font-mono">
+                    <pre className="overflow-x-auto whitespace-pre p-3 font-mono">
                       {file[side] || '(empty file)'}
                     </pre>
                   </section>

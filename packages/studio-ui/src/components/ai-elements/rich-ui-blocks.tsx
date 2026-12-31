@@ -1,5 +1,5 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { useEffect, useState, type ComponentProps } from 'react'
+import { useEffect, useRef, useState, type ComponentProps } from 'react'
 import { createPortal } from 'react-dom'
 import {
   ArrowUpRight,
@@ -36,16 +36,50 @@ export function SvgDiagramView({
   const [showSource, setShowSource] = useState(false)
   const [fullscreen, setFullscreen] = useState(false)
   const [copied, setCopied] = useState(false)
+  const fullscreenDialogRef = useRef<HTMLDivElement>(null)
+  const closeFullscreenRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     if (!fullscreen) return
+    const previousFocus =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null
+    closeFullscreenRef.current?.focus()
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return
-      event.preventDefault()
-      setFullscreen(false)
+      if (event.key === 'Escape' && !event.defaultPrevented) {
+        event.preventDefault()
+        setFullscreen(false)
+        return
+      }
+      if (event.key !== 'Tab' || !fullscreenDialogRef.current) return
+      const focusable = Array.from(
+        fullscreenDialogRef.current.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      )
+      if (!focusable.length) return
+      const first = focusable[0]!
+      const last = focusable[focusable.length - 1]!
+      if (event.shiftKey) {
+        if (
+          document.activeElement === first ||
+          !fullscreenDialogRef.current.contains(document.activeElement)
+        ) {
+          event.preventDefault()
+          last.focus()
+        }
+      } else if (
+        document.activeElement === last ||
+        !fullscreenDialogRef.current.contains(document.activeElement)
+      ) {
+        event.preventDefault()
+        first.focus()
+      }
     }
     window.addEventListener('keydown', onKeyDown, true)
-    return () => window.removeEventListener('keydown', onKeyDown, true)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true)
+      if (previousFocus?.isConnected) previousFocus.focus()
+    }
   }, [fullscreen])
 
   const handleCopy = () => {
@@ -78,7 +112,7 @@ export function SvgDiagramView({
         className,
       )}
     >
-      <div className="absolute right-2.5 top-2.5 z-10 flex items-center gap-1 opacity-0 motion-safe:transition-opacity group-hover/svg:opacity-100 focus-within:opacity-100">
+      <div className="absolute right-2.5 top-2.5 z-10 flex items-center gap-1 opacity-0 motion-safe:transition-opacity group-hover/svg:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
         <button
           type="button"
           aria-label={showSource ? uiText('Show SVG diagram') : uiText('Show SVG source')}
@@ -132,7 +166,7 @@ export function SvgDiagramView({
       </div>
 
       {showSource ? (
-        <pre className="m-0 max-h-96 overflow-auto rounded-xl border border-border-hairline bg-surface-l2/80 p-3.5 font-mono text-xs leading-relaxed text-ink-secondary">
+        <pre className="m-0 overflow-x-auto rounded-xl border border-border-hairline bg-surface-l2/80 p-3.5 font-mono text-xs leading-relaxed text-ink-secondary">
           <code>{source}</code>
         </pre>
       ) : (
@@ -156,6 +190,7 @@ export function SvgDiagramView({
         typeof document !== 'undefined' &&
         createPortal(
           <div
+            ref={fullscreenDialogRef}
             role="dialog"
             aria-modal="true"
             aria-label={diagram.caption ?? 'SVG diagram fullscreen'}
@@ -175,6 +210,7 @@ export function SvgDiagramView({
                 <Download className="size-4" aria-hidden="true" />
               </button>
               <button
+                ref={closeFullscreenRef}
                 type="button"
                 aria-label="Close fullscreen"
                 onClick={() => setFullscreen(false)}
@@ -184,13 +220,13 @@ export function SvgDiagramView({
               </button>
             </div>
             <div
-              className="flex max-h-[85vh] w-full max-w-5xl flex-col items-center justify-center overflow-auto rounded-2xl border border-border-hairline bg-surface-l1 p-6"
+              className="flex max-h-[85dvh] w-full max-w-5xl flex-col items-center justify-center overflow-auto overscroll-contain rounded-2xl border border-border-hairline bg-surface-l1 p-6"
               onClick={(event) => event.stopPropagation()}
             >
               <img
                 src={svgDataUri}
                 alt={diagram.caption ?? uiText('SVG diagram')}
-                className="mx-auto block h-auto max-h-[75vh] max-w-full"
+                className="mx-auto block h-auto max-h-[75dvh] max-w-full"
               />
               {diagram.caption && (
                 <p className="mt-4 text-center text-xs text-ink-secondary">{diagram.caption}</p>

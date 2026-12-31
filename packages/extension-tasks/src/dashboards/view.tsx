@@ -87,7 +87,7 @@ const RemoteDesktopViewer = lazy(async () => ({
 }))
 
 const menu =
-  'studio-menu-surface z-50 max-h-[var(--available-height)] min-w-44 overflow-auto border p-1'
+  'studio-menu-surface z-50 max-h-[var(--available-height)] min-w-44 overflow-auto overscroll-contain border p-1'
 const menuItem =
   'cursor-pointer rounded-md px-2.5 py-1.5 text-xs outline-none focus:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-50'
 const EMPTY_SELECT = '__empty__'
@@ -617,7 +617,11 @@ function Board({
           />
         </div>
       </div>
-      <div className="@container flex min-h-0 flex-1 flex-col overflow-auto p-4 md:px-5">
+      <div
+        className={`@container flex min-h-0 flex-1 flex-col p-4 md:px-5 ${
+          draft ? 'overflow-y-auto @min-[64rem]:overflow-hidden' : 'overflow-auto'
+        }`}
+      >
         {!draft && template !== undefined && (
           <div className="mb-4 grid max-w-2xl gap-2.5">
             <label className="grid gap-1.5 text-xs font-medium text-ink-secondary">
@@ -672,7 +676,11 @@ function Board({
           </p>
         )}
         {draft ? (
-          <fieldset data-dashboard-editing disabled={state.pending} className="min-w-0">
+          <fieldset
+            data-dashboard-editing
+            disabled={state.pending}
+            className="min-w-0 @min-[64rem]:flex @min-[64rem]:min-h-0 @min-[64rem]:flex-1 @min-[64rem]:flex-col"
+          >
             <LayoutEditor
               tiles={draft.tiles}
               selected={editingTile}
@@ -724,7 +732,7 @@ function Board({
                   <aside
                     ref={inspector}
                     aria-label="Tile settings"
-                    className="min-w-0 border-t border-border-hairline pt-3 @min-[64rem]:sticky @min-[64rem]:top-0 @min-[64rem]:max-h-[calc(100dvh-8rem)] @min-[64rem]:overflow-auto @min-[64rem]:border-l @min-[64rem]:border-t-0 @min-[64rem]:pl-4 @min-[64rem]:pt-0"
+                    className="min-w-0 border-t border-border-hairline pt-3 @min-[64rem]:min-h-0 @min-[64rem]:overflow-y-auto @min-[64rem]:border-l @min-[64rem]:border-t-0 @min-[64rem]:pl-4 @min-[64rem]:pt-0"
                   >
                     <div className="flex h-7.5 items-center gap-2 text-xs">
                       <h2 className="font-medium text-ink-primary">Tile settings</h2>

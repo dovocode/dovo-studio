@@ -206,10 +206,10 @@ export function AutomationActionReview({
     >
       {/* Portaled outside the card, so it needs its own human-only marker. */}
       <DialogContent
-        className="max-h-[85dvh] overflow-y-auto sm:max-w-2xl"
+        className="flex max-h-[85dvh] flex-col overflow-hidden sm:max-w-2xl"
         data-studio-human-only="true"
       >
-        <DialogHeader>
+        <DialogHeader className="shrink-0">
           <DialogTitle>Start automation: {snapshot.workflow.name}</DialogTitle>
           <DialogDescription>
             Start runs this saved workflow once, with your context as external user input. Change
@@ -217,42 +217,44 @@ export function AutomationActionReview({
           </DialogDescription>
         </DialogHeader>
         <form
-          className="grid gap-4"
+          className="flex min-h-0 flex-1 flex-col overflow-hidden"
           onSubmit={(event) => {
             event.preventDefault()
             onStart()
           }}
         >
-          <FormField label="Run context">
-            <Textarea
-              aria-label="Automation run context"
-              value={text}
-              maxLength={20000}
-              required
-              disabled={busy || frozen}
-              onChange={(event) => onText(event.target.value)}
-            />
-          </FormField>
-          <AutomationSnapshotView snapshot={snapshot} />
-          {blocked && <p role="status">{blocked}</p>}
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
-          {stale && (
-            <p role="status" className="text-xs text-muted-foreground">
-              The computer did not start this run. Refresh the review to see the current automation
-              before Start. Your run context stays.
-            </p>
-          )}
-          {frozen && (
-            <p role="status" className="text-xs text-muted-foreground">
-              The start may have reached the computer. Retry sends the same context and revision so
-              it can recover the same run.
-            </p>
-          )}
-          <div className="flex flex-wrap justify-end gap-2">
+          <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto pr-1">
+            <FormField label="Run context">
+              <Textarea
+                aria-label="Automation run context"
+                value={text}
+                maxLength={20000}
+                required
+                disabled={busy || frozen}
+                onChange={(event) => onText(event.target.value)}
+              />
+            </FormField>
+            <AutomationSnapshotView snapshot={snapshot} />
+            {blocked && <p role="status">{blocked}</p>}
+            {error && (
+              <p role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
+            )}
+            {stale && (
+              <p role="status" className="text-xs text-muted-foreground">
+                The computer did not start this run. Refresh the review to see the current
+                automation before Start. Your run context stays.
+              </p>
+            )}
+            {frozen && (
+              <p role="status" className="text-xs text-muted-foreground">
+                The start may have reached the computer. Retry sends the same context and revision
+                so it can recover the same run.
+              </p>
+            )}
+          </div>
+          <div className="mt-4 flex shrink-0 flex-wrap justify-end gap-2">
             <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>
               {uiText('Close')}
             </Button>

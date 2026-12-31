@@ -185,7 +185,10 @@ export function BotCall({ task, onClose }: { task: Task; onClose: () => void }) 
         if (!open) close()
       }}
     >
-      <DialogContent className="max-w-md" data-studio-human-only="true">
+      <DialogContent
+        className="flex max-w-md flex-col overflow-hidden"
+        data-studio-human-only="true"
+      >
         <DialogTitle>Call {task.title}</DialogTitle>
         <DialogDescription>
           Uses this Bot’s conversation and permissions. Speak after a reply, or select Interrupt.
@@ -199,7 +202,7 @@ export function BotCall({ task, onClose }: { task: Task; onClose: () => void }) 
           <p className="text-xs text-muted-foreground">{task.bot?.role}</p>
         </div>
         <div
-          className="max-h-52 space-y-3 overflow-auto rounded-lg bg-muted/40 p-3 text-sm"
+          className="min-h-0 flex-1 space-y-3 overflow-auto rounded-lg bg-muted/40 p-3 text-sm"
           aria-label="Call transcript"
         >
           {state.heard && (

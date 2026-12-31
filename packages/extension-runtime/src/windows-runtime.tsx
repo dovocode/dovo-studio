@@ -369,8 +369,8 @@ export function WindowsRuntimeGate({ children }: { children: ReactNode }) {
   }, [])
   if (ready) return children
   return (
-    <main className="flex h-screen items-center justify-center p-6">
-      <div className="max-h-[calc(100vh-3rem)] min-w-0 w-full max-w-xl overflow-y-auto">
+    <main className="flex min-h-dvh items-center justify-center p-6">
+      <div className="max-h-[calc(100dvh-var(--studio-window-top-inset,0px)-3rem)] min-w-0 w-full max-w-xl overflow-y-auto">
         <h1 className="mb-4 text-xl font-semibold">Set up Dovo Studio</h1>
         {checked ? (
           <WindowsRuntimeControl initialError={error} onApplied={() => setReady(true)} />

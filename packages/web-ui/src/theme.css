@@ -115,7 +115,7 @@
   :root {
     --studio-glow-strength: 0;
     --studio-navigation-light: none;
-    --studio-page-background: var(--studio-navigation-light) 0 0 / 100vw 100vh no-repeat fixed
+    --studio-page-background: var(--studio-navigation-light) 0 0 / 100dvw 100dvh no-repeat fixed
       var(--surface-l0-canvas);
     --studio-control-rim: none;
     --studio-inset-fill: var(--surface-inset);

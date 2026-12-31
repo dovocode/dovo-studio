@@ -183,9 +183,10 @@ try {
     }
   }
   await fullJson.click()
+  const details = page.getByRole('region', { name: 'Request details', exact: true })
   const command = page.getByRole('region', { name: 'Command', exact: true })
   assert.ok(
-    await command.evaluate((element) => element.scrollHeight > element.clientHeight),
+    await details.evaluate((element) => element.scrollHeight > element.clientHeight),
     'Long commands scroll inside the preview',
   )
   await command.focus()

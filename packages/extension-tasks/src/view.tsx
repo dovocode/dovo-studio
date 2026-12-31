@@ -3319,8 +3319,8 @@ export default function TasksView({
           if (compact) setSidebar(open)
         }}
       >
-        <DialogContent className="left-auto right-2 flex h-[80dvh] max-w-[min(24rem,calc(100vw-68px))] translate-x-0 flex-col p-0">
-          <DialogTitle className="px-4 pt-4">{uiText('Threads')}</DialogTitle>
+        <DialogContent className="left-auto right-2 flex h-[80dvh] max-w-[min(24rem,calc(100vw-68px))] translate-x-0 flex-col overflow-hidden p-0">
+          <DialogTitle className="shrink-0 px-4 pt-4">{uiText('Threads')}</DialogTitle>
           <DialogDescription className="sr-only">Select or create a thread.</DialogDescription>
           <TaskList
             projectId={projectId}

@@ -96,32 +96,34 @@ function TerminalRenameEditor({ owner, session, onError, children }: TerminalRen
         setOpen(true)
       })}
       <Dialog open={open} onOpenChange={(next) => !pending && setOpen(next)}>
-        <DialogContent className="max-w-md">
-          <DialogTitle>Rename terminal</DialogTitle>
-          <DialogDescription>
+        <DialogContent className="flex max-h-[85dvh] max-w-md flex-col overflow-hidden">
+          <DialogTitle className="shrink-0">Rename terminal</DialogTitle>
+          <DialogDescription className="shrink-0">
             Choose a name, or let the shell and its programs update it automatically.
           </DialogDescription>
           <form
-            className="grid gap-4"
+            className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden"
             onSubmit={(event) => {
               event.preventDefault()
               if (title.trim()) void save(title.trim())
             }}
           >
-            <Input
-              aria-label="Terminal title"
-              autoFocus
-              maxLength={256}
-              value={title}
-              disabled={pending}
-              onChange={(event) => setTitle(event.target.value)}
-            />
-            {error && (
-              <p role="alert" className="text-xs text-destructive">
-                {error}
-              </p>
-            )}
-            <div className="flex flex-wrap justify-end gap-2">
+            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain py-1">
+              <Input
+                aria-label="Terminal title"
+                autoFocus
+                maxLength={256}
+                value={title}
+                disabled={pending}
+                onChange={(event) => setTitle(event.target.value)}
+              />
+              {error && (
+                <p role="alert" className="text-xs text-destructive">
+                  {error}
+                </p>
+              )}
+            </div>
+            <div className="flex shrink-0 flex-wrap justify-end gap-2">
               <Button
                 type="button"
                 variant="ghost"

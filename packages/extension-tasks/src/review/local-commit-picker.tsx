@@ -52,9 +52,9 @@ export function LocalCommitDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[80dvh] flex-col">
-        <DialogTitle>Review a local commit</DialogTitle>
-        <DialogDescription>
+      <DialogContent className="flex max-h-[80dvh] flex-col overflow-hidden">
+        <DialogTitle className="shrink-0">Review a local commit</DialogTitle>
+        <DialogDescription className="shrink-0">
           Changes against the first parent. Merge commits use their first parent.
         </DialogDescription>
         {open && (
@@ -126,7 +126,7 @@ function LocalCommitList({
   }, [connected, request, owner, taskId, checkoutId, cursor])
   return (
     <>
-      <div className="min-h-0 space-y-1 overflow-y-auto">
+      <div className="min-h-0 flex-1 space-y-1 overflow-y-auto">
         {current?.error ? (
           <div>
             <p role="alert" className="text-xs text-destructive">
@@ -161,6 +161,7 @@ function LocalCommitList({
         <Button
           size="sm"
           variant="outline"
+          className="shrink-0"
           onClick={() => setCursor(current.commits.at(-1)?.parents[0])}
         >
           Older commits

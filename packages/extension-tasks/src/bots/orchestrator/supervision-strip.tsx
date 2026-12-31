@@ -79,7 +79,7 @@ function ActiveSupervisionStrip({
         </Button>
       </div>
       {expanded && (
-        <div className="mx-auto max-h-[50cqh] w-full max-w-[var(--chat-max)] overflow-y-auto px-5 pb-3">
+        <div className="mx-auto max-h-[50cqh] w-full max-w-[var(--chat-max)] overflow-y-auto overscroll-contain px-5 pb-3">
           <OrchestratorPanel
             bot={bot}
             onOpenTask={(taskId) => {

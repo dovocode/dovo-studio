@@ -173,7 +173,7 @@ export function LockedUsePanel({
           </span>
         </summary>
         {events?.length ? (
-          <ol className="max-h-56 divide-y divide-border-hairline overflow-y-auto">
+          <ol className="divide-y divide-border-hairline">
             {events.map((event) => {
               const { label, tone, actor, subject } = describeLockedUseEvent(event, {
                 devices,

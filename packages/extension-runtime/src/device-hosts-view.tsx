@@ -8,9 +8,12 @@ import {
   randomUUID,
   deviceHostSettingsResultSchema,
   deviceHostTestResultSchema,
+  deviceHostTransport,
   iosDeployConfigResultSchema,
+  runtimeComputerName,
   type DeviceHost,
   type IosDeployConfigResult,
+  type RuntimeProfile,
 } from '@dovo/protocol'
 import {
   Button,
@@ -22,6 +25,7 @@ import {
   Toggle,
 } from '@dovo/studio-ui'
 import { HostPage } from './host-page'
+import { QuickUnlockDialog } from './locked-use/quick-unlock-dialog'
 
 export default function DeviceHostsView({ entityId }: { entityId?: string }) {
   const uiText = useInterfaceText()
@@ -30,7 +34,7 @@ export default function DeviceHostsView({ entityId }: { entityId?: string }) {
     <HostPage
       initialRuntimeId={entityId}
       title={uiText('Device previews')}
-      description="Use simulators and phones on this computer or another paired computer over SSH."
+      description="Use simulators and phones on this computer or another paired computer directly over your LAN/VPN or over SSH."
     >
       <DeviceHostSettings />
     </HostPage>
@@ -45,6 +49,7 @@ function selectDeviceHostWorkspace(store: WorkspaceContextValue) {
     runtimes: store.runtimes,
     iosDeployConfigSupported: store.snapshot?.iosDeployConfigSupported === true,
     launchInstalledSupported: store.snapshot?.launchInstalledSupported === true,
+    directDeviceHostsSupported: store.snapshot?.directDeviceHostsSupported === true,
   }
 }
 
@@ -57,13 +62,19 @@ function sameDeviceHostWorkspace(
     left.connected !== right.connected ||
     left.connection !== right.connection ||
     left.iosDeployConfigSupported !== right.iosDeployConfigSupported ||
-    left.launchInstalledSupported !== right.launchInstalledSupported
+    left.launchInstalledSupported !== right.launchInstalledSupported ||
+    left.directDeviceHostsSupported !== right.directDeviceHostsSupported
   )
     return false
   if (left.runtimes === right.runtimes) return true
   if (left.runtimes.length !== right.runtimes.length) return false
   for (let i = 0; i < left.runtimes.length; i++) {
-    if (left.runtimes[i]!.profile !== right.runtimes[i]!.profile) return false
+    if (
+      left.runtimes[i]!.profile !== right.runtimes[i]!.profile ||
+      left.runtimes[i]!.snapshot?.desktopLockSummary?.state !==
+        right.runtimes[i]!.snapshot?.desktopLockSummary?.state
+    )
+      return false
   }
   return true
 }
@@ -78,7 +89,12 @@ function DeviceHostSettings() {
     connection,
     iosDeployConfigSupported,
     launchInstalledSupported,
+    directDeviceHostsSupported,
   } = useSelectedWorkspace(selectDeviceHostWorkspace, sameDeviceHostWorkspace)
+  const [unlockTarget, setUnlockTarget] = useApplicationState<{
+    profile: RuntimeProfile
+    computerName: string
+  } | null>(null)
   const [settings, setSettings] = useApplicationState<
     typeof deviceHostSettingsResultSchema.Type | null
   >(null)
@@ -183,22 +199,48 @@ function DeviceHostSettings() {
   const destinations = runtimes.filter(
     (entry) => entry.profile.connection.address !== connection?.address,
   )
-  const keepsPairing = (value: DeviceHost) =>
-    settings?.hosts.some(
-      (host) =>
-        host.id === value.id &&
-        host.hasToken &&
-        host.sshHost === value.sshHost &&
-        host.sshUser === value.sshUser &&
-        host.sshPort === value.sshPort &&
-        host.runtimeAddress === value.runtimeAddress,
-    ) ?? false
+  const unlinkedDestinations = directDeviceHostsSupported
+    ? destinations.filter(
+        (entry) =>
+          !(settings?.hosts ?? []).some(
+            (host) => host.runtimeAddress === entry.profile.connection.address,
+          ),
+      )
+    : []
+  const keepsPairing = (value: DeviceHost) => {
+    const transport = deviceHostTransport(value)
+    return (
+      settings?.hosts.some((host) => {
+        if (
+          host.id !== value.id ||
+          !host.hasToken ||
+          deviceHostTransport(host) !== transport ||
+          host.runtimeAddress !== value.runtimeAddress
+        )
+          return false
+        if (transport === 'direct') return true
+        return (
+          host.sshHost === value.sshHost &&
+          host.sshUser === value.sshUser &&
+          host.sshPort === value.sshPort
+        )
+      }) ?? false
+    )
+  }
   const candidate = () => {
     if (!draft) throw new Error('Choose a device host.')
     const profile = destinations.find((entry) => entry.profile.id === pairedId)?.profile
     if (!profile && !keepsPairing(draft))
       throw new Error('Connection changed. Choose a paired destination before testing or saving.')
-    return { ...draft, ...(profile ? { token: profile.connection.token } : {}) }
+    const transport = deviceHostTransport(draft)
+    return {
+      ...draft,
+      transport,
+      ...(transport === 'direct'
+        ? { sshHost: undefined, sshUser: undefined, sshPort: undefined, identityFile: undefined }
+        : {}),
+      ...(profile ? { token: profile.connection.token } : {}),
+    }
   }
   const updateSettings = async (value: {
     enabled?: boolean
@@ -441,7 +483,11 @@ function DeviceHostSettings() {
         <>
           <SettingsGroup
             title={uiText('Device hosts')}
-            description="SSH commands run from this computer. Key paths and SSH aliases belong to this computer, even when you configure them from your phone."
+            description={
+              directDeviceHostsSupported
+                ? 'Connect directly to paired runtimes on your LAN or VPN with zero SSH setup, or add an SSH tunnel host when direct network access is unavailable.'
+                : 'SSH commands run from this computer. Key paths and SSH aliases belong to this computer, even when you configure them from your phone.'
+            }
           >
             <SettingRow
               label={uiText('This computer')}
@@ -449,37 +495,132 @@ function DeviceHostSettings() {
             >
               <span className="text-xs text-muted-foreground">Local</span>
             </SettingRow>
-            {settings?.hosts.map((host) => (
-              <SettingRow
-                key={host.id}
-                label={host.name}
-                description={`${host.sshUser}@${host.sshHost}:${host.sshPort} · ${host.agentAccess ? 'Agent access allowed' : 'Agent access off'}${host.hasToken ? '' : ' · Pairing missing'}`}
-              >
-                <div className="flex flex-wrap gap-2">
+            {settings?.hosts.map((host) => {
+              const transport = deviceHostTransport(host)
+              const matchedRuntime = destinations.find(
+                (entry) => entry.profile.connection.address === host.runtimeAddress,
+              )
+              const isLocked = matchedRuntime?.snapshot?.desktopLockSummary?.state === 'locked'
+              const endpointSummary =
+                transport === 'direct'
+                  ? `Direct · ${host.runtimeAddress}`
+                  : `SSH · ${host.sshUser}@${host.sshHost}:${host.sshPort}`
+              return (
+                <SettingRow
+                  key={host.id}
+                  label={`${host.name}${isLocked ? ' · Locked' : ''}`}
+                  description={`${endpointSummary} · ${host.agentAccess ? 'Agent access allowed' : 'Agent access off'}${host.hasToken ? '' : ' · Pairing missing'}`}
+                >
+                  <div className="flex flex-wrap gap-2">
+                    {isLocked && matchedRuntime && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        disabled={busy}
+                        onClick={() =>
+                          setUnlockTarget({
+                            profile: matchedRuntime.profile,
+                            computerName: runtimeComputerName({
+                              profile: matchedRuntime.profile,
+                              snapshot: matchedRuntime.snapshot,
+                            }),
+                          })
+                        }
+                      >
+                        Unlock Mac
+                      </Button>
+                    )}
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={!canWrite || !!draft}
+                      onClick={() => {
+                        draftBase.current = host
+                        setDraft({ ...host, transport })
+                        setPairedId(matchedRuntime?.profile.id ?? '')
+                        setResult(null)
+                      }}
+                    >
+                      {uiText('Edit')}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={!canWrite || !!draft}
+                      onClick={() =>
+                        void act(async () => {
+                          const current = generation.current
+                          const check = await request(
+                            '/api/device-hosts/test',
+                            host,
+                            deviceHostTestResultSchema,
+                          )
+                          if (current === generation.current) setResult(check)
+                        })
+                      }
+                    >
+                      {uiText('Test connection')}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={!canWrite || !!draft}
+                      onClick={async () => {
+                        if (
+                          await confirm({
+                            title: `Remove ${host.name}?`,
+                            description: 'Its devices will keep running.',
+                            confirmLabel: 'Remove host',
+                            destructive: true,
+                          })
+                        )
+                          void act(() =>
+                            updateSettings({
+                              hosts: settings.hosts.filter((entry) => entry.id !== host.id),
+                              ...(settings.defaultHostId && settings.defaultHostId !== host.id
+                                ? { defaultHostId: settings.defaultHostId }
+                                : {}),
+                            }),
+                          )
+                      }}
+                    >
+                      {uiText('Remove')}
+                    </Button>
+                  </div>
+                </SettingRow>
+              )
+            })}
+            {unlinkedDestinations.map((entry) => {
+              const label = runtimeComputerName({
+                profile: entry.profile,
+                snapshot: entry.snapshot,
+              })
+              return (
+                <SettingRow
+                  key={`quick:${entry.profile.id}`}
+                  label={label}
+                  description={`Already paired at ${entry.profile.connection.address}. Connect directly without SSH.`}
+                >
                   <Button
                     size="sm"
-                    variant="outline"
-                    disabled={!canWrite || !!draft}
-                    onClick={() => {
-                      draftBase.current = host
-                      setDraft({ ...host })
-                      setPairedId(
-                        destinations.find(
-                          (entry) => entry.profile.connection.address === host.runtimeAddress,
-                        )?.profile.id ?? '',
-                      )
-                      setResult(null)
-                    }}
-                  >
-                    {uiText('Edit')}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={!canWrite || !!draft}
+                    variant="secondary"
+                    disabled={!canWrite || !!draft || !settings || settings.hosts.length >= 20}
                     onClick={() =>
                       void act(async () => {
+                        if (!settings?.enabled) return
+                        const host: DeviceHost = {
+                          id: randomUUID(),
+                          name: label,
+                          transport: 'direct',
+                          runtimeAddress: entry.profile.connection.address,
+                          token: entry.profile.connection.token,
+                          agentAccess: false,
+                        }
                         const current = generation.current
+                        await updateSettings({
+                          ...settings,
+                          hosts: [...settings.hosts, host],
+                        })
                         const check = await request(
                           '/api/device-hosts/test',
                           host,
@@ -489,36 +630,11 @@ function DeviceHostSettings() {
                       })
                     }
                   >
-                    {uiText('Test connection')}
+                    Connect directly
                   </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={!canWrite || !!draft}
-                    onClick={async () => {
-                      if (
-                        await confirm({
-                          title: `Remove ${host.name}?`,
-                          description: 'Its devices will keep running.',
-                          confirmLabel: 'Remove host',
-                          destructive: true,
-                        })
-                      )
-                        void act(() =>
-                          updateSettings({
-                            hosts: settings.hosts.filter((entry) => entry.id !== host.id),
-                            ...(settings.defaultHostId && settings.defaultHostId !== host.id
-                              ? { defaultHostId: settings.defaultHostId }
-                              : {}),
-                          }),
-                        )
-                    }}
-                  >
-                    {uiText('Remove')}
-                  </Button>
-                </div>
-              </SettingRow>
-            ))}
+                </SettingRow>
+              )
+            })}
             <SettingRow
               label={uiText('Add a remote computer')}
               description="Pair the destination in Devices & runtime first. Dovo must be running there."
@@ -531,6 +647,7 @@ function DeviceHostSettings() {
                   setDraft({
                     id: randomUUID(),
                     name: '',
+                    transport: directDeviceHostsSupported ? 'direct' : 'ssh',
                     sshHost: '',
                     sshUser: '',
                     sshPort: 22,
@@ -607,6 +724,23 @@ function DeviceHostSettings() {
               : uiText('Add device host')}
           </h2>
           <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">
+            {directDeviceHostsSupported && (
+              <FormField label="Connection transport">
+                <ChoicePicker
+                  aria-label="Connection transport"
+                  value={deviceHostTransport(draft)}
+                  onValueChange={(value) =>
+                    change({
+                      transport: value === 'direct' ? 'direct' : 'ssh',
+                      ...(value === 'ssh' && !draft.sshPort ? { sshPort: 22 } : {}),
+                    })
+                  }
+                >
+                  <option value="direct">Direct paired runtime (recommended)</option>
+                  <option value="ssh">{uiText('SSH tunnel')}</option>
+                </ChoicePicker>
+              </FormField>
+            )}
             <FormField label={uiText('Name')}>
               <Input
                 required
@@ -641,52 +775,60 @@ function DeviceHostSettings() {
                 ))}
               </ChoicePicker>
             </FormField>
-            <FormField label="SSH host or alias">
-              <Input
-                required
-                value={draft.sshHost}
-                onChange={(event) => change({ sshHost: event.target.value })}
-                placeholder="mac-mini"
-              />
-            </FormField>
-            <FormField label={uiText('SSH user')}>
-              <Input
-                required
-                value={draft.sshUser}
-                onChange={(event) => change({ sshUser: event.target.value })}
-                placeholder="dominic"
-              />
-            </FormField>
-            <FormField label={uiText('SSH port')}>
-              <Input
-                required
-                type="number"
-                min={1}
-                max={65535}
-                value={draft.sshPort}
-                onChange={(event) => change({ sshPort: Number(event.target.value) })}
-              />
-            </FormField>
-            <FormField label="SSH key path (optional)">
-              <Input
-                value={draft.identityFile ?? ''}
-                onChange={(event) => change({ identityFile: event.target.value || undefined })}
-                placeholder="Use SSH agent or ~/.ssh/config"
-              />
-            </FormField>
+            {deviceHostTransport(draft) === 'ssh' && (
+              <>
+                <FormField label="SSH host or alias">
+                  <Input
+                    required
+                    value={draft.sshHost ?? ''}
+                    onChange={(event) => change({ sshHost: event.target.value })}
+                    placeholder="mac-mini"
+                  />
+                </FormField>
+                <FormField label={uiText('SSH user')}>
+                  <Input
+                    required
+                    value={draft.sshUser ?? ''}
+                    onChange={(event) => change({ sshUser: event.target.value })}
+                    placeholder="dominic"
+                  />
+                </FormField>
+                <FormField label={uiText('SSH port')}>
+                  <Input
+                    required
+                    type="number"
+                    min={1}
+                    max={65535}
+                    value={draft.sshPort ?? 22}
+                    onChange={(event) => change({ sshPort: Number(event.target.value) })}
+                  />
+                </FormField>
+                <FormField label="SSH key path (optional)">
+                  <Input
+                    value={draft.identityFile ?? ''}
+                    onChange={(event) => change({ identityFile: event.target.value || undefined })}
+                    placeholder="Use SSH agent or ~/.ssh/config"
+                  />
+                </FormField>
+              </>
+            )}
             <FormField label={uiText('Destination runtime address')}>
               <Input
                 required
                 value={draft.runtimeAddress}
                 onChange={(event) => change({ runtimeAddress: event.target.value })}
-                placeholder="http://127.0.0.1:3001"
+                placeholder={
+                  deviceHostTransport(draft) === 'direct'
+                    ? 'http://mac-mini.local:3001'
+                    : 'http://127.0.0.1:3001'
+                }
               />
             </FormField>
           </fieldset>
           <p className="text-xs text-muted-foreground">
-            The address is reached from the SSH host. Select a paired destination to authorize
-            access; its token is stored privately on this computer. SSH uses keys and verified host
-            keys. No passwords or private key uploads.
+            {deviceHostTransport(draft) === 'direct'
+              ? 'Connects directly over HTTP or HTTPS using the paired device token (great for LAN, Tailscale, and NetBird). Artifact installs and dev-server forwarding run over the paired runtime without SSH.'
+              : 'The address is reached from the SSH host. Select a paired destination to authorize access; its token is stored privately on this computer. SSH uses keys and verified host keys. No passwords or private key uploads.'}
           </p>
           <SettingRow
             label={uiText('Allow agents to use this host')}
@@ -706,9 +848,8 @@ function DeviceHostSettings() {
               disabled={
                 !canWrite ||
                 !settings?.enabled ||
-                !draft.sshHost ||
-                !draft.sshUser ||
-                !draft.runtimeAddress
+                !draft.runtimeAddress ||
+                (deviceHostTransport(draft) === 'ssh' && (!draft.sshHost || !draft.sshUser))
               }
               onClick={() =>
                 void act(async () => {
@@ -792,6 +933,16 @@ function DeviceHostSettings() {
         <p role="status" className="text-sm text-muted-foreground">
           {uiText('Loading device hosts…')}
         </p>
+      )}
+      {unlockTarget && (
+        <QuickUnlockDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setUnlockTarget(null)
+          }}
+          profile={unlockTarget.profile}
+          computerName={unlockTarget.computerName}
+        />
       )}
     </div>
   )

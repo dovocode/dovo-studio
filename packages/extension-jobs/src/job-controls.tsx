@@ -134,7 +134,7 @@ export function JobControls({
           <DialogDescription className="sr-only">
             Test this automation with sample data without running its tasks.
           </DialogDescription>
-          <div className="min-h-0 overflow-y-auto">
+          <div className="min-h-0 flex-1 overflow-y-auto">
             <DryRunPanel key={flow.id} flow={flow} />
           </div>
         </DialogContent>

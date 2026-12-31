@@ -17,7 +17,7 @@ export function ThreadShare({ taskId, runtimeId }: { taskId: string; runtimeId: 
   return (
     <section
       inert
-      className="flex h-screen min-h-0 flex-col bg-background text-foreground"
+      className="flex h-dvh min-h-0 flex-col bg-background text-foreground"
       data-thread-share-ready={selectedRuntime && task && loaded ? '' : undefined}
     >
       <header className="shrink-0 border-b px-6 py-4 text-lg font-medium">

@@ -333,7 +333,7 @@ export function PaneAddMenu({
       <DropdownMenu.Content
         align="start"
         sideOffset={5}
-        className="studio-menu-surface z-50 min-w-32 rounded-xl border bg-popover p-1 text-xs text-popover-foreground"
+        className="studio-menu-surface z-50 max-h-[var(--available-height)] min-w-32 overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1 text-xs text-popover-foreground"
       >
         {pane && (
           <>

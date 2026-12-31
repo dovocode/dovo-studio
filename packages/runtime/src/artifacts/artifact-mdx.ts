@@ -887,7 +887,7 @@ export function Log({ title, entries, children }) {
         })
       )
     ),
-    React.createElement('div', { style: { maxHeight: 320, overflow: 'auto' } },
+    React.createElement('div', { style: { maxHeight: 'min(320px, 50dvh)', overflow: 'auto', overscrollBehavior: 'contain' } },
       visible.map((e, idx) =>
         React.createElement('div', { key: idx, className: 'dovo-ui-log-row' },
           e.time ? React.createElement('span', { style: { opacity: 0.6, flexShrink: 0 } }, e.time) : null,

@@ -403,8 +403,8 @@ export function ModelRaceDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90dvh] max-w-xl gap-3 overflow-y-auto p-4">
-        <DialogHeader>
+      <DialogContent className="flex max-h-[90dvh] max-w-xl flex-col gap-3 overflow-hidden p-4">
+        <DialogHeader className="shrink-0">
           <DialogTitle className="text-sm">{uiText('Race multiple models')}</DialogTitle>
           <DialogDescription className="text-xs">
             {uiText(
@@ -417,7 +417,7 @@ export function ModelRaceDialog({
             {uiText('Update this computer’s runtime to start parallel model races.')}
           </p>
         ) : raceTaskIds.length > 0 ? (
-          <div className="space-y-2.5">
+          <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto pr-1">
             {liveCompetitors.map((row) => (
               <div
                 key={row.id}
@@ -470,92 +470,94 @@ export function ModelRaceDialog({
             </p>
           </div>
         ) : (
-          <div className="space-y-3">
-            <div className="space-y-1">
-              <label className="text-xs font-medium">{uiText('Project')}</label>
-              <Select
-                value={effectiveRepoId}
-                onValueChange={(value) => {
-                  if (value) setRepositoryId(value)
-                }}
-              >
-                <SelectTrigger aria-label={uiText('Project')} className="w-full text-xs">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {repositories.map((repo) => (
-                    <SelectItem key={repo.id} value={repo.id}>
-                      {repo.name}
-                    </SelectItem>
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
+              <div className="space-y-1">
+                <label className="text-xs font-medium">{uiText('Project')}</label>
+                <Select
+                  value={effectiveRepoId}
+                  onValueChange={(value) => {
+                    if (value) setRepositoryId(value)
+                  }}
+                >
+                  <SelectTrigger aria-label={uiText('Project')} className="w-full text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {repositories.map((repo) => (
+                      <SelectItem key={repo.id} value={repo.id}>
+                        {repo.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-medium">
+                    {uiText('Competitors (2–4 — pick specific models or race the same harness)')}
+                  </label>
+                  {availability.loading && (
+                    <span className="text-micro text-muted-foreground">
+                      {uiText('Checking installed…')}
+                    </span>
+                  )}
+                </div>
+                <div className="space-y-1.5">
+                  {slots.map((slot, index) => (
+                    <RaceSlotRow
+                      key={slot.slotId}
+                      slot={slot}
+                      index={index}
+                      canRemove={slots.length > 2}
+                      options={competitorOptions}
+                      active={open}
+                      onChange={(patch) =>
+                        setSlots((current) =>
+                          current.map((item) =>
+                            item.slotId === slot.slotId ? { ...item, ...patch } : item,
+                          ),
+                        )
+                      }
+                      onRemove={() =>
+                        setSlots((current) => current.filter((item) => item.slotId !== slot.slotId))
+                      }
+                    />
                   ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <label className="text-xs font-medium">
-                  {uiText('Competitors (2–4 — pick specific models or race the same harness)')}
-                </label>
-                {availability.loading && (
-                  <span className="text-micro text-muted-foreground">
-                    {uiText('Checking installed…')}
-                  </span>
+                </div>
+                {slots.length < 4 && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 gap-1 px-2 text-xs"
+                    onClick={() => addSlot()}
+                  >
+                    <Plus aria-hidden="true" className="size-3.5" />
+                    {uiText('Add competitor')}
+                  </Button>
                 )}
               </div>
-              <div className="space-y-1.5">
-                {slots.map((slot, index) => (
-                  <RaceSlotRow
-                    key={slot.slotId}
-                    slot={slot}
-                    index={index}
-                    canRemove={slots.length > 2}
-                    options={competitorOptions}
-                    active={open}
-                    onChange={(patch) =>
-                      setSlots((current) =>
-                        current.map((item) =>
-                          item.slotId === slot.slotId ? { ...item, ...patch } : item,
-                        ),
-                      )
-                    }
-                    onRemove={() =>
-                      setSlots((current) => current.filter((item) => item.slotId !== slot.slotId))
-                    }
-                  />
-                ))}
-              </div>
-              {slots.length < 4 && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="h-7 gap-1 px-2 text-xs"
-                  onClick={() => addSlot()}
-                >
-                  <Plus aria-hidden="true" className="size-3.5" />
-                  {uiText('Add competitor')}
-                </Button>
+              <Input
+                aria-label={uiText('Race title')}
+                placeholder={uiText('Optional title')}
+                value={title}
+                onChange={(event) => setTitle(event.target.value)}
+              />
+              <Textarea
+                aria-label={uiText('Race prompt')}
+                placeholder={uiText('Describe the task to run in parallel worktrees…')}
+                rows={4}
+                value={prompt}
+                onChange={(event) => setPrompt(event.target.value)}
+              />
+              {error && (
+                <p role="alert" className="text-xs text-destructive">
+                  {error}
+                </p>
               )}
             </div>
-            <Input
-              aria-label={uiText('Race title')}
-              placeholder={uiText('Optional title')}
-              value={title}
-              onChange={(event) => setTitle(event.target.value)}
-            />
-            <Textarea
-              aria-label={uiText('Race prompt')}
-              placeholder={uiText('Describe the task to run in parallel worktrees…')}
-              rows={4}
-              value={prompt}
-              onChange={(event) => setPrompt(event.target.value)}
-            />
-            {error && (
-              <p role="alert" className="text-xs text-destructive">
-                {error}
-              </p>
-            )}
-            <div className="flex justify-end gap-2">
+            <div className="mt-3 flex shrink-0 justify-end gap-2">
               <Button variant="ghost" size="sm" onClick={() => onOpenChange(false)}>
                 {uiText('Cancel')}
               </Button>

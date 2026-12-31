@@ -142,7 +142,7 @@ export function ArtifactLibraryActions({
             align="end"
             sideOffset={6}
             finalFocus={action ? 'none' : 'trigger'}
-            className="studio-menu-surface z-50 min-w-48 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1"
+            className="studio-menu-surface z-50 max-h-[var(--available-height)] min-w-48 overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1"
           >
             {onOpenSource && (
               <DropdownMenu.Item
@@ -204,65 +204,67 @@ export function ArtifactLibraryActions({
         }}
       >
         <DialogContent
-          className="rounded-[var(--radius-overlay)] border-border-hairline bg-surface-l4 shadow-[var(--skin-shadow-elevation-3)]"
+          className="flex max-h-[85dvh] flex-col overflow-hidden rounded-[var(--radius-overlay)] border-border-hairline bg-surface-l4 shadow-[var(--skin-shadow-elevation-3)]"
           finalFocus={() => menuButton.current}
         >
-          <DialogTitle>
+          <DialogTitle className="shrink-0">
             {action === 'delete' ? 'Delete artifact?' : 'Add artifact to a thread'}
           </DialogTitle>
-          <DialogDescription>
+          <DialogDescription className="shrink-0">
             {action === 'delete'
               ? `“${artifact.title}” and all its saved versions will be permanently deleted. Copies in other threads are kept.`
               : `Copy “${artifact.title}” into a thread on this computer. The original stays here.`}
           </DialogDescription>
-          {action === 'add' && (
-            <>
-              <Input
-                aria-label="Search destination threads"
-                placeholder="Search threads…"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-              />
-              <Select
-                value={target || EMPTY_DESTINATION_THREAD}
-                onValueChange={(value) =>
-                  setTarget(value === EMPTY_DESTINATION_THREAD ? '' : value)
-                }
-              >
-                <SelectTrigger aria-label="Destination thread">
-                  <SelectValue placeholder="Choose a thread…" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={EMPTY_DESTINATION_THREAD}>Choose a thread…</SelectItem>
-                  {tasks.map((task) => (
-                    <SelectItem key={task.id} value={task.id}>
-                      {task.title} ·{' '}
-                      {runtimeRepositories?.find((repo) => repo.id === task.repositoryId)?.name ??
-                        'No project'}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {!!query.trim() && !tasks.length && (
-                <Button variant="outline" size="sm" onClick={() => setQuery('')}>
-                  Clear thread search
-                </Button>
-              )}
-              {!tasks.length && (
-                <p className="text-sm text-muted-foreground">
-                  {query.trim()
-                    ? 'No threads match this search. Clear the search to see available threads.'
-                    : 'No writable threads. Create or reopen a thread on this computer first.'}
-                </p>
-              )}
-            </>
-          )}
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
-          <div className="flex justify-end gap-2">
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pr-1">
+            {action === 'add' && (
+              <>
+                <Input
+                  aria-label="Search destination threads"
+                  placeholder="Search threads…"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                />
+                <Select
+                  value={target || EMPTY_DESTINATION_THREAD}
+                  onValueChange={(value) =>
+                    setTarget(value === EMPTY_DESTINATION_THREAD ? '' : value)
+                  }
+                >
+                  <SelectTrigger aria-label="Destination thread">
+                    <SelectValue placeholder="Choose a thread…" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={EMPTY_DESTINATION_THREAD}>Choose a thread…</SelectItem>
+                    {tasks.map((task) => (
+                      <SelectItem key={task.id} value={task.id}>
+                        {task.title} ·{' '}
+                        {runtimeRepositories?.find((repo) => repo.id === task.repositoryId)?.name ??
+                          'No project'}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {!!query.trim() && !tasks.length && (
+                  <Button variant="outline" size="sm" onClick={() => setQuery('')}>
+                    Clear thread search
+                  </Button>
+                )}
+                {!tasks.length && (
+                  <p className="text-sm text-muted-foreground">
+                    {query.trim()
+                      ? 'No threads match this search. Clear the search to see available threads.'
+                      : 'No writable threads. Create or reopen a thread on this computer first.'}
+                  </p>
+                )}
+              </>
+            )}
+            {error && (
+              <p role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
+            )}
+          </div>
+          <div className="flex shrink-0 justify-end gap-2">
             <Button variant="outline" disabled={busy} onClick={() => setAction(undefined)}>
               {uiText('Cancel')}
             </Button>

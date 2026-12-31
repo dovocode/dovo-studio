@@ -262,7 +262,7 @@ function NestedThreadsView({
         {!child.nativeAgentKey ? (
           <ContextMenu.Root>
             <ContextMenu.Trigger asChild>{button}</ContextMenu.Trigger>
-            <ContextMenu.Content className="studio-menu-surface z-50 min-w-48 rounded-2xl border bg-[var(--studio-floating-fill)] p-1 text-popover-foreground shadow-md">
+            <ContextMenu.Content className="studio-menu-surface z-50 max-h-[var(--available-height)] min-w-48 overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1 text-popover-foreground">
               <ContextMenu.Item
                 className="flex cursor-default items-center gap-2 rounded-lg px-2.5 py-2 text-xs outline-none data-[highlighted]:bg-accent/65 data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
                 disabled={!canPromoteChild}

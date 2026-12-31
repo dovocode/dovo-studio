@@ -40,7 +40,7 @@ sockets.on('connection', (socket) => {
 })
 const mocks = {
   '@dovo/studio-core/state': `export {useState as useApplicationState} from 'react';`,
-  '@dovo/studio-ui': `export * as ContextMenu from '/@fs/${contextMenu}';`,
+  '@dovo/studio-ui': `import React from 'react'; export * as ContextMenu from '/@fs/${contextMenu}'; export const Input = React.forwardRef((props, ref) => React.createElement('input', { ref, ...props }));`,
   '@dovo/studio-core': `
 import {createContext,useContext} from 'react';
 export const responses={ticket:{},terminalPaths:{}};

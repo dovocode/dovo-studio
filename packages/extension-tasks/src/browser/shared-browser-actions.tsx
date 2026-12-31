@@ -755,22 +755,22 @@ export function SharedBrowserActions({
           if (!open && !busy) closeSelection()
         }}
       >
-        <DialogContent className="max-h-[90vh] overflow-y-auto max-w-lg">
-          <DialogTitle>
+        <DialogContent className="flex max-h-[90dvh] max-w-lg flex-col overflow-hidden">
+          <DialogTitle className="shrink-0">
             {selection?.kind === 'image'
               ? 'Send image to a thread'
               : selection?.kind === 'link'
                 ? 'Send link to a thread'
                 : 'Add selection to a thread'}
           </DialogTitle>
-          <DialogDescription>
+          <DialogDescription className="shrink-0">
             {deliveryMode === 'send'
               ? 'Send right away (or steer a running thread) with an optional note.'
               : deliveryMode === 'queue'
                 ? 'Queue onto a thread without interrupting an active run.'
                 : 'Append to a thread draft so you can review it before sending.'}
           </DialogDescription>
-          <div className="flex gap-1.5" role="group" aria-label="Delivery mode">
+          <div className="flex shrink-0 gap-1.5" role="group" aria-label="Delivery mode">
             <Button
               type="button"
               size="sm"
@@ -802,152 +802,154 @@ export function SharedBrowserActions({
               <FileText size={13} /> Draft
             </Button>
           </div>
-          {selection?.image && (
-            <div className="space-y-1">
-              <img
-                className="max-h-36 max-w-full rounded-md"
-                src={selection.image}
-                alt={
-                  selection.kind === 'image'
-                    ? 'Image to attach to the thread'
-                    : 'Screenshot to attach to the draft'
-                }
-              />
-              {selection.investigation && comparisonProfile && (
-                <BrowserComparison
-                  current={{ url: selection.url, image: selection.image }}
-                  baseline={baseline}
-                  onBaseline={setBaseline}
-                  disabled={busy}
-                  onAdd={(summary) =>
-                    setSelection({ ...selection, draft: selection.text + '\n\n' + summary })
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
+            {selection?.image && (
+              <div className="space-y-1">
+                <img
+                  className="max-h-36 max-w-full rounded-md"
+                  src={selection.image}
+                  alt={
+                    selection.kind === 'image'
+                      ? 'Image to attach to the thread'
+                      : 'Screenshot to attach to the draft'
                   }
                 />
-              )}
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={busy}
-                onClick={() => setSelection({ ...selection, image: undefined })}
+                {selection.investigation && comparisonProfile && (
+                  <BrowserComparison
+                    current={{ url: selection.url, image: selection.image }}
+                    baseline={baseline}
+                    onBaseline={setBaseline}
+                    disabled={busy}
+                    onAdd={(summary) =>
+                      setSelection({ ...selection, draft: selection.text + '\n\n' + summary })
+                    }
+                  />
+                )}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => setSelection({ ...selection, image: undefined })}
+                >
+                  {selection.kind === 'image' ? 'Remove image' : 'Remove screenshot'}
+                </Button>
+              </div>
+            )}
+            <Input
+              aria-label="Optional note for thread"
+              placeholder="Add a note or instruction (optional)…"
+              value={note}
+              disabled={busy}
+              onChange={(event) => setNote(event.target.value)}
+            />
+            {selection?.text && (
+              <p className="break-all text-xs text-muted-foreground">
+                {selection.title}
+                <br />
+                {selection.url}
+              </p>
+            )}
+            {selection?.text ? (
+              <blockquote className="whitespace-pre-wrap break-words border-l-2 pl-3 text-xs text-muted-foreground">
+                {selection.draft ?? selection.text}
+              </blockquote>
+            ) : (
+              <p className="break-all text-xs text-muted-foreground">
+                {selection?.title}
+                <br />
+                {selection?.url}
+              </p>
+            )}
+            <div className="flex flex-wrap gap-2 border-b pb-3">
+              <Select
+                value={projectId}
+                onValueChange={setProjectId}
+                disabled={busy || !store.connected}
               >
-                {selection.kind === 'image' ? 'Remove image' : 'Remove screenshot'}
+                <SelectTrigger
+                  aria-label={
+                    deliveryMode === 'draft'
+                      ? 'Project for new draft thread'
+                      : 'Project for new thread'
+                  }
+                  className="min-w-0 flex-1"
+                >
+                  <SelectValue placeholder="Choose project on this computer…" />
+                </SelectTrigger>
+                <SelectContent>
+                  {store.workspace.repositories.map((repo) => (
+                    <SelectItem key={repo.id} value={repo.id}>
+                      {repo.kind === 'scratch' ? 'No Project' : repo.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Button
+                disabled={busy || !store.connected || !projectId}
+                onClick={() => void createThread()}
+              >
+                {deliveryMode === 'draft' ? 'Create draft thread' : 'Start thread'}
               </Button>
             </div>
-          )}
-          <Input
-            aria-label="Optional note for thread"
-            placeholder="Add a note or instruction (optional)…"
-            value={note}
-            disabled={busy}
-            onChange={(event) => setNote(event.target.value)}
-          />
-          {selection?.text && (
-            <p className="break-all text-xs text-muted-foreground">
-              {selection.title}
-              <br />
-              {selection.url}
-            </p>
-          )}
-          {selection?.text ? (
-            <blockquote className="max-h-28 overflow-y-auto whitespace-pre-wrap border-l-2 pl-3 text-xs text-muted-foreground">
-              {selection.draft ?? selection.text}
-            </blockquote>
-          ) : (
-            <p className="break-all text-xs text-muted-foreground">
-              {selection?.title}
-              <br />
-              {selection?.url}
-            </p>
-          )}
-          <div className="flex flex-wrap gap-2 border-b pb-3">
-            <Select
-              value={projectId}
-              onValueChange={setProjectId}
-              disabled={busy || !store.connected}
-            >
-              <SelectTrigger
-                aria-label={
-                  deliveryMode === 'draft'
-                    ? 'Project for new draft thread'
-                    : 'Project for new thread'
-                }
-                className="min-w-0 flex-1"
-              >
-                <SelectValue placeholder="Choose project on this computer…" />
-              </SelectTrigger>
-              <SelectContent>
-                {store.workspace.repositories.map((repo) => (
-                  <SelectItem key={repo.id} value={repo.id}>
-                    {repo.kind === 'scratch' ? 'No Project' : repo.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Button
-              disabled={busy || !store.connected || !projectId}
-              onClick={() => void createThread()}
-            >
-              {deliveryMode === 'draft' ? 'Create draft thread' : 'Start thread'}
-            </Button>
-          </div>
-          {busy && (
-            <p role="status" className="text-xs text-muted-foreground">
-              {deliveryMode === 'draft'
-                ? 'Saving draft…'
-                : deliveryMode === 'queue'
-                  ? 'Queueing message…'
-                  : 'Sending to thread…'}
-            </p>
-          )}
-          <Input
-            aria-label="Find a thread for selection"
-            placeholder="Search threads, projects or computers…"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-          {selection && error && (
-            <p role="alert" className="text-xs text-destructive">
-              {error}
-            </p>
-          )}
-          <div className="max-h-72 space-y-1 overflow-y-auto" aria-label="Destination threads">
-            {matches.map((entry) => {
-              const running = entry.task.status === 'running' || Boolean(entry.task.activeRunId)
-              const badge =
-                deliveryMode === 'draft'
-                  ? 'Draft'
+            {busy && (
+              <p role="status" className="text-xs text-muted-foreground">
+                {deliveryMode === 'draft'
+                  ? 'Saving draft…'
                   : deliveryMode === 'queue'
-                    ? 'Queue'
-                    : running
-                      ? 'Steer'
-                      : 'Send'
-              return (
-                <button
-                  key={entry.key}
-                  type="button"
-                  disabled={busy || !entry.source.online}
-                  className="flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left hover:bg-accent focus-visible:bg-accent disabled:opacity-50"
-                  onClick={() => void deliver(entry)}
-                >
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm">
-                      {entry.task.title || 'Untitled thread'}
-                    </span>
-                    <span className="block truncate text-xs text-muted-foreground">
-                      {entry.projectName} · {entry.source.name}
-                      {running ? ' · Running' : ''}
-                      {!entry.source.online ? ' · Offline' : ''}
-                    </span>
-                  </span>
-                  <span className="shrink-0 rounded bg-muted px-2 py-0.5 text-micro font-medium text-muted-foreground">
-                    {badge}
-                  </span>
-                </button>
-              )
-            })}
-            {!matches.length && (
-              <p className="p-3 text-sm text-muted-foreground">No matching threads.</p>
+                    ? 'Queueing message…'
+                    : 'Sending to thread…'}
+              </p>
             )}
+            <Input
+              aria-label="Find a thread for selection"
+              placeholder="Search threads, projects or computers…"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+            {selection && error && (
+              <p role="alert" className="text-xs text-destructive">
+                {error}
+              </p>
+            )}
+            <div className="space-y-1" aria-label="Destination threads">
+              {matches.map((entry) => {
+                const running = entry.task.status === 'running' || Boolean(entry.task.activeRunId)
+                const badge =
+                  deliveryMode === 'draft'
+                    ? 'Draft'
+                    : deliveryMode === 'queue'
+                      ? 'Queue'
+                      : running
+                        ? 'Steer'
+                        : 'Send'
+                return (
+                  <button
+                    key={entry.key}
+                    type="button"
+                    disabled={busy || !entry.source.online}
+                    className="flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left hover:bg-accent focus-visible:bg-accent disabled:opacity-50"
+                    onClick={() => void deliver(entry)}
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm">
+                        {entry.task.title || 'Untitled thread'}
+                      </span>
+                      <span className="block truncate text-xs text-muted-foreground">
+                        {entry.projectName} · {entry.source.name}
+                        {running ? ' · Running' : ''}
+                        {!entry.source.online ? ' · Offline' : ''}
+                      </span>
+                    </span>
+                    <span className="shrink-0 rounded bg-muted px-2 py-0.5 text-micro font-medium text-muted-foreground">
+                      {badge}
+                    </span>
+                  </button>
+                )
+              })}
+              {!matches.length && (
+                <p className="p-3 text-sm text-muted-foreground">No matching threads.</p>
+              )}
+            </div>
           </div>
         </DialogContent>
       </Dialog>

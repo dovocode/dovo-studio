@@ -20,6 +20,7 @@ import {
   DialogContent,
   DialogDescription,
   DialogTitle,
+  Textarea,
 } from '@dovo/studio-ui'
 import { useScreenshotAttachment } from './screenshot-attachment'
 
@@ -234,196 +235,171 @@ export function BrowserElementFeedback({
           if (!next) close()
         }}
       >
-        <DialogContent className="max-h-[90vh] max-w-3xl overflow-auto">
-          <DialogTitle>Give feedback on an element</DialogTitle>
-          <DialogDescription>
+        <DialogContent className="flex max-h-[90dvh] max-w-3xl flex-col overflow-hidden">
+          <DialogTitle className="shrink-0">Give feedback on an element</DialogTitle>
+          <DialogDescription className="shrink-0">
             Select an element in the captured page, describe the change, then add it to your thread
             draft.
           </DialogDescription>
-          {busy && (
-            <p role="status" className="text-sm text-muted-foreground">
-              {image ? 'Reading element…' : 'Capturing page…'}
-            </p>
-          )}
-          {error && (
-            <p role="alert" className="break-words text-sm text-destructive">
-              {error}
-            </p>
-          )}
-          {image ? (
-            <>
-              <button
-                type="button"
-                aria-label="Page snapshot: click an element, or move the marker with arrow keys and press Enter"
-                className="relative block w-full cursor-crosshair overflow-hidden rounded border"
-                disabled={busy}
-                onKeyDown={(event) => {
-                  if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key))
-                    return
-                  event.preventDefault()
-                  const delta = event.shiftKey ? 0.1 : 0.02
-                  setPoint((current) => ({
-                    x: Math.min(
-                      1,
-                      Math.max(
-                        0,
-                        current.x +
-                          (event.key === 'ArrowLeft'
-                            ? -delta
-                            : event.key === 'ArrowRight'
-                              ? delta
-                              : 0),
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
+            {busy && (
+              <p role="status" className="text-sm text-muted-foreground">
+                {image ? 'Reading element…' : 'Capturing page…'}
+              </p>
+            )}
+            {error && (
+              <p role="alert" className="break-words text-sm text-destructive">
+                {error}
+              </p>
+            )}
+            {image ? (
+              <>
+                <button
+                  type="button"
+                  aria-label="Page snapshot: click an element, or move the marker with arrow keys and press Enter"
+                  className="relative block w-full cursor-crosshair overflow-hidden rounded border"
+                  disabled={busy}
+                  onKeyDown={(event) => {
+                    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key))
+                      return
+                    event.preventDefault()
+                    const delta = event.shiftKey ? 0.1 : 0.02
+                    setPoint((current) => ({
+                      x: Math.min(
+                        1,
+                        Math.max(
+                          0,
+                          current.x +
+                            (event.key === 'ArrowLeft'
+                              ? -delta
+                              : event.key === 'ArrowRight'
+                                ? delta
+                                : 0),
+                        ),
                       ),
-                    ),
-                    y: Math.min(
-                      1,
-                      Math.max(
-                        0,
-                        current.y +
-                          (event.key === 'ArrowUp'
-                            ? -delta
-                            : event.key === 'ArrowDown'
-                              ? delta
-                              : 0),
+                      y: Math.min(
+                        1,
+                        Math.max(
+                          0,
+                          current.y +
+                            (event.key === 'ArrowUp'
+                              ? -delta
+                              : event.key === 'ArrowDown'
+                                ? delta
+                                : 0),
+                        ),
                       ),
-                    ),
-                  }))
-                }}
-                onClick={(event) => {
-                  if (trayMode === 'draw') return
-                  const bounds = event.currentTarget.getBoundingClientRect()
-                  void select(
-                    event.detail === 0
-                      ? point
-                      : {
-                          x: Math.min(1, Math.max(0, (event.clientX - bounds.left) / bounds.width)),
-                          y: Math.min(1, Math.max(0, (event.clientY - bounds.top) / bounds.height)),
-                        },
-                  )
-                }}
-                onPointerDown={(event) => {
-                  if (trayMode !== 'draw') return
-                  const bounds = event.currentTarget.getBoundingClientRect()
-                  const x = Math.min(1, Math.max(0, (event.clientX - bounds.left) / bounds.width))
-                  const y = Math.min(1, Math.max(0, (event.clientY - bounds.top) / bounds.height))
-                  drawingActive.current = true
-                  setDrawStrokes((prev) => [
-                    ...prev,
-                    { tool: 'pen', color: 'var(--status-danger-ink)', points: [{ x, y }] },
-                  ])
-                }}
-                onPointerMove={(event) => {
-                  if (trayMode !== 'draw' || !drawingActive.current) return
-                  const bounds = event.currentTarget.getBoundingClientRect()
-                  const x = Math.min(1, Math.max(0, (event.clientX - bounds.left) / bounds.width))
-                  const y = Math.min(1, Math.max(0, (event.clientY - bounds.top) / bounds.height))
-                  setDrawStrokes((prev) => {
-                    const last = prev.at(-1)
-                    if (!last) return prev
-                    return [...prev.slice(0, -1), { ...last, points: [...last.points, { x, y }] }]
-                  })
-                }}
-                onPointerUp={() => {
-                  drawingActive.current = false
-                }}
-              >
-                <img
-                  src={image.image}
-                  alt="Captured browser page"
-                  className="block h-auto w-full"
-                />
-                {drawStrokes.length > 0 && (
-                  <svg
+                    }))
+                  }}
+                  onClick={(event) => {
+                    if (trayMode === 'draw') return
+                    const bounds = event.currentTarget.getBoundingClientRect()
+                    void select(
+                      event.detail === 0
+                        ? point
+                        : {
+                            x: Math.min(
+                              1,
+                              Math.max(0, (event.clientX - bounds.left) / bounds.width),
+                            ),
+                            y: Math.min(
+                              1,
+                              Math.max(0, (event.clientY - bounds.top) / bounds.height),
+                            ),
+                          },
+                    )
+                  }}
+                  onPointerDown={(event) => {
+                    if (trayMode !== 'draw') return
+                    const bounds = event.currentTarget.getBoundingClientRect()
+                    const x = Math.min(1, Math.max(0, (event.clientX - bounds.left) / bounds.width))
+                    const y = Math.min(1, Math.max(0, (event.clientY - bounds.top) / bounds.height))
+                    drawingActive.current = true
+                    setDrawStrokes((prev) => [
+                      ...prev,
+                      { tool: 'pen', color: 'var(--status-danger-ink)', points: [{ x, y }] },
+                    ])
+                  }}
+                  onPointerMove={(event) => {
+                    if (trayMode !== 'draw' || !drawingActive.current) return
+                    const bounds = event.currentTarget.getBoundingClientRect()
+                    const x = Math.min(1, Math.max(0, (event.clientX - bounds.left) / bounds.width))
+                    const y = Math.min(1, Math.max(0, (event.clientY - bounds.top) / bounds.height))
+                    setDrawStrokes((prev) => {
+                      const last = prev.at(-1)
+                      if (!last) return prev
+                      return [...prev.slice(0, -1), { ...last, points: [...last.points, { x, y }] }]
+                    })
+                  }}
+                  onPointerUp={() => {
+                    drawingActive.current = false
+                  }}
+                >
+                  <img
+                    src={image.image}
+                    alt="Captured browser page"
+                    className="block h-auto w-full"
+                  />
+                  {drawStrokes.length > 0 && (
+                    <svg
+                      aria-hidden="true"
+                      viewBox="0 0 100 100"
+                      preserveAspectRatio="none"
+                      className="pointer-events-none absolute inset-0 size-full"
+                    >
+                      {drawStrokes.map((stroke, idx) => (
+                        <polyline
+                          key={idx}
+                          fill="none"
+                          stroke={stroke.color}
+                          strokeWidth="0.7"
+                          points={stroke.points.map((p) => `${p.x * 100},${p.y * 100}`).join(' ')}
+                        />
+                      ))}
+                    </svg>
+                  )}
+                  <span
                     aria-hidden="true"
-                    viewBox="0 0 100 100"
-                    preserveAspectRatio="none"
-                    className="pointer-events-none absolute inset-0 size-full"
-                  >
-                    {drawStrokes.map((stroke, idx) => (
-                      <polyline
-                        key={idx}
-                        fill="none"
-                        stroke={stroke.color}
-                        strokeWidth="0.7"
-                        points={stroke.points.map((p) => `${p.x * 100},${p.y * 100}`).join(' ')}
+                    className="pointer-events-none absolute size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-primary bg-primary/30"
+                    style={{ left: `${point.x * 100}%`, top: `${point.y * 100}%` }}
+                  />
+                </button>
+                {element && (
+                  <>
+                    <p className="break-words font-mono text-xs">{element.selector}</p>
+                    <p className="break-words text-sm text-muted-foreground">
+                      {element.label || element.text || element.tag}
+                    </p>
+                    <label className="grid gap-1 text-sm">
+                      Requested change
+                      <Textarea
+                        className="min-h-20"
+                        value={comment}
+                        maxLength={8000}
+                        onChange={(event) => setComment(event.target.value)}
+                        disabled={busy}
                       />
-                    ))}
-                  </svg>
-                )}
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-primary bg-primary/30"
-                  style={{ left: `${point.x * 100}%`, top: `${point.y * 100}%` }}
-                />
-              </button>
-              {element && (
-                <>
-                  <p className="break-words font-mono text-xs">{element.selector}</p>
-                  <p className="break-words text-sm text-muted-foreground">
-                    {element.label || element.text || element.tag}
-                  </p>
-                  <label className="grid gap-1 text-sm">
-                    Requested change
-                    <textarea
-                      className="min-h-20 rounded border bg-background p-2"
-                      value={comment}
-                      maxLength={8000}
-                      onChange={(event) => setComment(event.target.value)}
-                      disabled={busy}
-                    />
-                  </label>
-                  <div>
-                    <DesignTokenPopover
-                      key={element.selector}
-                      element={element}
-                      comment={comment}
-                      disabled={busy}
-                      onCommentChange={setComment}
-                    />
-                  </div>
-                  <label className="flex items-center gap-2 text-sm">
-                    <Checkbox
-                      checked={includeImage}
-                      onCheckedChange={(checked) => setIncludeImage(checked === true)}
-                      disabled={busy}
-                    />
-                    Attach a cropped screenshot
-                  </label>
-                  {store.snapshot?.browserDesignModeSupported && (
-                    <div className="space-y-2">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={busy}
-                          onClick={() => {
-                            setTrayItems((prev) => [
-                              ...prev,
-                              {
-                                id: `item-${Date.now()}-${prev.length + 1}`,
-                                kind: 'element',
-                                element: {
-                                  selector: element.selector,
-                                  tag: element.tag,
-                                  rect: element.rect,
-                                  text: element.text,
-                                  label: element.label,
-                                  outerHtmlExcerpt: element.outerHtmlExcerpt ?? '',
-                                  domNeighborhood: element.domNeighborhood ?? '',
-                                  computedCss: element.computedCss ?? {},
-                                  ...(element.sourceLocation
-                                    ? { sourceLocation: element.sourceLocation }
-                                    : {}),
-                                },
-                                note: comment,
-                                createdAt: new Date().toISOString(),
-                              },
-                            ])
-                          }}
-                        >
-                          Queue in Design Tray ({trayItems.length})
-                        </Button>
-                        {drawStrokes.length > 0 && (
+                    </label>
+                    <div>
+                      <DesignTokenPopover
+                        key={element.selector}
+                        element={element}
+                        comment={comment}
+                        disabled={busy}
+                        onCommentChange={setComment}
+                      />
+                    </div>
+                    <label className="flex items-center gap-2 text-sm">
+                      <Checkbox
+                        checked={includeImage}
+                        onCheckedChange={(checked) => setIncludeImage(checked === true)}
+                        disabled={busy}
+                      />
+                      Attach a cropped screenshot
+                    </label>
+                    {store.snapshot?.browserDesignModeSupported && (
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <Button
                             size="sm"
                             variant="outline"
@@ -432,57 +408,90 @@ export function BrowserElementFeedback({
                               setTrayItems((prev) => [
                                 ...prev,
                                 {
-                                  id: `draw-${Date.now()}-${prev.length + 1}`,
-                                  kind: 'drawing',
-                                  strokes: drawStrokes,
+                                  id: `item-${Date.now()}-${prev.length + 1}`,
+                                  kind: 'element',
+                                  element: {
+                                    selector: element.selector,
+                                    tag: element.tag,
+                                    rect: element.rect,
+                                    text: element.text,
+                                    label: element.label,
+                                    outerHtmlExcerpt: element.outerHtmlExcerpt ?? '',
+                                    domNeighborhood: element.domNeighborhood ?? '',
+                                    computedCss: element.computedCss ?? {},
+                                    ...(element.sourceLocation
+                                      ? { sourceLocation: element.sourceLocation }
+                                      : {}),
+                                  },
                                   note: comment,
                                   createdAt: new Date().toISOString(),
                                 },
                               ])
-                              setDrawStrokes([])
                             }}
                           >
-                            Save drawing to Tray ({drawStrokes.length})
+                            Queue in Design Tray ({trayItems.length})
                           </Button>
+                          {drawStrokes.length > 0 && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={busy}
+                              onClick={() => {
+                                setTrayItems((prev) => [
+                                  ...prev,
+                                  {
+                                    id: `draw-${Date.now()}-${prev.length + 1}`,
+                                    kind: 'drawing',
+                                    strokes: drawStrokes,
+                                    note: comment,
+                                    createdAt: new Date().toISOString(),
+                                  },
+                                ])
+                                setDrawStrokes([])
+                              }}
+                            >
+                              Save drawing to Tray ({drawStrokes.length})
+                            </Button>
+                          )}
+                        </div>
+                        {trayItems.length > 0 && (
+                          <BrowserDesignAnnotationTray
+                            snapshot={image.snapshot}
+                            items={trayItems}
+                            mode={trayMode}
+                            onModeChange={setTrayMode}
+                            onUpdateNote={(id, note) =>
+                              setTrayItems((prev) =>
+                                prev.map((item) => (item.id === id ? { ...item, note } : item)),
+                              )
+                            }
+                            onRemoveItem={(id) =>
+                              setTrayItems((prev) => prev.filter((item) => item.id !== id))
+                            }
+                            onClear={() => setTrayItems([])}
+                            onSendBatch={(draftText) => {
+                              store.setWorkspace((workspace) =>
+                                updateTask(workspace, taskId, (task) => ({
+                                  ...task,
+                                  draft: task.draft ? `${task.draft}\n\n${draftText}` : draftText,
+                                })),
+                              )
+                              setTrayItems([])
+                              close()
+                              setNotice('Design tray annotations added to the draft.')
+                            }}
+                          />
                         )}
                       </div>
-                      {trayItems.length > 0 && (
-                        <BrowserDesignAnnotationTray
-                          snapshot={image.snapshot}
-                          items={trayItems}
-                          mode={trayMode}
-                          onModeChange={setTrayMode}
-                          onUpdateNote={(id, note) =>
-                            setTrayItems((prev) =>
-                              prev.map((item) => (item.id === id ? { ...item, note } : item)),
-                            )
-                          }
-                          onRemoveItem={(id) =>
-                            setTrayItems((prev) => prev.filter((item) => item.id !== id))
-                          }
-                          onClear={() => setTrayItems([])}
-                          onSendBatch={(draftText) => {
-                            store.setWorkspace((workspace) =>
-                              updateTask(workspace, taskId, (task) => ({
-                                ...task,
-                                draft: task.draft ? `${task.draft}\n\n${draftText}` : draftText,
-                              })),
-                            )
-                            setTrayItems([])
-                            close()
-                            setNotice('Design tray annotations added to the draft.')
-                          }}
-                        />
-                      )}
-                    </div>
-                  )}
-                </>
-              )}
-            </>
-          ) : (
-            !busy && <Button onClick={() => void begin()}>Capture again</Button>
-          )}
-          <div className="flex justify-end gap-2">
+                    )}
+                  </>
+                )}
+              </>
+            ) : (
+              !busy && <Button onClick={() => void begin()}>Capture again</Button>
+            )}
+          </div>
+          <div className="flex shrink-0 flex-wrap justify-end gap-2">
             {image && (
               <Button variant="ghost" disabled={busy} onClick={() => void begin()}>
                 Capture again

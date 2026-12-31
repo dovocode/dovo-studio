@@ -7,6 +7,7 @@ import {
   DialogDescription,
   DialogTitle,
   Input,
+  Textarea,
 } from '@dovo/studio-ui'
 import type { BrowserBridge } from '@dovo/protocol'
 import { compareScreenshots, type PageSnapshot } from './browser-comparison'
@@ -202,99 +203,101 @@ export function BrowserWorkflow({
           if (!visible) onClose()
         }}
       >
-        <DialogContent className="max-h-[90vh] overflow-auto sm:max-w-xl">
-          <DialogTitle>Replay and monitor</DialogTitle>
-          <DialogDescription>
+        <DialogContent className="flex max-h-[90dvh] flex-col overflow-hidden sm:max-w-xl">
+          <DialogTitle className="shrink-0">Replay and monitor</DialogTitle>
+          <DialogDescription className="shrink-0">
             Visit up to 12 paths on {origin} in a fresh session. Only same-site reads are allowed.
             Review each path. GET requests can still change a site. Forms, sign-ins and typed values
             are excluded.
           </DialogDescription>
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => void history()}>
-            Use recent paths from this tab
-          </Button>
-          <label className="text-sm">
-            Paths, one per line
-            <textarea
-              className="min-h-24 w-full rounded-md border bg-background p-2 font-mono"
-              maxLength={24588}
-              value={paths}
-              onChange={(event) => edit(event.target.value, expected)}
-            />
-          </label>
-          <label className="text-sm">
-            Expected text on the last page (optional)
-            <Input
-              maxLength={300}
-              value={expected}
-              onChange={(event) => edit(paths, event.target.value)}
-            />
-          </label>
-          <p className="text-xs text-muted-foreground">
-            Saving replaces this profile’s local check for the site, including paths and expected
-            text. Screenshots stay in memory.
-          </p>
-          <div className="flex flex-wrap gap-1">
-            {(['save', 'load', 'delete'] as const).map((action) => (
-              <Button size="sm" variant="outline" key={action} onClick={() => manage(action)}>
-                {action === 'save'
-                  ? 'Save check'
-                  : action === 'load'
-                    ? 'Load check'
-                    : 'Delete saved check'}
-              </Button>
-            ))}
-          </div>
-          <div className="flex flex-wrap gap-1">
-            <Button
-              size="sm"
-              disabled={busy || !steps.length || steps.length > 12}
-              onClick={() => void run()}
-            >
-              {busy ? uiText('Checking…') : 'Replay now'}
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => void history()}>
+              Use recent paths from this tab
             </Button>
-            {baseline && (
+            <label className="grid gap-1 text-sm">
+              Paths, one per line
+              <Textarea
+                className="min-h-24 font-mono"
+                maxLength={24588}
+                value={paths}
+                onChange={(event) => edit(event.target.value, expected)}
+              />
+            </label>
+            <label className="text-sm">
+              Expected text on the last page (optional)
+              <Input
+                maxLength={300}
+                value={expected}
+                onChange={(event) => edit(paths, event.target.value)}
+              />
+            </label>
+            <p className="text-xs text-muted-foreground">
+              Saving replaces this profile’s local check for the site, including paths and expected
+              text. Screenshots stay in memory.
+            </p>
+            <div className="flex flex-wrap gap-1">
+              {(['save', 'load', 'delete'] as const).map((action) => (
+                <Button size="sm" variant="outline" key={action} onClick={() => manage(action)}>
+                  {action === 'save'
+                    ? 'Save check'
+                    : action === 'load'
+                      ? 'Load check'
+                      : 'Delete saved check'}
+                </Button>
+              ))}
+            </div>
+            <div className="flex flex-wrap gap-1">
+              <Button
+                size="sm"
+                disabled={busy || !steps.length || steps.length > 12}
+                onClick={() => void run()}
+              >
+                {busy ? uiText('Checking…') : 'Replay now'}
+              </Button>
+              {baseline && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => edit(paths, expected)}
+                >
+                  Clear baseline
+                </Button>
+              )}
+              {minutes > 0 ? (
+                <Button size="sm" onClick={stop}>
+                  Stop monitoring
+                </Button>
+              ) : (
+                baseline &&
+                [5, 30].map((m) => (
+                  <Button key={m} size="sm" variant="outline" onClick={() => setMinutes(m)}>
+                    Every {m} min
+                  </Button>
+                ))
+              )}
+            </div>
+            <p className="text-xs">
+              Monitoring stops when you switch tabs, sites or profiles or close this pane. Motion
+              and changing content can affect the pixel count.
+            </p>
+            <p role="status" className="break-all text-sm">
+              {result?.alert ? 'Review changes · ' : ''}
+              {message}
+            </p>
+            {result?.preview && (
+              <img className="max-h-44" alt="Replay changes in pink" src={result.preview} />
+            )}
+            {result && (
               <Button
                 variant="outline"
-                size="sm"
                 disabled={busy}
-                onClick={() => edit(paths, expected)}
+                onClick={() => onDraft(result.draft, result.image)}
               >
-                Clear baseline
+                Review investigation draft
               </Button>
-            )}
-            {minutes > 0 ? (
-              <Button size="sm" onClick={stop}>
-                Stop monitoring
-              </Button>
-            ) : (
-              baseline &&
-              [5, 30].map((m) => (
-                <Button key={m} size="sm" variant="outline" onClick={() => setMinutes(m)}>
-                  Every {m} min
-                </Button>
-              ))
             )}
           </div>
-          <p className="text-xs">
-            Monitoring stops when you switch tabs, sites or profiles or close this pane. Motion and
-            changing content can affect the pixel count.
-          </p>
-          <p role="status" className="break-all text-sm">
-            {result?.alert ? 'Review changes · ' : ''}
-            {message}
-          </p>
-          {result?.preview && (
-            <img className="max-h-44" alt="Replay changes in pink" src={result.preview} />
-          )}
-          {result && (
-            <Button
-              variant="outline"
-              disabled={busy}
-              onClick={() => onDraft(result.draft, result.image)}
-            >
-              Review investigation draft
-            </Button>
-          )}
         </DialogContent>
       </Dialog>
     </>

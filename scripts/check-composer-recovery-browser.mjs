@@ -98,6 +98,7 @@ createRoot(document.getElementById('app')).render(<TooltipProvider><App/></Toolt
               ? `export {QuestionForm} from './packages/studio-ui/src/question-form';
 export {ComposerTextarea} from './packages/studio-ui/src/composer-surface';
 export {Button} from './packages/studio-ui/src/components/ui/button';
+export {Textarea} from './packages/studio-ui/src/components/ui/textarea';
 export {IconButton} from './packages/studio-ui/src/components/icon-button';
 export {cn} from './packages/studio-ui/src/lib/utils';`
               : path.endsWith('/state')

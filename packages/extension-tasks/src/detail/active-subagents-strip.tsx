@@ -601,7 +601,7 @@ export function ActiveSubagentsStrip({
                       </button>
                     </div>
                     {tail && (
-                      <pre className="max-h-36 overflow-auto whitespace-pre-wrap break-words rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset/75 px-2.5 py-2 font-mono text-micro leading-relaxed text-muted-foreground">
+                      <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset/75 px-2.5 py-2 font-mono text-micro leading-relaxed text-muted-foreground">
                         {tail}
                       </pre>
                     )}

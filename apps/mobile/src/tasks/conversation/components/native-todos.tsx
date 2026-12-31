@@ -1,7 +1,7 @@
 import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useState } from 'react'
-import { Pressable, View } from 'react-native'
+import { Pressable, useWindowDimensions, View } from 'react-native'
 import { AppScrollView as ScrollView } from '../../../ui/layout/scroll'
 import { nativeTodoSummary, type Task } from '@dovo/protocol'
 import {
@@ -28,6 +28,8 @@ export function NativeTodos({
   const uiText = useInterfaceText()
 
   const { colors, styles } = useTheme()
+  const { height: windowHeight } = useWindowDimensions()
+  const listMaxHeight = Math.max(120, Math.min(180, Math.round(windowHeight * 0.24)))
   const [open, setOpen] = useState(false)
   const [clearing, setClearing] = useState(false)
   const [error, setError] = useState('')
@@ -95,14 +97,9 @@ export function NativeTodos({
           }}
         />
       </View>
-      {(open || embedded) && (
-        <ScrollView
-          style={{ maxHeight: 180 }}
-          contentContainerStyle={{ gap: 8 }}
-          accessibilityLabel={uiText('Checklist items')}
-          nestedScrollEnabled
-        >
-          {todos.map((todo, index) => {
+      {(open || embedded) &&
+        (() => {
+          const items = todos.map((todo, index) => {
             const icon = (
               <Icon
                 name={
@@ -153,9 +150,23 @@ export function NativeTodos({
                 </Text>
               </View>
             )
-          })}
-        </ScrollView>
-      )}
+          })
+          return embedded ? (
+            <View style={{ gap: 8 }} accessibilityLabel={uiText('Checklist items')}>
+              {items}
+            </View>
+          ) : (
+            <ScrollView
+              style={{ maxHeight: listMaxHeight }}
+              contentContainerStyle={{ gap: 8 }}
+              accessibilityLabel={uiText('Checklist items')}
+              nestedScrollEnabled
+              keyboardShouldPersistTaps="handled"
+            >
+              {items}
+            </ScrollView>
+          )
+        })()}
       {summary.unfinished && (
         <Text style={[styles.muted, textColumn]}>
           <InterfaceText

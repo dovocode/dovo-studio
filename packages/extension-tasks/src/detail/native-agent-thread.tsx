@@ -111,7 +111,7 @@ export function NativeAgentThread({
                     className="mt-2 max-h-96 max-w-full object-contain"
                   />
                 )}
-                <pre className="mt-2 max-h-96 overflow-auto whitespace-pre-wrap break-words font-mono text-xs">
+                <pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-words font-mono text-xs">
                   {entry.text}
                 </pre>
               </details>

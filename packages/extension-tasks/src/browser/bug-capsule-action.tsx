@@ -140,7 +140,7 @@ export function BugCapsuleAction({
         <Bug size={16} />
       </IconButton>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-h-[85vh] max-w-xl overflow-y-auto">
+        <DialogContent className="flex max-h-[85dvh] max-w-xl flex-col overflow-hidden">
           <DialogTitle>{uiText('Bug capsule')}</DialogTitle>
           <DialogDescription>
             {source === 'capsule'
@@ -153,30 +153,32 @@ export function BugCapsuleAction({
                   )
                 : uiText('Choose a thread for this tab to capture this page.')}
           </DialogDescription>
-          {busy && (
-            <p role="status" className="text-sm text-muted-foreground">
-              {uiText('Capturing the page…')}
-            </p>
-          )}
-          {message && (
-            <p role="alert" className="break-words text-sm text-destructive">
-              {message}
-            </p>
-          )}
-          {notice && (
-            <p role="status" className="text-sm text-muted-foreground">
-              {notice}
-            </p>
-          )}
-          {capsule && <BugCapsuleSummary capsule={capsule} />}
-          {report && (
-            <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded border border-border-hairline bg-surface-inset p-2 text-xs">
-              {report}
-            </pre>
-          )}
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto">
+            {busy && (
+              <p role="status" className="text-sm text-muted-foreground">
+                {uiText('Capturing the page…')}
+              </p>
+            )}
+            {message && (
+              <p role="alert" className="break-words text-sm text-destructive">
+                {message}
+              </p>
+            )}
+            {notice && (
+              <p role="status" className="text-sm text-muted-foreground">
+                {notice}
+              </p>
+            )}
+            {capsule && <BugCapsuleSummary capsule={capsule} />}
+            {report && (
+              <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded border border-border-hairline bg-surface-inset p-2 text-xs">
+                {report}
+              </pre>
+            )}
+          </div>
           {source === 'choose-thread' ? (
             onChooseThread && (
-              <div className="flex justify-end">
+              <div className="flex shrink-0 justify-end">
                 <Button
                   onClick={() => {
                     setOpen(false)
@@ -188,7 +190,7 @@ export function BugCapsuleAction({
               </div>
             )
           ) : (
-            <div className="flex flex-wrap justify-end gap-2">
+            <div className="flex shrink-0 flex-wrap justify-end gap-2">
               <Button variant="outline" disabled={busy || !enabled} onClick={() => void capture()}>
                 {uiText('Capture again')}
               </Button>
@@ -235,7 +237,7 @@ export function BugCapsuleSummary({ capsule }: { capsule: BugCapsule }) {
             {title} <span className="tabular-nums text-muted-foreground">{lines.length}</span>
           </h3>
           {lines.length > 0 && (
-            <ul className="max-h-40 space-y-1 overflow-y-auto rounded border border-border-hairline bg-surface-inset p-2 font-mono">
+            <ul className="space-y-1 rounded border border-border-hairline bg-surface-inset p-2 font-mono">
               {lines.map((line, index) => (
                 <li key={index} className="whitespace-pre-wrap break-words">
                   {line}

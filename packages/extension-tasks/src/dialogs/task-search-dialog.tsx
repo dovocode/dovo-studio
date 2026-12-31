@@ -394,7 +394,7 @@ export function TaskSearchDialog({
   return (
     <Dialog open={!!mode} onOpenChange={(value) => !value && onClose()}>
       <DialogContent
-        className="top-[18%] max-w-xl translate-y-0 gap-0 overflow-hidden p-0 [&>.dovo-dialog-close-anchor]:inset-x-2.5 [&>.dovo-dialog-close-anchor]:top-2.5 max-sm:[&>.dovo-dialog-close-anchor]:inset-x-2 max-sm:[&>.dovo-dialog-close-anchor]:top-1.5"
+        className="top-[18%] flex max-h-[78dvh] max-w-xl translate-y-0 flex-col gap-0 overflow-hidden p-0 [&>.dovo-dialog-close-anchor]:inset-x-2.5 [&>.dovo-dialog-close-anchor]:top-2.5 max-sm:[&>.dovo-dialog-close-anchor]:inset-x-2 max-sm:[&>.dovo-dialog-close-anchor]:top-1.5"
         initialFocus={() => input.current}
       >
         <DialogTitle className="sr-only">
@@ -403,7 +403,7 @@ export function TaskSearchDialog({
         <DialogDescription className="sr-only">
           Type to search, use the arrow keys to choose, and Enter to open.
         </DialogDescription>
-        <div className="flex h-11 items-center gap-2 border-b border-border-hairline pl-3.5 pr-11 max-sm:h-12 max-sm:pr-13">
+        <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border-hairline pl-3.5 pr-11 max-sm:h-12 max-sm:pr-13">
           {mode === 'messages' ? (
             <MessageSquare className="size-4 shrink-0 text-muted-foreground" aria-hidden />
           ) : (
@@ -438,7 +438,7 @@ export function TaskSearchDialog({
             className="h-9 border-0 bg-transparent px-1 shadow-none focus-visible:outline-none focus-visible:ring-0"
           />
         </div>
-        <div className="flex h-7 items-center justify-between gap-2 overflow-x-auto border-b border-border-hairline bg-surface-l3/40 px-2.5 text-micro max-sm:h-auto max-sm:min-h-11">
+        <div className="flex h-7 shrink-0 items-center justify-between gap-2 overflow-x-auto border-b border-border-hairline bg-surface-l3/40 px-2.5 text-micro max-sm:h-auto max-sm:min-h-11">
           <div
             role="group"
             aria-label="Search scope"
@@ -505,7 +505,7 @@ export function TaskSearchDialog({
           id={listId}
           role="listbox"
           aria-busy={search.loading}
-          className="h-[min(18rem,40vh)] space-y-0.5 overflow-y-auto p-1.5"
+          className="h-[min(18rem,40dvh)] min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-contain p-1.5"
         >
           {results.map((result, index) => (
             <li
@@ -553,7 +553,7 @@ export function TaskSearchDialog({
         <p
           role={searchFailed ? 'alert' : 'status'}
           className={cn(
-            'min-h-7 break-words border-t border-border-hairline px-3.5 py-1.5 text-micro [overflow-wrap:anywhere]',
+            'min-h-7 shrink-0 break-words border-t border-border-hairline px-3.5 py-1.5 text-micro [overflow-wrap:anywhere]',
             searchFailed ? 'text-destructive' : 'text-muted-foreground',
           )}
         >

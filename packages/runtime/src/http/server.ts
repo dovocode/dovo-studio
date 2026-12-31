@@ -16,6 +16,7 @@ import { handleAgentToolsMcpRequest } from '../agent-tools/http-mcp.js'
 import { handleMcpGatewayUpstream } from './endpoints/mcp-gateway-routes.js'
 import { browserDownloadPath, serveBrowserDownload } from './endpoints/browser-downloads.js'
 import { assertForeignDeviceScope } from '../previews/device-hosts.js'
+import { attachDeviceHostForwardServer } from '../previews/device-host-forward.js'
 import { attachRuntimeSync } from './support/runtime-sync.js'
 import { pairingAddresses, discoverMagicDns } from './support/pairing-addresses.js'
 import { ValidationError, safeValidationIssues, safeValidationMessage } from '@dovo/protocol'
@@ -364,6 +365,10 @@ export function createRuntimeServer(
     noServer: true,
     maxPayload: 128 * 1024,
   })
+  const forwardSockets = new WebSocketServer({
+    noServer: true,
+    maxPayload: 16 * 1024 * 1024,
+  })
   // One activity row per keystroke would grow the database with every character typed.
   // Compress sync JSON only: terminal/video transports retain their existing behavior.
   // Keeping server context takeover lets repeated JSON keys, epochs, and tags across
@@ -587,6 +592,53 @@ export function createRuntimeServer(
           } catch {
             client.close(1008, 'MCP App view unavailable')
           }
+        })
+        return
+      }
+      if (url.pathname === '/ws/device-host/forward') {
+        services.deviceHosts.assertEnabled()
+        const ticket = services.deviceHostTickets.consume(url.searchParams.get('ticket') ?? '')
+        const device = services.devices.authenticate(ticket.token)
+        bind(ticket.token)
+        let payload: unknown
+        try {
+          payload = JSON.parse(ticket.resourceId)
+        } catch {
+          throw new HttpError(403, 'Invalid device host forward ticket')
+        }
+        if (
+          !payload ||
+          typeof payload !== 'object' ||
+          !('kind' in payload) ||
+          payload.kind !== 'forward' ||
+          !('scope' in payload) ||
+          typeof payload.scope !== 'string' ||
+          !('remotePort' in payload) ||
+          typeof payload.remotePort !== 'number' ||
+          !Number.isInteger(payload.remotePort) ||
+          payload.remotePort < 1 ||
+          payload.remotePort > 65535
+        )
+          throw new HttpError(403, 'Invalid device host forward ticket')
+        const exposeToNetwork =
+          'exposeToNetwork' in payload && typeof payload.exposeToNetwork === 'boolean'
+            ? payload.exposeToNetwork
+            : false
+        assertForeignDeviceScope(payload.scope, device.id)
+        const remotePort = payload.remotePort
+        const authorize = () => {
+          services.devices.authenticate(ticket.token)
+          services.deviceHosts.assertEnabled()
+          bind(ticket.token)
+        }
+        authorize()
+        forwardSockets.handleUpgrade(request, socket, head, (client) => {
+          track(client, ticket.token)
+          attachDeviceHostForwardServer(client, {
+            remotePort,
+            exposeToNetwork,
+            authorize,
+          })
         })
         return
       }
@@ -903,6 +955,7 @@ export function createRuntimeServer(
     typed.clear()
     for (const socket of authenticated.keys()) socket.terminate()
     sockets.close()
+    forwardSockets.close()
     syncSockets.close()
   }
   if (!tunnel) {

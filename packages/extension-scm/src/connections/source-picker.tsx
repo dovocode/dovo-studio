@@ -47,7 +47,7 @@ export function SourcePicker<T extends SourceChoice>({
         if (!open && !busy) onClose()
       }}
     >
-      <DialogContent>
+      <DialogContent className="flex flex-col overflow-hidden">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>Choose the source for this action.</DialogDescription>
@@ -59,7 +59,7 @@ export function SourcePicker<T extends SourceChoice>({
           value={search}
           onChange={(event) => setSearch(event.target.value)}
         />
-        <div className="max-h-80 space-y-1 overflow-y-auto">
+        <div className="min-h-0 flex-1 space-y-1 overflow-y-auto">
           {visibleSources.map((source) => (
             <Button
               key={source.key}

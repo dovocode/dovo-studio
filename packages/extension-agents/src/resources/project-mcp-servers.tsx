@@ -210,8 +210,8 @@ function ProjectServerPicker({
         if (!open) onClose()
       }}
     >
-      <DialogContent>
-        <DialogHeader>
+      <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden">
+        <DialogHeader className="shrink-0">
           <DialogTitle>{uiText('Override an MCP server for a project')}</DialogTitle>
           <DialogDescription>
             {scope === 'project'
@@ -220,7 +220,7 @@ function ProjectServerPicker({
           </DialogDescription>
         </DialogHeader>
         <form
-          className="grid gap-4"
+          className="flex min-h-0 flex-1 flex-col gap-4"
           onSubmit={(event) => {
             event.preventDefault()
             onChoose({
@@ -234,42 +234,44 @@ function ProjectServerPicker({
             })
           }}
         >
-          <FormField label={uiText('Project')}>
-            <Select
-              value={projectId}
-              onValueChange={(next) => {
-                setProjectId(next)
-                setServerName('')
-              }}
-            >
-              <SelectTrigger aria-label={uiText('Project')} className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {projects.map((project) => (
-                  <SelectItem key={project.id} value={project.id}>
-                    {project.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </FormField>
-          <FormField label={uiText('MCP server')}>
-            <Select value={selected?.name ?? newServer} onValueChange={setServerName}>
-              <SelectTrigger aria-label={uiText('MCP server')} className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {servers.map((server) => (
-                  <SelectItem key={server.name} value={server.name}>
-                    {server.name}
-                  </SelectItem>
-                ))}
-                <SelectItem value={newServer}>{uiText('New server for this project')}</SelectItem>
-              </SelectContent>
-            </Select>
-          </FormField>
-          <DialogFooter>
+          <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto overscroll-contain pr-1">
+            <FormField label={uiText('Project')}>
+              <Select
+                value={projectId}
+                onValueChange={(next) => {
+                  setProjectId(next)
+                  setServerName('')
+                }}
+              >
+                <SelectTrigger aria-label={uiText('Project')} className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {projects.map((project) => (
+                    <SelectItem key={project.id} value={project.id}>
+                      {project.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </FormField>
+            <FormField label={uiText('MCP server')}>
+              <Select value={selected?.name ?? newServer} onValueChange={setServerName}>
+                <SelectTrigger aria-label={uiText('MCP server')} className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {servers.map((server) => (
+                    <SelectItem key={server.name} value={server.name}>
+                      {server.name}
+                    </SelectItem>
+                  ))}
+                  <SelectItem value={newServer}>{uiText('New server for this project')}</SelectItem>
+                </SelectContent>
+              </Select>
+            </FormField>
+          </div>
+          <DialogFooter className="shrink-0">
             <Button type="button" variant="ghost" onClick={onClose}>
               {uiText('Cancel')}
             </Button>

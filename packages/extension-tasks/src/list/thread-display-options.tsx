@@ -20,7 +20,7 @@ export function ThreadDisplayOptions() {
         keepMounted
         align="end"
         sideOffset={6}
-        className="studio-menu-surface z-[var(--z-popover)] w-64 rounded-[var(--radius-overlay)] border border-border-default bg-[var(--studio-floating-fill)] p-1.5 text-ink-primary shadow-[var(--skin-shadow-elevation-4)] outline-none"
+        className="studio-menu-surface z-[var(--z-popover)] max-h-[var(--available-height)] w-64 overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-default bg-[var(--studio-floating-fill)] p-1.5 text-ink-primary shadow-[var(--skin-shadow-elevation-4)] outline-none"
       >
         <DensitySegmented label={uiText('Thread density')} />
         <div className="my-1.5 border-t border-border-hairline" />

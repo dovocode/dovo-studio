@@ -189,7 +189,7 @@ export function JiraToolbar({
                 sideOffset={8}
                 collisionPadding={12}
                 align="start"
-                className="studio-menu-surface z-50 max-h-[75vh] w-[22rem] max-w-[calc(100vw-24px)] space-y-3.5 overflow-y-auto rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-4 text-ink-primary"
+                className="studio-menu-surface z-50 max-h-[min(75dvh,var(--available-height))] w-[22rem] max-w-[calc(100vw-24px)] space-y-3.5 overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-4 text-ink-primary"
               >
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-sm font-semibold tracking-tight text-ink-primary">

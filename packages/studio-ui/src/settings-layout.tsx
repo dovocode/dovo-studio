@@ -434,7 +434,7 @@ export function SettingsSaveBar({
               side="top"
               align="end"
               sideOffset={8}
-              className="studio-menu-surface z-50 w-64 rounded-2xl border bg-[var(--studio-floating-fill)] p-2 text-popover-foreground"
+              className="studio-menu-surface z-50 max-h-[var(--available-height)] w-64 overflow-y-auto overscroll-contain rounded-2xl border bg-[var(--studio-floating-fill)] p-2 text-popover-foreground"
             >
               {children}
             </Popover.Content>
@@ -459,7 +459,7 @@ export function SettingsSaveBar({
       </div>
       {dirty && review && (
         <div
-          className="max-h-64 w-full space-y-3 overflow-auto text-xs"
+          className="max-h-[min(16rem,35dvh)] w-full space-y-3 overflow-auto overscroll-contain text-xs"
           aria-label={uiText('Settings change review')}
         >
           <p className="font-medium">{uiText('Your changes')}</p>

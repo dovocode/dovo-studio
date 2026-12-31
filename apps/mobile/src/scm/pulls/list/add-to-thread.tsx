@@ -94,6 +94,7 @@ export function AddPullsToThread({
       })}
       busy={busy}
       scrollable={false}
+      footer={<Action label={uiText('Cancel')} secondary disabled={busy} onPress={onClose} />}
       onClose={() => {
         if (!busy) onClose()
       }}
@@ -111,7 +112,9 @@ export function AddPullsToThread({
         <FlatList
           data={threads}
           keyExtractor={(thread) => JSON.stringify([thread.runtime.profile.id, thread.task.id])}
-          style={{ maxHeight: 420 }}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          style={{ flex: 1 }}
           renderItem={({ item: thread }) => (
             <Pressable
               accessibilityRole="button"
@@ -137,7 +140,6 @@ export function AddPullsToThread({
           }
         />
         {!!error && <Text style={{ color: colors.error }}>{error}</Text>}
-        <Action label={uiText('Cancel')} secondary disabled={busy} onPress={onClose} />
       </View>
     </Sheet>
   )

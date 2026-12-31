@@ -95,7 +95,7 @@ export function GithubRepositoryPicker({
           </Button>
         </>
       )}
-      <div className="grid max-h-72 gap-1 overflow-y-auto rounded-md border p-1">
+      <div className="grid gap-1 rounded-md border p-1">
         {repositories.map((repo) => (
           <Button
             key={repo.fullName}

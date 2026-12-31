@@ -160,6 +160,193 @@ export function MessageAttachments({
         }),
       )
     })
+  const attachmentItems = (
+    <>
+      {imageFiles.length > 0 && (
+        <View
+          style={{
+            flexDirection: 'row',
+            flexWrap: removable ? 'nowrap' : 'wrap',
+            gap: 8,
+          }}
+        >
+          {imageFiles.map((file) => {
+            const canEditImage =
+              removable && !!edit && ['image/png', 'image/jpeg', 'image/webp'].includes(file.mime)
+            return (
+              <View
+                key={file.id}
+                style={{
+                  width: 72,
+                  height: 72,
+                  borderRadius: 12,
+                  borderWidth: highContrast ? 1 : 0,
+                  borderColor: colors.border,
+                  backgroundColor: colors.elevated,
+                  overflow: 'hidden',
+                  position: 'relative',
+                }}
+              >
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={uiText('Preview {value0}', { value0: file.name })}
+                  accessibilityState={{ disabled: !connected || busy || disabled }}
+                  disabled={!connected || busy || disabled}
+                  style={({ pressed }) => ({
+                    width: '100%',
+                    height: '100%',
+                    backgroundColor: pressed ? colors.selection : 'transparent',
+                    opacity: !connected || busy || disabled ? 0.4 : 1,
+                    transform: [{ scale: pressed ? 0.98 : 1 }],
+                  })}
+                  onPress={() => openAttachment(file)}
+                >
+                  <AttachmentThumbnail taskId={taskId} file={file} size={72} radius={11} />
+                </Pressable>
+                {removable && (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={uiText('Remove {value0}', { value0: file.name })}
+                    accessibilityState={{ disabled: !connected || busy || disabled }}
+                    disabled={!connected || busy || disabled}
+                    hitSlop={11}
+                    onPress={() => removeAttachment(file)}
+                    style={({ pressed }) => ({
+                      position: 'absolute',
+                      top: 4,
+                      right: 4,
+                      width: 22,
+                      height: 22,
+                      borderRadius: 11,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      backgroundColor: pressed ? colors.selection : colors.background,
+                      borderWidth: 0.5,
+                      borderColor: colors.border,
+                      opacity: !connected || busy || disabled ? 0.4 : 0.92,
+                    })}
+                  >
+                    <Icon name="close" size={12} color={colors.text} />
+                  </Pressable>
+                )}
+                <View
+                  style={{
+                    position: 'absolute',
+                    left: 4,
+                    right: 4,
+                    bottom: 4,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 2,
+                    borderRadius: 8,
+                    paddingVertical: 1,
+                    paddingHorizontal: 3,
+                    backgroundColor: colors.background,
+                    borderWidth: 0.5,
+                    borderColor: colors.border,
+                    opacity: 0.92,
+                  }}
+                >
+                  <ImageOcr
+                    compact
+                    taskId={taskId}
+                    file={file}
+                    disabled={disabled || busy}
+                    attachText={attachText}
+                  />
+                  {canEditImage && (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={uiText('Edit {value0}', { value0: file.name })}
+                      accessibilityState={{ disabled: !connected || busy || disabled }}
+                      disabled={!connected || busy || disabled}
+                      hitSlop={10}
+                      onPress={() => void edit(file.id)}
+                      style={({ pressed }) => ({
+                        width: 24,
+                        height: 24,
+                        borderRadius: 6,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        backgroundColor: pressed ? colors.selection : 'transparent',
+                        opacity: !connected || busy || disabled ? 0.4 : 1,
+                      })}
+                    >
+                      <Icon name="edit" size={13} color={colors.text} />
+                    </Pressable>
+                  )}
+                  {!removable && (
+                    <EditChatImage source={{ taskId, attachmentId: file.id }} label={file.name} />
+                  )}
+                </View>
+              </View>
+            )
+          })}
+        </View>
+      )}
+      {otherFiles.map((file) => (
+        <View
+          key={file.id}
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            width: removable ? undefined : '100%',
+            maxWidth: removable ? 220 : undefined,
+            flexShrink: 0,
+            borderWidth: highContrast ? 1 : 0,
+            borderColor: colors.border,
+            borderRadius: 10,
+            backgroundColor: colors.surface,
+          }}
+        >
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={uiText('Preview {value0}', { value0: file.name })}
+            accessibilityState={{ disabled: !connected || busy || disabled }}
+            disabled={!connected || busy || disabled}
+            style={({ pressed }) => ({
+              flex: 1,
+              minWidth: 0,
+              minHeight: 44,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 8,
+              paddingHorizontal: 10,
+              borderRadius: 10,
+              backgroundColor: pressed ? colors.selection : 'transparent',
+              opacity: !connected || busy || disabled ? 0.4 : 1,
+            })}
+            onPress={() => openAttachment(file)}
+          >
+            <Icon name="file" size={18} color={colors.muted} />
+            <View
+              style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 }}
+            >
+              <Text
+                numberOfLines={1}
+                ellipsizeMode="middle"
+                style={{ flex: 1, color: colors.text, fontSize: 12, fontWeight: '500' }}
+              >
+                {file.name}
+              </Text>
+              <Text numberOfLines={1} style={{ flexShrink: 0, color: colors.muted, fontSize: 12 }}>
+                {fileSizeLabel(file.size)}
+              </Text>
+            </View>
+          </Pressable>
+          {removable && (
+            <AttachmentAction
+              icon="close"
+              label={uiText('Remove {value0}', { value0: file.name })}
+              disabled={!connected || busy || disabled}
+              onPress={() => removeAttachment(file)}
+            />
+          )}
+        </View>
+      ))}
+    </>
+  )
   return (
     <View
       style={{
@@ -174,198 +361,31 @@ export function MessageAttachments({
           }}
         />
       )}
-      <ScrollView
-        keyboardShouldPersistTaps="always"
-        nestedScrollEnabled
-        style={{ maxHeight: 146, flexGrow: 0 }}
-        contentContainerStyle={{
-          gap: 6,
-          paddingHorizontal: removable ? 6 : 0,
-          paddingTop: removable ? 6 : 0,
-          paddingBottom: 2,
-        }}
-        accessibilityLabel={removable ? uiText('Draft attachments') : uiText('Message attachments')}
-      >
-        {imageFiles.length > 0 && (
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-            {imageFiles.map((file) => {
-              const canEditImage =
-                removable && !!edit && ['image/png', 'image/jpeg', 'image/webp'].includes(file.mime)
-              return (
-                <View
-                  key={file.id}
-                  style={{
-                    width: 72,
-                    height: 72,
-                    borderRadius: 12,
-                    borderWidth: highContrast ? 1 : 0,
-                    borderColor: colors.border,
-                    backgroundColor: colors.elevated,
-                    overflow: 'hidden',
-                    position: 'relative',
-                  }}
-                >
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={uiText('Preview {value0}', { value0: file.name })}
-                    accessibilityState={{ disabled: !connected || busy || disabled }}
-                    disabled={!connected || busy || disabled}
-                    style={({ pressed }) => ({
-                      width: '100%',
-                      height: '100%',
-                      backgroundColor: pressed ? colors.selection : 'transparent',
-                      opacity: !connected || busy || disabled ? 0.4 : 1,
-                      transform: [{ scale: pressed ? 0.98 : 1 }],
-                    })}
-                    onPress={() => openAttachment(file)}
-                  >
-                    <AttachmentThumbnail taskId={taskId} file={file} size={72} radius={11} />
-                  </Pressable>
-                  {removable && (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={uiText('Remove {value0}', { value0: file.name })}
-                      accessibilityState={{ disabled: !connected || busy || disabled }}
-                      disabled={!connected || busy || disabled}
-                      hitSlop={11}
-                      onPress={() => removeAttachment(file)}
-                      style={({ pressed }) => ({
-                        position: 'absolute',
-                        top: 4,
-                        right: 4,
-                        width: 22,
-                        height: 22,
-                        borderRadius: 11,
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        backgroundColor: pressed ? colors.selection : colors.background,
-                        borderWidth: 0.5,
-                        borderColor: colors.border,
-                        opacity: !connected || busy || disabled ? 0.4 : 0.92,
-                      })}
-                    >
-                      <Icon name="close" size={12} color={colors.text} />
-                    </Pressable>
-                  )}
-                  <View
-                    style={{
-                      position: 'absolute',
-                      left: 4,
-                      right: 4,
-                      bottom: 4,
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: 2,
-                      borderRadius: 8,
-                      paddingVertical: 1,
-                      paddingHorizontal: 3,
-                      backgroundColor: colors.background,
-                      borderWidth: 0.5,
-                      borderColor: colors.border,
-                      opacity: 0.92,
-                    }}
-                  >
-                    <ImageOcr
-                      compact
-                      taskId={taskId}
-                      file={file}
-                      disabled={disabled || busy}
-                      attachText={attachText}
-                    />
-                    {canEditImage && (
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={uiText('Edit {value0}', { value0: file.name })}
-                        accessibilityState={{ disabled: !connected || busy || disabled }}
-                        disabled={!connected || busy || disabled}
-                        hitSlop={10}
-                        onPress={() => void edit(file.id)}
-                        style={({ pressed }) => ({
-                          width: 24,
-                          height: 24,
-                          borderRadius: 6,
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          backgroundColor: pressed ? colors.selection : 'transparent',
-                          opacity: !connected || busy || disabled ? 0.4 : 1,
-                        })}
-                      >
-                        <Icon name="edit" size={13} color={colors.text} />
-                      </Pressable>
-                    )}
-                    {!removable && (
-                      <EditChatImage source={{ taskId, attachmentId: file.id }} label={file.name} />
-                    )}
-                  </View>
-                </View>
-              )
-            })}
-          </View>
-        )}
-        {otherFiles.map((file) => (
-          <View
-            key={file.id}
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              width: '100%',
-              flexShrink: 0,
-              borderWidth: highContrast ? 1 : 0,
-              borderColor: colors.border,
-              borderRadius: 10,
-              backgroundColor: colors.surface,
-            }}
-          >
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={uiText('Preview {value0}', { value0: file.name })}
-              accessibilityState={{ disabled: !connected || busy || disabled }}
-              disabled={!connected || busy || disabled}
-              style={({ pressed }) => ({
-                flex: 1,
-                minWidth: 0,
-                minHeight: 44,
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 8,
-                paddingHorizontal: 10,
-                borderRadius: 10,
-                backgroundColor: pressed ? colors.selection : 'transparent',
-                opacity: !connected || busy || disabled ? 0.4 : 1,
-              })}
-              onPress={() => openAttachment(file)}
-            >
-              <Icon name="file" size={18} color={colors.muted} />
-              <View
-                style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 }}
-              >
-                <Text
-                  numberOfLines={1}
-                  ellipsizeMode="middle"
-                  style={{ flex: 1, color: colors.text, fontSize: 12, fontWeight: '500' }}
-                >
-                  {file.name}
-                </Text>
-                <Text
-                  numberOfLines={1}
-                  style={{ flexShrink: 0, color: colors.muted, fontSize: 12 }}
-                >
-                  {fileSizeLabel(file.size)}
-                </Text>
-              </View>
-            </Pressable>
-            {removable && (
-              <AttachmentAction
-                icon="close"
-                label={uiText('Remove {value0}', { value0: file.name })}
-                disabled={!connected || busy || disabled}
-                onPress={() => removeAttachment(file)}
-              />
-            )}
-          </View>
-        ))}
-      </ScrollView>
+      {removable ? (
+        <ScrollView
+          horizontal
+          keyboardShouldPersistTaps="always"
+          style={{ flexGrow: 0 }}
+          contentContainerStyle={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 8,
+            paddingHorizontal: 6,
+            paddingTop: 6,
+            paddingBottom: 2,
+          }}
+          accessibilityLabel={uiText('Draft attachments')}
+        >
+          {attachmentItems}
+        </ScrollView>
+      ) : (
+        <View
+          style={{ gap: 6, paddingBottom: 2 }}
+          accessibilityLabel={uiText('Message attachments')}
+        >
+          {attachmentItems}
+        </View>
+      )}
       {!!error && !preview && (
         <Text accessibilityRole="alert" style={styles.error}>
           {error}

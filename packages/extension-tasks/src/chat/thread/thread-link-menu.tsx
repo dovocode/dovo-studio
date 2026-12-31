@@ -86,7 +86,7 @@ export function ThreadLinkMenu({
         </div>
       </ContextMenu.Trigger>
       <ContextMenu.Content
-        className="studio-menu-surface z-[100] min-w-48 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1 text-popover-foreground"
+        className="studio-menu-surface z-[100] max-h-[var(--available-height)] min-w-48 overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1 text-popover-foreground"
         collisionPadding={8}
       >
         {actions.map((action) => (

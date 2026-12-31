@@ -206,96 +206,106 @@ export function PullAskAgent({
         if (!open && !busy) onClose()
       }}
     >
-      <DialogContent aria-label="Ask agent about this PR">
-        <DialogTitle>Ask agent about this PR</DialogTitle>
-        <DialogDescription>
+      <DialogContent
+        aria-label="Ask agent about this PR"
+        className="flex max-h-[85dvh] flex-col overflow-hidden"
+      >
+        <DialogTitle className="shrink-0">Ask agent about this PR</DialogTitle>
+        <DialogDescription className="shrink-0">
           PR #{detail.pull.number} · {detail.pull.headSha.slice(0, 8)}
           {location ? ` · ${location}` : ''}. The PR and selection become an editable draft; review
           its model and send when ready.
         </DialogDescription>
         <form
-          className="space-y-3"
+          className="flex min-h-0 flex-1 flex-col gap-3"
           onSubmit={(event) => {
             event.preventDefault()
             void create()
           }}
         >
-          <Textarea
-            aria-label="Question for the agent"
-            placeholder={selection?.path ? 'Explain this change…' : 'Review this PR…'}
-            value={question}
-            maxLength={4000}
-            onChange={(event) => setQuestion(event.target.value)}
-            className="min-h-20"
-          />
-          <fieldset className="space-y-1">
-            <legend className="mb-1 text-xs font-medium">Conversation</legend>
-            {[
-              {
-                id: '',
-                title: 'New review thread',
-                detail: 'A new thread on a branch from this PR',
-              },
-              ...parents.map((task) => ({
-                id: task.id,
-                title: task.title,
-                detail: 'Side chat of this linked thread, with its own checkout',
-              })),
-            ].map((option) => (
-              <label
-                key={option.id || 'new'}
-                className="flex cursor-pointer items-start gap-2 rounded-md border px-3 py-2 text-sm has-[:checked]:border-primary/60 has-[:checked]:bg-muted/50"
-              >
-                <input
-                  type="radio"
-                  name="pull-agent-conversation"
-                  className="mt-1"
-                  checked={parentId === option.id}
-                  onChange={() => setParentId(option.id)}
-                />
-                <span className="min-w-0">
-                  <span className="block truncate">{option.title}</span>
-                  <span className="block text-xs text-muted-foreground">{option.detail}</span>
-                </span>
-              </label>
-            ))}
-            {!parents.length && (
-              <p className="text-xs text-muted-foreground">
-                Link a thread to this PR to ask in a side chat of it.
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pr-1">
+            <Textarea
+              aria-label="Question for the agent"
+              placeholder={selection?.path ? 'Explain this change…' : 'Review this PR…'}
+              value={question}
+              maxLength={4000}
+              onChange={(event) => setQuestion(event.target.value)}
+              className="min-h-20"
+            />
+            <fieldset className="space-y-1">
+              <legend className="mb-1 text-xs font-medium">Conversation</legend>
+              {[
+                {
+                  id: '',
+                  title: 'New review thread',
+                  detail: 'A new thread on a branch from this PR',
+                },
+                ...parents.map((task) => ({
+                  id: task.id,
+                  title: task.title,
+                  detail: 'Side chat of this linked thread, with its own checkout',
+                })),
+              ].map((option) => (
+                <label
+                  key={option.id || 'new'}
+                  className="flex cursor-pointer items-start gap-2 rounded-md border px-3 py-2 text-sm has-[:checked]:border-primary/60 has-[:checked]:bg-muted/50"
+                >
+                  <input
+                    type="radio"
+                    name="pull-agent-conversation"
+                    className="mt-1"
+                    checked={parentId === option.id}
+                    onChange={() => setParentId(option.id)}
+                  />
+                  <span className="min-w-0">
+                    <span className="block truncate">{option.title}</span>
+                    <span className="block text-xs text-muted-foreground">{option.detail}</span>
+                  </span>
+                </label>
+              ))}
+              {!parents.length && (
+                <p className="text-xs text-muted-foreground">
+                  Link a thread to this PR to ask in a side chat of it.
+                </p>
+              )}
+            </fieldset>
+            {sourceChanged ? (
+              <p role="alert" className="text-xs text-destructive">
+                The PR source changed. Close and reopen this review action.
+              </p>
+            ) : (
+              newerRevision && (
+                <div
+                  role="alert"
+                  className="flex flex-wrap items-center gap-2 rounded-md border border-status-warning/40 px-3 py-2 text-xs"
+                >
+                  <span className="min-w-0 flex-1">
+                    This PR was updated to {currentDetail.pull.headSha.slice(0, 8)}. Your question
+                    is kept; the selection is checked against the latest revision.
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={switchToLatestRevision}
+                  >
+                    Use latest revision
+                  </Button>
+                </div>
+              )
+            )}
+            {revisionNote && !newerRevision && (
+              <p role="status" className="text-xs text-muted-foreground">
+                {revisionNote}
               </p>
             )}
-          </fieldset>
-          {sourceChanged ? (
-            <p role="alert" className="text-xs text-destructive">
-              The PR source changed. Close and reopen this review action.
-            </p>
-          ) : (
-            newerRevision && (
-              <div
-                role="alert"
-                className="flex flex-wrap items-center gap-2 rounded-md border border-status-warning/40 px-3 py-2 text-xs"
-              >
-                <span className="min-w-0 flex-1">
-                  This PR was updated to {currentDetail.pull.headSha.slice(0, 8)}. Your question is
-                  kept; the selection is checked against the latest revision.
-                </span>
-                <Button type="button" size="sm" variant="outline" onClick={switchToLatestRevision}>
-                  Use latest revision
-                </Button>
-              </div>
-            )
-          )}
-          {revisionNote && !newerRevision && (
-            <p role="status" className="text-xs text-muted-foreground">
-              {revisionNote}
-            </p>
-          )}
-          {error && (
-            <p role="alert" className="text-xs text-destructive [overflow-wrap:anywhere]">
-              {error}
-            </p>
-          )}
-          <DialogFooter>
+            {error && (
+              <p role="alert" className="text-xs text-destructive [overflow-wrap:anywhere]">
+                {error}
+              </p>
+            )}
+          </div>
+          <DialogFooter className="shrink-0">
             <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>
               {uiText('Cancel')}
             </Button>

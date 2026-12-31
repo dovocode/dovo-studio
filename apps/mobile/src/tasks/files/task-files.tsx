@@ -86,7 +86,7 @@ export function TaskFiles({
   const [selected, setSelected] = useState(draft?.path ?? '')
   useEffect(() => setAddedToDraft(false), [selected])
   const [folder, setFolder] = useState('')
-  const { width } = useWindowDimensions()
+  const { width, height: windowHeight } = useWindowDimensions()
   const splitPreview = !!folder && !!selected && width >= 760
   const treeVisible = !selected || splitPreview
   const [focusedLine, setFocusedLine] = useState<number>()
@@ -459,6 +459,7 @@ export function TaskFiles({
                   accessibilityLabel={uiText('Refresh files')}
                   accessibilityState={{ disabled: !connected || saving }}
                   disabled={!connected || saving}
+                  hitSlop={6}
                   onPress={refreshFiles}
                   style={({ pressed }) => ({
                     width: 34,
@@ -731,7 +732,10 @@ export function TaskFiles({
                       accessibilityLabel={selected}
                       source={{ uri: file.image }}
                       resizeMode="contain"
-                      style={{ width: '100%', height: 300 }}
+                      style={{
+                        width: '100%',
+                        height: Math.max(180, Math.min(300, Math.round(windowHeight * 0.38))),
+                      }}
                     />
                   )}
                   {!!file?.notice && <Text style={styles.muted}>{file.notice}</Text>}

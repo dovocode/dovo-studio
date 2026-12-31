@@ -309,7 +309,7 @@ export function DiagnosticsAndPhoneHandoffPanel({
               {bundle.secretsRedactedCount} secret(s) redacted
             </span>
           </div>
-          <pre className="max-h-32 overflow-auto rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset p-2 font-mono text-micro text-muted-foreground">
+          <pre className="overflow-x-auto rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset p-2 font-mono text-micro text-muted-foreground">
             {bundle.redactedEntries.slice(0, 20).join('\n')}
           </pre>
         </div>

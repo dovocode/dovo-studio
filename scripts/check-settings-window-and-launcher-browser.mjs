@@ -323,6 +323,21 @@ try {
     settingsBrandBox && settingsBrandBox.x >= 90,
     `Settings sidebar brand must clear macOS traffic lights (>= 90px), got ${JSON.stringify(settingsBrandBox)}`,
   )
+  const browserWindowInset = await page.evaluate(() => {
+    const probe = document.createElement('div')
+    probe.className = 'studio'
+    probe.dataset.platform = 'darwin'
+    probe.dataset.browserWindow = 'true'
+    document.body.appendChild(probe)
+    const inset = getComputedStyle(probe).getPropertyValue('--studio-brand-inset').trim()
+    probe.remove()
+    return inset
+  })
+  assert.equal(
+    browserWindowInset,
+    '96px',
+    `Detached macOS browser window must set --studio-brand-inset to 96px, got ${browserWindowInset}`,
+  )
   await page.getByRole('heading', { name: 'Launcher', exact: true, level: 1 }).waitFor()
   assert.equal(await page.title(), 'Settings · Launcher')
   await page.getByRole('alert').filter({ hasText: '1 global shortcut conflict detected' }).waitFor()

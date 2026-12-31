@@ -830,7 +830,7 @@ export function useFileMentions({
   const effortName = (item: Suggestion) =>
     modelSuggestionName(modelMentions, item) ?? item.name ?? item.value
   const menu = open ? (
-    <div className="studio-menu-surface absolute bottom-full left-2 right-2 z-20 mb-1 flex max-h-72 flex-col overflow-hidden rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] text-popover-foreground">
+    <div className="studio-menu-surface absolute bottom-full left-2 right-2 z-20 mb-1 flex max-h-[min(18rem,45dvh)] flex-col overflow-hidden rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] text-popover-foreground">
       <div
         ref={list}
         id={menuId}
@@ -848,7 +848,10 @@ export function useFileMentions({
                     ? 'Saved prompts'
                     : 'Skills'
         }
-        className={cn('min-h-0 overflow-y-auto', suggestions.length > 0 && 'p-1')}
+        className={cn(
+          'min-h-0 overflow-y-auto overscroll-contain',
+          suggestions.length > 0 && 'p-1',
+        )}
       >
         {suggestions.map((item, index) => {
           const Icon = icons[item.kind]

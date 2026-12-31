@@ -438,7 +438,7 @@ export function BrowserTabRow({
           )}
         </div>
       </ContextMenu.Trigger>
-      <ContextMenu.Content className="studio-menu-surface studio-row-menu studio-browser-tab-menu z-50 min-w-48 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1">
+      <ContextMenu.Content className="studio-menu-surface studio-row-menu studio-browser-tab-menu z-50 max-h-[var(--available-height)] min-w-48 overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1">
         <ContextMenu.Label className="max-w-64 truncate px-2 py-1.5 text-xs text-muted-foreground">
           {title}
         </ContextMenu.Label>
@@ -544,7 +544,7 @@ export function BrowserTabRow({
                   Move to another window
                   <ArrowUpRight size={13} className="ml-auto" />
                 </ContextMenu.SubTrigger>
-                <ContextMenu.SubContent className="studio-menu-surface studio-row-menu studio-browser-tab-menu z-50 min-w-44 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1">
+                <ContextMenu.SubContent className="studio-menu-surface studio-row-menu studio-browser-tab-menu z-50 max-h-[var(--available-height)] min-w-44 overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1">
                   {windows.map((window) => (
                     <ContextMenu.Item
                       key={window.id}

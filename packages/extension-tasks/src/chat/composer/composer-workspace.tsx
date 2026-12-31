@@ -251,22 +251,26 @@ export function ComposerWorkspace({
             Link projects{task.linkedCheckouts?.length ? ` (${task.linkedCheckouts.length})` : ''}
           </Button>
           <Dialog open={linkingProjects} onOpenChange={setLinkingProjects}>
-            <DialogContent className="max-h-[85vh] overflow-y-auto">
-              <DialogTitle>Linked projects</DialogTitle>
-              <LinkedCheckoutEditor
-                value={task.linkedCheckouts ?? []}
-                disabled={disabled || !editable || !connected}
-                onChange={(links) =>
-                  setWorkspace((workspace) =>
-                    updateTask(workspace, task.id, (current) =>
-                      canChangeTaskCheckout(current)
-                        ? { ...current, linkedCheckouts: links }
-                        : current,
-                    ),
-                  )
-                }
-              />
-              <Button onClick={() => setLinkingProjects(false)}>{uiText('Done')}</Button>
+            <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden">
+              <DialogTitle className="shrink-0">Linked projects</DialogTitle>
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1">
+                <LinkedCheckoutEditor
+                  value={task.linkedCheckouts ?? []}
+                  disabled={disabled || !editable || !connected}
+                  onChange={(links) =>
+                    setWorkspace((workspace) =>
+                      updateTask(workspace, task.id, (current) =>
+                        canChangeTaskCheckout(current)
+                          ? { ...current, linkedCheckouts: links }
+                          : current,
+                      ),
+                    )
+                  }
+                />
+              </div>
+              <div className="flex shrink-0 justify-end">
+                <Button onClick={() => setLinkingProjects(false)}>{uiText('Done')}</Button>
+              </div>
             </DialogContent>
           </Dialog>
         </>
@@ -338,7 +342,7 @@ export function ComposerWorkspace({
         side="top"
         align="start"
         sideOffset={8}
-        className="studio-menu-surface z-50 w-80 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1.5"
+        className="studio-menu-surface z-50 max-h-[var(--available-height)] w-80 overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1.5"
       >
         <DropdownMenu.RadioGroup
           value={task.existingWorktreePath ? 'existing' : (task.execution ?? 'main')}
@@ -474,7 +478,7 @@ export function ComposerWorkspace({
         side="top"
         align="end"
         sideOffset={8}
-        className="studio-menu-surface z-50 max-h-72 w-64 overflow-y-auto rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-2"
+        className="studio-menu-surface z-50 max-h-[min(18rem,var(--available-height))] w-64 overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-2"
         aria-label="Checkout branches"
       >
         <p className="px-2 py-1 text-xs text-muted-foreground">
@@ -582,7 +586,7 @@ export function ComposerWorkspace({
   ) : null
   const worktreeDialog = (
     <Dialog open={worktreePicker} onOpenChange={setWorktreePicker}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="flex max-w-lg flex-col overflow-hidden">
         <DialogTitle>Use an existing worktree</DialogTitle>
         <p className="text-xs text-muted-foreground">
           Threads using this checkout share the same files, including uncommitted changes.
@@ -592,7 +596,7 @@ export function ComposerWorkspace({
             {worktreeError}
           </p>
         )}
-        <div className="max-h-[50dvh] space-y-1 overflow-y-auto">
+        <div className="min-h-0 flex-1 space-y-1 overflow-y-auto">
           {worktrees?.worktrees.map((item) => (
             <Button
               key={item.path}

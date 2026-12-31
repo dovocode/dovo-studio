@@ -171,7 +171,7 @@ export function WaitForThreadsDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg space-y-3">
+      <DialogContent className="flex max-w-lg flex-col gap-3 overflow-hidden">
         <DialogTitle>
           {showPromptInput ? 'When selected threads finish, start prompt' : 'Wait for threads'}
         </DialogTitle>
@@ -215,7 +215,7 @@ export function WaitForThreadsDialog({
           </div>
         </div>
 
-        <div className="max-h-56 space-y-1 overflow-y-auto rounded-lg border border-border p-2">
+        <div className="min-h-0 flex-1 space-y-1 overflow-y-auto rounded-lg border border-border p-2">
           {filtered.length === 0 ? (
             <p className="py-4 text-center text-xs text-muted-foreground">No matching threads.</p>
           ) : (

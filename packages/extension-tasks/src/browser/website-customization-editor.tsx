@@ -13,6 +13,7 @@ import {
   DialogContent,
   DialogTitle,
   DialogDescription,
+  Textarea,
 } from '@dovo/studio-ui'
 
 export function WebsiteCustomizationEditor({
@@ -67,7 +68,7 @@ export function WebsiteCustomizationEditor({
         <DialogDescription className="break-all">
           {website.origin} · {profileName}. Saved for this profile only.
         </DialogDescription>
-        <div className="min-h-0 space-y-3 overflow-y-auto">
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
           <label className="flex items-center gap-2 text-sm">
             <Checkbox
               checked={draft.enabled}
@@ -78,9 +79,9 @@ export function WebsiteCustomizationEditor({
           </label>
           <label className="block space-y-1 text-sm">
             CSS
-            <textarea
+            <Textarea
               aria-label="Website CSS"
-              className="min-h-40 w-full rounded-md border bg-background p-2 font-mono text-xs"
+              className="min-h-40 font-mono text-xs"
               spellCheck={false}
               maxLength={64000}
               value={draft.css}
@@ -90,9 +91,9 @@ export function WebsiteCustomizationEditor({
           </label>
           <label className="block space-y-1 text-sm">
             JavaScript (optional)
-            <textarea
+            <Textarea
               aria-label="Website JavaScript"
-              className="min-h-32 w-full rounded-md border bg-background p-2 font-mono text-xs"
+              className="min-h-32 font-mono text-xs"
               spellCheck={false}
               maxLength={64000}
               value={draft.script}

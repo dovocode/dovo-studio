@@ -56,7 +56,7 @@ export const useWindowDimensions=()=>({width:390,height:844,scale:1,fontScale:1}
   },
   {
     path: '../../ui/layout/sheet',
-    importer: mobile + '/src/tasks/preview/local-browser-preview.tsx',
+    importer: mobile + '/src/tasks/preview/',
     contents: `export const Sheet=({title,children,onClose})=><section role="dialog" aria-label={title}><button onClick={onClose}>Close preview</button>{children}</section>;`,
   },
   {
@@ -127,6 +127,11 @@ export const WebView=forwardRef((props,ref)=>{
     path: './device-actions',
     importer: `${mobile}/src/tasks/preview/`,
     contents: `export const DeviceActions=()=>null;`,
+  },
+  {
+    path: '../list/mobile-quick-unlock-sheet',
+    importer: `${mobile}/src/tasks/preview/`,
+    contents: `export const MobileQuickUnlockSheet=()=>null;`,
   },
   { path: 'expo-router', contents: `export const router={push:()=>{}};` },
   {

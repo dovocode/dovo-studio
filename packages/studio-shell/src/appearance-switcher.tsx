@@ -140,7 +140,7 @@ export function AppearanceSwitcher({ compact = false }: { compact?: boolean }) {
         sideOffset={8}
         collisionPadding={12}
         data-slot="appearance-switcher"
-        className="studio-menu-surface z-[var(--z-popover)] w-[340px] max-w-[calc(100vw-1.5rem)] rounded-[var(--radius-overlay)] [--radius-outer:var(--radius-overlay)] [--pad-container:var(--space-3)] border border-border-default bg-[var(--surface-overlay-effective)] p-3 text-ink-primary shadow-[var(--skin-shadow-elevation-4)] outline-none"
+        className="studio-menu-surface z-[var(--z-popover)] max-h-[var(--available-height)] w-[340px] max-w-[calc(100vw-1.5rem)] overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] [--radius-outer:var(--radius-overlay)] [--pad-container:var(--space-3)] border border-border-default bg-[var(--surface-overlay-effective)] p-3 text-ink-primary shadow-[var(--skin-shadow-elevation-4)] outline-none"
       >
         <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-border-hairline">
           <div className="flex items-center gap-2 min-w-0">

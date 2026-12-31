@@ -435,7 +435,7 @@ export const TaskMessageResponse = memo(function TaskMessageResponse({
               Open in…
             </Button>
           </DropdownMenu.Trigger>
-          <DropdownMenu.Content className="studio-menu-surface z-50 min-w-48 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1 text-xs">
+          <DropdownMenu.Content className="studio-menu-surface z-50 max-h-[var(--available-height)] min-w-48 overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1 text-xs">
             <DropdownMenu.Item
               className="flex cursor-default items-center gap-2 rounded px-2 py-1.5 outline-none focus:bg-accent"
               onSelect={() => {
@@ -548,10 +548,12 @@ function RemoteChatImage({ uri, label }: { uri: string; label: string }) {
         />
       </button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-5xl">
-          <DialogTitle>{label}</DialogTitle>
-          <ImageViewer src={uri} alt={label} className="h-[55dvh] min-h-48" />
-          <a href={uri} target="_blank" rel="noreferrer" className="text-xs underline">
+        <DialogContent className="flex max-h-[90dvh] max-w-5xl flex-col overflow-hidden">
+          <DialogTitle className="shrink-0">{label}</DialogTitle>
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+            <ImageViewer src={uri} alt={label} className="h-[55dvh] min-h-48" />
+          </div>
+          <a href={uri} target="_blank" rel="noreferrer" className="shrink-0 text-xs underline">
             Open original
           </a>
         </DialogContent>

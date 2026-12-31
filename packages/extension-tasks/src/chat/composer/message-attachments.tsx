@@ -351,40 +351,42 @@ export function MessageAttachments({
         </p>
       )}
       <Dialog open={!!preview} onOpenChange={(open) => !open && setPreview(null)}>
-        <DialogContent className="max-h-[85dvh] max-w-[var(--chat-max)] overflow-auto">
+        <DialogContent className="flex max-h-[85dvh] max-w-[var(--chat-max)] flex-col overflow-hidden">
           <DialogTitle>{preview?.attachment.name}</DialogTitle>
           <DialogDescription>
             {preview?.attachment.mime} · {preview && fileSizeLabel(preview.attachment.size)}
           </DialogDescription>
-          {preview && isImageAttachment(preview.attachment) ? (
-            <ImageViewer
-              className="h-[55dvh] min-h-48"
-              alt={preview.attachment.name}
-              src={`data:${preview.attachment.mime};base64,${preview.data}`}
-            />
-          ) : preview && /^(audio|video)\//.test(preview.attachment.mime) ? (
-            visible && <AttachmentMedia key={preview.attachment.id} {...preview} />
-          ) : (
-            preview &&
-            (text?.markdown ? (
-              <div className="max-h-80 overflow-auto">
-                <MessageResponse>{text.text}</MessageResponse>
-              </div>
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain">
+            {preview && isImageAttachment(preview.attachment) ? (
+              <ImageViewer
+                className="h-[55dvh] min-h-48"
+                alt={preview.attachment.name}
+                src={`data:${preview.attachment.mime};base64,${preview.data}`}
+              />
+            ) : preview && /^(audio|video)\//.test(preview.attachment.mime) ? (
+              visible && <AttachmentMedia key={preview.attachment.id} {...preview} />
             ) : (
-              <pre className="max-h-80 overflow-auto whitespace-pre-wrap text-xs">
-                {preview.documentPreview ??
-                  text?.text ??
-                  'Download this file to inspect its contents.'}
-              </pre>
-            ))
-          )}
-          {preview && !remove && isImageAttachment(preview.attachment) && (
-            <EditChatImage
-              source={{ taskId, attachmentId: preview.attachment.id }}
-              label={preview.attachment.name}
-              onEdit={() => setPreview(null)}
-            />
-          )}
+              preview &&
+              (text?.markdown ? (
+                <div>
+                  <MessageResponse>{text.text}</MessageResponse>
+                </div>
+              ) : (
+                <pre className="whitespace-pre-wrap text-xs">
+                  {preview.documentPreview ??
+                    text?.text ??
+                    'Download this file to inspect its contents.'}
+                </pre>
+              ))
+            )}
+            {preview && !remove && isImageAttachment(preview.attachment) && (
+              <EditChatImage
+                source={{ taskId, attachmentId: preview.attachment.id }}
+                label={preview.attachment.name}
+                onEdit={() => setPreview(null)}
+              />
+            )}
+          </div>
           <DialogFooter>
             <Button
               type="button"

@@ -11,6 +11,7 @@ const css=s=>{const v=flat(s);return {...v,paddingLeft:v.paddingLeft??v.paddingH
 const base={display:'flex',flexDirection:'column',boxSizing:'border-box',flexShrink:0,minHeight:0};
 export const ScrollView=({children,style,horizontal})=><div style={{overflow:'auto',minWidth:0,...css(style)}}>{children}</div>;
 export const View=({children,style})=><div style={{...base,...css(style)}}>{children}</div>;
+export const KeyboardAvoidingView=({children,style})=><View style={style}>{children}</View>;
 export const Text=({children,style,accessibilityRole})=><span role={accessibilityRole} style={{display:'block',overflowWrap:'anywhere',...css(style)}}>{children}</span>;
 export const Pressable=({children,style,onPress,disabled,accessibilityLabel,accessibilityRole,accessibilityState})=><button disabled={disabled} aria-label={accessibilityLabel} role={accessibilityRole} aria-pressed={accessibilityState?.selected} aria-checked={accessibilityState?.checked} onClick={onPress} style={{...base,padding:0,border:0,textAlign:'left',font:'inherit',...css(typeof style==='function'?style({pressed:false}):style)}}>{children}</button>;
 export const Switch=({value,onValueChange,accessibilityLabel,disabled})=><button role="switch" aria-label={accessibilityLabel} aria-checked={value} disabled={disabled} onClick={()=>onValueChange(!value)} style={{width:51,height:31,flexShrink:0}}>●</button>;

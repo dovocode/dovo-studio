@@ -34,7 +34,7 @@ export function BotComputerMenu({ botId }: { botId: string }) {
       <Popover.Content
         align="end"
         sideOffset={6}
-        className="studio-menu-surface z-50 w-80 max-w-[calc(100vw-24px)] space-y-2 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-3 text-xs"
+        className="studio-menu-surface z-50 max-h-[var(--available-height)] w-80 max-w-[calc(100vw-24px)] space-y-2 overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-3 text-xs"
       >
         <BotComputerBar computer={computer} />
         <BotComputerLog computer={computer} />

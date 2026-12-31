@@ -1,7 +1,7 @@
 import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useRef, useState } from 'react'
-import { View } from 'react-native'
+import { KeyboardAvoidingView, Platform, View } from 'react-native'
 import { AppScrollView as ScrollView } from '../layout/scroll'
 import {
   artifactDeleteResponseSchema,
@@ -159,84 +159,98 @@ export function ArtifactLibraryActions({
           if (!busy) setAction(undefined)
         }}
       >
-        <ScrollView contentContainerStyle={{ padding: 20, gap: 16 }}>
-          <Text style={[styles.text, { fontSize: 20, fontWeight: '600' }]}>
-            {action === 'delete' ? uiText('Delete artifact?') : uiText('Add artifact to a thread')}
-          </Text>
-          <Text style={styles.muted}>
-            {action === 'delete'
-              ? uiText(
-                  '“{value0}” and all its saved versions will be permanently deleted. Copies in other threads are kept.',
-                  { value0: artifact.title },
-                )
-              : uiText('Copy “{value0}” into a thread on this computer. The original stays here.', {
-                  value0: artifact.title,
-                })}
-          </Text>
-          {action === 'add' && (
-            <>
-              <SearchField
-                label={uiText('Search destination threads')}
-                placeholder={uiText('Search threads…')}
-                value={query}
-                onChangeText={setQuery}
-              />
-              <Choice
-                label={uiText('Destination thread')}
-                value={target}
-                items={[
-                  { id: '', name: uiText('Choose a thread…') },
-                  ...tasks.map((task) => ({
-                    id: task.id,
-                    name: `${task.title} · ${projectDisplayName(runtime?.snapshot?.workspace.repositories.find((repo) => repo.id === task.repositoryId))}`,
-                  })),
-                ]}
-                onChange={setTarget}
-              />
-              {!!query.trim() && !tasks.length && (
-                <Action
-                  secondary
-                  label={uiText('Clear thread search')}
-                  onPress={() => setQuery('')}
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            contentContainerStyle={{ padding: 20, gap: 16 }}
+          >
+            <Text style={[styles.text, { fontSize: 20, fontWeight: '600' }]}>
+              {action === 'delete'
+                ? uiText('Delete artifact?')
+                : uiText('Add artifact to a thread')}
+            </Text>
+            <Text style={styles.muted}>
+              {action === 'delete'
+                ? uiText(
+                    '“{value0}” and all its saved versions will be permanently deleted. Copies in other threads are kept.',
+                    { value0: artifact.title },
+                  )
+                : uiText(
+                    'Copy “{value0}” into a thread on this computer. The original stays here.',
+                    {
+                      value0: artifact.title,
+                    },
+                  )}
+            </Text>
+            {action === 'add' && (
+              <>
+                <SearchField
+                  label={uiText('Search destination threads')}
+                  placeholder={uiText('Search threads…')}
+                  value={query}
+                  onChangeText={setQuery}
                 />
-              )}
-              {!tasks.length && (
-                <Text style={styles.muted}>
-                  {query.trim()
-                    ? uiText(
-                        'No threads match this search. Clear the search to see available threads.',
-                      )
-                    : uiText(
-                        'No writable threads. Create or reopen a thread on this computer first.',
-                      )}
-                </Text>
-              )}
-            </>
-          )}
-          {!!error && <Text style={styles.error}>{error}</Text>}
-          <Action
-            destructive={busy ? false : action === 'delete' ? true : false}
-            label={
-              busy
-                ? uiText('Saving…')
-                : action === 'delete'
-                  ? uiText('Delete artifact')
-                  : uiText('Add to thread')
-            }
-            disabled={
-              busy ||
-              !runtime?.connected ||
-              (action === 'add' && !tasks.some((task) => task.id === target))
-            }
-            onPress={() => void run()}
-          />
-          <Action
-            secondary
-            label={uiText('Cancel')}
-            disabled={busy}
-            onPress={() => setAction(undefined)}
-          />
-        </ScrollView>
+                <Choice
+                  label={uiText('Destination thread')}
+                  value={target}
+                  items={[
+                    { id: '', name: uiText('Choose a thread…') },
+                    ...tasks.map((task) => ({
+                      id: task.id,
+                      name: `${task.title} · ${projectDisplayName(runtime?.snapshot?.workspace.repositories.find((repo) => repo.id === task.repositoryId))}`,
+                    })),
+                  ]}
+                  onChange={setTarget}
+                />
+                {!!query.trim() && !tasks.length && (
+                  <Action
+                    secondary
+                    label={uiText('Clear thread search')}
+                    onPress={() => setQuery('')}
+                  />
+                )}
+                {!tasks.length && (
+                  <Text style={styles.muted}>
+                    {query.trim()
+                      ? uiText(
+                          'No threads match this search. Clear the search to see available threads.',
+                        )
+                      : uiText(
+                          'No writable threads. Create or reopen a thread on this computer first.',
+                        )}
+                  </Text>
+                )}
+              </>
+            )}
+            {!!error && <Text style={styles.error}>{error}</Text>}
+            <Action
+              destructive={busy ? false : action === 'delete' ? true : false}
+              label={
+                busy
+                  ? uiText('Saving…')
+                  : action === 'delete'
+                    ? uiText('Delete artifact')
+                    : uiText('Add to thread')
+              }
+              disabled={
+                busy ||
+                !runtime?.connected ||
+                (action === 'add' && !tasks.some((task) => task.id === target))
+              }
+              onPress={() => void run()}
+            />
+            <Action
+              secondary
+              label={uiText('Cancel')}
+              disabled={busy}
+              onPress={() => setAction(undefined)}
+            />
+          </ScrollView>
+        </KeyboardAvoidingView>
       </SafeModal>
     </>
   )

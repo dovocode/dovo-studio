@@ -17,6 +17,7 @@ import {
 } from '@dovo/protocol'
 import type { WorkspaceContextValue } from '@dovo/studio-core'
 import { Button } from '@dovo/web-ui/button'
+import { Input } from '@dovo/web-ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@dovo/web-ui/select'
 import { copyTextToClipboard, readTextFromClipboard } from '@dovo/studio-ui/clipboard'
 import { DesktopUnlock } from './desktop-unlock'
@@ -117,6 +118,7 @@ export function DesktopViewer({
   const [windows, setWindows] = useState<RemoteDesktopWindow[]>([])
   const [apps, setApps] = useState<RemoteDesktopApp[]>([])
   const [appFilter, setAppFilter] = useState('')
+  const [showAllApps, setShowAllApps] = useState(false)
   const [clipboardPreview, setClipboardPreview] = useState<string | null>(null)
 
   const live = useRef({
@@ -1333,16 +1335,17 @@ export function DesktopViewer({
             <div className="space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-muted-foreground">Applications ({filteredApps.length})</span>
-                <input
+                <Input
+                  type="search"
                   aria-label={isBot ? 'Filter Bot computer apps' : 'Filter host apps'}
                   placeholder="Filter apps…"
-                  className="min-w-36 flex-1 rounded border bg-background px-2 py-1 text-xs"
+                  className="h-7 min-w-36 flex-1 px-2 text-xs"
                   value={appFilter}
                   onChange={(event) => setAppFilter(event.target.value)}
                 />
               </div>
-              <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto">
-                {filteredApps.slice(0, 40).map((app) => (
+              <div className="flex flex-wrap gap-1.5">
+                {filteredApps.slice(0, showAllApps ? 40 : 12).map((app) => (
                   <Button
                     key={`${app.name}-${app.bundleId ?? app.launchPath ?? ''}`}
                     variant="outline"
@@ -1353,6 +1356,15 @@ export function DesktopViewer({
                     {app.name}
                   </Button>
                 ))}
+                {filteredApps.length > 12 && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => setShowAllApps((value) => !value)}
+                  >
+                    {showAllApps ? 'Show fewer' : `Show all (${Math.min(filteredApps.length, 40)})`}
+                  </Button>
+                )}
               </div>
             </div>
           )}
@@ -1420,7 +1432,7 @@ export function DesktopViewer({
       {frame && (
         <div
           ref={stageElement}
-          className={`relative overflow-auto rounded-lg border bg-surface-l0 ${fullscreen ? 'flex h-screen w-screen items-center justify-center bg-black p-2' : ''}`}
+          className={`relative overflow-auto overscroll-contain rounded-lg border bg-surface-l0 ${fullscreen ? 'flex h-dvh w-dvw items-center justify-center bg-black p-2' : ''}`}
           onTouchStart={(event) => {
             if (event.touches.length === 2) {
               const [a, b] = [event.touches[0]!, event.touches[1]!]
@@ -1465,7 +1477,7 @@ export function DesktopViewer({
                   ? { width: frame.width / (window.devicePixelRatio || 1), height: 'auto' }
                   : undefined
               }
-              className={`mx-auto block object-contain outline-offset-2 ${fullscreen ? 'max-h-[94vh] max-w-[98vw]' : zoom > 1 ? 'w-full h-auto' : hiDpi ? 'max-w-none' : 'max-h-[75vh] max-w-full'}`}
+              className={`mx-auto block object-contain outline-offset-2 ${fullscreen ? 'max-h-[94dvh] max-w-[98vw]' : zoom > 1 ? 'w-full h-auto' : hiDpi ? 'max-w-none' : 'max-h-[75dvh] max-w-full'}`}
               onLoad={() => {
                 const ack = pendingAckRef.current
                 const ws = socketRef.current
@@ -1761,9 +1773,9 @@ export function DesktopViewer({
             </div>
             <label className="flex min-w-40 flex-1 items-center gap-2 text-xs">
               Text
-              <input
+              <Input
                 aria-label={isBot ? 'Text for Bot computer' : 'Text for remote desktop'}
-                className="min-w-0 flex-1 rounded border bg-background px-2 py-1.5"
+                className="h-8 min-w-0 flex-1 px-2 text-xs"
                 value={text}
                 maxLength={4000}
                 onKeyDown={(event) => {

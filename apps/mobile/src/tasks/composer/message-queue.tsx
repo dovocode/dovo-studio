@@ -56,7 +56,8 @@ const selectMessageQueueRuntime = (runtime: Runtime) => ({
 
 export function MessageQueue({ task, visible = true }: { task: Task; visible?: boolean }) {
   const uiText = useInterfaceText()
-  const { width: windowWidth, fontScale } = useWindowDimensions()
+  const { width: windowWidth, height: windowHeight, fontScale } = useWindowDimensions()
+  const listMaxHeight = Math.max(180, Math.min(Math.round(windowHeight * 0.36), 320))
   const actionBarLayout = computeQueueActionBarLayout({
     rowWidth: Math.max(240, windowWidth - COMPOSER_PADDING * 2),
     fontScale,
@@ -337,7 +338,7 @@ export function MessageQueue({ task, visible = true }: { task: Task; visible?: b
             drag.viewport.current.offset = contentOffset.y
           }}
           scrollEventThrottle={16}
-          style={{ maxHeight: 180 }}
+          style={{ maxHeight: listMaxHeight }}
           accessibilityLabel={uiText('Queued message list')}
           nestedScrollEnabled
           keyboardShouldPersistTaps="handled"

@@ -4,7 +4,7 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Button, DropdownMenu } from '@dovo/studio-ui'
 
 const accessMenuContent =
-  'studio-menu-surface z-50 max-h-[var(--available-height)] min-w-48 overflow-auto border p-1'
+  'studio-menu-surface z-50 max-h-[var(--available-height)] min-w-48 overflow-auto overscroll-contain border p-1'
 const accessMenuItem =
   'flex cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-xs outline-none focus:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-50'
 

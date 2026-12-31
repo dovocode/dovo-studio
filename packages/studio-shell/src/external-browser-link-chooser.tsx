@@ -368,7 +368,7 @@ function ExternalBrowserLinkChooserDialog({
                     )}
                   </div>
                 )}
-                <p className="max-h-20 overflow-y-auto font-mono text-micro leading-4 text-ink-tertiary [overflow-wrap:anywhere]">
+                <p className="font-mono text-micro leading-4 text-ink-tertiary [overflow-wrap:anywhere]">
                   {link.url}
                 </p>
               </div>

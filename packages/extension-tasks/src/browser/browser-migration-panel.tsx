@@ -220,7 +220,7 @@ export function MigrationPreview({
           {warning}
         </p>
       ))}
-      <div className="max-h-28 space-y-0.5 overflow-y-auto">
+      <div className="space-y-0.5">
         {migration.bookmarks.slice(0, 8).map((link, index) => (
           <p key={`b:${index}`} className="truncate" title={link.url}>
             Bookmark · {link.folder ? `${link.folder} / ` : ''}

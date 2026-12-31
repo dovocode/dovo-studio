@@ -461,8 +461,8 @@ function MediaPermission({
                   disabled={busy}
                   className={
                     kind === 'thread'
-                      ? 'min-w-0 max-w-full max-h-[44vh] overflow-y-auto overflow-x-hidden pr-0.5'
-                      : 'min-w-0 max-w-full max-h-[40vh] space-y-2 overflow-y-auto overflow-x-hidden'
+                      ? 'min-w-0 max-w-full overflow-x-hidden pr-0.5'
+                      : 'min-w-0 max-w-full space-y-2 overflow-x-hidden'
                   }
                 >
                   <legend className="sr-only">Choose a sharing source</legend>

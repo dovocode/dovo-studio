@@ -236,7 +236,7 @@ export function useBookmarkSync(
                       <summary className="cursor-pointer font-medium text-ink-secondary">
                         Deleted bookmarks ({removed.length})
                       </summary>
-                      <div className="mt-1.5 max-h-40 space-y-1 overflow-auto">
+                      <div className="mt-1.5 space-y-1">
                         {removed.map((link) => (
                           <Button
                             key={link.url}

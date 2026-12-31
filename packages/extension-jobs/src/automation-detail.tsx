@@ -51,6 +51,7 @@ export function AutomationDetail({
   const [deliveries, setDeliveries] = useApplicationState<
     { at: string; disposition: string; runId: string | null }[]
   >([])
+  const [webhookHistoryOpen, setWebhookHistoryOpen] = useApplicationState(false)
   const [deleting, setDeleting] = useApplicationState(false)
   const [renaming, setRenaming] = useApplicationState(false)
   const [nameDraft, setNameDraft] = useApplicationState('')
@@ -154,7 +155,7 @@ export function AutomationDetail({
             <DropdownMenu.Content
               align="end"
               sideOffset={6}
-              className="studio-menu-surface z-50 min-w-48 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1"
+              className="studio-menu-surface z-50 max-h-[var(--available-height)] min-w-48 overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1"
             >
               <DropdownMenu.Item
                 className={menuItem}
@@ -190,13 +191,13 @@ export function AutomationDetail({
       </PageHeader>
       {flow && (
         <Dialog open={renaming} onOpenChange={setRenaming}>
-          <DialogContent>
-            <DialogTitle>Rename automation</DialogTitle>
-            <DialogDescription>
+          <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden">
+            <DialogTitle className="shrink-0">Rename automation</DialogTitle>
+            <DialogDescription className="shrink-0">
               Choose a clear name for this automation across runs and triggers.
             </DialogDescription>
             <form
-              className="space-y-4"
+              className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden"
               onSubmit={(event) => {
                 event.preventDefault()
                 const name = nameDraft.trim() || 'Untitled automation'
@@ -204,13 +205,15 @@ export function AutomationDetail({
                 setRenaming(false)
               }}
             >
-              <Input
-                aria-label="Automation name"
-                autoFocus
-                value={nameDraft}
-                onChange={(event) => setNameDraft(event.target.value)}
-              />
-              <div className="flex justify-end gap-2">
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-1">
+                <Input
+                  aria-label="Automation name"
+                  autoFocus
+                  value={nameDraft}
+                  onChange={(event) => setNameDraft(event.target.value)}
+                />
+              </div>
+              <div className="flex shrink-0 justify-end gap-2">
                 <Button type="button" variant="outline" onClick={() => setRenaming(false)}>
                   {uiText('Cancel')}
                 </Button>
@@ -222,18 +225,20 @@ export function AutomationDetail({
       )}
       {flow && (
         <Dialog open={deleting} onOpenChange={(open) => !actions.busy && setDeleting(open)}>
-          <DialogContent>
-            <DialogTitle>Delete “{flow.name}”?</DialogTitle>
-            <DialogDescription>
-              This removes the automation and its triggers. Existing threads and run history are
-              kept.
-            </DialogDescription>
-            {actions.error && (
-              <p role="alert" className="text-sm text-destructive">
-                {actions.error}
-              </p>
-            )}
-            <div className="flex justify-end gap-2">
+          <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden">
+            <DialogTitle className="shrink-0">Delete “{flow.name}”?</DialogTitle>
+            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain">
+              <DialogDescription>
+                This removes the automation and its triggers. Existing threads and run history are
+                kept.
+              </DialogDescription>
+              {actions.error && (
+                <p role="alert" className="text-sm text-destructive">
+                  {actions.error}
+                </p>
+              )}
+            </div>
+            <div className="flex shrink-0 justify-end gap-2">
               <Button variant="outline" disabled={actions.busy} onClick={() => setDeleting(false)}>
                 {uiText('Cancel')}
               </Button>
@@ -295,7 +300,7 @@ export function AutomationDetail({
                 <DropdownMenu.Content
                   align="start"
                   sideOffset={6}
-                  className="studio-menu-surface z-50 min-w-44 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1"
+                  className="studio-menu-surface z-50 max-h-[var(--available-height)] min-w-44 overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1"
                 >
                   {(['trigger', 'task', 'review'] as const).map((kind) => (
                     <DropdownMenu.Item
@@ -324,10 +329,13 @@ export function AutomationDetail({
           </JobControls>
           {snapshot?.webhookHistorySupported &&
             triggers.some((t) => t.data.trigger === 'webhook') && (
-              <details
-                className="max-h-44 overflow-y-auto border-b border-border-hairline px-4 py-2 text-xs"
-                onToggle={(event) => {
-                  if (event.currentTarget.open)
+              <div className="flex shrink-0 items-center border-b border-border-hairline px-4 py-1.5 text-xs">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
+                  onClick={() => {
+                    setWebhookHistoryOpen(true)
                     void request(
                       '/api/jobs/webhook-history',
                       { id: automationId },
@@ -335,22 +343,44 @@ export function AutomationDetail({
                     )
                       .then(setDeliveries)
                       .catch((e: unknown) => setMessages([String(e)]))
-                }}
-              >
-                <summary className="cursor-pointer text-muted-foreground hover:text-foreground">
+                  }}
+                >
                   Recent webhook deliveries
-                </summary>
-                {deliveries.map((entry, i) => (
-                  <div key={i} className="flex items-center gap-2 pt-1.5 tabular-nums">
-                    {new Date(entry.at).toLocaleString()} · {entry.disposition}
-                    {entry.runId && (
-                      <Button variant="ghost" size="sm" onClick={() => selectRun(entry.runId!)}>
-                        View run
-                      </Button>
-                    )}
-                  </div>
-                ))}
-              </details>
+                </Button>
+                <Dialog open={webhookHistoryOpen} onOpenChange={setWebhookHistoryOpen}>
+                  <DialogContent className="flex max-h-[85dvh] max-w-lg flex-col overflow-hidden">
+                    <DialogTitle className="shrink-0">Recent webhook deliveries</DialogTitle>
+                    <DialogDescription className="shrink-0">
+                      Recent incoming webhook events received by this automation.
+                    </DialogDescription>
+                    <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-1 text-xs">
+                      {deliveries.length === 0 ? (
+                        <p className="text-muted-foreground">No recent webhook deliveries.</p>
+                      ) : (
+                        deliveries.map((entry, i) => (
+                          <div key={i} className="flex items-center gap-2 tabular-nums">
+                            <span>
+                              {new Date(entry.at).toLocaleString()} · {entry.disposition}
+                            </span>
+                            {entry.runId && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => {
+                                  setWebhookHistoryOpen(false)
+                                  selectRun(entry.runId!)
+                                }}
+                              >
+                                View run
+                              </Button>
+                            )}
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </DialogContent>
+                </Dialog>
+              </div>
             )}
           {messages.length > 0 && (
             <div

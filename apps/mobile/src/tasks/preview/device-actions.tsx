@@ -11,7 +11,9 @@ import {
   mutableStruct,
   previewResultSchema,
   responses,
+  threadServersSchema,
   type PreviewDevice,
+  type ThreadServer,
 } from '@dovo/protocol'
 import { Schema } from 'effect'
 
@@ -47,7 +49,9 @@ export function DeviceActions({
   const uiText = useInterfaceText()
 
   const { styles } = useTheme()
-  const { connected, profiles, call } = useRuntime()
+  const { connected, profiles, snapshot, call } = useRuntime()
+  const threadServersSupported = snapshot?.threadServersSupported === true
+  const directDeviceHostsSupported = snapshot?.directDeviceHostsSupported === true
   const { act, busy, error } = useAction()
   const [artifactPath, setArtifactPath] = useApplicationState('')
   const [bundleId, setBundleId] = useApplicationState('')
@@ -57,23 +61,34 @@ export function DeviceActions({
   const [duration, setDuration] = useApplicationState('600')
   const [message, setMessage] = useApplicationState('')
   const [discoveredArtifacts, setDiscoveredArtifacts] = useApplicationState<string[]>([])
+  const [detectedServers, setDetectedServers] = useApplicationState<ThreadServer[]>([])
   useEffect(() => {
     if (!connected || !taskId) return
     let active = true
-    const exts = device.platform === 'android' ? ['.apk', '.aab'] : ['.app', '.ipa']
-    void call('/api/tasks/files', { taskId }, taskFilesQuickSchema)
+    const ext = device.platform === 'android' ? '.apk' : '.app'
+    void call('/api/tasks/files', { id: taskId, query: ext }, taskFilesQuickSchema)
       .then((res) => {
         if (!active) return
         const found = (res.files ?? [])
-          .filter((file) => exts.some((ext) => file.toLowerCase().endsWith(ext)))
+          .filter((file) => file.toLowerCase().endsWith(ext))
           .slice(0, 8)
         setDiscoveredArtifacts(found)
       })
       .catch(() => {})
+    if (device.hostId && threadServersSupported) {
+      void call('/api/terminals/servers', { taskId }, threadServersSchema)
+        .then((res) => {
+          if (!active) return
+          setDetectedServers(res.servers.slice(0, 6))
+        })
+        .catch(() => {})
+    } else {
+      setDetectedServers([])
+    }
     return () => {
       active = false
     }
-  }, [connected, taskId, device.platform, call])
+  }, [connected, taskId, device.platform, device.hostId, threadServersSupported, call])
   useEffect(() => {
     if (!forward) return
     const remaining = new Date(forward.expiresAt).getTime() - Date.now()
@@ -141,9 +156,9 @@ export function DeviceActions({
         />
         <Text style={styles.muted}>
           <InterfaceText>
-            {
-              'Use a path inside this task’s checkout on the current runtime, not this phone. Dovo transfers remote builds over SSH before installing.'
-            }
+            {directDeviceHostsSupported
+              ? 'Use a path inside this task’s checkout on the current runtime. Dovo transfers builds directly over the paired runtime (or SSH) before installing.'
+              : 'Use a path inside this task’s checkout on the current runtime, not this phone. Dovo transfers remote builds over SSH before installing.'}
           </InterfaceText>
         </Text>
         <Text style={styles.muted}>
@@ -219,6 +234,22 @@ export function DeviceActions({
           <Text style={styles.text}>
             <InterfaceText>{'Forward development server'}</InterfaceText>
           </Text>
+          {detectedServers.length > 0 && !forward && (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+              {detectedServers.map((server) => (
+                <Action
+                  key={`${server.pid}:${server.port}`}
+                  secondary={localPort !== String(server.port)}
+                  label={`:${server.port}${server.name ? ` · ${server.name}` : ''}`}
+                  disabled={disabled}
+                  onPress={() => {
+                    setLocalPort(String(server.port))
+                    setRemotePort(String(server.port))
+                  }}
+                />
+              ))}
+            </View>
+          )}
           <Field
             label={uiText('Server port on current runtime')}
             value={localPort}
@@ -242,9 +273,9 @@ export function DeviceActions({
           />
           <Text style={styles.muted}>
             <InterfaceText>
-              {
-                'Forwards the current runtime’s localhost server to the destination’s loopback address over SSH. Simulators and emulators can use it directly. For physical phones, allow destination network access below or use a directly reachable development-server URL.'
-              }
+              {directDeviceHostsSupported
+                ? 'Forwards this computer’s localhost server directly over the paired runtime (or SSH). Simulators use localhost; Android emulators use 10.0.2.2; physical phones use the host LAN/VPN address.'
+                : 'Forwards the current runtime’s localhost server to the destination’s loopback address over SSH. Simulators and emulators can use it directly. For physical phones, allow destination network access below or use a directly reachable development-server URL.'}
             </InterfaceText>
           </Text>
           {device.kind === 'physical' && (

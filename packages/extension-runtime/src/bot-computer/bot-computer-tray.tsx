@@ -97,9 +97,9 @@ export function BotComputerTray({ computer }: { computer: BotComputer }) {
       <Popover.Content
         align="end"
         sideOffset={6}
-        className="studio-menu-surface z-50 w-80 max-w-[calc(100vw-24px)] space-y-2.5 rounded-[var(--radius-overlay)] border border-border-hairline p-3 text-xs"
+        className="studio-menu-surface z-50 flex max-h-[var(--available-height)] w-80 max-w-[calc(100vw-24px)] flex-col gap-2.5 overflow-hidden rounded-[var(--radius-overlay)] border border-border-hairline p-3 text-xs"
       >
-        <div className="flex flex-wrap items-center gap-1.5 border-b border-border-hairline pb-2.5">
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border-hairline pb-2.5">
           <Button
             type="button"
             size="xs"
@@ -124,7 +124,7 @@ export function BotComputerTray({ computer }: { computer: BotComputer }) {
         <section
           aria-label={uiText('Bot Downloads')}
           data-dragging={dragging || undefined}
-          className="space-y-2 rounded-[var(--radius-control)] border border-dashed border-border-hairline p-2.5 data-[dragging]:border-primary data-[dragging]:bg-primary/5"
+          className="flex min-h-0 flex-1 flex-col gap-2 rounded-[var(--radius-control)] border border-dashed border-border-hairline p-2.5 data-[dragging]:border-primary data-[dragging]:bg-primary/5"
           onDragOver={(event) => {
             if (!event.dataTransfer.types.includes('Files')) return
             event.preventDefault()
@@ -140,7 +140,7 @@ export function BotComputerTray({ computer }: { computer: BotComputer }) {
             if (!blocked) void upload([...event.dataTransfer.files])
           }}
         >
-          <div className="flex items-start justify-between gap-2">
+          <div className="flex shrink-0 items-start justify-between gap-2">
             <p className="text-micro leading-relaxed text-muted-foreground">
               {uiText(
                 'Drop files here. They go to Downloads on the Bot computer, up to {value0}.',
@@ -173,7 +173,7 @@ export function BotComputerTray({ computer }: { computer: BotComputer }) {
             />
           </div>
           {files && (
-            <ul className="max-h-40 divide-y divide-border-hairline overflow-y-auto">
+            <ul className="min-h-0 flex-1 divide-y divide-border-hairline overflow-y-auto overscroll-contain">
               {files.map((file) => (
                 <li key={file.name} className="flex items-center gap-2 py-1">
                   <span className="min-w-0 flex-1 truncate" title={file.name}>
@@ -202,7 +202,7 @@ export function BotComputerTray({ computer }: { computer: BotComputer }) {
           )}
         </section>
         {problem && (
-          <p role="alert" className="text-xs text-destructive">
+          <p role="alert" className="shrink-0 text-xs text-destructive">
             {problem}
           </p>
         )}

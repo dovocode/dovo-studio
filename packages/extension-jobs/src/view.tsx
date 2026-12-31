@@ -877,94 +877,102 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
           if (!busy) setCreating(open)
         }}
       >
-        <DialogContent>
-          <DialogTitle>New automation</DialogTitle>
-          <DialogDescription>Choose where it runs, then connect its steps.</DialogDescription>
-          <label className="grid gap-2 text-xs text-muted-foreground">
-            <span>{uiText('Name')}</span>
-            <Input
-              autoFocus
-              placeholder="e.g. Review incoming changes"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              disabled={busy}
-            />
-          </label>
-          <label className="grid gap-2 text-xs text-muted-foreground">
-            <span>Run on</span>
-            <ChoicePicker
-              aria-label="Automation computer"
-              value={owner}
-              onValueChange={(id) => {
-                setOwner(id)
-                setRepositoryId('')
-              }}
-              disabled={busy}
-            >
-              {entries.map((entry) => (
-                <option key={entry.profile.id} value={entry.profile.id} disabled={!entry.connected}>
-                  {entry.snapshot?.runtimeHost ?? entry.profile.name}
-                  {!entry.connected ? ' · Offline' : ''}
-                </option>
-              ))}
-            </ChoicePicker>
-          </label>
-          <label className="grid gap-2 text-xs text-muted-foreground">
-            <span>{uiText('Start from')}</span>
-            <ChoicePicker
-              value={starterId}
-              disabled={busy}
-              onValueChange={(id) => {
-                const next = AUTOMATION_STARTER_EXAMPLES.find((item) => item.id === id)
-                if (!name.trim() || name === starter?.name) setName(next?.name ?? '')
-                setStarterId(id)
-              }}
-            >
-              <option value="">{uiText('Blank automation')}</option>
-              {AUTOMATION_STARTER_EXAMPLES.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name}
-                </option>
-              ))}
-            </ChoicePicker>
-          </label>
-          {starter && (
-            <div className="grid gap-2 text-xs text-muted-foreground">
-              <p>{starter.summary}</p>
-              {canSchedule ? (
-                <>
-                  <label className="grid gap-2">
-                    <span>{uiText('Project')}</span>
-                    <ChoicePicker
-                      value={repositoryId}
-                      disabled={busy}
-                      onValueChange={setRepositoryId}
-                    >
-                      <option value="">{uiText('Choose a Git project')}</option>
-                      {projects.map((repo) => (
-                        <option key={repo.id} value={repo.id}>
-                          {repo.name}
-                        </option>
-                      ))}
-                    </ChoicePicker>
-                  </label>
-                  <p>
-                    {uiText(
-                      'Starts paused. Review the schedule, project defaults and limits before enabling. Each run uses a worktree, 30 minutes and 50,000 reported tokens.',
-                    )}
-                  </p>
-                </>
-              ) : (
-                <p>{uiText('Update the selected computer to use scheduled examples.')}</p>
-              )}
-            </div>
-          )}
-          {error && (
-            <p role="alert" className="text-xs text-destructive">
-              {error}
-            </p>
-          )}
-          <DialogFooter>
+        <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden">
+          <DialogTitle className="shrink-0">New automation</DialogTitle>
+          <DialogDescription className="shrink-0">
+            Choose where it runs, then connect its steps.
+          </DialogDescription>
+          <div className="grid min-h-0 flex-1 gap-3 overflow-y-auto overscroll-contain pr-1">
+            <label className="grid gap-2 text-xs text-muted-foreground">
+              <span>{uiText('Name')}</span>
+              <Input
+                autoFocus
+                placeholder="e.g. Review incoming changes"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                disabled={busy}
+              />
+            </label>
+            <label className="grid gap-2 text-xs text-muted-foreground">
+              <span>Run on</span>
+              <ChoicePicker
+                aria-label="Automation computer"
+                value={owner}
+                onValueChange={(id) => {
+                  setOwner(id)
+                  setRepositoryId('')
+                }}
+                disabled={busy}
+              >
+                {entries.map((entry) => (
+                  <option
+                    key={entry.profile.id}
+                    value={entry.profile.id}
+                    disabled={!entry.connected}
+                  >
+                    {entry.snapshot?.runtimeHost ?? entry.profile.name}
+                    {!entry.connected ? ' · Offline' : ''}
+                  </option>
+                ))}
+              </ChoicePicker>
+            </label>
+            <label className="grid gap-2 text-xs text-muted-foreground">
+              <span>{uiText('Start from')}</span>
+              <ChoicePicker
+                value={starterId}
+                disabled={busy}
+                onValueChange={(id) => {
+                  const next = AUTOMATION_STARTER_EXAMPLES.find((item) => item.id === id)
+                  if (!name.trim() || name === starter?.name) setName(next?.name ?? '')
+                  setStarterId(id)
+                }}
+              >
+                <option value="">{uiText('Blank automation')}</option>
+                {AUTOMATION_STARTER_EXAMPLES.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                  </option>
+                ))}
+              </ChoicePicker>
+            </label>
+            {starter && (
+              <div className="grid gap-2 text-xs text-muted-foreground">
+                <p>{starter.summary}</p>
+                {canSchedule ? (
+                  <>
+                    <label className="grid gap-2">
+                      <span>{uiText('Project')}</span>
+                      <ChoicePicker
+                        value={repositoryId}
+                        disabled={busy}
+                        onValueChange={setRepositoryId}
+                      >
+                        <option value="">{uiText('Choose a Git project')}</option>
+                        {projects.map((repo) => (
+                          <option key={repo.id} value={repo.id}>
+                            {repo.name}
+                          </option>
+                        ))}
+                      </ChoicePicker>
+                    </label>
+                    <p>
+                      {uiText(
+                        'Starts paused. Review the schedule, project defaults and limits before enabling. Each run uses a worktree, 30 minutes and 50,000 reported tokens.',
+                      )}
+                    </p>
+                  </>
+                ) : (
+                  <p>{uiText('Update the selected computer to use scheduled examples.')}</p>
+                )}
+              </div>
+            )}
+            {error && (
+              <p role="alert" className="text-xs text-destructive">
+                {error}
+              </p>
+            )}
+          </div>
+          <DialogFooter className="shrink-0">
             <Button variant="outline" disabled={busy} onClick={() => setCreating(false)}>
               {uiText('Cancel')}
             </Button>

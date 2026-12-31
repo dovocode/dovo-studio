@@ -70,7 +70,11 @@ export function NativeTodos({
         </div>
         {(open || embedded) && (
           <ul
-            className={`max-h-48 space-y-1.5 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable] ${embedded ? '' : 'mt-2'}`}
+            className={
+              embedded
+                ? 'space-y-1.5'
+                : 'mt-2 max-h-[min(12rem,35dvh)] space-y-1.5 overflow-x-hidden overflow-y-auto overscroll-contain [scrollbar-gutter:stable]'
+            }
             aria-label="Checklist items"
           >
             {todos.map((todo, index) => (

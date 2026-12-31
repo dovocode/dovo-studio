@@ -207,7 +207,7 @@ function DiffText({ text }: { text: string }) {
       role="region"
       aria-label="Tool diff"
       tabIndex={0}
-      className="max-h-72 overflow-auto whitespace-pre rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset/75 px-3 py-2 font-mono text-micro leading-relaxed text-foreground/90"
+      className="overflow-x-auto whitespace-pre rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset/75 px-3 py-2 font-mono text-micro leading-relaxed text-foreground/90"
     >
       {text.split('\n').map((line, index) => (
         <span

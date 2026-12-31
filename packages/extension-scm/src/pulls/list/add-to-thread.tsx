@@ -92,7 +92,7 @@ export function AddPullsToThread({
         if (!open && !busy) onClose()
       }}
     >
-      <DialogContent className="max-w-lg">
+      <DialogContent className="flex max-w-lg flex-col overflow-hidden">
         <DialogTitle>
           {uiText('Add')} {pulls.length === 1 ? 'PR' : `${pulls.length} PRs`} to thread
         </DialogTitle>
@@ -105,7 +105,7 @@ export function AddPullsToThread({
           value={search}
           onChange={(event) => setSearch(event.target.value)}
         />
-        <div className="max-h-[50dvh] space-y-1 overflow-y-auto">
+        <div className="min-h-0 flex-1 space-y-1 overflow-y-auto">
           {threads.map((thread) => (
             <Button
               key={JSON.stringify([thread.runtime.profile.id, thread.task.id])}

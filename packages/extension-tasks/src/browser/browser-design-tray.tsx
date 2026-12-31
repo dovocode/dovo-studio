@@ -78,7 +78,7 @@ export function BrowserDesignAnnotationTray({
       </div>
 
       {items.length > 0 && (
-        <div className="flex max-h-56 flex-col gap-1.5 overflow-y-auto">
+        <div className="flex flex-col gap-1.5">
           {items.map((item, idx) => (
             <div
               key={item.id}

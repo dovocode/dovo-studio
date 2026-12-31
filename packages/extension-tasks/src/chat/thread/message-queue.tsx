@@ -492,7 +492,11 @@ export function MessageQueue({
           </div>
         )}
         <QueueList
-          className="mt-0 max-h-40 [scrollbar-gutter:auto]"
+          className={
+            embedded
+              ? 'mt-0 max-h-none overflow-visible [scrollbar-gutter:auto]'
+              : 'mt-0 max-h-40 [scrollbar-gutter:auto]'
+          }
           onDragLeave={(event) => {
             if (
               !event.currentTarget.contains(
@@ -916,36 +920,39 @@ export function MessageQueue({
           if (!open) setSelectedId(null)
         }}
       >
-        <DialogContent>
-          <DialogTitle>Queued update</DialogTitle>
-          {selectedWatch && (
-            <WatchMessageCard
-              update={selectedWatch}
-              renderTitle={
-                selectedWatch.kind === 'thread' && selectedWatch.thread
-                  ? (content) => (
-                      <MessageSource
-                        source={{
-                          kind: 'thread',
-                          runtimeId: selectedWatch.thread!.runtimeId,
-                          ...(selectedWatch.thread!.runtimeIdentity
-                            ? { runtimeIdentity: selectedWatch.thread!.runtimeIdentity }
-                            : {}),
-                          threadId: selectedWatch.thread!.threadId,
-                          title: selectedWatch.title,
-                          ...(selectedWatch.thread!.computerName
-                            ? { computerName: selectedWatch.thread!.computerName }
-                            : {}),
-                        }}
-                        className="group flex w-full min-w-0 items-start justify-between gap-2 text-left text-control leading-snug font-semibold text-foreground hover:text-primary disabled:cursor-default disabled:hover:text-foreground"
-                      >
-                        {content}
-                      </MessageSource>
-                    )
-                  : undefined
-              }
-            />
-          )}
+        <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden">
+          <DialogTitle className="shrink-0">Queued update</DialogTitle>
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+            {selectedWatch && (
+              <WatchMessageCard
+                update={selectedWatch}
+                unboundedDetails
+                renderTitle={
+                  selectedWatch.kind === 'thread' && selectedWatch.thread
+                    ? (content) => (
+                        <MessageSource
+                          source={{
+                            kind: 'thread',
+                            runtimeId: selectedWatch.thread!.runtimeId,
+                            ...(selectedWatch.thread!.runtimeIdentity
+                              ? { runtimeIdentity: selectedWatch.thread!.runtimeIdentity }
+                              : {}),
+                            threadId: selectedWatch.thread!.threadId,
+                            title: selectedWatch.title,
+                            ...(selectedWatch.thread!.computerName
+                              ? { computerName: selectedWatch.thread!.computerName }
+                              : {}),
+                          }}
+                          className="group flex w-full min-w-0 items-start justify-between gap-2 text-left text-control leading-snug font-semibold text-foreground hover:text-primary disabled:cursor-default disabled:hover:text-foreground"
+                        >
+                          {content}
+                        </MessageSource>
+                      )
+                    : undefined
+                }
+              />
+            )}
+          </div>
         </DialogContent>
       </Dialog>
     </div>

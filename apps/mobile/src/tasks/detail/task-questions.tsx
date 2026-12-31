@@ -32,9 +32,11 @@ import { useConversationSelector } from '../conversation/state/provider'
 export function TaskQuestions({
   taskId,
   questionId: routeQuestionId,
+  embedded = false,
 }: {
   taskId: string
   questionId?: string
+  embedded?: boolean
 }) {
   const uiText = useInterfaceText()
 
@@ -139,28 +141,36 @@ export function TaskQuestions({
   if (!pending) return recovery
   return (
     <View
-      style={{
-        paddingHorizontal: 16,
-        paddingBottom: 8,
-        gap: 8,
-      }}
+      style={
+        embedded
+          ? {
+              gap: 6,
+            }
+          : {
+              paddingHorizontal: 16,
+              paddingBottom: 8,
+              gap: 8,
+            }
+      }
     >
-      <Text style={styles.muted}>{headerLabel}</Text>
+      {!embedded && <Text style={styles.muted}>{headerLabel}</Text>}
       {recovery}
       {verifiedElicitationRequesterSupported && (
-        <MobileVerifiedElicitationBadge
-          supported
-          fallbackInput={{
-            isBuiltin: true,
-            requesterSuppliedName,
-          }}
-          colors={{
-            text: colors.text,
-            muted: colors.muted,
-            border: colors.border,
-            surface: colors.surface,
-          }}
-        />
+        <View style={embedded ? { paddingHorizontal: 12, paddingTop: 8 } : undefined}>
+          <MobileVerifiedElicitationBadge
+            supported
+            fallbackInput={{
+              isBuiltin: true,
+              requesterSuppliedName,
+            }}
+            colors={{
+              text: colors.text,
+              muted: colors.muted,
+              border: colors.border,
+              surface: colors.surface,
+            }}
+          />
+        </View>
       )}
       {[pending, ...extraQuestions].map((question) => (
         <View
@@ -174,7 +184,9 @@ export function TaskQuestions({
           style={{ gap: 4 }}
         >
           {question.taskId !== taskId && (
-            <Text style={styles.muted}>
+            <Text
+              style={[styles.muted, embedded ? { paddingHorizontal: 12, paddingTop: 6 } : null]}
+            >
               <InterfaceText
                 values={{
                   value0:
@@ -189,7 +201,7 @@ export function TaskQuestions({
               </InterfaceText>
             </Text>
           )}
-          <QuestionCard pending={question} notificationAccessible={visible} />
+          <QuestionCard pending={question} notificationAccessible={visible} embedded={embedded} />
         </View>
       ))}
     </View>
@@ -199,9 +211,11 @@ export function TaskQuestions({
 function QuestionCard({
   pending,
   notificationAccessible,
+  embedded = false,
 }: {
   pending: PendingQuestion
   notificationAccessible: boolean
+  embedded?: boolean
 }) {
   const {
     connected,
@@ -252,6 +266,7 @@ function QuestionCard({
   return (
     <QuestionForm
       request={pending}
+      embedded={embedded}
       savedDrafts={saved?.drafts}
       onDraftsChange={(drafts) => store.update(scope, pending, drafts)}
       onAnswered={() => {

@@ -58,7 +58,7 @@ const SelectTrigger = ({
 const SelectContent = ({ className, ...props }: PartProps<typeof Primitive.SelectContent>) => (
   <Primitive.SelectContent
     className={cn(
-      'studio-menu-surface z-[var(--z-popover)] max-h-[var(--available-height)] min-w-[max(8rem,var(--anchor-width))] max-w-[var(--available-width)] overflow-y-auto overflow-x-hidden rounded-[var(--radius-overlay)] [--radius-outer:var(--radius-overlay)] [--pad-container:var(--space-1)] border border-border-default bg-[var(--surface-overlay-effective)] p-1 text-ink-primary data-[open]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[open]:fade-in-0 data-[closed]:zoom-out-95 data-[open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 origin-[var(--transform-origin)]',
+      'studio-menu-surface z-[var(--z-popover)] max-h-[var(--available-height)] min-w-[max(8rem,var(--anchor-width))] max-w-[var(--available-width)] overflow-y-auto overflow-x-hidden overscroll-contain rounded-[var(--radius-overlay)] [--radius-outer:var(--radius-overlay)] [--pad-container:var(--space-1)] border border-border-default bg-[var(--surface-overlay-effective)] p-1 text-ink-primary data-[open]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[open]:fade-in-0 data-[closed]:zoom-out-95 data-[open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 origin-[var(--transform-origin)]',
       className,
     )}
     {...props}

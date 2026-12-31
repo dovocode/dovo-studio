@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { bundleBrowser, chromium } from './browser/harness.mjs'
 const root = fileURLToPath(new URL('../', import.meta.url))
 const mobile = root + 'apps/mobile/src/'
-const controls = `export const View=({children})=><div>{children}</div>;export const Text=({children})=><span>{children}</span>;export const Button=({children,variant,size,...props})=><button {...props}>{children}</button>;export const SettingsAction=({label,onPress,disabled})=><button disabled={disabled} onClick={onPress}>{label}</button>;export const useTheme=()=>({styles:{muted:{}}});`
+const controls = `export const View=({children})=><div>{children}</div>;export const Text=({children})=><span>{children}</span>;export const Button=({children,variant,size,...props})=><button {...props}>{children}</button>;export const Textarea=(props)=><textarea {...props}/>;export const SettingsAction=({label,onPress,disabled})=><button disabled={disabled} onClick={onPress}>{label}</button>;export const useTheme=()=>({styles:{muted:{}}});`
 const built = await bundleBrowser(
   {
     stdin: {

@@ -17,6 +17,7 @@ import { useSettingsTheme } from './settings-theme'
 export type DeviceHostDraft = {
   id: string
   name: string
+  transport?: 'direct' | 'ssh'
   sshHost: string
   sshUser: string
   sshPort: string
@@ -30,6 +31,7 @@ export type DeviceHostDraft = {
 export function DeviceHostEditor({
   draft,
   profiles,
+  directSupported = false,
   busy,
   ready,
   checks,
@@ -40,6 +42,7 @@ export function DeviceHostEditor({
 }: {
   draft: DeviceHostDraft
   profiles: RuntimeProfile[]
+  directSupported?: boolean
   busy: boolean
   ready: boolean
   checks: readonly { name: string; ok: boolean; message: string }[]
@@ -53,16 +56,33 @@ export function DeviceHostEditor({
   const { styles } = useSettingsTheme()
   const { overviews } = useRuntime()
   const change = (patch: Partial<DeviceHostDraft>) => onChange({ ...draft, ...patch })
+  const transport = draft.transport ?? 'ssh'
   return (
     <View style={{ gap: 20 }}>
       <Text style={styles.muted}>
         <InterfaceText>
-          {
-            'The current runtime connects over SSH to the destination computer. Install an updated Dovo runtime there and pair it with this phone first.'
-          }
+          {transport === 'direct'
+            ? 'Connect directly to a paired Dovo runtime over LAN, Tailscale, or VPN with zero SSH setup.'
+            : 'The current runtime connects over SSH to the destination computer. Install an updated Dovo runtime there and pair it with this phone first.'}
         </InterfaceText>
       </Text>
       <View style={styles.card}>
+        {directSupported && (
+          <Choice
+            label={uiText('Connection transport')}
+            value={transport}
+            disabled={busy}
+            items={[
+              { id: 'direct', name: uiText('Direct paired runtime (recommended)') },
+              { id: 'ssh', name: uiText('SSH tunnel') },
+            ]}
+            onChange={(next) =>
+              change({
+                transport: next === 'direct' ? 'direct' : 'ssh',
+              })
+            }
+          />
+        )}
         <Field
           label={uiText('Device host name')}
           value={draft.name}
@@ -90,6 +110,7 @@ export function DeviceHostEditor({
             const selected = profiles.find((profile) => profile.id === pairedProfileId)
             change({
               pairedProfileId,
+              name: draft.name || (selected ? runtimeComputerName({ profile: selected }) : ''),
               runtimeAddress: selected?.connection.address ?? draft.runtimeAddress,
             })
           }}
@@ -116,48 +137,50 @@ export function DeviceHostEditor({
           </InterfaceText>
         </Text>
       </View>
-      <View style={styles.card}>
-        <Field
-          label={uiText('SSH host')}
-          value={draft.sshHost}
-          editable={!busy}
-          onChangeText={(sshHost) => change({ sshHost })}
-          autoCapitalize="none"
-          autoCorrect={false}
-          placeholder={uiText('mac-mini.local or VPN address')}
-        />
-        <Field
-          label={uiText('SSH user')}
-          value={draft.sshUser}
-          editable={!busy}
-          onChangeText={(sshUser) => change({ sshUser })}
-          autoCapitalize="none"
-          autoCorrect={false}
-        />
-        <Field
-          label={uiText('SSH port')}
-          value={draft.sshPort}
-          editable={!busy}
-          onChangeText={(sshPort) => change({ sshPort })}
-          keyboardType="number-pad"
-        />
-        <Field
-          label={uiText('SSH identity file path (optional)')}
-          value={draft.identityFile}
-          editable={!busy}
-          onChangeText={(identityFile) => change({ identityFile })}
-          autoCapitalize="none"
-          autoCorrect={false}
-          placeholder="/home/user/.ssh/id_ed25519"
-        />
-        <Text style={styles.muted}>
-          <InterfaceText>
-            {
-              'This key path belongs to the current runtime computer, not this phone or the destination. Leave it empty for the runtime’s SSH defaults. Key authentication only; never paste or upload a private key.'
-            }
-          </InterfaceText>
-        </Text>
-      </View>
+      {transport === 'ssh' && (
+        <View style={styles.card}>
+          <Field
+            label={uiText('SSH host')}
+            value={draft.sshHost}
+            editable={!busy}
+            onChangeText={(sshHost) => change({ sshHost })}
+            autoCapitalize="none"
+            autoCorrect={false}
+            placeholder={uiText('mac-mini.local or VPN address')}
+          />
+          <Field
+            label={uiText('SSH user')}
+            value={draft.sshUser}
+            editable={!busy}
+            onChangeText={(sshUser) => change({ sshUser })}
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
+          <Field
+            label={uiText('SSH port')}
+            value={draft.sshPort}
+            editable={!busy}
+            onChangeText={(sshPort) => change({ sshPort })}
+            keyboardType="number-pad"
+          />
+          <Field
+            label={uiText('SSH identity file path (optional)')}
+            value={draft.identityFile}
+            editable={!busy}
+            onChangeText={(identityFile) => change({ identityFile })}
+            autoCapitalize="none"
+            autoCorrect={false}
+            placeholder="/home/user/.ssh/id_ed25519"
+          />
+          <Text style={styles.muted}>
+            <InterfaceText>
+              {
+                'This key path belongs to the current runtime computer, not this phone or the destination. Leave it empty for the runtime’s SSH defaults. Key authentication only; never paste or upload a private key.'
+              }
+            </InterfaceText>
+          </Text>
+        </View>
+      )}
       <View style={styles.card}>
         <View style={styles.row}>
           <Text style={[styles.text, { flex: 1 }]}>

@@ -225,7 +225,7 @@ export function StagingFilePreview({
                     className="max-h-64 max-w-full object-contain"
                   />
                 ) : side.text !== undefined ? (
-                  <pre className="overflow-auto whitespace-pre rounded-md border p-2.5 font-mono">
+                  <pre className="overflow-x-auto whitespace-pre rounded-md border p-2.5 font-mono">
                     {side.text || '(empty file)'}
                   </pre>
                 ) : (

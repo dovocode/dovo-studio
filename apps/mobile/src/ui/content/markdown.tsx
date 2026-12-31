@@ -31,7 +31,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { Alert, Platform, View } from 'react-native'
+import { Alert, Platform, useWindowDimensions, View } from 'react-native'
 import { EnrichedMarkdownText, type MarkdownStyle } from 'react-native-enriched-markdown'
 import {
   composerReferenceStudioItems,
@@ -547,7 +547,16 @@ export const Markdown = memo(function Markdown({
     [text, taskId, baseURL, fileBaseURL, streaming],
   )
   const car = useCarMode()
-  const style = resolveMarkdownStyle(theme, variant, car, embedded)
+  const { height: windowHeight } = useWindowDimensions()
+  const imageMaxHeight = Math.max(180, Math.min(360, Math.round(windowHeight * 0.45)))
+  const baseStyle = resolveMarkdownStyle(theme, variant, car, embedded)
+  const style = useMemo<MarkdownStyle>(
+    () =>
+      baseStyle.image?.maxHeight === imageMaxHeight
+        ? baseStyle
+        : { ...baseStyle, image: { ...baseStyle.image, maxHeight: imageMaxHeight } },
+    [baseStyle, imageMaxHeight],
+  )
   const md4cFlags = preserveLineBreaks ? md4cFlagsHardBreaks : md4cFlagsDefault
   const linkHandlerState = useRef({
     taskId,

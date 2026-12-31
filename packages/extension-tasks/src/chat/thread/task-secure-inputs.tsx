@@ -10,6 +10,7 @@ import {
   type PendingSecureInput,
   type SecureInputReply,
 } from '@dovo/protocol/secure-input'
+import { Input } from '@dovo/studio-ui'
 
 export function TaskSecureInputs({
   taskId,
@@ -189,7 +190,7 @@ export function SecureInputCard({
       </div>
       <label className="block space-y-1 text-sm">
         Private value
-        <input
+        <Input
           ref={field}
           type="password"
           autoComplete="off"
@@ -202,7 +203,7 @@ export function SecureInputCard({
           disabled={!connected || busy || done || !pending || !!envelope.current}
           onCopy={(event) => event.preventDefault()}
           onCut={(event) => event.preventDefault()}
-          className="w-full rounded-lg border bg-background px-3 py-2"
+          className="h-9 w-full"
           onKeyDown={(event) => {
             if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229) {
               event.preventDefault()

@@ -171,16 +171,16 @@ function BotWorkControls({
       )}
       {desktop && desktopMode && (
         <Dialog open onOpenChange={(open) => !open && closeDesktop()}>
-          <DialogContent className="flex max-h-[92dvh] max-w-6xl flex-col overflow-y-auto">
-            <DialogTitle>{task.title} · Bot computer</DialogTitle>
-            <DialogDescription>
+          <DialogContent className="flex max-h-[92dvh] max-w-6xl flex-col overflow-hidden">
+            <DialogTitle className="shrink-0">{task.title} · Bot computer</DialogTitle>
+            <DialogDescription className="shrink-0">
               Only you should complete verification. Switch to view only before closing to return
               control.
             </DialogDescription>
             <Button
               variant="outline"
               size="sm"
-              className="w-fit"
+              className="w-fit shrink-0"
               onClick={() => {
                 openMiniPlayer({
                   kind: 'desktop',
@@ -194,9 +194,15 @@ function BotWorkControls({
               <PictureInPicture2 aria-hidden="true" className="size-3.5" />
               {uiText('Keep visible in mini-player')}
             </Button>
-            <Suspense fallback={<p role="status">Connecting…</p>}>
-              <BotViewer key={desktopMode} botId={task.id} takeover={desktopMode === 'takeover'} />
-            </Suspense>
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              <Suspense fallback={<p role="status">Connecting…</p>}>
+                <BotViewer
+                  key={desktopMode}
+                  botId={task.id}
+                  takeover={desktopMode === 'takeover'}
+                />
+              </Suspense>
+            </div>
           </DialogContent>
         </Dialog>
       )}
@@ -294,27 +300,29 @@ function BotWorkControls({
         <Archive aria-hidden="true" className="size-3.5" />
       </Button>
       <Dialog open={homeOpen} onOpenChange={setHomeOpen}>
-        <DialogContent className="max-h-[82vh] max-w-2xl overflow-y-auto">
-          <DialogTitle>{uiText('Bot Home')}</DialogTitle>
-          <DialogDescription>{task.title}</DialogDescription>
-          <BotHomePanel
-            task={task}
-            onOpenSettings={
-              onSettings &&
-              (() => {
+        <DialogContent className="flex max-h-[82dvh] max-w-2xl flex-col overflow-hidden">
+          <DialogTitle className="shrink-0">{uiText('Bot Home')}</DialogTitle>
+          <DialogDescription className="shrink-0">{task.title}</DialogDescription>
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <BotHomePanel
+              task={task}
+              onOpenSettings={
+                onSettings &&
+                (() => {
+                  setHomeOpen(false)
+                  onSettings()
+                })
+              }
+              onOpenRoutines={() => {
                 setHomeOpen(false)
-                onSettings()
-              })
-            }
-            onOpenRoutines={() => {
-              setHomeOpen(false)
-              onRoutines()
-            }}
-            onOpenTask={(targetId) => {
-              setHomeOpen(false)
-              host.navigate({ viewId: 'tasks', entityId: targetId })
-            }}
-          />
+                onRoutines()
+              }}
+              onOpenTask={(targetId) => {
+                setHomeOpen(false)
+                host.navigate({ viewId: 'tasks', entityId: targetId })
+              }}
+            />
+          </div>
         </DialogContent>
       </Dialog>
       <Dialog
@@ -323,19 +331,21 @@ function BotWorkControls({
           if (!open && !busy) setRevision(undefined)
         }}
       >
-        <DialogContent className="max-w-md">
-          <DialogTitle>{uiText('Archive and start new?')}</DialogTitle>
-          <DialogDescription>
-            {uiText(
-              'Save this conversation in Side threads and start a fresh conversation. Settings, memory, routines and your unsent draft stay.',
+        <DialogContent className="flex max-h-[85dvh] max-w-md flex-col overflow-hidden">
+          <DialogTitle className="shrink-0">{uiText('Archive and start new?')}</DialogTitle>
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain">
+            <DialogDescription>
+              {uiText(
+                'Save this conversation in Side threads and start a fresh conversation. Settings, memory, routines and your unsent draft stay.',
+              )}
+            </DialogDescription>
+            {error && (
+              <p role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
             )}
-          </DialogDescription>
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
-          <div className="flex justify-end gap-2">
+          </div>
+          <div className="flex shrink-0 justify-end gap-2">
             <Button variant="ghost" disabled={busy} onClick={() => setRevision(undefined)}>
               {uiText('Cancel')}
             </Button>

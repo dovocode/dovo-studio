@@ -18,7 +18,15 @@ import {
 } from '@dovo/protocol'
 import { formatDateTime, useAppPreferences, useResolvedTheme } from '@dovo/studio-core'
 import { studioThemes } from '@dovo/studio-core/themes'
-import { Badge, Button, Checkbox, ChoicePicker, Input, MessageResponse } from '@dovo/studio-ui'
+import {
+  Badge,
+  Button,
+  Checkbox,
+  ChoicePicker,
+  Input,
+  MessageResponse,
+  Textarea,
+} from '@dovo/studio-ui'
 import {
   ArrowUpRight,
   Code2,
@@ -553,7 +561,7 @@ export function PullArtifactsPanel({
 
           <label className="block space-y-1 text-xs text-ink-secondary">
             <span>{composer.type === 'embedded_html' ? 'HTML source' : 'Markdown content'}</span>
-            <textarea
+            <Textarea
               aria-label="Artifact content"
               rows={8}
               disabled={saving}
@@ -568,7 +576,7 @@ export function PullArtifactsPanel({
                   ? '<!doctype html>\n<html><body>...</body></html>'
                   : '## Summary\n\nWhat changed and how it was verified…'
               }
-              className="w-full rounded-[var(--radius-control)] border border-border-default bg-surface-l1 p-2.5 font-mono text-xs text-ink-primary placeholder:text-ink-tertiary focus-visible:border-border-focus focus-visible:outline-none"
+              className="font-mono text-xs"
             />
           </label>
 
@@ -756,8 +764,8 @@ export function PullArtifactsPanel({
             </header>
 
             {showSource ? (
-              <div className="max-h-[70vh] overflow-auto bg-surface-l1 p-4">
-                <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-5 text-ink-primary">
+              <div className="bg-surface-l1 p-4">
+                <pre className="overflow-x-auto whitespace-pre-wrap break-words font-mono text-xs leading-5 text-ink-primary">
                   <code>{displayBody}</code>
                 </pre>
               </div>
@@ -765,7 +773,7 @@ export function PullArtifactsPanel({
               <iframe
                 key={`${selected.number}:${selectedVersion}:${selected.updatedAt}:${previewTheme.mode}`}
                 title={selected.name}
-                className="h-[68vh] min-h-[420px] w-full border-0 bg-background"
+                className="h-[68dvh] min-h-[420px] w-full border-0 bg-background"
                 sandbox="allow-scripts allow-downloads"
                 referrerPolicy="no-referrer"
                 srcDoc={artifactPreviewHtml(displayBody, previewTheme)}

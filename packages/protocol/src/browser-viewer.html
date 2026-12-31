@@ -605,8 +605,9 @@
         box-shadow: 0 20px 60px var(--shadow);
       }
       #certificateBody {
-        max-height: 60vh;
+        max-height: 60dvh;
         overflow: auto;
+        overscroll-behavior: contain;
         overflow-wrap: anywhere;
         user-select: text;
       }
@@ -627,8 +628,9 @@
       dialog p {
         white-space: pre-wrap;
         overflow-wrap: anywhere;
-        max-height: 40vh;
+        max-height: 40dvh;
         overflow: auto;
+        overscroll-behavior: contain;
       }
       dialog input {
         width: 100%;

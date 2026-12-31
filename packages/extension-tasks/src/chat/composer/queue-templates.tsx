@@ -61,83 +61,92 @@ export function QueueTemplates({
             if (!open) templates.close()
           }}
         >
-          <DialogContent className="max-h-[85dvh] overflow-auto" finalFocus={finalFocus}>
-            <DialogHeader>
+          <DialogContent
+            className="flex max-h-[85dvh] flex-col overflow-hidden"
+            finalFocus={finalFocus}
+          >
+            <DialogHeader className="shrink-0">
               <DialogTitle>{text('Queue templates')}</DialogTitle>
               <DialogDescription>
                 {text('Add editable messages in order. The queue stays paused until you run it.')}
               </DialogDescription>
             </DialogHeader>
-            {templates.error && (
-              <p role="alert" className="text-destructive">
-                {templates.error}
-              </p>
-            )}
-            {templates.busy && <p role="status">{text('Working…')}</p>}
-            {templates.templates === undefined && templates.error && (
-              <Button
-                type="button"
-                variant="outline"
-                disabled={disabled}
-                onClick={() => void templates.refresh()}
-              >
-                {text('Retry')}
-              </Button>
-            )}
-            {templates.templates?.length === 0 && (
-              <p>{text('No queue templates for this project.')}</p>
-            )}
-            {!!templates.templates?.length && (
-              <ChoicePicker
-                aria-label={text('Template')}
-                value={templates.selected?.id ?? ''}
-                onValueChange={(id) => {
-                  setDeleting('')
-                  templates.select(id)
-                }}
-                disabled={disabled}
-              >
-                {templates.templates.map(({ id, name }) => (
-                  <option key={id} value={id}>
-                    {name}
-                  </option>
-                ))}
-              </ChoicePicker>
-            )}
-            {templates.selected && (
-              <>
-                <ol className="max-h-52 list-decimal space-y-2 overflow-auto pl-6">
-                  {templates.selected.steps.map((step, index) => (
-                    <li key={index} className="whitespace-pre-wrap break-words">
-                      {step}
-                    </li>
+            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pr-1">
+              {templates.error && (
+                <p role="alert" className="text-destructive">
+                  {templates.error}
+                </p>
+              )}
+              {templates.busy && <p role="status">{text('Working…')}</p>}
+              {templates.templates === undefined && templates.error && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={disabled}
+                  onClick={() => void templates.refresh()}
+                >
+                  {text('Retry')}
+                </Button>
+              )}
+              {templates.templates?.length === 0 && (
+                <p>{text('No queue templates for this project.')}</p>
+              )}
+              {!!templates.templates?.length && (
+                <ChoicePicker
+                  aria-label={text('Template')}
+                  value={templates.selected?.id ?? ''}
+                  onValueChange={(id) => {
+                    setDeleting('')
+                    templates.select(id)
+                  }}
+                  disabled={disabled}
+                >
+                  {templates.templates.map(({ id, name }) => (
+                    <option key={id} value={id}>
+                      {name}
+                    </option>
                   ))}
-                </ol>
-                <div className="flex flex-wrap gap-2">
-                  <Button type="button" disabled={disabled} onClick={() => void templates.stage()}>
-                    {text('Add template to queue')}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={disabled}
-                    onClick={() => {
-                      if (confirmDelete) void templates.remove()
-                      else if (templates.selected) setDeleting(templates.selected.id)
-                    }}
-                  >
-                    {text(confirmDelete ? 'Confirm delete' : 'Delete template')}
-                  </Button>
-                  {confirmDelete && (
-                    <Button type="button" variant="ghost" onClick={() => setDeleting('')}>
-                      {text('Cancel')}
+                </ChoicePicker>
+              )}
+              {templates.selected && (
+                <>
+                  <ol className="list-decimal space-y-2 pl-6">
+                    {templates.selected.steps.map((step, index) => (
+                      <li key={index} className="whitespace-pre-wrap break-words">
+                        {step}
+                      </li>
+                    ))}
+                  </ol>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => void templates.stage()}
+                    >
+                      {text('Add template to queue')}
                     </Button>
-                  )}
-                </div>
-              </>
-            )}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={disabled}
+                      onClick={() => {
+                        if (confirmDelete) void templates.remove()
+                        else if (templates.selected) setDeleting(templates.selected.id)
+                      }}
+                    >
+                      {text(confirmDelete ? 'Confirm delete' : 'Delete template')}
+                    </Button>
+                    {confirmDelete && (
+                      <Button type="button" variant="ghost" onClick={() => setDeleting('')}>
+                        {text('Cancel')}
+                      </Button>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
             <form
-              className="space-y-2 border-t pt-3"
+              className="shrink-0 space-y-2 border-t pt-3"
               onSubmit={(event) => {
                 event.preventDefault()
                 event.stopPropagation()

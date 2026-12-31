@@ -117,7 +117,7 @@ export function TaskProjectActions({
           <DropdownMenu.Content
             sideOffset={4}
             align="end"
-            className="studio-menu-surface z-50 min-w-56 max-w-80 rounded-2xl border bg-[var(--studio-floating-fill)] p-1 text-popover-foreground"
+            className="studio-menu-surface z-50 max-h-[var(--available-height)] min-w-56 max-w-80 overflow-y-auto overscroll-contain rounded-2xl border bg-[var(--studio-floating-fill)] p-1 text-popover-foreground"
           >
             <DropdownMenu.Group aria-labelledby={runActionsLabel}>
               <DropdownMenu.Label
@@ -231,7 +231,7 @@ function ApprovalRulesDialog({
   const webRulesSupported = allowWebRequests !== undefined
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-xl">
+      <DialogContent className="flex max-w-xl flex-col overflow-hidden">
         <DialogTitle>Project approval rules</DialogTitle>
         <DialogDescription>
           Saved permissions apply to all threads in {repository?.name}.
@@ -271,7 +271,7 @@ function ApprovalRulesDialog({
           <span className="w-36 shrink-0">{uiText('Name')}</span>
           <span className="flex-1">Command</span>
         </div>
-        <div className="-m-1 max-h-[50vh] space-y-2 overflow-y-auto p-1">
+        <div className="-m-1 min-h-0 flex-1 space-y-2 overflow-y-auto p-1">
           {rules.map((command) => (
             <div key={command} className="flex items-center gap-2">
               <code className="min-w-0 flex-1 break-all rounded bg-muted p-2 text-xs">
@@ -364,7 +364,7 @@ function ProjectActionsDialog({
   }
   return (
     <Dialog open onOpenChange={(open) => !open && close()}>
-      <DialogContent className="max-w-xl">
+      <DialogContent className="flex max-w-xl flex-col overflow-hidden">
         <DialogTitle>Project actions</DialogTitle>
         <DialogDescription>
           One-click commands for {name}. They run in the thread’s terminal, in its checkout.
@@ -376,7 +376,7 @@ function ProjectActionsDialog({
           <span className="w-36 shrink-0">{uiText('Name')}</span>
           <span className="flex-1">Command</span>
         </div>
-        <div className="-m-1 max-h-[50vh] space-y-2 overflow-y-auto p-1">
+        <div className="-m-1 min-h-0 flex-1 space-y-2 overflow-y-auto p-1">
           {rows.map((row) => (
             <div key={row.id} className="flex items-start gap-2">
               <Input

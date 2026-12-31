@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { pullFilePatch, type PullRevisionComparison } from '@dovo/protocol'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { View } from 'react-native'
+import { View, useWindowDimensions } from 'react-native'
 import { Text } from '../../../ui/content/text'
 import { Action } from '../../../ui/controls/action'
 import { Choice } from '../../../ui/controls/choice'
@@ -15,6 +15,7 @@ export function PullRevisionComparisonView({
   onOpen: (url: string) => void
 }) {
   const uiText = useInterfaceText()
+  const { height: windowHeight } = useWindowDimensions()
   const [path, setPath] = useState('')
   const file = comparison.files.find((item) => item.path === path) ?? comparison.files[0]
   return (
@@ -37,7 +38,7 @@ export function PullRevisionComparisonView({
             onChange={setPath}
           />
           {file.patch ? (
-            <View style={{ height: 360 }}>
+            <View style={{ height: Math.max(220, Math.min(360, Math.round(windowHeight * 0.45))) }}>
               <DiffView
                 key={file.path}
                 patch={pullFilePatch(file)}

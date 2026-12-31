@@ -1,3 +1,6 @@
+import { createReadStream } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { basename, dirname } from 'node:path'
 import { request as httpRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 import { WebSocket } from 'ws'
@@ -5,6 +8,7 @@ import { Schema } from 'effect'
 import {
   decode,
   decodeBrowserFrame,
+  deviceHostTransport,
   remoteBrowserMessageSchema,
   mutableStruct,
   type DeviceHost,
@@ -14,12 +18,32 @@ import type { NativeSimulator } from './simulator-native.js'
 import { openTunnel, stopSsh } from './device-host-ssh.js'
 import { HttpError } from '../errors.js'
 import { sameDeviceHostConnection } from './device-host-settings.js'
+
 type Tunnel = Awaited<ReturnType<typeof openTunnel>>
+type HostEndpoint = {
+  hostname: string
+  port: number
+  address: string
+  direct: boolean
+}
+
 const remoteOpenSchema = mutableStruct({
   id: Schema.String,
   ticket: Schema.String,
   screenPoints: Schema.optional(mutableStruct({ width: Schema.Number, height: Schema.Number })),
 })
+
+function directEndpoint(host: DeviceHost): HostEndpoint {
+  const runtime = new URL(host.runtimeAddress)
+  const port = Number(runtime.port) || (runtime.protocol === 'https:' ? 443 : 80)
+  return {
+    hostname: runtime.hostname.replace(/^\[|\]$/g, ''),
+    port,
+    address: runtime.origin,
+    direct: true,
+  }
+}
+
 export class DeviceHostClient {
   private tunnels = new Map<
     string,
@@ -31,8 +55,12 @@ export class DeviceHostClient {
     }
   >()
   private disposed = false
-  async acquire(host: DeviceHost) {
+
+  async acquire(host: DeviceHost): Promise<{ endpoint: HostEndpoint; release: () => void }> {
     if (this.disposed) throw new HttpError(503, 'Runtime is shutting down')
+    if (deviceHostTransport(host) === 'direct') {
+      return { endpoint: directEndpoint(host), release: () => {} }
+    }
     let entry = this.tunnels.get(host.id)
     if (
       entry &&
@@ -82,12 +110,29 @@ export class DeviceHostClient {
       entry.idle.unref()
     }
     try {
-      return { tunnel: await entry.pending, release }
+      const tunnel = await entry.pending
+      return {
+        endpoint: {
+          hostname: '127.0.0.1',
+          port: tunnel.port,
+          address: tunnel.address,
+          direct: false,
+        },
+        release,
+      }
     } catch (error) {
       release()
       throw error
     }
   }
+
+  directSocketUrl(host: DeviceHost, pathAndQuery: string): string {
+    const runtime = new URL(host.runtimeAddress)
+    const url = new URL(pathAndQuery, runtime.origin)
+    url.protocol = runtime.protocol === 'https:' ? 'wss:' : 'ws:'
+    return url.href
+  }
+
   async request(
     host: DeviceHost,
     path: string,
@@ -103,14 +148,143 @@ export class DeviceHostClient {
     try {
       authorize?.()
       signal?.throwIfAborted()
-      return await this.call(host, lease.tunnel, path, input, signal)
+      return await this.call(host, lease.endpoint, path, input, signal)
     } finally {
       lease.release()
     }
   }
+
+  /** Streams a staged .apk file or .app tar.gz archive directly over HTTP(S) without SSH/scp. */
+  async uploadArtifactDirect(
+    host: DeviceHost,
+    taskId: string,
+    uploadId: string,
+    filePath: string,
+    directory: boolean,
+    signal?: AbortSignal,
+    authorize?: () => void,
+  ): Promise<void> {
+    authorize?.()
+    signal?.throwIfAborted()
+    if (!host.token)
+      throw new HttpError(409, 'Pair this device host and save its device token first')
+    const endpoint = directEndpoint(host)
+    const runtime = new URL(host.runtimeAddress)
+    const format = directory ? 'tar.gz' : 'raw'
+    const path = `/api/device-host/upload/data?id=${encodeURIComponent(uploadId)}&taskId=${encodeURIComponent(taskId)}&format=${format}`
+
+    await new Promise<void>((resolve, reject) => {
+      let settled = false
+      const done = (error?: Error) => {
+        if (settled) return
+        settled = true
+        if (error) reject(error)
+        else resolve()
+      }
+
+      const req = (runtime.protocol === 'https:' ? httpsRequest : httpRequest)(
+        {
+          hostname: endpoint.hostname,
+          port: endpoint.port,
+          path,
+          method: 'POST',
+          signal,
+          servername: runtime.hostname.replace(/^\[|\]$/g, ''),
+          headers: {
+            Host: runtime.host,
+            Authorization: `Bearer ${host.token}`,
+            'Content-Type': directory ? 'application/gzip' : 'application/octet-stream',
+          },
+        },
+        (response) => {
+          const chunks: Buffer[] = []
+          response.on('data', (chunk: Buffer) => chunks.push(chunk))
+          response.on('error', (error) => done(error))
+          response.on('end', () => {
+            if (!response.statusCode || response.statusCode >= 400) {
+              const status = response.statusCode ?? 502
+              let message = `Direct artifact upload failed (${status})`
+              try {
+                const parsed: unknown = JSON.parse(Buffer.concat(chunks).toString())
+                if (
+                  parsed &&
+                  typeof parsed === 'object' &&
+                  'error' in parsed &&
+                  typeof parsed.error === 'string'
+                ) {
+                  message = parsed.error.replaceAll(host.token!, '[redacted]').slice(0, 2000)
+                }
+              } catch {
+                // Keep default status message.
+              }
+              done(
+                new HttpError(
+                  status === 404 ? 409 : status,
+                  status === 404
+                    ? 'Update the destination Dovo runtime to support direct artifact uploads, or switch this device host to SSH.'
+                    : message,
+                ),
+              )
+              return
+            }
+            done()
+          })
+        },
+      )
+
+      req.setTimeout(180000, () =>
+        req.destroy(new HttpError(504, 'Direct artifact upload timed out after 180 seconds')),
+      )
+      req.on('error', (error) =>
+        done(
+          error instanceof HttpError
+            ? error
+            : new HttpError(502, 'Could not upload artifact to the paired runtime'),
+        ),
+      )
+
+      if (directory) {
+        const tar = spawn('tar', ['-czf', '-', '-C', dirname(filePath), basename(filePath)], {
+          windowsHide: true,
+          stdio: ['ignore', 'pipe', 'pipe'],
+        })
+        let stderr = ''
+        tar.stderr.on('data', (chunk: Buffer) => {
+          stderr = (stderr + chunk.toString()).slice(-4096)
+        })
+        tar.on('error', () => {
+          req.destroy(new HttpError(502, 'Could not package .app bundle with tar'))
+        })
+        tar.on('exit', (code) => {
+          if (code && !settled) {
+            req.destroy(
+              new HttpError(
+                502,
+                `Packaging .app bundle failed${stderr ? `: ${stderr.trim()}` : ''}`,
+              ),
+            )
+          }
+        })
+        const onAbort = () => tar.kill('SIGTERM')
+        signal?.addEventListener('abort', onAbort, { once: true })
+        req.once('close', () => {
+          signal?.removeEventListener('abort', onAbort)
+          if (tar.exitCode === null && tar.signalCode === null) tar.kill('SIGTERM')
+        })
+        tar.stdout.pipe(req)
+      } else {
+        const stream = createReadStream(filePath)
+        stream.on('error', () =>
+          req.destroy(new HttpError(502, 'Could not read staged .apk artifact')),
+        )
+        stream.pipe(req)
+      }
+    })
+  }
+
   private call(
     host: DeviceHost,
-    tunnel: Tunnel,
+    endpoint: HostEndpoint,
     path: string,
     input: unknown,
     signal?: AbortSignal,
@@ -120,8 +294,8 @@ export class DeviceHostClient {
     return new Promise((resolve, reject) => {
       const request = (runtime.protocol === 'https:' ? httpsRequest : httpRequest)(
         {
-          hostname: '127.0.0.1',
-          port: tunnel.port,
+          hostname: endpoint.hostname,
+          port: endpoint.port,
           path,
           method: 'POST',
           signal,
@@ -179,7 +353,10 @@ export class DeviceHostClient {
         input &&
         typeof input === 'object' &&
         'action' in input &&
-        (input.action === 'ui_snapshot' || input.action === 'ui_tap' || input.action === 'ui_wait')
+        (input.action === 'ui_snapshot' ||
+          input.action === 'ui_tap' ||
+          input.action === 'ui_wait' ||
+          input.action === 'wait_ready')
       request.setTimeout(
         nativeUi
           ? 150000
@@ -199,12 +376,18 @@ export class DeviceHostClient {
         reject(
           error instanceof HttpError
             ? error
-            : new HttpError(502, 'Could not reach the paired runtime through SSH'),
+            : new HttpError(
+                502,
+                endpoint.direct
+                  ? 'Could not reach the paired runtime over the network'
+                  : 'Could not reach the paired runtime through SSH',
+              ),
         ),
       )
       request.end(payload)
     })
   }
+
   async driver(
     host: DeviceHost,
     taskId: string,
@@ -253,7 +436,7 @@ export class DeviceHostClient {
               if (stopped || closed || current !== generation) return
               const ticket = decode(
                 remoteOpenSchema,
-                await this.call(host, streamLease.tunnel, '/api/device-host/open', {
+                await this.call(host, streamLease.endpoint, '/api/device-host/open', {
                   taskId,
                   id: device.id,
                 }),
@@ -267,7 +450,7 @@ export class DeviceHostClient {
               const runtime = new URL(host.runtimeAddress)
               const url = new URL(
                 `/ws/device-host/simulator?ticket=${encodeURIComponent(ticket.ticket)}`,
-                streamLease.tunnel.address,
+                streamLease.endpoint.address,
               )
               url.protocol = runtime.protocol === 'https:' ? 'wss:' : 'ws:'
               const options = {
@@ -341,6 +524,7 @@ export class DeviceHostClient {
       },
     }
   }
+
   async closeHost(id: string) {
     const entry = this.tunnels.get(id)
     if (!entry) return
@@ -349,6 +533,7 @@ export class DeviceHostClient {
     const result = await Promise.allSettled([entry.pending])
     if (result[0].status === 'fulfilled') await stopSsh(result[0].value.child)
   }
+
   async dispose() {
     this.disposed = true
     await Promise.all([...this.tunnels.keys()].map((id) => this.closeHost(id)))

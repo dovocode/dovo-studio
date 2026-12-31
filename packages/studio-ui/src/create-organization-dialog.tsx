@@ -54,17 +54,14 @@ export function CreateOrganizationDialog({
         if (!open && !busy) onClose()
       }}
     >
-      <DialogContent>
-        <DialogTitle>{uiText('New organization')}</DialogTitle>
-        <DialogDescription>
+      <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden">
+        <DialogTitle className="shrink-0">{uiText('New organization')}</DialogTitle>
+        <DialogDescription className="shrink-0">
           {uiText('Group projects that share skills, MCP servers, and AGENTS.md instructions.')}
         </DialogDescription>
-        {snapshot && !snapshot.sharedOrganizationsSupported && (
-          <p className="text-sm text-muted-foreground">{uiText('Saved on this computer.')}</p>
-        )}
         {projects.length ? (
           <form
-            className="space-y-3"
+            className="flex min-h-0 flex-1 flex-col gap-3"
             onSubmit={async (event) => {
               event.preventDefault()
               if (!connected || !project || !name.trim() || busy || duplicate) return
@@ -91,54 +88,66 @@ export function CreateOrganizationDialog({
               onClose()
             }}
           >
-            <FormField label={uiText('Organization name')}>
-              <Input
-                value={name}
-                maxLength={80}
-                required
-                disabled={busy}
-                onChange={(event) => setName(event.target.value)}
-              />
-            </FormField>
-            <FormField label={uiText('First project')}>
-              <Select
-                value={project?.id ?? ''}
-                disabled={busy}
-                onValueChange={(value) => setProjectId(value)}
+            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pr-1">
+              {snapshot && !snapshot.sharedOrganizationsSupported && (
+                <p className="text-sm text-muted-foreground">{uiText('Saved on this computer.')}</p>
+              )}
+              <FormField label={uiText('Organization name')}>
+                <Input
+                  value={name}
+                  maxLength={80}
+                  required
+                  disabled={busy}
+                  onChange={(event) => setName(event.target.value)}
+                />
+              </FormField>
+              <FormField label={uiText('First project')}>
+                <Select
+                  value={project?.id ?? ''}
+                  disabled={busy}
+                  onValueChange={(value) => setProjectId(value)}
+                >
+                  <SelectTrigger aria-label={uiText('First project')}>
+                    <SelectValue placeholder={uiText('Choose a project')} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {projects.map((repo) => (
+                      <SelectItem key={repo.id} value={repo.id}>
+                        {projectDisplayName(repo)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </FormField>
+              {duplicate && (
+                <p role="alert" className="text-xs text-destructive">
+                  {uiText('An organization already uses this name.')}
+                </p>
+              )}
+              {error && (
+                <p role="alert" className="text-xs text-destructive">
+                  {error}
+                </p>
+              )}
+            </div>
+            <div className="flex shrink-0 justify-end">
+              <Button
+                type="submit"
+                disabled={!connected || !project || !name.trim() || duplicate || busy}
               >
-                <SelectTrigger aria-label={uiText('First project')}>
-                  <SelectValue placeholder={uiText('Choose a project')} />
-                </SelectTrigger>
-                <SelectContent>
-                  {projects.map((repo) => (
-                    <SelectItem key={repo.id} value={repo.id}>
-                      {projectDisplayName(repo)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </FormField>
-            {duplicate && (
-              <p role="alert" className="text-xs text-destructive">
-                {uiText('An organization already uses this name.')}
-              </p>
-            )}
-            {error && (
-              <p role="alert" className="text-xs text-destructive">
-                {error}
-              </p>
-            )}
-            <Button
-              type="submit"
-              disabled={!connected || !project || !name.trim() || duplicate || busy}
-            >
-              {uiText('Create and link organization')}
-            </Button>
+                {uiText('Create and link organization')}
+              </Button>
+            </div>
           </form>
         ) : (
-          <p className="text-sm text-muted-foreground">
-            {uiText('Add an ungrouped project or folder on this computer first.')}
-          </p>
+          <div className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain pr-1">
+            {snapshot && !snapshot.sharedOrganizationsSupported && (
+              <p className="text-sm text-muted-foreground">{uiText('Saved on this computer.')}</p>
+            )}
+            <p className="text-sm text-muted-foreground">
+              {uiText('Add an ungrouped project or folder on this computer first.')}
+            </p>
+          </div>
         )}
       </DialogContent>
     </Dialog>

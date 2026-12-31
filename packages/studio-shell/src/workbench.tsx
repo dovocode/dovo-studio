@@ -2511,7 +2511,12 @@ function WorkbenchContent({
         }
       >
         <NavigationSidebarObserver onAvailableChange={setSidebarAvailable} />
-        <div className="studio" data-platform={desktopPlatform} data-thread-window={!!threadWindow}>
+        <div
+          className="studio"
+          data-platform={desktopPlatform}
+          data-thread-window={!!threadWindow}
+          data-browser-window={browserWindowId ? 'true' : undefined}
+        >
           <StudioSkinOverlay />
           <div className="studio-header-corner" aria-hidden="true" />
           <LockedUseIndicator />

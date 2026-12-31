@@ -28,6 +28,7 @@ import {
   ProjectIcon,
   PullRequestIcon,
   StatusDot,
+  Textarea,
   pullRequestIconTone,
 } from '@dovo/studio-ui'
 import { RuntimeIcon } from '@dovo/studio-ui/runtime-icon'
@@ -467,7 +468,7 @@ export function LauncherAgent({
                   </div>
                 </div>
                 {a.detail && (
-                  <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-words rounded-[var(--radius-inner)] border border-border-hairline bg-surface-inset px-2.5 py-2 font-mono text-micro leading-relaxed text-ink-secondary">
+                  <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded-[var(--radius-inner)] border border-border-hairline bg-surface-inset px-2.5 py-2 font-mono text-micro leading-relaxed text-ink-secondary">
                     {a.detail}
                   </pre>
                 )}
@@ -537,8 +538,8 @@ export function LauncherAgent({
                   <span className="text-ink-tertiary">Sends instructions into the active turn</span>
                 </div>
                 <div className="space-y-2 p-2.5">
-                  <textarea
-                    className="w-full resize-none rounded-[var(--radius-inner)] border border-border-hairline bg-surface-inset p-2 text-xs leading-relaxed text-ink-primary placeholder:text-ink-tertiary focus-visible:border-border-focus focus-visible:outline-none"
+                  <Textarea
+                    className="min-h-0 resize-none p-2 text-xs leading-relaxed"
                     rows={2}
                     aria-label="Redirect agent"
                     placeholder="Give the running agent new instructions…"

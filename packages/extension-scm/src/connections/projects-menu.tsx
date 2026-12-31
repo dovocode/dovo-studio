@@ -333,7 +333,7 @@ export function ProjectsMenu({
               </Button>
             </DropdownMenu.Trigger>
             {group.entries.length > 1 && (
-              <DropdownMenu.Content className="studio-menu-surface z-50 max-w-80 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1">
+              <DropdownMenu.Content className="studio-menu-surface z-50 max-h-[var(--available-height)] max-w-80 overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1">
                 <DropdownMenu.Label className="px-2 py-1 text-xs text-muted-foreground">
                   Project settings on…
                 </DropdownMenu.Label>
@@ -403,9 +403,9 @@ export function ProjectsMenu({
           align="start"
           sideOffset={6}
           collisionPadding={8}
-          className="studio-menu-surface z-50 w-80 max-w-[calc(100vw-24px)] rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1.5"
+          className="studio-menu-surface z-50 flex max-h-[min(28rem,var(--available-height))] w-80 max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1.5"
         >
-          <div className="flex items-center gap-2 border-b px-2 pb-2 pt-1">
+          <div className="flex shrink-0 items-center gap-2 border-b px-2 pb-2 pt-1">
             <Search className="size-4 shrink-0 text-muted-foreground" />
             <Input
               aria-label="Search projects"
@@ -415,7 +415,10 @@ export function ProjectsMenu({
               className="h-8 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0"
             />
           </div>
-          <div className="max-h-80 overflow-y-auto py-1" aria-label="Project filters">
+          <div
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-1"
+            aria-label="Project filters"
+          >
             <Button
               variant="ghost"
               aria-pressed={!value}
@@ -485,7 +488,7 @@ export function ProjectsMenu({
                     Add project
                   </Button>
                 </DropdownMenu.Trigger>
-                <DropdownMenu.Content className="studio-menu-surface z-50 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1">
+                <DropdownMenu.Content className="studio-menu-surface z-50 max-h-[var(--available-height)] overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1">
                   {sources.map((source) => (
                     <DropdownMenu.Item
                       key={source.runtimeId ?? 'local'}
@@ -536,27 +539,29 @@ export function ProjectsMenu({
           if (!open) setManaging(null)
         }}
       >
-        <DialogContent className="max-h-[85dvh] overflow-y-auto">
-          <DialogHeader>
+        <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden">
+          <DialogHeader className="shrink-0">
             <DialogTitle>{managed?.name}</DialogTitle>
             <DialogDescription className="break-all">{managed?.path}</DialogDescription>
           </DialogHeader>
           {managed && (
-            <ProjectSettings
-              repository={managed}
-              onNavigate={() => setManaging(null)}
-              onDeleted={(refreshError) => {
-                if (refreshError)
-                  setError(
-                    `Project deleted, but the project list could not refresh: ${refreshError}`,
-                  )
-                const next =
-                  activeRepositories.find((entry) => entry.kind === 'scratch') ??
-                  activeRepositories.find((entry) => entry.id !== managed.id)
-                onChange(next?.id ?? '')
-                setManaging(null)
-              }}
-            />
+            <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+              <ProjectSettings
+                repository={managed}
+                onNavigate={() => setManaging(null)}
+                onDeleted={(refreshError) => {
+                  if (refreshError)
+                    setError(
+                      `Project deleted, but the project list could not refresh: ${refreshError}`,
+                    )
+                  const next =
+                    activeRepositories.find((entry) => entry.kind === 'scratch') ??
+                    activeRepositories.find((entry) => entry.id !== managed.id)
+                  onChange(next?.id ?? '')
+                  setManaging(null)
+                }}
+              />
+            </div>
           )}
         </DialogContent>
       </Dialog>

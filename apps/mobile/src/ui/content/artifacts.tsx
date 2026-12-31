@@ -584,7 +584,10 @@ export function ArtifactBrowser({
             />
           </ScrollView>
         ) : picker === 'files' ? (
-          <ScrollView contentContainerStyle={{ padding: 16, gap: 8 }}>
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{ padding: 16, gap: 8 }}
+          >
             <Action
               secondary
               label={uiText('Back to preview')}
@@ -620,7 +623,10 @@ export function ArtifactBrowser({
             ))}
           </ScrollView>
         ) : picker ? (
-          <ScrollView contentContainerStyle={{ padding: 16, gap: 8 }}>
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{ padding: 16, gap: 8 }}
+          >
             <Action
               secondary
               label={uiText('Back to preview')}
@@ -708,6 +714,7 @@ export function ArtifactBrowser({
           </ScrollView>
         ) : link ? (
           <ScrollView
+            keyboardShouldPersistTaps="handled"
             contentContainerStyle={{
               padding: 24,
               gap: 16,
@@ -750,8 +757,10 @@ export function ArtifactBrowser({
             {(source || artifact.format === 'code' || artifact.format === 'markdown') &&
               sourceArtifact && (
                 <ScrollView
+                  keyboardShouldPersistTaps="handled"
                   contentContainerStyle={{
                     padding: source || artifact.format === 'code' ? 20 : 24,
+                    gap: 16,
                   }}
                 >
                   {!source && artifact.format === 'markdown' ? (
@@ -771,16 +780,24 @@ export function ArtifactBrowser({
                       {sourceArtifact.content}
                     </Text>
                   )}
+                  <ArtifactExtras
+                    artifact={artifact}
+                    versions={versions}
+                    read={read}
+                    connected={connected}
+                    embedded
+                  />
                 </ScrollView>
               )}
-            {artifact && (
-              <ArtifactExtras
-                artifact={artifact}
-                versions={versions}
-                read={read}
-                connected={connected}
-              />
-            )}
+            {artifact &&
+              !(source || artifact.format === 'code' || artifact.format === 'markdown') && (
+                <ArtifactExtras
+                  artifact={artifact}
+                  versions={versions}
+                  read={read}
+                  connected={connected}
+                />
+              )}
           </View>
         )}
         {editingExport && (

@@ -224,8 +224,8 @@ export function ReportProblemDialog({ onClose }: { onClose: () => void }) {
         if (!open && !busy) onClose()
       }}
     >
-      <DialogContent className="max-h-[calc(100dvh-var(--studio-window-top-inset,0px)-24px)] max-w-2xl overflow-y-auto">
-        <DialogHeader>
+      <DialogContent className="flex max-h-[calc(100dvh-var(--studio-window-top-inset,0px)-24px)] max-w-2xl flex-col overflow-hidden">
+        <DialogHeader className="shrink-0">
           <DialogTitle>{uiText('Report a problem')}</DialogTitle>
           <DialogDescription>
             {local
@@ -241,88 +241,94 @@ export function ReportProblemDialog({ onClose }: { onClose: () => void }) {
                 : 'An agent on your computer reads the diagnostics and the Dovo source for your version, then drafts an issue for you to review. Nothing is filed for you.'}
           </DialogDescription>
         </DialogHeader>
-        {local ? (
-          <pre
-            aria-label="Local diagnostics"
-            className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-md border p-3 text-xs"
-          >
-            {diagnostics}
-          </pre>
-        ) : reviewed ? (
-          <>
-            <ReportProblemPreviewView preview={reviewed.preview} />
-            {dovoCheckout && (
-              <details className="text-xs">
-                <summary className="cursor-pointer font-medium text-muted-foreground">
-                  {uiText('Message for the local Dovo checkout')}
-                </summary>
-                <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border bg-muted/40 p-3 font-mono text-xs">
-                  {localFixMessage(reviewed.preview)}
-                </pre>
-              </details>
-            )}
-          </>
-        ) : (
-          <ReportProblemFields
-            form={form}
-            onChange={setForm}
-            disabled={locked}
-            clientErrors={errors.length}
-            timelineSupported={snapshot?.problemReportTimelineSupported === true}
-          >
-            <FormField label={uiText('Computer')}>
-              <Select
-                value={target?.profile.id ?? ''}
-                disabled={locked}
-                onValueChange={(value) => {
-                  manualSelection.current = false
-                  setRuntimeId(value)
-                }}
-              >
-                <SelectTrigger aria-label={uiText('Computer')}>
-                  <SelectValue placeholder="No connected computer supports problem reports" />
-                </SelectTrigger>
-                <SelectContent>
-                  {targets.map((entry) => (
-                    <SelectItem
-                      key={entry.profile.id}
-                      value={entry.profile.id}
-                      disabled={!entry.available}
-                    >
-                      {runtimeComputerName({ profile: entry.profile, snapshot: entry.snapshot })}
-                      {entry.available ? '' : entry.supported ? ' (offline)' : ' (update required)'}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </FormField>
-            {target?.available && target.scratch && selection && (
-              <div className="grid gap-2 text-xs font-medium text-muted-foreground">
-                Agent that runs the triage
-                <div className="flex flex-wrap items-center gap-1 rounded-md border border-border p-1">
-                  <WorkspaceScope key={target.profile.id} profile={target.profile}>
-                    <TaskLauncherControls
-                      repository={target.scratch}
-                      selection={selection}
-                      disabled={locked}
-                      onChange={(next) => {
-                        manualSelection.current = true
-                        setSelection(next)
-                      }}
-                    />
-                  </WorkspaceScope>
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
+          {local ? (
+            <pre
+              aria-label="Local diagnostics"
+              className="overflow-x-auto whitespace-pre-wrap break-words rounded-md border p-3 text-xs"
+            >
+              {diagnostics}
+            </pre>
+          ) : reviewed ? (
+            <>
+              <ReportProblemPreviewView preview={reviewed.preview} />
+              {dovoCheckout && (
+                <details className="text-xs">
+                  <summary className="cursor-pointer font-medium text-muted-foreground">
+                    {uiText('Message for the local Dovo checkout')}
+                  </summary>
+                  <pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-words rounded-md border border-border bg-muted/40 p-3 font-mono text-xs">
+                    {localFixMessage(reviewed.preview)}
+                  </pre>
+                </details>
+              )}
+            </>
+          ) : (
+            <ReportProblemFields
+              form={form}
+              onChange={setForm}
+              disabled={locked}
+              clientErrors={errors.length}
+              timelineSupported={snapshot?.problemReportTimelineSupported === true}
+            >
+              <FormField label={uiText('Computer')}>
+                <Select
+                  value={target?.profile.id ?? ''}
+                  disabled={locked}
+                  onValueChange={(value) => {
+                    manualSelection.current = false
+                    setRuntimeId(value)
+                  }}
+                >
+                  <SelectTrigger aria-label={uiText('Computer')}>
+                    <SelectValue placeholder="No connected computer supports problem reports" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {targets.map((entry) => (
+                      <SelectItem
+                        key={entry.profile.id}
+                        value={entry.profile.id}
+                        disabled={!entry.available}
+                      >
+                        {runtimeComputerName({ profile: entry.profile, snapshot: entry.snapshot })}
+                        {entry.available
+                          ? ''
+                          : entry.supported
+                            ? ' (offline)'
+                            : ' (update required)'}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </FormField>
+              {target?.available && target.scratch && selection && (
+                <div className="grid gap-2 text-xs font-medium text-muted-foreground">
+                  Agent that runs the triage
+                  <div className="flex flex-wrap items-center gap-1 rounded-md border border-border p-1">
+                    <WorkspaceScope key={target.profile.id} profile={target.profile}>
+                      <TaskLauncherControls
+                        repository={target.scratch}
+                        selection={selection}
+                        disabled={locked}
+                        onChange={(next) => {
+                          manualSelection.current = true
+                          setSelection(next)
+                        }}
+                      />
+                    </WorkspaceScope>
+                  </div>
                 </div>
-              </div>
-            )}
-          </ReportProblemFields>
-        )}
-        {local && copyStatus && <p role="status">{copyStatus}</p>}
-        {!local && (error || selectionIssue) && (
-          <p role="alert" className="text-xs text-destructive">
-            {error || selectionIssue}
-          </p>
-        )}
-        <div className="flex flex-wrap justify-end gap-2">
+              )}
+            </ReportProblemFields>
+          )}
+          {local && copyStatus && <p role="status">{copyStatus}</p>}
+          {!local && (error || selectionIssue) && (
+            <p role="alert" className="text-xs text-destructive">
+              {error || selectionIssue}
+            </p>
+          )}
+        </div>
+        <div className="flex shrink-0 flex-wrap justify-end gap-2">
           {local ? (
             <>
               <Button variant="outline" onClick={onClose}>

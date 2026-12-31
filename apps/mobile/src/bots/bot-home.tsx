@@ -403,6 +403,7 @@ export function MobileBotHome({
     )
   return (
     <ScrollView
+      style={{ flex: 1 }}
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={{ padding: 16, gap: 12 }}
     >
@@ -546,11 +547,11 @@ export function MobileBotHome({
           onChange={setTab}
         />
       )}
-      {tab === 'rooms' && <MobileBotRoomsPanel botId={task.id} section="rooms" />}
+      {tab === 'rooms' && <MobileBotRoomsPanel botId={task.id} section="rooms" embedded />}
       {tab === 'trust' && (
         <>
           <BotTrustPolicy botId={task.id} />
-          <MobileBotRoomsPanel botId={task.id} section="trust" />
+          <MobileBotRoomsPanel botId={task.id} section="trust" embedded />
         </>
       )}
       {tab === 'usage' && (

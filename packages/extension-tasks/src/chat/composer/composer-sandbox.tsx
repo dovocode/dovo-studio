@@ -96,7 +96,7 @@ export function ComposerSandbox({ task, disabled }: { task: Task; disabled: bool
         side="top"
         align="start"
         sideOffset={8}
-        className="studio-menu-surface z-50 w-80 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1.5"
+        className="studio-menu-surface z-50 max-h-[var(--available-height)] w-80 overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1.5"
       >
         <DropdownMenu.RadioGroup
           value={enabled ? 'mise' : 'off'}

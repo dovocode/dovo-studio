@@ -2,6 +2,7 @@ import type Database from 'better-sqlite3'
 import { Schema } from 'effect'
 import {
   decode,
+  deviceHostTransport,
   mutableStruct,
   deviceHostSettingsSchema,
   type DeviceHostSettings as SavedDeviceHostSettings,
@@ -9,12 +10,11 @@ import {
 import { HttpError } from '../errors.js'
 import type { DeviceHost } from '@dovo/protocol'
 export function sameDeviceHostConnection(a: DeviceHost, b: DeviceHost) {
-  return (
-    a.sshHost === b.sshHost &&
-    a.sshUser === b.sshUser &&
-    a.sshPort === b.sshPort &&
-    a.runtimeAddress === b.runtimeAddress
-  )
+  const transportA = deviceHostTransport(a)
+  const transportB = deviceHostTransport(b)
+  if (transportA !== transportB || a.runtimeAddress !== b.runtimeAddress) return false
+  if (transportA === 'direct') return true
+  return a.sshHost === b.sshHost && a.sshUser === b.sshUser && a.sshPort === b.sshPort
 }
 export function savedDeviceHostToken(host: DeviceHost, saved?: DeviceHost) {
   return host.token ?? (saved && sameDeviceHostConnection(host, saved) ? saved.token : undefined)

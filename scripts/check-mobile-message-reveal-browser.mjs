@@ -57,7 +57,7 @@ stubs.push({
 import {useImperativeHandle,useRef,useLayoutEffect} from 'react';export const AppState={currentState:'active',addEventListener:()=>({remove(){}})};
 export function View({children,ref,onLayout,style}){useImperativeHandle(ref,()=>({measureInWindow:callback=>callback(0,0,390,700)}),[]);useLayoutEffect(()=>{onLayout?.({nativeEvent:{layout:{height:700}}})},[]);return <div data-height={style?.height}>{children}</div>}
 export const ScrollView=View;export const Pressable=({children,onPress})=><button onClick={onPress}>{children}</button>;export const ActivityIndicator=()=>null;
-export function FlatList({data,renderItem,ref,ListFooterComponent,ListHeaderComponent,onLayout,onScroll,onScrollBeginDrag,onMomentumScrollBegin,onScrollEndDrag,onMomentumScrollEnd,onViewableItemsChanged,maintainVisibleContentPosition,contentContainerStyle,contentInsetAdjustmentBehavior,automaticallyAdjustsScrollIndicatorInsets,scrollIndicatorInsets}){window.listInsets={content:Object.assign({},...contentContainerStyle.filter(Boolean)).paddingBottom,adjustment:contentInsetAdjustmentBehavior,automaticIndicators:automaticallyAdjustsScrollIndicatorInsets,indicators:scrollIndicatorInsets};window.listAnchor=maintainVisibleContentPosition;window.scrollUp=(y=500)=>{onViewableItemsChanged?.({viewableItems:data.map(item=>({item,isViewable:true}))});onScrollBeginDrag?.();onScroll?.({nativeEvent:{contentOffset:{y}}});onScrollEndDrag?.({nativeEvent:{contentOffset:{y},velocity:{y:0}}})};window.flickUp=(y=220,target=900)=>{onScrollBeginDrag?.();onScroll?.({nativeEvent:{contentOffset:{y}}});onScrollEndDrag?.({nativeEvent:{contentOffset:{y},velocity:{y:2.4},targetContentOffset:{y:target}}});onMomentumScrollBegin?.()};window.settleFlick=(y=900)=>{onMomentumScrollEnd?.({nativeEvent:{contentOffset:{y}}})};window.nativeDrift=y=>onScroll?.({nativeEvent:{contentOffset:{y}}});useImperativeHandle(ref,()=>({scrollToIndex:({index})=>window.scrolled.push(data[index]),scrollToOffset:({offset})=>window.offsets.push(offset)}),[data]);useLayoutEffect(()=>{onLayout?.({nativeEvent:{layout:{height:700}}})},[]);return <div>{ListHeaderComponent}{data.map(item=><div key={item}>{renderItem({item})}</div>)}{ListFooterComponent}</div>}
+export function FlatList({data,renderItem,ref,ListFooterComponent,ListHeaderComponent,onLayout,onScroll,onScrollBeginDrag,onMomentumScrollBegin,onScrollEndDrag,onMomentumScrollEnd,onViewableItemsChanged,maintainVisibleContentPosition,contentContainerStyle,contentInsetAdjustmentBehavior,automaticallyAdjustsScrollIndicatorInsets,scrollIndicatorInsets}){window.listInsets={content:Object.assign({},...contentContainerStyle.filter(Boolean)).paddingBottom,adjustment:contentInsetAdjustmentBehavior,automaticIndicators:automaticallyAdjustsScrollIndicatorInsets,indicators:scrollIndicatorInsets};window.listAnchor=maintainVisibleContentPosition;window.scrollUp=(y=500)=>{onViewableItemsChanged?.({viewableItems:data.map(item=>({item,isViewable:true}))});onScrollBeginDrag?.();onScroll?.({nativeEvent:{contentOffset:{y}}});onScrollEndDrag?.({nativeEvent:{contentOffset:{y},velocity:{y:0}}})};window.flickUp=(y=220,target=900)=>{onScrollBeginDrag?.();onScroll?.({nativeEvent:{contentOffset:{y}}});onScrollEndDrag?.({nativeEvent:{contentOffset:{y},velocity:{y:2.4},targetContentOffset:{y:target}}});onMomentumScrollBegin?.()};window.settleFlick=(y=900)=>{onMomentumScrollEnd?.({nativeEvent:{contentOffset:{y}}})};window.flickDownToBottom=(start=240,target=0)=>{onScrollBeginDrag?.();onScroll?.({nativeEvent:{contentOffset:{y:start}}});onScrollEndDrag?.({nativeEvent:{contentOffset:{y:start},velocity:{y:-1.8},targetContentOffset:{y:target}}})};window.nativeDrift=y=>onScroll?.({nativeEvent:{contentOffset:{y}}});useImperativeHandle(ref,()=>({scrollToIndex:({index})=>window.scrolled.push(data[index]),scrollToOffset:({offset})=>window.offsets.push(offset)}),[data]);useLayoutEffect(()=>{onLayout?.({nativeEvent:{layout:{height:700}}})},[]);return <div>{ListHeaderComponent}{data.map(item=><div key={item}>{renderItem({item})}</div>)}{ListFooterComponent}</div>}
 `,
 })
 const built = await bundleBrowser(
@@ -125,6 +125,42 @@ try {
   assert.equal(await page.evaluate(() => window.listAnchor), undefined)
   await page.evaluate(() => window.settleFlick(900))
   assert.deepEqual(await page.evaluate(() => window.listAnchor), { minIndexForVisible: 0 })
+  // Flicking back down to the bottom restores auto-scroll even if the 150ms fallback fires before coast ends.
+  await page.evaluate(() => window.flickDownToBottom(240, 0))
+  await page.waitForFunction(() => window.listAnchor?.minIndexForVisible === 0)
+  await page.evaluate(() => {
+    window.offsets = []
+    window.nativeDrift(20)
+    window.settleFlick(0)
+  })
+  assert.equal(await page.getByTestId('Latest message').count(), 0)
+  assert.equal(await page.evaluate(() => window.listAnchor), undefined)
+  // Pressing Latest message after scrolling up restores anchored auto-scroll through immediate native drift.
+  await page.evaluate(() => window.scrollUp(520))
+  await page.getByTestId('Latest message').waitFor()
+  assert.deepEqual(await page.evaluate(() => window.listAnchor), { minIndexForVisible: 0 })
+  await page.evaluate(() => {
+    window.offsets = []
+  })
+  await page.getByTestId('Latest message').click()
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  )
+  assert.equal(await page.getByTestId('Latest message').count(), 0)
+  assert.equal(await page.evaluate(() => window.listAnchor), undefined)
+  assert.deepEqual(await page.evaluate(() => window.offsets), [0])
+  await page.evaluate(() => {
+    window.offsets = []
+    window.nativeDrift(280)
+  })
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  )
+  assert.deepEqual(
+    await page.evaluate(() => window.offsets),
+    [0],
+    'Pressing Latest message keeps auto-scroll pinned through immediate post-jump native drift',
+  )
   // Reopening a thread after scrolling up starts back at the bottom rather than restoring a stale mid-thread anchor.
   await page.evaluate(() => window.scrollUp(520))
   await page.getByTestId('Latest message').waitFor()

@@ -126,6 +126,24 @@ function App(){useSyncExternalStore(recovery.subscribe,()=>recovery.version('fix
     await page.addStyleTag({ content: css })
     await page.addScriptTag({ content: built.outputFiles[0].text })
     await page.getByText('Choose a direction', { exact: true }).waitFor()
+    const nestedQuestionScrollers = await page.evaluate(() => {
+      const form =
+        document.querySelector('form') ??
+        document.querySelector('[aria-label="Choose a direction"]')?.closest('div')
+      if (!form) return 0
+      const scrollables = [form, ...form.querySelectorAll('*')].filter((el) => {
+        const style = getComputedStyle(el)
+        return style.overflowY === 'auto' || style.overflowY === 'scroll'
+      })
+      return scrollables.filter((el) =>
+        scrollables.some((ancestor) => ancestor !== el && ancestor.contains(el)),
+      ).length
+    })
+    assert.equal(
+      nestedQuestionScrollers,
+      0,
+      `${mobile ? 'Mobile' : 'Desktop'} QuestionForm must not nest vertical scroll containers`,
+    )
     const summary = page.getByRole('button', { name: /Checklist/ })
     await summary.click()
     const checklist = page.getByLabel('Checklist items')

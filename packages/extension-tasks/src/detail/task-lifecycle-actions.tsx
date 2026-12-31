@@ -54,7 +54,7 @@ export function TaskLifecycleActions({
           </DropdownMenu.Trigger>
           <DropdownMenu.Content
             sideOffset={4}
-            className="studio-menu-surface z-50 min-w-40 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1 text-popover-foreground"
+            className="studio-menu-surface z-50 max-h-[var(--available-height)] min-w-40 overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1 text-popover-foreground"
           >
             {taskSnoozeMenuChoices(taskSnoozeMinutes, taskSnoozeSchedule).map(
               ({ id, until, label }) => (
@@ -93,7 +93,7 @@ export function TaskLifecycleActions({
       {error && (
         <span
           role="alert"
-          className="studio-menu-surface absolute right-0 top-full z-10 w-56 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-2 text-xs text-destructive"
+          className="studio-menu-surface absolute right-0 top-full z-10 max-h-[40dvh] w-56 max-w-[calc(100vw-1rem)] overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-2 text-xs text-destructive"
         >
           {error}
         </span>

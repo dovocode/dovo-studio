@@ -32,6 +32,7 @@ export { Kbd } from '@dovo/web-ui';
 export { Checkbox } from '${root}/packages/studio-ui/src/components/ui/checkbox.tsx';
 export * from '${root}/packages/studio-ui/src/components/ui/select.tsx';
 export { Input } from '${root}/packages/studio-ui/src/components/ui/input.tsx';
+export { Textarea } from '${root}/packages/studio-ui/src/components/ui/textarea.tsx';
 export { ChoicePicker } from '${root}/packages/studio-ui/src/choice-picker.tsx';
 export * from '${root}/packages/studio-ui/src/composer-surface.tsx';
 export const permissionPolicyUIIssue = () => null;

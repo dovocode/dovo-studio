@@ -38,7 +38,7 @@ function ThreadContextTaskList({
   const tasks = useSelectedWorkspace(selectPickerTasks)
   const lowered = query.toLowerCase()
   return (
-    <div className="max-h-72 overflow-y-auto">
+    <div className="min-h-0 flex-1 overflow-y-auto">
       {tasks
         .filter(
           (task) =>
@@ -144,9 +144,9 @@ export function ThreadContextPicker({
           setOpen(next)
         }}
       >
-        <DialogContent className="max-w-lg">
-          <DialogTitle>Attach thread context</DialogTitle>
-          <DialogDescription>
+        <DialogContent className="flex max-h-[85dvh] max-w-lg flex-col overflow-hidden">
+          <DialogTitle className="shrink-0">Attach thread context</DialogTitle>
+          <DialogDescription className="shrink-0">
             Attach a snapshot from this computer, up to 5 MB. Review it before sending; existing
             attachments are listed by name only.
           </DialogDescription>
@@ -155,10 +155,10 @@ export function ThreadContextPicker({
             placeholder="Search threads…"
             value={query}
             onValueChange={setQuery}
-            className="w-full"
+            className="w-full shrink-0"
           />
           {error && (
-            <p role="alert" className="text-sm text-destructive">
+            <p role="alert" className="shrink-0 text-sm text-destructive">
               {error}
             </p>
           )}

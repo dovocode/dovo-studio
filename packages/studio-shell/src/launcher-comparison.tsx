@@ -1,7 +1,7 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useRaceComparison } from '@dovo/studio-core/race-comparison'
 import { useEffect, useRef, useState } from 'react'
-import { Button, ChoicePicker, Checkbox } from '@dovo/studio-ui'
+import { Button, ChoicePicker, Checkbox, Textarea } from '@dovo/studio-ui'
 import {
   createRuntimeClient,
   checkpointListSchema,
@@ -535,10 +535,10 @@ function Setup({
                     </ChoicePicker>
                   ))}
                 </div>
-                <textarea
+                <Textarea
                   autoFocus
                   maxLength={31000}
-                  className="w-full rounded-[var(--radius-control)] border border-border-default bg-surface-inset p-3 text-xs text-ink-primary placeholder:text-ink-tertiary focus-visible:border-border-focus focus-visible:outline-none"
+                  className="text-xs"
                   rows={4}
                   disabled={busy}
                   aria-label="Shared objective"

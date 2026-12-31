@@ -125,7 +125,7 @@ export function TaskAgentLineage({
         </div>
       </div>
       {showList && (
-        <div className="max-h-40 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable]">
+        <div className="overflow-x-hidden">
           <NestedThreads
             hideSummary
             flat

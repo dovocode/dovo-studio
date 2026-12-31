@@ -1,4 +1,4 @@
-import type { Ref } from 'react'
+import { useState, type Ref } from 'react'
 import { ArrowUpRight, RotateCw } from 'lucide-react'
 import type { DecisionDeckItem } from '@dovo/protocol'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
@@ -55,7 +55,12 @@ export function DecisionCard({
   onOpenThread?: () => void
 }) {
   const uiText = useInterfaceText()
+  const [previewExpanded, setPreviewExpanded] = useState(false)
   const { item, decisions, question, online } = entry
+  const previewLines = item.previewCode ? item.previewCode.split(/\r?\n/) : []
+  const previewTruncated = previewLines.length > 16
+  const visiblePreview =
+    previewTruncated && !previewExpanded ? previewLines.slice(0, 16).join('\n') : item.previewCode
   const locked = !online || !!attempt
   const label = (decision: DeckDecision) =>
     uiText((decision === 'approve' && approveLabels[item.kind]) || decisionLabels[decision].action)
@@ -78,9 +83,24 @@ export function DecisionCard({
         <p className="whitespace-pre-wrap break-words text-sm">{item.summary}</p>
       )}
       {item.previewCode && (
-        <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-border bg-muted/40 p-3 font-mono text-xs">
-          {item.previewCode}
-        </pre>
+        <div className="space-y-1.5">
+          <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded-lg border border-border bg-muted/40 p-3 font-mono text-xs">
+            {visiblePreview}
+          </pre>
+          {previewTruncated && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-6 px-2 text-micro"
+              onClick={() => setPreviewExpanded((value) => !value)}
+            >
+              {previewExpanded
+                ? uiText('Show less')
+                : uiText('Show all {count} lines', { count: previewLines.length })}
+            </Button>
+          )}
+        </div>
       )}
       {decisions.includes('answer') && question?.mode === 'choice' && (
         <div role="group" aria-label={uiText('Answers')} className="flex flex-wrap gap-2">

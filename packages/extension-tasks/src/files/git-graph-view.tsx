@@ -82,7 +82,7 @@ export function GitBlameView({ blame }: { blame?: GitBlameResponse }) {
         <span className="font-mono font-medium text-foreground">{blame.path}</span>
         <span className="text-micro text-muted-foreground">{blame.lines.length} lines</span>
       </div>
-      <div className="max-h-96 overflow-auto font-mono text-micro">
+      <div className="overflow-x-auto font-mono text-micro">
         {blame.lines.map((line) => (
           <div
             key={line.lineNumber}

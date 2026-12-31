@@ -60,22 +60,27 @@ export function McpPresetPicker({
         if (!open) onClose()
       }}
     >
-      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-xl">
-        <DialogHeader>
+      <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden sm:max-w-xl">
+        <DialogHeader className="shrink-0">
           <DialogTitle>{uiText('MCP presets')}</DialogTitle>
           <DialogDescription>
             Connect Gmail, Outlook, calendars, and productivity tools to {scope}. Selecting a preset
             opens the editor with setup instructions so you can sign in and test before saving.
           </DialogDescription>
         </DialogHeader>
-        <div className="grid gap-3">
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden">
           <Input
             aria-label="Filter MCP presets"
             placeholder="Search Gmail, Outlook, Calendar, Notion…"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
+            className="shrink-0"
           />
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Preset categories">
+          <div
+            className="flex shrink-0 flex-wrap gap-1.5"
+            role="group"
+            aria-label="Preset categories"
+          >
             <Button
               size="sm"
               variant={category === 'all' ? 'secondary' : 'ghost'}
@@ -96,7 +101,7 @@ export function McpPresetPicker({
               </Button>
             ))}
           </div>
-          <div className="grid gap-2">
+          <div className="grid min-h-0 flex-1 gap-2 overflow-y-auto pr-1">
             {visible.map((preset) => {
               const expanded = preset.authMode === 'cli' && expandedCliId === preset.id
               return (

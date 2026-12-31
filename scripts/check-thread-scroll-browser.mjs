@@ -918,7 +918,15 @@ async function checkSendFollowAndHistoryRetention(browser, css) {
       export const ChatMessage = memo(function ChatMessage({ message, pending }) {
         return (
           <article id={'message-send-' + message.id} data-msg-id={message.id} style={{ minHeight: message.role === 'assistant' ? 420 : 64, boxSizing: 'border-box', padding: 12 }}>
-            <div>{message.text}</div>
+            <div style={{ whiteSpace: 'pre-wrap' }}>{message.text}</div>
+            {message.role === 'assistant' && (
+              <>
+                <pre data-code-block style={{ overflow: 'auto', whiteSpace: 'pre', maxWidth: 320, margin: '8px 0' }}>
+                  {'const longHorizontalLine = "' + 'x'.repeat(120) + '";'}
+                </pre>
+                <button type="button" data-msg-action>Copy</button>
+              </>
+            )}
             {pending && <p role="status">Sending…</p>}
           </article>
         );
@@ -1313,6 +1321,297 @@ async function checkSendFollowAndHistoryRetention(browser, css) {
       `Viewport stays pinned to bottom after bridge rejoin (dist=${afterBridge.distFromBottom})`,
     )
     assert.equal(afterBridge.hasScrollButton, false)
+
+    // Continuous streaming: manual scroll-up preserves position, returning to bottom or
+    // clicking Scroll to latest message restores live auto-scroll.
+    await sendPage.evaluate(() => {
+      window.setSendTask((prev) => ({
+        ...prev,
+        status: 'running',
+        messages: [
+          ...prev.messages,
+          {
+            id: 'a12',
+            turnId: 't12',
+            role: 'assistant',
+            text: 'Live stream start\n\n'.repeat(25),
+            createdAt: '2026-01-01T00:12:01Z',
+          },
+        ],
+        turns: [
+          ...prev.turns,
+          {
+            id: 't12',
+            runId: 'r12',
+            assistantId: 'a12',
+            status: 'running',
+            agentId: 'ag',
+            provider: 'codex',
+            model: 'm',
+            startedAt: '2026-01-01T00:12:01Z',
+          },
+        ],
+      }))
+    })
+    await sendPage.waitForSelector('#message-send-a12')
+    await sendPage.waitForFunction(() => {
+      const root = document.querySelector('[role=log] > div')
+      return root && root.scrollHeight - root.clientHeight - root.scrollTop < 3
+    })
+    await sendPage.evaluate(() => {
+      let chunk = 0
+      window.startLiveStream = () => {
+        clearInterval(window.__liveStream)
+        window.__liveStream = setInterval(() => {
+          chunk += 1
+          window.setSendTask((prev) => ({
+            ...prev,
+            messages: prev.messages.map((message) =>
+              message.id === 'a12'
+                ? { ...message, text: message.text + '\n\nStreamed chunk ' + chunk + '\n\nline' }
+                : message,
+            ),
+          }))
+        }, 20)
+      }
+      window.stopLiveStream = () => clearInterval(window.__liveStream)
+      window.startLiveStream()
+    })
+    try {
+      const waitForStreamGrowth = (baseline, delta = 160) =>
+        sendPage.waitForFunction(
+          (minHeight) => document.querySelector('[role=log] > div').scrollHeight >= minHeight,
+          baseline + delta,
+        )
+      const settleFrames = () =>
+        sendPage.evaluate(
+          () =>
+            new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+        )
+      // 1. Mouse wheel up over a horizontally-scrollable overflow:auto code block detaches cleanly.
+      const codeBlock = sendPage.locator('#message-send-a12 [data-code-block]')
+      await codeBlock.hover()
+      await sendPage.mouse.wheel(0, -350)
+      await sendPage.waitForSelector('button[aria-label="Scroll to latest message"]')
+      await sendPage.waitForFunction(() => {
+        const root = document.querySelector('[role=log] > div')
+        return root.scrollHeight - root.clientHeight - root.scrollTop > 200
+      })
+      await settleFrames()
+      const wheelDetached = await sendPage.evaluate(() => {
+        const root = document.querySelector('[role=log] > div')
+        return { scrollTop: root.scrollTop, scrollHeight: root.scrollHeight }
+      })
+      await waitForStreamGrowth(wheelDetached.scrollHeight)
+      await settleFrames()
+      const wheelAfterStream = await sendPage.evaluate(() => {
+        const root = document.querySelector('[role=log] > div')
+        return {
+          scrollTop: root.scrollTop,
+          scrollHeight: root.scrollHeight,
+          distFromBottom: Math.round(root.scrollHeight - root.clientHeight - root.scrollTop),
+          hasScrollButton: !!document.querySelector(
+            'button[aria-label="Scroll to latest message"]',
+          ),
+        }
+      })
+      assert.ok(
+        wheelAfterStream.scrollHeight > wheelDetached.scrollHeight + 100,
+        'Streaming continued growing content while detached',
+      )
+      assert.ok(
+        Math.abs(wheelAfterStream.scrollTop - wheelDetached.scrollTop) <= 2,
+        `Wheel-up over code block kept scroll position while streaming (${wheelDetached.scrollTop} -> ${wheelAfterStream.scrollTop})`,
+      )
+      assert.equal(wheelAfterStream.hasScrollButton, true)
+
+      // 2. Manual scroll down to the bottom while streaming (even with a collapsed selection) restores auto-scroll.
+      await sendPage.evaluate(() => {
+        const root = document.querySelector('[role=log] > div')
+        const article = document.getElementById('message-send-a12')
+        const range = document.createRange()
+        range.setStart(article.firstChild, 0)
+        range.collapse(true)
+        const selection = window.getSelection()
+        selection.removeAllRanges()
+        selection.addRange(range)
+        root.scrollTop = root.scrollHeight - root.clientHeight
+      })
+      await sendPage.waitForFunction(
+        () => !document.querySelector('button[aria-label="Scroll to latest message"]'),
+      )
+      const heightAfterReattach = await sendPage.evaluate(
+        () => document.querySelector('[role=log] > div').scrollHeight,
+      )
+      await waitForStreamGrowth(heightAfterReattach)
+      await settleFrames()
+      const afterBottomRestore = await sendPage.evaluate(() => {
+        const root = document.querySelector('[role=log] > div')
+        return {
+          scrollHeight: root.scrollHeight,
+          distFromBottom: Math.round(root.scrollHeight - root.clientHeight - root.scrollTop),
+          hasScrollButton: !!document.querySelector(
+            'button[aria-label="Scroll to latest message"]',
+          ),
+        }
+      })
+      assert.ok(
+        afterBottomRestore.scrollHeight > heightAfterReattach + 100,
+        'Streaming kept growing after returning to bottom',
+      )
+      assert.ok(
+        afterBottomRestore.distFromBottom < 3,
+        `Returning to bottom restored auto-scroll while streaming (dist=${afterBottomRestore.distFromBottom})`,
+      )
+      assert.equal(afterBottomRestore.hasScrollButton, false)
+
+      // 3. Scrollbar-style upward scroll (without wheel) while streaming detaches and preserves position.
+      const thumbDetached = await sendPage.evaluate(() => {
+        const root = document.querySelector('[role=log] > div')
+        const target = Math.max(0, root.scrollTop - 420)
+        root.scrollTop = target
+        return { target, scrollHeight: root.scrollHeight }
+      })
+      await sendPage.waitForSelector('button[aria-label="Scroll to latest message"]')
+      await waitForStreamGrowth(thumbDetached.scrollHeight)
+      await settleFrames()
+      const thumbAfterStream = await sendPage.evaluate(() => {
+        const root = document.querySelector('[role=log] > div')
+        return {
+          scrollTop: root.scrollTop,
+          scrollHeight: root.scrollHeight,
+          hasScrollButton: !!document.querySelector(
+            'button[aria-label="Scroll to latest message"]',
+          ),
+        }
+      })
+      assert.ok(thumbAfterStream.scrollHeight > thumbDetached.scrollHeight + 100)
+      assert.ok(
+        Math.abs(thumbAfterStream.scrollTop - thumbDetached.target) <= 2,
+        `Scrollbar-style upward scroll kept position while streaming (${thumbDetached.target} -> ${thumbAfterStream.scrollTop})`,
+      )
+      assert.equal(thumbAfterStream.hasScrollButton, true)
+
+      // 3b. Passive overflow-anchor growth above a detached reader must not restore auto-scroll.
+      const beforeAnchorGrowth = await sendPage.evaluate(
+        () => document.querySelector('[role=log] > div').scrollHeight,
+      )
+      await sendPage.evaluate(() => {
+        window.setSendTask((prev) => ({
+          ...prev,
+          messages: prev.messages.map((message) =>
+            message.id === 'a1'
+              ? { ...message, text: message.text + '\n\nExpanded earlier turn\n\n'.repeat(25) }
+              : message,
+          ),
+        }))
+      })
+      await waitForStreamGrowth(beforeAnchorGrowth, 400)
+      await settleFrames()
+      const afterAnchorShift = await sendPage.evaluate(() => {
+        const root = document.querySelector('[role=log] > div')
+        return {
+          distFromBottom: Math.round(root.scrollHeight - root.clientHeight - root.scrollTop),
+          hasScrollButton: !!document.querySelector(
+            'button[aria-label="Scroll to latest message"]',
+          ),
+        }
+      })
+      assert.ok(
+        afterAnchorShift.distFromBottom > 400,
+        `Passive growth above detached reader kept auto-scroll paused (dist=${afterAnchorShift.distFromBottom})`,
+      )
+      assert.equal(afterAnchorShift.hasScrollButton, true)
+
+      // 4. Clicking Scroll to latest message during active streaming restores auto-scroll.
+      await sendPage.getByRole('button', { name: 'Scroll to latest message' }).click()
+      await sendPage.waitForFunction(() => {
+        const root = document.querySelector('[role=log] > div')
+        return (
+          root &&
+          root.scrollHeight - root.clientHeight - root.scrollTop < 3 &&
+          !document.querySelector('button[aria-label="Scroll to latest message"]')
+        )
+      })
+      const heightAfterLatest = await sendPage.evaluate(
+        () => document.querySelector('[role=log] > div').scrollHeight,
+      )
+      await waitForStreamGrowth(heightAfterLatest)
+      await settleFrames()
+      const afterLatestStream = await sendPage.evaluate(() => {
+        const root = document.querySelector('[role=log] > div')
+        return {
+          scrollHeight: root.scrollHeight,
+          distFromBottom: Math.round(root.scrollHeight - root.clientHeight - root.scrollTop),
+          hasScrollButton: !!document.querySelector(
+            'button[aria-label="Scroll to latest message"]',
+          ),
+        }
+      })
+      assert.ok(afterLatestStream.scrollHeight > heightAfterLatest + 100)
+      assert.ok(
+        afterLatestStream.distFromBottom < 3,
+        `Clicking Scroll to latest message kept following live stream (dist=${afterLatestStream.distFromBottom})`,
+      )
+      assert.equal(afterLatestStream.hasScrollButton, false)
+
+      // 5. Keyboard PageUp from a focused non-editable button inside the thread detaches during
+      // streaming, and End restores auto-scroll.
+      await sendPage.locator('#message-send-a12 [data-msg-action]').focus()
+      const heightBeforeKeyDetach = await sendPage.evaluate(
+        () => document.querySelector('[role=log] > div').scrollHeight,
+      )
+      await sendPage.keyboard.press('PageUp')
+      await sendPage.waitForSelector('button[aria-label="Scroll to latest message"]')
+      await waitForStreamGrowth(heightBeforeKeyDetach)
+      await settleFrames()
+      const afterKeyDetach = await sendPage.evaluate(() => {
+        const root = document.querySelector('[role=log] > div')
+        return {
+          distFromBottom: Math.round(root.scrollHeight - root.clientHeight - root.scrollTop),
+          hasScrollButton: !!document.querySelector(
+            'button[aria-label="Scroll to latest message"]',
+          ),
+        }
+      })
+      assert.ok(
+        afterKeyDetach.distFromBottom > 150,
+        `Keyboard PageUp detached while streaming (dist=${afterKeyDetach.distFromBottom})`,
+      )
+      assert.equal(afterKeyDetach.hasScrollButton, true)
+      await sendPage.keyboard.press('End')
+      await sendPage.waitForFunction(() => {
+        const root = document.querySelector('[role=log] > div')
+        return (
+          root &&
+          root.scrollHeight - root.clientHeight - root.scrollTop < 3 &&
+          !document.querySelector('button[aria-label="Scroll to latest message"]')
+        )
+      })
+      const heightAfterEnd = await sendPage.evaluate(
+        () => document.querySelector('[role=log] > div').scrollHeight,
+      )
+      await waitForStreamGrowth(heightAfterEnd)
+      await settleFrames()
+      const afterEndStream = await sendPage.evaluate(() => {
+        const root = document.querySelector('[role=log] > div')
+        return {
+          scrollHeight: root.scrollHeight,
+          distFromBottom: Math.round(root.scrollHeight - root.clientHeight - root.scrollTop),
+          hasScrollButton: !!document.querySelector(
+            'button[aria-label="Scroll to latest message"]',
+          ),
+        }
+      })
+      assert.ok(afterEndStream.scrollHeight > heightAfterEnd + 100)
+      assert.ok(
+        afterEndStream.distFromBottom < 3,
+        `Keyboard End restored auto-scroll while streaming (dist=${afterEndStream.distFromBottom})`,
+      )
+      assert.equal(afterEndStream.hasScrollButton, false)
+    } finally {
+      await sendPage.evaluate(() => window.stopLiveStream?.())
+    }
     assert.deepEqual(sendErrors, [])
   } finally {
     await sendPage.close()

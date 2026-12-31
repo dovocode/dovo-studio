@@ -218,7 +218,7 @@ function ResponseActionBody({
                 : (result?.status ?? 'Accepted')}
           </p>
           {result?.output && (
-            <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words text-xs">
+            <pre className="overflow-x-auto whitespace-pre-wrap break-words text-xs">
               {result.output}
             </pre>
           )}
@@ -289,16 +289,16 @@ function ResponseActionBody({
           }}
         >
           <DialogContent
-            className="max-h-[85dvh] overflow-y-auto sm:max-w-xl"
+            className="flex max-h-[85dvh] flex-col overflow-hidden sm:max-w-xl"
             data-studio-human-only="true"
           >
-            <DialogHeader>
+            <DialogHeader className="shrink-0">
               <DialogTitle>{current.title}</DialogTitle>
               <DialogDescription>
                 {current.responseReview?.description ?? 'Review this action before sending.'}
               </DialogDescription>
             </DialogHeader>
-            <div className="grid min-w-0 gap-4">
+            <div className="grid min-h-0 flex-1 min-w-0 gap-4 overflow-y-auto pr-1">
               {response.kind === 'form' && (
                 <>
                   <p className="text-sm text-muted-foreground">{response.description}</p>
@@ -388,7 +388,7 @@ function ResponseActionBody({
                   ) : (
                     <pre
                       aria-label="Exact action"
-                      className="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-lg border p-3 text-xs"
+                      className="whitespace-pre-wrap break-words rounded-lg border p-3 text-xs"
                     >
                       {responseActionText(operation)}
                     </pre>
@@ -415,34 +415,34 @@ function ResponseActionBody({
                   {error}
                 </p>
               )}
-              <div className="flex flex-wrap justify-end gap-2">
-                <Button variant="ghost" disabled={busy} onClick={() => setEditing(false)}>
-                  {uiText('Close')}
-                </Button>
-                {!frozen && (response.kind !== 'form' || !!draft.actionId) && (
-                  <Button
-                    variant="outline"
-                    disabled={busy || !connected}
-                    onClick={() => void review()}
-                  >
-                    Refresh review
-                  </Button>
-                )}
+            </div>
+            <div className="flex shrink-0 flex-wrap justify-end gap-2">
+              <Button variant="ghost" disabled={busy} onClick={() => setEditing(false)}>
+                {uiText('Close')}
+              </Button>
+              {!frozen && (response.kind !== 'form' || !!draft.actionId) && (
                 <Button
-                  disabled={
-                    busy || !connected || (!frozen && (!reviewed || (prompt && !draft.text.trim())))
-                  }
-                  onClick={() => void send()}
+                  variant="outline"
+                  disabled={busy || !connected}
+                  onClick={() => void review()}
                 >
-                  {busy
-                    ? uiText('Sending…')
-                    : frozen
-                      ? uiText('Retry')
-                      : prompt
-                        ? 'Send to thread'
-                        : 'Run action'}
+                  Refresh review
                 </Button>
-              </div>
+              )}
+              <Button
+                disabled={
+                  busy || !connected || (!frozen && (!reviewed || (prompt && !draft.text.trim())))
+                }
+                onClick={() => void send()}
+              >
+                {busy
+                  ? uiText('Sending…')
+                  : frozen
+                    ? uiText('Retry')
+                    : prompt
+                      ? 'Send to thread'
+                      : 'Run action'}
+              </Button>
             </div>
           </DialogContent>
         </Dialog>

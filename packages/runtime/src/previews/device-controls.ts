@@ -24,6 +24,18 @@ export function deviceControls(device: PreviewDevice) {
       'relaunch',
       'stop',
       'uninstall',
+      'light',
+      'dark',
+      'wait_ready',
+      ...(device.platform === 'android' || device.kind === 'physical'
+        ? ['portrait', 'landscape']
+        : []),
+      ...(device.platform === 'android' || device.kind !== 'physical'
+        ? ['shake', 'logs', 'clipboard_get', 'clipboard_set', 'status_bar', 'permissions']
+        : []),
+      ...(device.platform === 'android' ? ['wake'] : []),
+      ...(device.kind !== 'physical' ? ['location_set'] : []),
+      ...(device.platform === 'ios' && device.kind !== 'physical' ? ['erase'] : []),
       'volume-up',
       'volume-down',
       ...(device.platform === 'android' || device.kind === 'physical' ? ['mute'] : []),
@@ -48,7 +60,7 @@ export function deviceControls(device: PreviewDevice) {
         : []),
       ...(device.platform === 'android' && device.kind === 'physical'
         ? [
-            'ADB text entry supports basic Latin text; arbitrary Unicode requires an automation runner.',
+            'Non-ASCII text uses Android 12+ clipboard paste fallback; older Android devices support basic Latin text.',
           ]
         : []),
     ],

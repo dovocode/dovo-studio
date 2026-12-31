@@ -162,17 +162,19 @@ function ProjectList() {
           if (!open) setManagingId('')
         }}
       >
-        <DialogContent className="max-h-[85dvh] overflow-y-auto">
-          <DialogHeader>
+        <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden">
+          <DialogHeader className="shrink-0">
             <DialogTitle>{managing?.name}</DialogTitle>
             <DialogDescription className="break-all">{managing?.path}</DialogDescription>
           </DialogHeader>
           {managing && (
-            <ProjectSettings
-              repository={managing}
-              onNavigate={() => setManagingId('')}
-              onDeleted={deleted(managing)}
-            />
+            <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+              <ProjectSettings
+                repository={managing}
+                onNavigate={() => setManagingId('')}
+                onDeleted={deleted(managing)}
+              />
+            </div>
           )}
         </DialogContent>
       </Dialog>

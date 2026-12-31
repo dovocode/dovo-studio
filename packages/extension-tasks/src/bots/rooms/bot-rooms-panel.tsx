@@ -206,7 +206,7 @@ function RoomConversation({ room }: { room: BotRoom }) {
       {content && (
         <ol
           aria-label={uiText('Messages in {value0}', { value0: room.title })}
-          className="flex max-h-72 flex-col divide-y divide-border-hairline overflow-y-auto border-y border-border-hairline"
+          className="flex flex-col divide-y divide-border-hairline border-y border-border-hairline"
         >
           {content.messages.map((message) => (
             <li key={message.id} className="space-y-0.5 py-2">
@@ -423,7 +423,7 @@ function RoomComposer({ room, onError }: { room: BotRoom; onError: (error: strin
             id={listId}
             role="listbox"
             aria-label={uiText('Bots in this room')}
-            className="studio-menu-surface absolute bottom-full left-0 z-50 mb-1 max-h-40 w-56 overflow-y-auto rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1"
+            className="studio-menu-surface absolute bottom-full left-0 z-50 mb-1 max-h-[min(10rem,40dvh)] w-56 overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1"
           >
             {matches.map((member, index) => (
               <li

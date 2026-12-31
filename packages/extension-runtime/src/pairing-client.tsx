@@ -28,7 +28,8 @@ import { useApplicationState } from '@dovo/studio-core/state'
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react'
 import type { RuntimeProfile, WorkspaceContextValue } from '@dovo/studio-core'
 import { RuntimeIcon } from '@dovo/studio-ui/runtime-icon'
-import { Plus, Circle, ChevronDown, ArrowRight, Pin, PinOff } from 'lucide-react'
+import { Plus, Circle, ChevronDown, ArrowRight, Pin, PinOff, Lock } from 'lucide-react'
+import { QuickUnlockDialog } from './locked-use/quick-unlock-dialog'
 import {
   isRuntimePinned,
   orderRuntimeOverviews,
@@ -125,7 +126,11 @@ function samePairingClientSelection(
       a.snapshot?.runtimeIcon !== b.snapshot?.runtimeIcon ||
       a.snapshot?.owner !== b.snapshot?.owner ||
       a.snapshot?.runtimeId !== b.snapshot?.runtimeId ||
-      a.snapshot?.runtimeHost !== b.snapshot?.runtimeHost
+      a.snapshot?.runtimeHost !== b.snapshot?.runtimeHost ||
+      a.snapshot?.desktopLockSummary !== b.snapshot?.desktopLockSummary ||
+      a.snapshot?.cuaLockedUseSupported !== b.snapshot?.cuaLockedUseSupported ||
+      (a.snapshot?.lockedUseChallenges?.length ?? 0) !==
+        (b.snapshot?.lockedUseChallenges?.length ?? 0)
     )
       return false
   }
@@ -205,6 +210,10 @@ export function PairingClient({
   }, [discovered])
   const [forgetTarget, setForgetTarget] = useApplicationState<RuntimeProfile | null>(null)
   const [discardTarget, setDiscardTarget] = useApplicationState<RuntimeProfile | null>(null)
+  const [unlockTarget, setUnlockTarget] = useApplicationState<{
+    profile: RuntimeProfile
+    name: string
+  } | null>(null)
   const generation = useRef(0)
   const pairingPhase = useRef<'waiting' | 'cancelled' | 'saving'>('waiting')
   const connectRef = useRef(connect)
@@ -467,6 +476,12 @@ export function PairingClient({
                             ? uiText('Connecting…')
                             : uiText('Offline')}
                     </span>
+                    {entry.connected && entry.snapshot?.desktopLockSummary?.state === 'locked' && (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-status-warning/50 bg-status-warning/10 px-1.5 py-0.5 text-micro font-medium text-status-warning">
+                        <Lock className="size-2.5" aria-hidden="true" />
+                        {uiText('Locked')}
+                      </span>
+                    )}
                   </p>
                   {!entry.connected && (
                     <ol
@@ -539,6 +554,36 @@ export function PairingClient({
                 </div>
                 <div className="col-start-2 flex items-center gap-1 sm:col-start-3 sm:row-start-1">
                   <SavedActions profile={entry.profile} connected={entry.connected} />
+                  {entry.connected &&
+                    (entry.snapshot?.desktopLockSummary?.platform === 'darwin' ||
+                      entry.snapshot?.cuaLockedUseSupported) &&
+                    (entry.snapshot?.desktopLockSummary?.state === 'locked' ||
+                      (entry.snapshot?.lockedUseChallenges?.length ?? 0) > 0 ||
+                      entry.snapshot?.crossMachineUnlockSupported) && (
+                      <Button
+                        size="sm"
+                        variant={
+                          entry.snapshot?.desktopLockSummary?.state === 'locked' ||
+                          (entry.snapshot?.lockedUseChallenges?.length ?? 0) > 0
+                            ? 'default'
+                            : 'outline'
+                        }
+                        aria-label={`Unlock ${entry.profile.name}`}
+                        disabled={busy}
+                        onClick={() =>
+                          setUnlockTarget({
+                            profile: entry.profile,
+                            name: entry.snapshot?.runtimeHost || entry.profile.name,
+                          })
+                        }
+                      >
+                        <Lock className="size-3.5" aria-hidden="true" />
+                        {entry.snapshot?.desktopLockSummary?.state === 'locked' ||
+                        (entry.snapshot?.lockedUseChallenges?.length ?? 0) > 0
+                          ? uiText('Unlock')
+                          : uiText('Remote unlock')}
+                      </Button>
+                    )}
                   <Button
                     size="sm"
                     variant="ghost"
@@ -581,7 +626,7 @@ export function PairingClient({
                     <DropdownMenu.Content
                       align="end"
                       sideOffset={6}
-                      className="studio-menu-surface z-50 min-w-48 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1"
+                      className="studio-menu-surface z-50 max-h-[var(--available-height)] min-w-48 overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1"
                     >
                       {!entry.snapshot?.owner && (
                         <DropdownMenu.Item
@@ -679,27 +724,37 @@ export function PairingClient({
           {error}
         </p>
       )}
+      <QuickUnlockDialog
+        open={unlockTarget !== null}
+        onOpenChange={(value) => {
+          if (!value) setUnlockTarget(null)
+        }}
+        profile={unlockTarget?.profile}
+        computerName={unlockTarget?.name ?? ''}
+      />
       <Dialog
         open={forgetTarget !== null}
         onOpenChange={(value) => {
           if (!value && !busy) setForgetTarget(null)
         }}
       >
-        <DialogContent className="max-w-md">
-          <DialogTitle>
+        <DialogContent className="flex max-h-[85dvh] max-w-md flex-col overflow-hidden">
+          <DialogTitle className="shrink-0">
             {uiText('Forget {value0}?', { value0: forgetTarget?.name ?? '' })}
           </DialogTitle>
-          <DialogDescription>
-            {uiText(
-              'Studio will remove this saved connection and try to revoke this device’s access on the computer. Connecting again needs a new pairing code.',
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pr-1">
+            <DialogDescription>
+              {uiText(
+                'Studio will remove this saved connection and try to revoke this device’s access on the computer. Connecting again needs a new pairing code.',
+              )}
+            </DialogDescription>
+            {error && (
+              <p role="alert" className="text-xs text-destructive">
+                {error}
+              </p>
             )}
-          </DialogDescription>
-          {error && (
-            <p role="alert" className="text-xs text-destructive">
-              {error}
-            </p>
-          )}
-          <div className="flex justify-end gap-2">
+          </div>
+          <div className="flex shrink-0 justify-end gap-2">
             <Button variant="ghost" disabled={busy} onClick={() => setForgetTarget(null)}>
               {uiText('Cancel')}
             </Button>
@@ -733,18 +788,20 @@ export function PairingClient({
         </DialogContent>
       </Dialog>
       <Dialog open={reloadOpen} onOpenChange={setReloadOpen}>
-        <DialogContent className="max-w-md">
-          <DialogTitle>Discard unsent edits?</DialogTitle>
-          <DialogDescription>
-            This replaces this device’s unsent workspace edits with the current host version. A
-            local backup is saved first. Files and running threads on the host are unchanged.
-          </DialogDescription>
-          {error && (
-            <p role="alert" className="text-xs text-destructive">
-              {error}
-            </p>
-          )}
-          <div className="flex justify-end gap-2">
+        <DialogContent className="flex max-h-[85dvh] max-w-md flex-col overflow-hidden">
+          <DialogTitle className="shrink-0">Discard unsent edits?</DialogTitle>
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pr-1">
+            <DialogDescription>
+              This replaces this device’s unsent workspace edits with the current host version. A
+              local backup is saved first. Files and running threads on the host are unchanged.
+            </DialogDescription>
+            {error && (
+              <p role="alert" className="text-xs text-destructive">
+                {error}
+              </p>
+            )}
+          </div>
+          <div className="flex shrink-0 justify-end gap-2">
             <Button variant="ghost" disabled={busy} onClick={() => setReloadOpen(false)}>
               Keep editing
             </Button>
@@ -769,19 +826,21 @@ export function PairingClient({
           if (!value && !busy) setDiscardTarget(null)
         }}
       >
-        <DialogContent className="max-w-md">
-          <DialogTitle>Discard saved actions?</DialogTitle>
-          <DialogDescription>
-            This removes saved commands for {discardTarget?.name} from this device, including unsent
-            messages. Actions already applied on the computer remain applied. Workspace edits remain
-            saved. The computer can be offline.
-          </DialogDescription>
-          {error && (
-            <p role="alert" className="text-xs text-destructive">
-              {error}
-            </p>
-          )}
-          <div className="flex justify-end gap-2">
+        <DialogContent className="flex max-h-[85dvh] max-w-md flex-col overflow-hidden">
+          <DialogTitle className="shrink-0">Discard saved actions?</DialogTitle>
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pr-1">
+            <DialogDescription>
+              This removes saved commands for {discardTarget?.name} from this device, including
+              unsent messages. Actions already applied on the computer remain applied. Workspace
+              edits remain saved. The computer can be offline.
+            </DialogDescription>
+            {error && (
+              <p role="alert" className="text-xs text-destructive">
+                {error}
+              </p>
+            )}
+          </div>
+          <div className="flex shrink-0 justify-end gap-2">
             <Button variant="ghost" disabled={busy} onClick={() => setDiscardTarget(null)}>
               Keep actions
             </Button>
@@ -808,18 +867,18 @@ export function PairingClient({
           else setOpen(true)
         }}
       >
-        <DialogContent className="max-w-md">
-          <DialogTitle>
+        <DialogContent className="flex max-h-[85dvh] max-w-md flex-col overflow-hidden">
+          <DialogTitle className="shrink-0">
             {replaceId ? 'Update connection address' : 'Connect a computer'}
           </DialogTitle>
-          <DialogDescription>
+          <DialogDescription className="shrink-0">
             {replaceId &&
               'Pair the new address using a fresh code from the same computer. The saved connection stays unchanged until pairing succeeds. '}
             On the host, generate a pairing code in Devices & runtime or run the pair command. Use
             an address reachable from this device.
           </DialogDescription>
           <form
-            className="space-y-4"
+            className="flex min-h-0 flex-1 flex-col gap-4"
             onSubmit={(event) => {
               event.preventDefault()
               const attempt = ++generation.current
@@ -853,56 +912,58 @@ export function PairingClient({
                 })
             }}
           >
-            <FormField label="Runtime address">
-              <Input
-                aria-label="Runtime address"
-                required
-                inputMode="url"
-                value={address}
-                onChange={(event) => setAddress(event.target.value)}
-                placeholder="http://my-desktop:51464"
-                disabled={!!pending || busy}
-                spellCheck={false}
-                autoCapitalize="off"
-              />
-            </FormField>
-            <p className="-mt-2 text-xs text-muted-foreground">
-              Use the computer’s LAN or VPN address, or its loopback address if the runtime is on
-              this computer. HTTP and optional HTTPS are supported.
-            </p>
-            <FormField label="This device’s name">
-              <Input
-                aria-label="Pairing device name"
-                required
-                maxLength={100}
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                disabled={!!pending || busy}
-              />
-            </FormField>
-            <FormField label="Pairing code">
-              <Input
-                aria-label="Pairing code"
-                required
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                pattern="[0-9]{8}"
-                value={code}
-                onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 8))}
-                disabled={!!pending || busy}
-              />
-            </FormField>
-            {pending && (
-              <p role="status" className="text-xs text-muted-foreground">
-                Connecting… If this code requires approval, approve this device on the host.
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain pr-1">
+              <FormField label="Runtime address">
+                <Input
+                  aria-label="Runtime address"
+                  required
+                  inputMode="url"
+                  value={address}
+                  onChange={(event) => setAddress(event.target.value)}
+                  placeholder="http://my-desktop:51464"
+                  disabled={!!pending || busy}
+                  spellCheck={false}
+                  autoCapitalize="off"
+                />
+              </FormField>
+              <p className="-mt-2 text-xs text-muted-foreground">
+                Use the computer’s LAN or VPN address, or its loopback address if the runtime is on
+                this computer. HTTP and optional HTTPS are supported.
               </p>
-            )}
-            {error && (
-              <p role="alert" className="text-xs text-destructive">
-                {error}
-              </p>
-            )}
-            <div className="flex justify-end gap-2">
+              <FormField label="This device’s name">
+                <Input
+                  aria-label="Pairing device name"
+                  required
+                  maxLength={100}
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  disabled={!!pending || busy}
+                />
+              </FormField>
+              <FormField label="Pairing code">
+                <Input
+                  aria-label="Pairing code"
+                  required
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  pattern="[0-9]{8}"
+                  value={code}
+                  onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 8))}
+                  disabled={!!pending || busy}
+                />
+              </FormField>
+              {pending && (
+                <p role="status" className="text-xs text-muted-foreground">
+                  Connecting… If this code requires approval, approve this device on the host.
+                </p>
+              )}
+              {error && (
+                <p role="alert" className="text-xs text-destructive">
+                  {error}
+                </p>
+              )}
+            </div>
+            <div className="flex shrink-0 justify-end gap-2">
               <Button type="button" variant="ghost" onClick={cancel}>
                 {uiText('Cancel')}
               </Button>
@@ -919,18 +980,18 @@ export function PairingClient({
           if (!open) setRecoveries(null)
         }}
       >
-        <DialogContent>
-          <DialogTitle>Recovered edits</DialogTitle>
-          <DialogDescription>
+        <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden">
+          <DialogTitle className="shrink-0">Recovered edits</DialogTitle>
+          <DialogDescription className="shrink-0">
             Conflicting edits are saved here while the runtime value stays in use. Select and copy
             an edit to recover it.
           </DialogDescription>
           {recoveryWarnings.map((warning) => (
-            <p key={warning} role="status">
+            <p key={warning} role="status" className="shrink-0">
               {warning}
             </p>
           ))}
-          <div className="max-h-96 overflow-auto space-y-3">
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pr-1">
             {recoveries?.length === 0 && <p>No recovered edits.</p>}
             {recoveries?.map((edit) => (
               <Disclosure

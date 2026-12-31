@@ -17,7 +17,7 @@ export function RunList({
   return (
     <nav
       aria-label="Automation runs"
-      className="max-h-40 shrink-0 overflow-y-auto border-b border-border-hairline p-1.5 @2xl/automation-runs:max-h-none @2xl/automation-runs:w-60 @2xl/automation-runs:border-b-0 @2xl/automation-runs:border-r @2xl/automation-runs:border-border-hairline"
+      className="max-h-[min(10rem,30dvh)] shrink-0 overflow-y-auto overscroll-contain border-b border-border-hairline p-1.5 @2xl/automation-runs:max-h-none @2xl/automation-runs:w-60 @2xl/automation-runs:border-b-0 @2xl/automation-runs:border-r @2xl/automation-runs:border-border-hairline"
     >
       <ul className="space-y-0.5">
         {runs.map((run) => {

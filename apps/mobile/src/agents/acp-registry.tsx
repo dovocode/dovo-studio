@@ -2,7 +2,7 @@ import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Effect, Result, Schema } from 'effect'
 import { useEffect, useState } from 'react'
-import { AccessibilityInfo, Alert, Linking, View } from 'react-native'
+import { AccessibilityInfo, Alert, Linking, View, useWindowDimensions } from 'react-native'
 import {
   acpAuthenticationSchema,
   acpInspectionSchema,
@@ -63,6 +63,8 @@ export function AcpRegistry({
   showRegistry?: boolean
 }) {
   const uiText = useInterfaceText()
+  const { height: windowHeight } = useWindowDimensions()
+  const terminalHeight = Math.max(180, Math.min(280, Math.round(windowHeight * 0.35)))
 
   const { styles } = useTheme()
 
@@ -399,6 +401,8 @@ function AcpAuthentication({
   agent: Agent
 }) {
   const uiText = useInterfaceText()
+  const { height: windowHeight } = useWindowDimensions()
+  const terminalHeight = Math.max(180, Math.min(280, Math.round(windowHeight * 0.35)))
 
   const { styles } = useTheme()
 
@@ -730,7 +734,14 @@ function AcpAuthentication({
               )
             }
           />
-          <View style={{ height: 280, minHeight: 280, overflow: 'hidden', borderRadius: 8 }}>
+          <View
+            style={{
+              height: terminalHeight,
+              minHeight: terminalHeight,
+              overflow: 'hidden',
+              borderRadius: 8,
+            }}
+          >
             <TerminalSession id={terminal} />
           </View>
         </View>

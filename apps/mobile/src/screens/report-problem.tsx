@@ -283,6 +283,8 @@ export default function ReportProblemScreen() {
         <ScreenHeader title={uiText('Report a problem')} scrollUnder />
         <ScrollView
           contentInsetAdjustmentBehavior="automatic"
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           contentContainerStyle={[styles.content, { gap: 20 }]}
         >
           <Text style={styles.muted}>

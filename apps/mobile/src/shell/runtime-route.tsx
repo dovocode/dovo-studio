@@ -8,7 +8,7 @@ import * as runtimeProvider from '../runtime/connection/provider'
 import { RuntimeScope } from '../runtime/connection/provider'
 import { useSelectedRuntime } from '../runtime/connection/selector'
 import { Action } from '../ui/controls/action'
-import { ScreenHeader } from '../ui/layout/screen-header'
+import { HeaderBackButton, ScreenHeader } from '../ui/layout/screen-header'
 import { Text } from '../ui/content/text'
 import { useTheme } from '../ui/theme'
 import { useAction } from '../ui/controls/use-action'
@@ -107,8 +107,7 @@ function RuntimeRouteContent({
         title={title}
         subtitle={owner?.name}
         leading={
-          <Action
-            secondary
+          <HeaderBackButton
             label={uiText('Back')}
             onPress={onBack ?? (() => backToCollection(backTo))}
           />

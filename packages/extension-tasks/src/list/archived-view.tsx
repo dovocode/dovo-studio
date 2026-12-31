@@ -453,39 +453,41 @@ export default function ArchivedTasksView() {
           }
         }}
       >
-        <DialogContent className="max-w-md">
-          <DialogTitle>Delete thread?</DialogTitle>
-          <DialogDescription>
+        <DialogContent className="flex max-h-[85dvh] max-w-md flex-col overflow-hidden">
+          <DialogTitle className="shrink-0">Delete thread?</DialogTitle>
+          <DialogDescription className="shrink-0">
             “{deleteTarget?.task.title}” and its conversation will be permanently deleted.
           </DialogDescription>
-          {supportsWorktreeOverride ? (
-            <label className="flex items-start gap-3 text-sm">
-              <Checkbox
-                checked={removeWorktrees}
-                disabled={!!busy}
-                onCheckedChange={(checked) => setRemoveWorktrees(checked === true)}
-              />
-              <span>
-                Remove worktrees when this is their last thread
-                <span className="mt-1 block text-xs text-muted-foreground">
-                  Only clean Dovo-created checkouts are removed. Branches, uncommitted changes and
-                  worktrees linked to other threads are kept. Ignored local files in removed
-                  checkouts are deleted.
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pr-1">
+            {supportsWorktreeOverride ? (
+              <label className="flex items-start gap-3 text-sm">
+                <Checkbox
+                  checked={removeWorktrees}
+                  disabled={!!busy}
+                  onCheckedChange={(checked) => setRemoveWorktrees(checked === true)}
+                />
+                <span>
+                  Remove worktrees when this is their last thread
+                  <span className="mt-1 block text-xs text-muted-foreground">
+                    Only clean Dovo-created checkouts are removed. Branches, uncommitted changes and
+                    worktrees linked to other threads are kept. Ignored local files in removed
+                    checkouts are deleted.
+                  </span>
                 </span>
-              </span>
-            </label>
-          ) : (
-            <p className="text-xs text-muted-foreground">
-              Clean Dovo-created worktrees follow the computer’s cleanup setting. Branches and
-              uncommitted changes are kept.
-            </p>
-          )}
-          {dialogError && (
-            <p role="alert" className="text-xs text-destructive">
-              {dialogError}
-            </p>
-          )}
-          <div className="flex justify-end gap-2">
+              </label>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                Clean Dovo-created worktrees follow the computer’s cleanup setting. Branches and
+                uncommitted changes are kept.
+              </p>
+            )}
+            {dialogError && (
+              <p role="alert" className="text-xs text-destructive">
+                {dialogError}
+              </p>
+            )}
+          </div>
+          <div className="flex shrink-0 justify-end gap-2">
             <Button
               type="button"
               data-autofocus
@@ -524,24 +526,26 @@ export default function ArchivedTasksView() {
           }
         }}
       >
-        <DialogContent className="max-w-md">
-          <DialogTitle>
+        <DialogContent className="flex max-h-[85dvh] max-w-md flex-col overflow-hidden">
+          <DialogTitle className="shrink-0">
             Delete {bulkDeletable.length} archived thread
             {bulkDeletable.length === 1 ? '' : 's'}?
           </DialogTitle>
-          <DialogDescription>
-            {bulkDeletable.length === 1
-              ? `“${bulkDeletable[0].task.title}” and its conversation will be permanently deleted.`
-              : `${bulkDeletable.length} archived threads and their conversations will be permanently deleted.`}{' '}
-            Clean Dovo-created worktrees follow each computer’s cleanup setting. Branches and
-            uncommitted changes are kept.
-          </DialogDescription>
-          {dialogError && (
-            <p role="alert" className="text-xs text-destructive">
-              {dialogError}
-            </p>
-          )}
-          <div className="flex justify-end gap-2">
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pr-1">
+            <DialogDescription>
+              {bulkDeletable.length === 1
+                ? `“${bulkDeletable[0].task.title}” and its conversation will be permanently deleted.`
+                : `${bulkDeletable.length} archived threads and their conversations will be permanently deleted.`}{' '}
+              Clean Dovo-created worktrees follow each computer’s cleanup setting. Branches and
+              uncommitted changes are kept.
+            </DialogDescription>
+            {dialogError && (
+              <p role="alert" className="text-xs text-destructive">
+                {dialogError}
+              </p>
+            )}
+          </div>
+          <div className="flex shrink-0 justify-end gap-2">
             <Button
               type="button"
               data-autofocus

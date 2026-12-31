@@ -908,8 +908,8 @@ export function BotSettings({
             if (!open) setDesktopOpen(false)
           }}
         >
-          <DialogContent className="flex max-h-[92dvh] max-w-6xl flex-col overflow-y-auto">
-            <DialogHeader>
+          <DialogContent className="flex max-h-[92dvh] max-w-6xl flex-col overflow-hidden">
+            <DialogHeader className="shrink-0">
               <DialogTitle>
                 {task.title} · {uiText('Bot computer')}
               </DialogTitle>
@@ -919,16 +919,18 @@ export function BotSettings({
                 )}
               </DialogDescription>
             </DialogHeader>
-            <Suspense
-              fallback={
-                <p role="status" className="text-sm text-muted-foreground">
-                  {uiText('Loading Bot computer viewer…')}
-                </p>
-              }
-            >
-              <RemoteDesktopViewer key={task.id} botId={task.id} />
-            </Suspense>
-            <DialogFooter>
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              <Suspense
+                fallback={
+                  <p role="status" className="text-sm text-muted-foreground">
+                    {uiText('Loading Bot computer viewer…')}
+                  </p>
+                }
+              >
+                <RemoteDesktopViewer key={task.id} botId={task.id} />
+              </Suspense>
+            </div>
+            <DialogFooter className="shrink-0">
               <Button type="button" variant="outline" onClick={() => setDesktopOpen(false)}>
                 {uiText('Close')}
               </Button>

@@ -893,7 +893,7 @@ export function ComposerModelPicker({
         data-model-picker=""
         aria-label={uiText('Choose agent and model')}
       >
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain [scrollbar-gutter:auto]">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <div className="flex shrink-0 items-center gap-1 border-b border-border-hairline p-2">
             <div className="relative min-w-0 flex-1">
               <Search
@@ -978,7 +978,7 @@ export function ComposerModelPicker({
           </div>
           <div
             className={cn(
-              'grid min-h-0 shrink grid-cols-[2.75rem_minmax(0,1fr)] grid-rows-[minmax(10rem,19rem)_auto]',
+              'grid min-h-0 flex-1 grid-cols-[2.75rem_minmax(0,1fr)] grid-rows-[minmax(10rem,19rem)_minmax(0,auto)]',
               settings &&
                 '@lg:grid-cols-[2.75rem_minmax(0,1fr)_12.5rem] @lg:grid-rows-[minmax(10rem,21rem)]',
             )}
@@ -1391,7 +1391,7 @@ export function ComposerModelPicker({
               <div
                 ref={settingsRef}
                 data-model-picker-effort=""
-                className="col-span-full flex min-h-0 flex-col border-t border-border-hairline @lg:col-span-1 @lg:overflow-y-auto @lg:overscroll-contain @lg:border-l @lg:border-t-0"
+                className="col-span-full flex max-h-[min(12rem,35dvh)] min-h-0 flex-col overflow-y-auto overscroll-contain border-t border-border-hairline @lg:col-span-1 @lg:max-h-none @lg:border-l @lg:border-t-0"
                 onKeyDown={(event) => {
                   if (event.key === 'ArrowLeft') {
                     event.preventDefault()

@@ -139,7 +139,7 @@ export function BrowserHistoryButton({
                   : (current + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length
           items[next]?.focus()
         }}
-        className="studio-menu-surface z-50 max-h-[min(24rem,70dvh)] w-80 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-xl border bg-popover p-1 text-popover-foreground shadow-lg"
+        className="studio-menu-surface z-50 max-h-[min(24rem,var(--available-height))] w-80 max-w-[calc(100vw-1rem)] overflow-y-auto overscroll-contain rounded-xl border bg-popover p-1 text-popover-foreground shadow-lg"
       >
         <div role="menu" aria-label={`${label} history`}>
           {busy && (

@@ -21,7 +21,8 @@ import { MobileExternalSecretPicker } from '../resources/external-secret-picker'
 export function MobileBotRoomsPanel({
   botId,
   section,
-}: { botId?: string; section?: 'rooms' | 'trust' } = {}) {
+  embedded = false,
+}: { botId?: string; section?: 'rooms' | 'trust'; embedded?: boolean } = {}) {
   const uiText = useInterfaceText()
   const runtimeRef = useRuntimeLiveRef(runtimeProvider)
   const {
@@ -119,8 +120,8 @@ export function MobileBotRoomsPanel({
     }
   }
 
-  return (
-    <ScrollView contentContainerStyle={{ padding: 16, gap: 12 }}>
+  const content = (
+    <>
       {section !== 'trust' && (
         <>
           <Text style={{ fontWeight: '600', fontSize: 16 }}>
@@ -361,6 +362,17 @@ export function MobileBotRoomsPanel({
           </View>
         </>
       )}
+    </>
+  )
+  return embedded ? (
+    <View style={{ gap: 12 }}>{content}</View>
+  ) : (
+    <ScrollView
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
+      contentContainerStyle={{ padding: 16, gap: 12 }}
+    >
+      {content}
     </ScrollView>
   )
 }

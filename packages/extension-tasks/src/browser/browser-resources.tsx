@@ -57,7 +57,7 @@ export function BrowserResources({
         if (!open) onClose()
       }}
     >
-      <DialogContent className="sm:max-w-xl">
+      <DialogContent className="flex flex-col overflow-hidden sm:max-w-xl">
         <DialogTitle>Browser task manager</DialogTitle>
         <DialogDescription>
           Live local tabs in this window. CPU and memory belong to the renderer process. Tabs with
@@ -65,7 +65,7 @@ export function BrowserResources({
         </DialogDescription>
         {error && <p role="alert">{error}</p>}
         {notice && <p role="status">{notice}</p>}
-        <div className="max-h-[55vh] space-y-2 overflow-auto">
+        <div className="min-h-0 flex-1 space-y-2 overflow-auto">
           {!rows.length && !error && (
             <p className="text-sm text-muted-foreground">No active renderers to show.</p>
           )}

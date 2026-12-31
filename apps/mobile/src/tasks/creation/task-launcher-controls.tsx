@@ -43,11 +43,16 @@ export function TaskLauncherPicker(
   props: ComponentProps<typeof TaskLauncherControls> & {
     /** Plain quiet text for a composer toolbar. */
     compact?: boolean
+    onOpenChange?: (open: boolean) => void
   },
 ) {
   const uiText = useInterfaceText()
 
   const [open, setOpen] = useState(false)
+  const updateOpen = (next: boolean) => {
+    setOpen(next)
+    props.onOpenChange?.(next)
+  }
   const { colors, highContrast } = useTheme()
   const { selection, disabled } = props
   const brand = {
@@ -87,7 +92,7 @@ export function TaskLauncherPicker(
         accessibilityState={{ expanded: open, disabled }}
         accessibilityValue={{ text: `${model}, ${effort}` }}
         disabled={disabled}
-        onPress={() => setOpen(true)}
+        onPress={() => updateOpen(true)}
         style={({ pressed }) => ({
           flexDirection: 'row',
           alignItems: 'center',
@@ -136,7 +141,7 @@ export function TaskLauncherPicker(
         <Icon name="down" size={10} color={colors.muted} />
       </Pressable>
       {open && (
-        <Sheet title={uiText('Agent & model')} onClose={() => setOpen(false)}>
+        <Sheet title={uiText('Agent & model')} onClose={() => updateOpen(false)}>
           <TaskLauncherControls {...props} />
         </Sheet>
       )}

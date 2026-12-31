@@ -1,7 +1,7 @@
 import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { View, TextInput } from 'react-native'
+import { View, TextInput, useWindowDimensions } from 'react-native'
 import { spreadsheetPreviewSchema, type SpreadsheetPreview } from '@dovo/protocol'
 import * as runtimeProvider from '../../runtime/connection/provider'
 import type { Runtime } from '../../runtime/connection/context'
@@ -17,6 +17,7 @@ import {
   useViewportScrollbars,
   ViewportScrollbarOverlay,
 } from '../../ui/layout/scroll'
+import { Sheet } from '../../ui/layout/sheet'
 import { Choice } from '../../ui/controls/choice'
 import { Action } from '../../ui/controls/action'
 import { Text } from '../../ui/content/text'
@@ -36,6 +37,8 @@ export function ProjectSpreadsheet({
 
   const { call, connection } = useSelectedRuntime(runtimeProvider, selectCallConnection)
   const { colors, styles } = useTheme()
+  const { height: windowHeight } = useWindowDimensions()
+  const tableMaxHeight = Math.max(260, Math.min(Math.round(windowHeight * 0.56), 640))
   const horizontalScrollRef = useRef<AppScrollViewRef>(null)
   const verticalScrollRef = useRef<AppScrollViewRef>(null)
   const [sheet, setSheet] = useState('')
@@ -45,6 +48,7 @@ export function ProjectSpreadsheet({
   const [row, setRow] = useState(0)
   const [widths, setWidths] = useState<Record<number, number>>({})
   const [heights, setHeights] = useState<Record<number, number>>({})
+  const [sizesOpen, setSizesOpen] = useState(false)
   const identity = JSON.stringify([
     connection?.address,
     connection?.token,
@@ -123,14 +127,12 @@ export function ProjectSpreadsheet({
     [scrollbars.syncScrollOffset],
   )
   const cellStyle = { borderWidth: 0.5, borderColor: colors.border, padding: 6 }
+  const hasCustomSizes = Object.keys(widths).length > 0 || Object.keys(heights).length > 0
   return (
     <View
       accessibilityLabel={uiText('Spreadsheet preview')}
-      style={{ flex: 1, minHeight: 280, gap: 10 }}
+      style={{ flex: 1, minHeight: 280, gap: 8 }}
     >
-      <Text style={styles.muted}>
-        <InterfaceText>{'Read-only spreadsheet'}</InterfaceText>
-      </Text>
       {!current && (
         <Text>
           <InterfaceText>{'Loading spreadsheet…'}</InterfaceText>
@@ -146,104 +148,139 @@ export function ProjectSpreadsheet({
       )}
       {preview && (
         <>
-          <Choice
-            label={uiText('Worksheet')}
-            value={preview.sheet}
-            items={preview.sheets.map((name) => ({ id: name, name }))}
-            onChange={(value) => {
-              setSheet(value)
-              setPage(0)
-              setColumn(0)
-              setRow(0)
-              setWidths({})
-              setHeights({})
-            }}
-          />
-          <View style={{ flexDirection: 'row', gap: 12, flexWrap: 'wrap' }}>
-            <View style={{ gap: 4 }}>
-              <Text>
-                <InterfaceText>{'Column'}</InterfaceText>
-              </Text>
-              <TextInput
-                accessibilityLabel={uiText('Column to resize')}
-                keyboardType="number-pad"
-                value={String(column + 1)}
-                onChangeText={(value) =>
-                  setColumn(
-                    Math.max(
-                      0,
-                      Math.min(
-                        (preview.rows[0]?.length ?? 1) - 1,
-                        Number(value.replace(/\D/g, '')) - 1 || 0,
-                      ),
-                    ),
-                  )
-                }
-                style={[styles.input, { width: 80 }]}
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Choice
+                compact
+                hideLabel
+                pill
+                label={uiText('Worksheet')}
+                value={preview.sheet}
+                items={preview.sheets.map((name) => ({ id: name, name }))}
+                onChange={(value) => {
+                  setSheet(value)
+                  setPage(0)
+                  setColumn(0)
+                  setRow(0)
+                  setWidths({})
+                  setHeights({})
+                }}
               />
             </View>
-            <View style={{ gap: 4 }}>
-              <Text>
-                <InterfaceText>{'Width'}</InterfaceText>
-              </Text>
-              <TextInput
-                accessibilityLabel={uiText('Column width')}
-                keyboardType="number-pad"
-                value={String(widths[column] ?? 140)}
-                onChangeText={(value) =>
-                  setWidths((current) => ({
-                    ...current,
-                    [column]: Math.max(64, Math.min(600, Number(value.replace(/\D/g, ''))) || 64),
-                  }))
-                }
-                style={[styles.input, { width: 80 }]}
-              />
-            </View>
-            <View style={{ gap: 4 }}>
-              <Text>
-                <InterfaceText>{'Row'}</InterfaceText>
-              </Text>
-              <TextInput
-                accessibilityLabel={uiText('Row to resize')}
-                keyboardType="number-pad"
-                value={String(row + 1)}
-                onChangeText={(value) =>
-                  setRow(
-                    Math.max(
-                      0,
-                      Math.min(preview.rows.length - 1, Number(value.replace(/\D/g, '')) - 1 || 0),
-                    ),
-                  )
-                }
-                style={[styles.input, { width: 80 }]}
-              />
-            </View>
-            <View style={{ gap: 4 }}>
-              <Text>
-                <InterfaceText>{'Height'}</InterfaceText>
-              </Text>
-              <TextInput
-                accessibilityLabel={uiText('Row height')}
-                keyboardType="number-pad"
-                value={String(heights[row] ?? 40)}
-                onChangeText={(value) =>
-                  setHeights((current) => ({
-                    ...current,
-                    [row]: Math.max(28, Math.min(600, Number(value.replace(/\D/g, ''))) || 28),
-                  }))
-                }
-                style={[styles.input, { width: 80 }]}
-              />
-            </View>
+            <Action
+              compact
+              secondary={!hasCustomSizes}
+              label={uiText('Sizes')}
+              onPress={() => setSizesOpen(true)}
+            />
           </View>
-          <Action
-            secondary
-            label={uiText('Reset sizes')}
-            onPress={() => {
-              setWidths({})
-              setHeights({})
-            }}
-          />
+          {sizesOpen && (
+            <Sheet
+              title={uiText('Column & row sizes')}
+              size="half"
+              onClose={() => setSizesOpen(false)}
+            >
+              <View style={{ padding: 16, gap: 12 }}>
+                <Text style={styles.muted}>
+                  <InterfaceText>{'Read-only spreadsheet'}</InterfaceText>
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 12, flexWrap: 'wrap' }}>
+                  <View style={{ gap: 4 }}>
+                    <Text>
+                      <InterfaceText>{'Column'}</InterfaceText>
+                    </Text>
+                    <TextInput
+                      accessibilityLabel={uiText('Column to resize')}
+                      keyboardType="number-pad"
+                      value={String(column + 1)}
+                      onChangeText={(value) =>
+                        setColumn(
+                          Math.max(
+                            0,
+                            Math.min(
+                              (preview.rows[0]?.length ?? 1) - 1,
+                              Number(value.replace(/\D/g, '')) - 1 || 0,
+                            ),
+                          ),
+                        )
+                      }
+                      style={[styles.input, { width: 80 }]}
+                    />
+                  </View>
+                  <View style={{ gap: 4 }}>
+                    <Text>
+                      <InterfaceText>{'Width'}</InterfaceText>
+                    </Text>
+                    <TextInput
+                      accessibilityLabel={uiText('Column width')}
+                      keyboardType="number-pad"
+                      value={String(widths[column] ?? 140)}
+                      onChangeText={(value) =>
+                        setWidths((current) => ({
+                          ...current,
+                          [column]: Math.max(
+                            64,
+                            Math.min(600, Number(value.replace(/\D/g, ''))) || 64,
+                          ),
+                        }))
+                      }
+                      style={[styles.input, { width: 80 }]}
+                    />
+                  </View>
+                  <View style={{ gap: 4 }}>
+                    <Text>
+                      <InterfaceText>{'Row'}</InterfaceText>
+                    </Text>
+                    <TextInput
+                      accessibilityLabel={uiText('Row to resize')}
+                      keyboardType="number-pad"
+                      value={String(row + 1)}
+                      onChangeText={(value) =>
+                        setRow(
+                          Math.max(
+                            0,
+                            Math.min(
+                              preview.rows.length - 1,
+                              Number(value.replace(/\D/g, '')) - 1 || 0,
+                            ),
+                          ),
+                        )
+                      }
+                      style={[styles.input, { width: 80 }]}
+                    />
+                  </View>
+                  <View style={{ gap: 4 }}>
+                    <Text>
+                      <InterfaceText>{'Height'}</InterfaceText>
+                    </Text>
+                    <TextInput
+                      accessibilityLabel={uiText('Row height')}
+                      keyboardType="number-pad"
+                      value={String(heights[row] ?? 40)}
+                      onChangeText={(value) =>
+                        setHeights((current) => ({
+                          ...current,
+                          [row]: Math.max(
+                            28,
+                            Math.min(600, Number(value.replace(/\D/g, ''))) || 28,
+                          ),
+                        }))
+                      }
+                      style={[styles.input, { width: 80 }]}
+                    />
+                  </View>
+                </View>
+                <Action
+                  secondary
+                  label={uiText('Reset sizes')}
+                  onPress={() => {
+                    setWidths({})
+                    setHeights({})
+                  }}
+                />
+              </View>
+            </Sheet>
+          )}
           {preview.truncated && (
             <Text style={styles.muted}>
               <InterfaceText>
@@ -253,27 +290,35 @@ export function ProjectSpreadsheet({
           )}
           <View
             onLayout={scrollbars.onViewportLayout}
-            style={{ width: '100%', maxHeight: 420, position: 'relative', overflow: 'hidden' }}
+            style={{
+              width: '100%',
+              maxHeight: tableMaxHeight,
+              position: 'relative',
+              overflow: 'hidden',
+            }}
           >
             <ScrollView
               ref={horizontalScrollRef}
               horizontal
+              keyboardShouldPersistTaps="handled"
               showsHorizontalScrollIndicator={false}
               onLayout={scrollbars.onHorizontalLayout}
               onScroll={scrollbars.onHorizontalScroll}
               onContentSizeChange={scrollbars.onHorizontalContentSizeChange}
               scrollEventThrottle={32}
-              style={{ width: '100%', maxWidth: '100%', maxHeight: 420, flexGrow: 0 }}
+              style={{ width: '100%', maxWidth: '100%', maxHeight: tableMaxHeight, flexGrow: 0 }}
               contentContainerStyle={estimatedWidth ? { width: estimatedWidth } : undefined}
             >
               <ScrollView
                 ref={verticalScrollRef}
+                nestedScrollEnabled
+                keyboardShouldPersistTaps="handled"
                 showsVerticalScrollIndicator={false}
                 onLayout={scrollbars.onVerticalLayout}
                 onScroll={scrollbars.onVerticalScroll}
                 onContentSizeChange={scrollbars.onVerticalContentSizeChange}
                 scrollEventThrottle={32}
-                style={{ width: estimatedWidth ?? '100%', maxHeight: 420, flexGrow: 0 }}
+                style={{ width: estimatedWidth ?? '100%', maxHeight: tableMaxHeight, flexGrow: 0 }}
               >
                 <View style={estimatedWidth ? { width: estimatedWidth } : undefined}>
                   <View

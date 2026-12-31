@@ -47,6 +47,7 @@ import {
   Button,
   EmptyState,
   IconButton,
+  Input,
   ErrorBoundary,
   Dialog,
   DialogContent,
@@ -806,7 +807,7 @@ function PrimaryReviewPane({
           )}
           <ExtensionPlacement
             placement="diff-lens"
-            className="max-h-48 shrink-0 overflow-y-auto p-3"
+            className="max-h-[min(12rem,30dvh)] shrink-0 overflow-y-auto overscroll-contain p-3"
           />
           {filesOpen && (
             <OrganizeReview
@@ -904,7 +905,7 @@ function PrimaryReviewPane({
             </p>
           )}
           {actionsOpen && source.kind === 'working' && (
-            <div className="max-h-[34%] shrink-0 divide-y divide-border-hairline overflow-y-auto border-b border-border-hairline">
+            <div className="max-h-[34%] shrink-0 divide-y divide-border-hairline overflow-y-auto overscroll-contain border-b border-border-hairline">
               <ReviewCommentsTray task={task} className="px-3 py-1.5" />
               {batchedReviewAnnotationsSupported && (
                 <div className="space-y-1 px-3 py-1.5 empty:hidden">
@@ -921,14 +922,14 @@ function PrimaryReviewPane({
                   )}
                   {file && noteFormOpen && (
                     <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                      <input
+                      <Input
                         aria-label="Annotation line"
                         value={annLine}
                         onChange={(e) => setAnnLine(e.target.value)}
                         placeholder="L1-5"
-                        className="h-7.5 w-16 rounded-[var(--radius-control)] border border-border-hairline bg-transparent px-2 font-mono text-xs focus-visible:outline-2 focus-visible:outline-ring"
+                        className="h-7.5 w-16 px-2 font-mono text-xs"
                       />
-                      <input
+                      <Input
                         aria-label="Annotation note"
                         value={annNote}
                         onChange={(e) => setAnnNote(e.target.value)}
@@ -937,7 +938,7 @@ function PrimaryReviewPane({
                             ? 'Add Markdown spec annotation…'
                             : 'Add batched diff annotation…'
                         }
-                        className="h-7.5 min-w-36 flex-1 rounded-[var(--radius-control)] border border-border-hairline bg-transparent px-2 text-xs focus-visible:outline-2 focus-visible:outline-ring"
+                        className="h-7.5 min-w-36 flex-1 px-2 text-xs"
                       />
                       <Button
                         size="sm"
@@ -1150,12 +1151,12 @@ function PrimaryReviewPane({
           if (!open) setContextPreview(null)
         }}
       >
-        <DialogContent className="max-w-3xl">
+        <DialogContent className="flex max-w-3xl flex-col overflow-hidden">
           <DialogTitle>
             {contextPreview?.path}:{contextPreview?.line}
           </DialogTitle>
           <p className="text-xs text-muted-foreground">Surrounding code · unchanged file</p>
-          <pre className="max-h-[60vh] overflow-auto text-xs">
+          <pre className="min-h-0 flex-1 overflow-auto text-xs">
             {contextPreview?.contents
               .split('\n')
               .slice(Math.max(0, contextPreview.line - 11), contextPreview.line + 10)

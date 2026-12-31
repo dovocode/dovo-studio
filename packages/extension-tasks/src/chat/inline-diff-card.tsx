@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import {
   exportTableAsAlignedText,
   exportTableAsSvg,
@@ -18,6 +19,9 @@ export function InlineDiffCard({
   onAddToChat?: (snippet: string) => void
 }) {
   const lines = diffText.split(/\r?\n/)
+  const [expanded, setExpanded] = useState(false)
+  const collapsible = lines.length > 40
+  const visibleLines = collapsible && !expanded ? lines.slice(0, 40) : lines
   return (
     <section
       aria-label={`Diff ${fileName}`}
@@ -38,8 +42,8 @@ export function InlineDiffCard({
           </Button>
         )}
       </div>
-      <pre className="max-h-80 overflow-auto p-2 font-mono text-micro leading-relaxed">
-        {lines.map((line, index) => {
+      <pre className="overflow-x-auto p-2 font-mono text-micro leading-relaxed">
+        {visibleLines.map((line, index) => {
           const lineClass =
             line.startsWith('+') && !line.startsWith('+++')
               ? 'bg-status-success/15 text-status-success'
@@ -55,6 +59,19 @@ export function InlineDiffCard({
           )
         })}
       </pre>
+      {collapsible && (
+        <div className="border-t border-border bg-muted/20 px-3 py-1">
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-6 px-2 text-micro"
+            onClick={() => setExpanded((value) => !value)}
+          >
+            {expanded ? 'Show fewer lines' : `Show all ${lines.length} lines`}
+          </Button>
+        </div>
+      )}
     </section>
   )
 }

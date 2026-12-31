@@ -124,14 +124,14 @@ export function SavedPromptsDialog({
   }
   return (
     <Dialog open onOpenChange={(open) => !open && close()}>
-      <DialogContent className="max-w-2xl">
+      <DialogContent className="flex max-w-2xl flex-col overflow-hidden">
         <DialogTitle>Saved prompts</DialogTitle>
         <DialogDescription>
           Reusable prompts for {repository?.name ?? 'this project'}. Type # and the name in the
           composer to insert one.
         </DialogDescription>
         {rows.length > 0 && (
-          <div className="max-h-[55vh] divide-y divide-border-hairline overflow-y-auto rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2">
+          <div className="min-h-0 flex-1 divide-y divide-border-hairline overflow-y-auto rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2">
             {rows.map((row, index) => {
               const expanded = expandedId === row.id
               const rowIssue = issues.get(`${row.id}:name`) ?? issues.get(`${row.id}:text`)

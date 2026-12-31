@@ -86,6 +86,12 @@ export function TerminalPane({
   const [searchMatches, setSearchMatches] = useApplicationState<
     Array<{ line: number; preview: string }>
   >([])
+  const [searchMatchIndex, setSearchMatchIndex] = useApplicationState(0)
+  const [searchMatchesOpen, setSearchMatchesOpen] = useApplicationState(false)
+  const safeSearchMatchIndex = searchMatches.length
+    ? Math.min(searchMatchIndex, searchMatches.length - 1)
+    : 0
+  const activeSearchHit = searchMatches[safeSearchMatchIndex]
   const [exportNote, setExportNote] = useApplicationState('')
   const [pendingCopyExport, setPendingCopyExport] = useApplicationState<{
     terminalId: string
@@ -436,23 +442,68 @@ export function TerminalPane({
                         terminalSearchResponseSchema,
                       )
                       setSearchMatches(result.matches)
+                      setSearchMatchIndex(0)
                     }),
                   )
                 }
               />
             </View>
-            {searchMatches.length > 0 && (
-              <ScrollView style={{ maxHeight: 110 }} contentContainerStyle={{ gap: 4 }}>
-                {searchMatches.slice(0, 20).map((hit, idx) => (
-                  <Text
-                    key={`${hit.line}-${idx}`}
-                    numberOfLines={1}
-                    style={[styles.muted, { fontSize: 12 }]}
-                  >
-                    {`L${hit.line}: ${hit.preview}`}
+            {activeSearchHit && (
+              <View style={{ gap: 6 }}>
+                <View style={[styles.row, { justifyContent: 'space-between' }]}>
+                  <Text numberOfLines={1} style={[styles.muted, { flex: 1, fontSize: 12 }]}>
+                    {`${safeSearchMatchIndex + 1}/${searchMatches.length} · L${activeSearchHit.line}: ${activeSearchHit.preview}`}
                   </Text>
-                ))}
-              </ScrollView>
+                  {searchMatches.length > 1 && (
+                    <View style={{ flexDirection: 'row', gap: 6 }}>
+                      <Action
+                        compact
+                        secondary
+                        label={uiText('Prev')}
+                        onPress={() =>
+                          setSearchMatchIndex(
+                            (safeSearchMatchIndex - 1 + searchMatches.length) %
+                              searchMatches.length,
+                          )
+                        }
+                      />
+                      <Action
+                        compact
+                        secondary
+                        label={uiText('Next')}
+                        onPress={() =>
+                          setSearchMatchIndex((safeSearchMatchIndex + 1) % searchMatches.length)
+                        }
+                      />
+                      <Action
+                        compact
+                        secondary
+                        label={`${uiText('All')} (${searchMatches.length})`}
+                        onPress={() => setSearchMatchesOpen(true)}
+                      />
+                    </View>
+                  )}
+                </View>
+                {searchMatchesOpen && (
+                  <Sheet
+                    size="half"
+                    title={`${uiText('Search results')} (${searchMatches.length})`}
+                    onClose={() => setSearchMatchesOpen(false)}
+                  >
+                    <View style={{ gap: 6 }}>
+                      {searchMatches.slice(0, 100).map((hit, idx) => (
+                        <Text
+                          key={`${hit.line}-${idx}`}
+                          selectable
+                          style={[styles.muted, { fontSize: 12 }]}
+                        >
+                          {`L${hit.line}: ${hit.preview}`}
+                        </Text>
+                      ))}
+                    </View>
+                  </Sheet>
+                )}
+              </View>
             )}
           </View>
         )}
@@ -542,29 +593,10 @@ export function TerminalPane({
         </Text>
       )}
       {pendingCopyExport && (
-        <Sheet title={uiText('Partial terminal log')} onClose={() => setPendingCopyExport(null)}>
-          <View style={{ gap: 12 }}>
-            <Text style={styles.text}>{pendingCopyExport.assessment.rangeLabel}</Text>
-            {pendingCopyExport.assessment.warning && (
-              <Text accessibilityRole="alert" style={styles.muted}>
-                {pendingCopyExport.assessment.warning}
-              </Text>
-            )}
-            {pendingCopyExport.showFull && pendingCopyExport.fullLogText !== null && (
-              <ScrollView
-                style={{
-                  maxHeight: 240,
-                  borderWidth: 1,
-                  borderColor: colors.border,
-                  borderRadius: 8,
-                  padding: 8,
-                }}
-              >
-                <Text selectable style={{ fontSize: 12 }}>
-                  {pendingCopyExport.fullLogText}
-                </Text>
-              </ScrollView>
-            )}
+        <Sheet
+          title={uiText('Partial terminal log')}
+          onClose={() => setPendingCopyExport(null)}
+          footer={
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
               {pendingCopyExport.fullLogText !== null && !pendingCopyExport.showFull && (
                 <Action
@@ -607,6 +639,29 @@ export function TerminalPane({
                 onPress={() => setPendingCopyExport(null)}
               />
             </View>
+          }
+        >
+          <View style={{ gap: 12 }}>
+            <Text style={styles.text}>{pendingCopyExport.assessment.rangeLabel}</Text>
+            {pendingCopyExport.assessment.warning && (
+              <Text accessibilityRole="alert" style={styles.muted}>
+                {pendingCopyExport.assessment.warning}
+              </Text>
+            )}
+            {pendingCopyExport.showFull && pendingCopyExport.fullLogText !== null && (
+              <View
+                style={{
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                  borderRadius: 8,
+                  padding: 8,
+                }}
+              >
+                <Text selectable style={{ fontSize: 12 }}>
+                  {pendingCopyExport.fullLogText}
+                </Text>
+              </View>
+            )}
           </View>
         </Sheet>
       )}

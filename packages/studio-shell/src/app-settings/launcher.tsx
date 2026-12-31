@@ -83,6 +83,7 @@ export default function LauncherSettings({ entityId, navigationKey }: StudioView
   const [commandFilter, setCommandFilter] = useState<'all' | PaletteCommand['kind']>('all')
   const [commandQuery, setCommandQuery] = useState('')
   const [appQuery, setAppQuery] = useState('')
+  const [showAllApps, setShowAllApps] = useState(false)
   const [editor, setEditor] = useState<PaletteCommand | null>(null)
 
   useEffect(() => {
@@ -684,49 +685,69 @@ export default function LauncherSettings({ entityId, navigationKey }: StudioView
                 {filteredApps.length === 0 ? (
                   <p className="px-4 py-3 text-xs text-muted-foreground">No applications found.</p>
                 ) : (
-                  <div className="divide-y divide-border-hairline max-h-[420px] overflow-y-auto">
-                    {filteredApps.slice(0, 120).map((app) => {
-                      const hidden = settings.hidden.includes(app.id)
-                      const binding =
-                        settings.appKeys.find((entry) => entry.id === app.id)?.shortcut ?? ''
-                      return (
-                        <div key={app.id} className="flex items-center gap-2 px-4 py-2 text-xs">
-                          <span
-                            className={`min-w-0 flex-1 truncate ${hidden ? 'text-muted-foreground line-through' : ''}`}
-                          >
-                            {app.name}
-                          </span>
-                          <GlobalHotkeyInput
-                            label={`Shortcut for ${app.name}`}
-                            value={binding}
-                            disabled={saving}
-                            onChange={(shortcut) =>
-                              void commit({
-                                appKeys: [
-                                  ...settings.appKeys.filter((entry) => entry.id !== app.id),
-                                  ...(shortcut ? [{ id: app.id, shortcut }] : []),
-                                ],
-                              })
-                            }
-                          />
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            disabled={saving}
-                            onClick={() =>
-                              void commit({
-                                hidden: hidden
-                                  ? settings.hidden.filter((id) => id !== app.id)
-                                  : [...settings.hidden, app.id],
-                              })
-                            }
-                          >
-                            {hidden ? uiText('Show') : uiText('Hide')}
-                          </Button>
-                        </div>
-                      )
-                    })}
-                  </div>
+                  <>
+                    <div className="divide-y divide-border-hairline">
+                      {filteredApps
+                        .slice(0, appQuery.trim() || showAllApps ? 120 : 20)
+                        .map((app) => {
+                          const hidden = settings.hidden.includes(app.id)
+                          const binding =
+                            settings.appKeys.find((entry) => entry.id === app.id)?.shortcut ?? ''
+                          return (
+                            <div key={app.id} className="flex items-center gap-2 px-4 py-2 text-xs">
+                              <span
+                                className={`min-w-0 flex-1 truncate ${hidden ? 'text-muted-foreground line-through' : ''}`}
+                              >
+                                {app.name}
+                              </span>
+                              <GlobalHotkeyInput
+                                label={`Shortcut for ${app.name}`}
+                                value={binding}
+                                disabled={saving}
+                                onChange={(shortcut) =>
+                                  void commit({
+                                    appKeys: [
+                                      ...settings.appKeys.filter((entry) => entry.id !== app.id),
+                                      ...(shortcut ? [{ id: app.id, shortcut }] : []),
+                                    ],
+                                  })
+                                }
+                              />
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                disabled={saving}
+                                onClick={() =>
+                                  void commit({
+                                    hidden: hidden
+                                      ? settings.hidden.filter((id) => id !== app.id)
+                                      : [...settings.hidden, app.id],
+                                  })
+                                }
+                              >
+                                {hidden ? uiText('Show') : uiText('Hide')}
+                              </Button>
+                            </div>
+                          )
+                        })}
+                    </div>
+                    {!appQuery.trim() && filteredApps.length > 20 && (
+                      <div className="border-t border-border-hairline px-4 py-2">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-2 text-xs"
+                          onClick={() => setShowAllApps((value) => !value)}
+                        >
+                          {showAllApps
+                            ? uiText('Show fewer')
+                            : uiText('Show all ({value0})', {
+                                value0: Math.min(filteredApps.length, 120),
+                              })}
+                        </Button>
+                      </div>
+                    )}
+                  </>
                 )}
               </SettingsGroup>
             )}

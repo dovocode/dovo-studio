@@ -942,7 +942,7 @@ export function WorkContent({
           <DropdownMenu.Content
             align="end"
             sideOffset={6}
-            className="studio-menu-surface z-50 min-w-44 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1"
+            className="studio-menu-surface z-50 max-h-[var(--available-height)] min-w-44 overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1"
           >
             {issue && (
               <>
@@ -1396,19 +1396,22 @@ export function WorkContent({
               if (!open && !pending.current) setConfirm(null)
             }}
           >
-            <DialogContent>
-              <DialogHeader>
+            <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden">
+              <DialogHeader className="shrink-0">
                 <DialogTitle>{confirm} pipeline?</DialogTitle>
+              </DialogHeader>
+              <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain">
                 <DialogDescription>
                   {pipeline?.run.title}. This changes the pipeline on its server.
                 </DialogDescription>
-              </DialogHeader>
-              {error && (
-                <p role="alert" className="break-words text-sm text-destructive">
-                  {error}
-                </p>
-              )}
+                {error && (
+                  <p role="alert" className="break-words text-sm text-destructive">
+                    {error}
+                  </p>
+                )}
+              </div>
               <Button
+                className="shrink-0"
                 disabled={!connected || busy}
                 onClick={() => {
                   if (!confirm || !pipeline || pending.current) return

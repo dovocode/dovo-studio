@@ -4,7 +4,6 @@ import { useScreenActive } from '../../runtime/state/app-active'
 import { Schema } from 'effect'
 import { useState, type ReactNode } from 'react'
 import { AccessibilityInfo, Alert, Pressable, View } from 'react-native'
-import { AppScrollView as ScrollView } from '../layout/scroll'
 import { useEncryptedSharing, useSharingPeople, type SharingRuntime } from '@dovo/studio-core'
 import {
   artifactAccessSchema,
@@ -485,11 +484,7 @@ export function SharingPanel({
                 onPress={() => void sharing.review()}
               />
               {sharing.preview && (
-                <ScrollView
-                  style={{ maxHeight: 240 }}
-                  nestedScrollEnabled
-                  accessibilityLabel={uiText('Content to share')}
-                >
+                <View accessibilityLabel={uiText('Content to share')}>
                   <Text selectable style={styles.text}>
                     {sharing.preview.kind === 'thread'
                       ? sharing.preview.messages
@@ -502,7 +497,7 @@ export function SharingPanel({
                         ? `${sharing.preview.brief.brief.title}\n\n${sharing.preview.brief.brief.summary}\n\n${sharing.preview.brief.decisions.map((decision) => `#${decision.decisionKey} ${decision.title}: ${decision.ruling}`).join('\n')}`
                         : `${sharing.preview.artifact.title}\n\n${sharing.preview.artifact.content}${sharing.preview.artifact.files?.map((file) => `\n\n${file.path}\n${file.content}`).join('') ?? ''}`}
                   </Text>
-                </ScrollView>
+                </View>
               )}
             </SharingDisclosure>
             <Text style={styles.muted}>

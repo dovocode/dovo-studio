@@ -86,7 +86,7 @@ import {
   type TaskRowChanges,
 } from '../list/task-row-actions'
 const menuClass =
-  'studio-menu-surface studio-row-menu z-50 max-h-[min(80dvh,var(--available-height,80dvh))] min-w-56 max-w-[calc(100vw-16px)] overflow-y-auto rounded-2xl border bg-[var(--studio-floating-fill)] p-1 text-popover-foreground'
+  'studio-menu-surface studio-row-menu z-50 max-h-[min(80dvh,var(--available-height,80dvh))] min-w-56 max-w-[calc(100vw-16px)] overflow-y-auto overscroll-contain rounded-2xl border bg-[var(--studio-floating-fill)] p-1 text-popover-foreground'
 const itemClass =
   'flex cursor-default items-center gap-2 rounded-lg px-2.5 py-2 text-xs outline-none transition-colors data-[highlighted]:bg-accent/65 data-[disabled]:pointer-events-none data-[disabled]:opacity-40 [&>svg]:size-3.5 [&>svg]:shrink-0 [&>svg]:text-muted-foreground'
 const separatorClass = 'my-1 h-px bg-border/70'
@@ -980,14 +980,14 @@ export function TaskContextMenu({
         open={dialog === 'archive-period'}
         onOpenChange={(open) => !open && !pending && setDialog(null)}
       >
-        <DialogContent className="max-w-sm">
-          <DialogTitle>Auto-archive after Settled</DialogTitle>
-          <DialogDescription>
+        <DialogContent className="flex max-h-[85dvh] max-w-sm flex-col overflow-hidden">
+          <DialogTitle className="shrink-0">Auto-archive after Settled</DialogTitle>
+          <DialogDescription className="shrink-0">
             Archive this thread after it has remained settled for this many days. Reopening resets
             the clock. Pending work and pinned threads are protected.
           </DialogDescription>
           <form
-            className="grid gap-3"
+            className="flex min-h-0 flex-1 flex-col gap-3"
             onSubmit={(event) => {
               event.preventDefault()
               const days = Number(archiveDays)
@@ -998,23 +998,27 @@ export function TaskContextMenu({
               })
             }}
           >
-            <Input
-              type="number"
-              min={1}
-              max={365}
-              required
-              aria-label="Days in Settled"
-              value={archiveDays}
-              onChange={(event) => setArchiveDays(event.target.value)}
-            />
-            {error && (
-              <p role="alert" className="text-xs text-destructive">
-                {error}
-              </p>
-            )}
-            <Button type="submit" disabled={pending}>
-              {uiText('Save')}
-            </Button>
+            <div className="grid min-h-0 flex-1 gap-3 overflow-y-auto overscroll-contain pr-1">
+              <Input
+                type="number"
+                min={1}
+                max={365}
+                required
+                aria-label="Days in Settled"
+                value={archiveDays}
+                onChange={(event) => setArchiveDays(event.target.value)}
+              />
+              {error && (
+                <p role="alert" className="text-xs text-destructive">
+                  {error}
+                </p>
+              )}
+            </div>
+            <div className="flex shrink-0 justify-end">
+              <Button type="submit" disabled={pending}>
+                {uiText('Save')}
+              </Button>
+            </div>
           </form>
         </DialogContent>
       </Dialog>
@@ -1024,13 +1028,13 @@ export function TaskContextMenu({
           if (!open && !pending) setDialog(null)
         }}
       >
-        <DialogContent className="max-w-md">
-          <DialogTitle>Auto-settle & archive</DialogTitle>
-          <DialogDescription>
+        <DialogContent className="flex max-h-[85dvh] max-w-md flex-col overflow-hidden">
+          <DialogTitle className="shrink-0">Auto-settle & archive</DialogTitle>
+          <DialogDescription className="shrink-0">
             Choose when this thread settles automatically and how long settled threads wait before
             archiving.
           </DialogDescription>
-          <div className="grid gap-4">
+          <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto overscroll-contain pr-1">
             <div className="grid gap-1.5">
               <p className="text-xs font-medium text-muted-foreground">Auto-settle</p>
               <div className="flex flex-wrap gap-1.5">
@@ -1170,25 +1174,27 @@ export function TaskContextMenu({
           />,
         )}
       <Dialog open={dialog === 'project'} onOpenChange={(open) => !open && setDialog(null)}>
-        <DialogContent className="max-h-[85dvh] overflow-y-auto">
-          <DialogTitle>{repository?.name} settings</DialogTitle>
-          <DialogDescription>{repository?.path}</DialogDescription>
-          {repository && (
-            <ProjectSettings
-              repository={repository}
-              onNavigate={() => setDialog(null)}
-              onDeleted={(refreshError) => {
-                if (refreshError)
-                  onError(
-                    `Project deleted, but the project list could not refresh: ${refreshError}`,
-                  )
-                setDialog(null)
-                onDeselect()
-                onProjectDeleted?.()
-                host.navigate({ viewId: 'tasks' })
-              }}
-            />
-          )}
+        <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden">
+          <DialogTitle className="shrink-0">{repository?.name} settings</DialogTitle>
+          <DialogDescription className="shrink-0">{repository?.path}</DialogDescription>
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1">
+            {repository && (
+              <ProjectSettings
+                repository={repository}
+                onNavigate={() => setDialog(null)}
+                onDeleted={(refreshError) => {
+                  if (refreshError)
+                    onError(
+                      `Project deleted, but the project list could not refresh: ${refreshError}`,
+                    )
+                  setDialog(null)
+                  onDeselect()
+                  onProjectDeleted?.()
+                  host.navigate({ viewId: 'tasks' })
+                }}
+              />
+            )}
+          </div>
         </DialogContent>
       </Dialog>
       <Dialog
@@ -1197,14 +1203,14 @@ export function TaskContextMenu({
           if (!open && !pending) setDialog(null)
         }}
       >
-        <DialogContent className="max-w-md">
-          <DialogTitle>Save as template</DialogTitle>
-          <DialogDescription>
+        <DialogContent className="flex max-h-[85dvh] max-w-md flex-col overflow-hidden">
+          <DialogTitle className="shrink-0">Save as template</DialogTitle>
+          <DialogDescription className="shrink-0">
             New threads in {repository?.name ?? 'this project'} can start from this thread’s first
             request, agent, checkout choice and setup command. The conversation is not included.
           </DialogDescription>
           <form
-            className="grid gap-4"
+            className="flex min-h-0 flex-1 flex-col gap-4"
             onSubmit={(event) => {
               event.preventDefault()
               const name = templateName.trim()
@@ -1230,41 +1236,43 @@ export function TaskContextMenu({
               })
             }}
           >
-            <FormField label="Template name">
-              <Input
-                autoFocus
-                value={templateName}
-                maxLength={80}
-                onChange={(event) => setTemplateName(event.target.value)}
-                disabled={pending}
-              />
-            </FormField>
-            {!!templateCheckouts.length && (
-              <div className="grid gap-1 text-xs">
-                <label className="flex items-center gap-2">
-                  <Checkbox
-                    checked={templateLinks}
-                    onCheckedChange={(checked) => setTemplateLinks(checked === true)}
-                    disabled={pending}
-                  />
-                  Include linked checkouts
-                </label>
-                {templateCheckouts.map((link) => (
-                  <span key={link.id} className="pl-6 text-muted-foreground">
-                    {source.repositories.find(({ id }) => id === link.repositoryId)?.name ??
-                      link.repositoryId}
-                    {' · '}
-                    {link.access === 'edit' ? uiText('Edit') : 'Read-only'}
-                  </span>
-                ))}
-              </div>
-            )}
-            {error && (
-              <p role="alert" className="text-xs text-destructive">
-                {error}
-              </p>
-            )}
-            <div className="flex justify-end gap-2">
+            <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto overscroll-contain pr-1">
+              <FormField label="Template name">
+                <Input
+                  autoFocus
+                  value={templateName}
+                  maxLength={80}
+                  onChange={(event) => setTemplateName(event.target.value)}
+                  disabled={pending}
+                />
+              </FormField>
+              {!!templateCheckouts.length && (
+                <div className="grid gap-1 text-xs">
+                  <label className="flex items-center gap-2">
+                    <Checkbox
+                      checked={templateLinks}
+                      onCheckedChange={(checked) => setTemplateLinks(checked === true)}
+                      disabled={pending}
+                    />
+                    Include linked checkouts
+                  </label>
+                  {templateCheckouts.map((link) => (
+                    <span key={link.id} className="pl-6 text-muted-foreground">
+                      {source.repositories.find(({ id }) => id === link.repositoryId)?.name ??
+                        link.repositoryId}
+                      {' · '}
+                      {link.access === 'edit' ? uiText('Edit') : 'Read-only'}
+                    </span>
+                  ))}
+                </div>
+              )}
+              {error && (
+                <p role="alert" className="text-xs text-destructive">
+                  {error}
+                </p>
+              )}
+            </div>
+            <div className="flex shrink-0 justify-end gap-2">
               <Button
                 type="button"
                 variant="ghost"
@@ -1289,34 +1297,36 @@ export function TaskContextMenu({
           if (!open && !pending) setDialog(null)
         }}
       >
-        <DialogContent className="max-w-md">
-          <DialogTitle>Delete thread?</DialogTitle>
-          <DialogDescription>
+        <DialogContent className="flex max-h-[85dvh] max-w-md flex-col overflow-hidden">
+          <DialogTitle className="shrink-0">Delete thread?</DialogTitle>
+          <DialogDescription className="shrink-0">
             “{task.title}” and its conversation will be permanently deleted.
           </DialogDescription>
-          {supportsWorktreeOverride && (
-            <label className="flex items-start gap-3 text-sm">
-              <Checkbox
-                checked={removeWorktrees}
-                disabled={pending}
-                onCheckedChange={(checked) => setRemoveWorktrees(checked === true)}
-              />
-              <span>
-                Remove worktrees when this is their last thread
-                <span className="mt-1 block text-xs text-muted-foreground">
-                  Only clean Dovo-created checkouts are removed. Branches, uncommitted changes and
-                  worktrees linked to other threads are kept. Ignored local files in removed
-                  checkouts are deleted.
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pr-1">
+            {supportsWorktreeOverride && (
+              <label className="flex items-start gap-3 text-sm">
+                <Checkbox
+                  checked={removeWorktrees}
+                  disabled={pending}
+                  onCheckedChange={(checked) => setRemoveWorktrees(checked === true)}
+                />
+                <span>
+                  Remove worktrees when this is their last thread
+                  <span className="mt-1 block text-xs text-muted-foreground">
+                    Only clean Dovo-created checkouts are removed. Branches, uncommitted changes and
+                    worktrees linked to other threads are kept. Ignored local files in removed
+                    checkouts are deleted.
+                  </span>
                 </span>
-              </span>
-            </label>
-          )}
-          {error && (
-            <p role="alert" className="text-xs text-destructive">
-              {error}
-            </p>
-          )}
-          <div className="flex justify-end gap-2">
+              </label>
+            )}
+            {error && (
+              <p role="alert" className="text-xs text-destructive">
+                {error}
+              </p>
+            )}
+          </div>
+          <div className="flex shrink-0 justify-end gap-2">
             <Button
               data-autofocus
               variant="outline"

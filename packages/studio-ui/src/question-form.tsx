@@ -65,6 +65,7 @@ export function QuestionForm({
   attachmentIdsByQuestion = {},
   renderAttachments,
   attachmentsBusy = false,
+  embedded = false,
 }: {
   request: PendingQuestion
   connected: boolean
@@ -79,6 +80,7 @@ export function QuestionForm({
   attachmentIdsByQuestion?: QuestionAttachmentIds
   renderAttachments?: (question: AgentQuestion, disabled: boolean) => ReactNode
   attachmentsBusy?: boolean
+  embedded?: boolean
 }) {
   const uiText = useInterfaceText()
 
@@ -192,7 +194,12 @@ export function QuestionForm({
     <form
       ref={form}
       aria-label="Agent questions"
-      className="flex max-h-[min(78dvh,38rem)] flex-col overflow-hidden rounded-xl border border-border/80 bg-card shadow-xs"
+      data-question-embedded={embedded ? 'true' : undefined}
+      className={
+        embedded
+          ? 'flex max-h-[min(68dvh,36rem)] min-h-0 flex-col overflow-hidden bg-transparent'
+          : 'flex max-h-[min(78dvh,38rem)] flex-col overflow-hidden rounded-xl border border-border/80 bg-card shadow-xs'
+      }
       onSubmit={(event) => {
         event.preventDefault()
         void submit(questionDraftAnswers(drafts))
@@ -201,9 +208,7 @@ export function QuestionForm({
     >
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border/60 bg-muted/20 px-4 py-2.5 text-xs">
         <MessageCircleQuestion className="size-4 shrink-0 text-muted-foreground" />
-        <span className="min-w-0 flex-1 truncate font-medium" title={request.prompt.title}>
-          {request.prompt.title}
-        </span>
+        <span className="min-w-0 flex-1 truncate font-medium">{request.prompt.title}</span>
         {totalQuestions > 0 && (
           <span
             aria-live="polite"
@@ -221,10 +226,14 @@ export function QuestionForm({
         role="region"
         aria-label="Questions"
         tabIndex={0}
-        className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4"
+        className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain p-4"
       >
-        {request.prompt.questions.map((q) => (
-          <div key={q.id} data-question-id={q.id} className="space-y-2">
+        {request.prompt.questions.map((q, index) => (
+          <div
+            key={q.id}
+            data-question-id={q.id}
+            className={index > 0 ? 'space-y-2 border-t border-border/50 pt-4' : 'space-y-2'}
+          >
             <QuestionField
               question={Object.hasOwn(references, q.id) ? { ...q, custom: false, options: [] } : q}
               value={drafts[q.id]}

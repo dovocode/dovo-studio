@@ -16,6 +16,7 @@ import { RuntimeScope } from '../runtime/connection/provider'
 import { useSelectedRuntime } from '../runtime/connection/selector'
 import { useNavigation } from '../shell/navigation'
 import { ScreenHeader } from '../ui/layout/screen-header'
+import { Sheet } from '../ui/layout/sheet'
 import { Action } from '../ui/controls/action'
 import { EmptyState } from '../ui/content/empty-state'
 import { Text } from '../ui/content/text'
@@ -78,6 +79,7 @@ export function WorkspaceTerminalScreen({
   ])
   const [reconnectToken, setReconnectToken] = useState(0)
   const [closing, setClosing] = useState(false)
+  const [childDetailsOpen, setChildDetailsOpen] = useState(false)
   const status =
     terminal && terminalStatus(terminal, !!owner?.connected, owner?.snapshot?.terminals)
   const family = terminal
@@ -130,6 +132,13 @@ export function WorkspaceTerminalScreen({
               ? uiText('Unpaired computer')
               : uiText('Loading computer…')
         }
+        titleMenu={!!terminal}
+        titleMenuLabel={uiText('Terminal actions')}
+        titleMenuContext={
+          owner
+            ? [runtimeComputerName(owner), status?.label].filter(Boolean).join(' · ')
+            : undefined
+        }
         onBack={back}
         buttons={
           terminal
@@ -137,6 +146,7 @@ export function WorkspaceTerminalScreen({
                 {
                   label: uiText('Terminal actions'),
                   icon: 'filters',
+                  overflow: true,
                   onPress: () => setMenu(true),
                 },
                 {
@@ -192,9 +202,19 @@ export function WorkspaceTerminalScreen({
         }
       />
       {!!family.length && (
-        <ScrollView style={{ maxHeight: 112, flexGrow: 0 }}>
+        <ScrollView
+          horizontal
+          style={{ flexGrow: 0 }}
+          contentContainerStyle={{
+            flexDirection: 'row',
+            gap: 8,
+            paddingHorizontal: 12,
+            paddingVertical: 6,
+          }}
+        >
           {family.map((link) => (
             <Action
+              compact
               secondary
               key={link.id}
               label={link.label}
@@ -203,17 +223,47 @@ export function WorkspaceTerminalScreen({
           ))}
         </ScrollView>
       )}
-      {status?.childDetails && (
-        <ScrollView
-          style={{ maxHeight: 96, flexGrow: 0 }}
-          contentContainerStyle={{ paddingHorizontal: 12, paddingVertical: 4 }}
+      {status?.childDetails && status.childDetails.length > 0 && (
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 8,
+            paddingHorizontal: 12,
+            paddingVertical: 4,
+          }}
         >
-          {status.childDetails.map((line) => (
-            <Text key={line} style={{ color: colors.warning, fontSize: 12 }}>
-              {line}
-            </Text>
-          ))}
-        </ScrollView>
+          <View style={{ flex: 1, gap: 2 }}>
+            {status.childDetails.slice(0, 2).map((line) => (
+              <Text key={line} numberOfLines={1} style={{ color: colors.warning, fontSize: 12 }}>
+                {line}
+              </Text>
+            ))}
+          </View>
+          {status.childDetails.length > 2 && (
+            <Action
+              compact
+              secondary
+              label={`+${status.childDetails.length - 2}`}
+              onPress={() => setChildDetailsOpen(true)}
+            />
+          )}
+        </View>
+      )}
+      {childDetailsOpen && status?.childDetails && (
+        <Sheet
+          size="half"
+          title={uiText('Active processes')}
+          onClose={() => setChildDetailsOpen(false)}
+        >
+          <View style={{ gap: 6 }}>
+            {status.childDetails.map((line) => (
+              <Text key={line} selectable style={{ color: colors.warning, fontSize: 13 }}>
+                {line}
+              </Text>
+            ))}
+          </View>
+        </Sheet>
       )}
       {!terminal ? (
         <EmptyState

@@ -22,30 +22,32 @@ export function ComposerCommandDialog({
 
   return (
     <Dialog open={!!command} onOpenChange={(open) => !open && !commandBusy && onClose()}>
-      <DialogContent className="max-w-md">
-        <DialogTitle className="text-sm">
+      <DialogContent className="flex max-h-[85dvh] max-w-md flex-col overflow-hidden">
+        <DialogTitle className="shrink-0 text-sm">
           {command === 'backup' ? 'Review saved Undo backup?' : 'Start a new agent session?'}
         </DialogTitle>
-        <DialogDescription className="text-xs">
-          {command === 'backup'
-            ? 'Keep the current files and add backup recovery instructions to this conversation.'
-            : 'The next message starts the agent fresh, with this conversation as context. The current session is not deleted.'}
-        </DialogDescription>
-        {error && (
-          <p role="alert" className="text-xs text-destructive">
-            {error}
-          </p>
-        )}
-        {!connected ? (
-          <p role="status" className="text-xs text-muted-foreground">
-            Connect to this thread’s computer to continue.
-          </p>
-        ) : running ? (
-          <p role="status" className="text-xs text-muted-foreground">
-            Wait for the agent to finish or stop it before continuing.
-          </p>
-        ) : null}
-        <div className="flex justify-end gap-2">
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain">
+          <DialogDescription className="text-xs">
+            {command === 'backup'
+              ? 'Keep the current files and add backup recovery instructions to this conversation.'
+              : 'The next message starts the agent fresh, with this conversation as context. The current session is not deleted.'}
+          </DialogDescription>
+          {error && (
+            <p role="alert" className="text-xs text-destructive">
+              {error}
+            </p>
+          )}
+          {!connected ? (
+            <p role="status" className="text-xs text-muted-foreground">
+              Connect to this thread’s computer to continue.
+            </p>
+          ) : running ? (
+            <p role="status" className="text-xs text-muted-foreground">
+              Wait for the agent to finish or stop it before continuing.
+            </p>
+          ) : null}
+        </div>
+        <div className="flex shrink-0 justify-end gap-2">
           <Button variant="outline" disabled={commandBusy} onClick={() => onClose()}>
             {uiText('Cancel')}
           </Button>

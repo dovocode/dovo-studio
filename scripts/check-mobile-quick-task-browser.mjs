@@ -11,7 +11,7 @@ const flat=s=>Object.assign({},...(Array.isArray(s)?s.flat(Infinity):[s]));
 export const View=({children,style})=><div style={{display:'flex',flexDirection:'column',boxSizing:'border-box',...flat(style)}}>{children}</div>;
 export const ScrollView=({children,contentContainerStyle})=><div style={flat(contentContainerStyle)}>{children}</div>;
 export const KeyboardAvoidingView=View;export const ActivityIndicator=()=>null;
-export const Keyboard={dismiss:()=>document.activeElement?.blur()};export const Platform={OS:'ios'};
+export const Keyboard={dismiss:()=>document.activeElement?.blur()};export const Platform={OS:'ios'};export const useWindowDimensions=()=>({width:window.innerWidth||390,height:window.innerHeight||844,scale:2,fontScale:1});
 export const StyleSheet={create:s=>s,flatten:flat,hairlineWidth:1};
 export const PanResponder={create:()=>({panHandlers:{}})};
 export const Switch=({accessibilityLabel,value,onValueChange,disabled})=><input type="checkbox" role="switch" aria-label={accessibilityLabel} checked={!!value} disabled={disabled} onChange={e=>onValueChange?.(e.target.checked)}/>;
@@ -91,9 +91,10 @@ try {
   await page.getByRole('button', { name: 'Start thread' }).waitFor()
   assert.equal(await field.getAttribute('placeholder'), 'What would you like to work on?')
   assert.equal((await field.boundingBox()).height, 64)
-  await picker.waitFor()
+  assert.equal(await picker.count(), 0)
   assert.equal(await page.getByRole('button', { name: 'Start thread' }).isDisabled(), true)
   await field.focus()
+  await picker.waitFor()
   assert.equal((await field.boundingBox()).height, 64)
   await picker.click()
   const sheet = page.getByRole('dialog', { name: 'Agent & model' })
@@ -102,6 +103,8 @@ try {
   assert.equal(await field.evaluate((node) => document.activeElement === node), false)
   assert.equal((await field.boundingBox()).height, 64)
   await sheet.getByRole('button', { name: 'Close' }).click()
+  await sheet.waitFor({ state: 'detached' })
+  assert.equal(await picker.count(), 0)
   assert.equal((await field.boundingBox()).height, 64)
   await field.fill('Investigate this issue')
   assert.equal((await field.boundingBox()).height, 64)

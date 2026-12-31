@@ -6,7 +6,17 @@ import { join, isAbsolute } from 'node:path'
 import type { DeviceHost } from '@dovo/protocol'
 import { HttpError } from '../errors.js'
 const exec = promisify(execFile)
+export function requireSshHost(host: DeviceHost): {
+  sshHost: string
+  sshUser: string
+  sshPort: number
+} {
+  if (!host.sshHost || !host.sshUser || !host.sshPort)
+    throw new HttpError(400, 'SSH host, username and port are required for SSH device hosts')
+  return { sshHost: host.sshHost, sshUser: host.sshUser, sshPort: host.sshPort }
+}
 export function sshArgs(host: DeviceHost) {
+  const ssh = requireSshHost(host)
   const args = [
     '-o',
     'BatchMode=yes',
@@ -37,9 +47,9 @@ export function sshArgs(host: DeviceHost) {
     '-o',
     'ServerAliveCountMax=2',
     '-p',
-    String(host.sshPort),
+    String(ssh.sshPort),
     '-l',
-    host.sshUser,
+    ssh.sshUser,
   ]
   if (host.identityFile) {
     const path = host.identityFile.startsWith('~/')
@@ -52,8 +62,9 @@ export function sshArgs(host: DeviceHost) {
   return args
 }
 export async function testSsh(host: DeviceHost) {
+  const ssh = requireSshHost(host)
   try {
-    await exec('ssh', [...sshArgs(host), '--', host.sshHost, 'exit'], {
+    await exec('ssh', [...sshArgs(host), '--', ssh.sshHost, 'exit'], {
       timeout: 12000,
       maxBuffer: 65536,
       windowsHide: true,
@@ -91,6 +102,7 @@ export async function stopSsh(child: ChildProcess) {
   })
 }
 export function startSsh(host: DeviceHost, forwarding: string, reverse = false, verbose = false) {
+  const ssh = requireSshHost(host)
   const child = spawn(
     'ssh',
     [
@@ -100,7 +112,7 @@ export function startSsh(host: DeviceHost, forwarding: string, reverse = false, 
       reverse ? '-R' : '-L',
       forwarding,
       '--',
-      host.sshHost,
+      ssh.sshHost,
     ],
     { windowsHide: true, stdio: verbose ? ['ignore', 'ignore', 'pipe'] : 'ignore' },
   )
@@ -164,6 +176,7 @@ export async function copyArtifact(
   signal?: AbortSignal,
 ) {
   destination = deviceArtifactDestination(destination)
+  const ssh = requireSshHost(host)
   const args = sshArgs(host)
   const portIndex = args.indexOf('-p')
   args[portIndex] = '-P'
@@ -178,7 +191,7 @@ export async function copyArtifact(
         ...(directory ? ['-r'] : []),
         '--',
         source,
-        `${host.sshUser}@${host.sshHost.includes(':') ? `[${host.sshHost}]` : host.sshHost}:${destination}`,
+        `${ssh.sshUser}@${ssh.sshHost.includes(':') ? `[${ssh.sshHost}]` : ssh.sshHost}:${destination}`,
       ],
       { timeout: 120000, maxBuffer: 65536, windowsHide: true, signal },
     )

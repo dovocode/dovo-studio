@@ -4,7 +4,6 @@ import {
   settingsChangeCount,
   settingsChanges,
   responses,
-  lockedUseCanonicalPayload,
   cuaComputerUseStatusSchema,
   type LockedUseChallenge,
   cuaActions,
@@ -27,6 +26,11 @@ import {
 } from '@dovo/studio-core'
 import { useSelectedWorkspace } from './workspace-selector'
 import { LockedUsePanel } from './locked-use/locked-use-panel'
+import {
+  canSignLockedUse,
+  enrollLockedUseKey,
+  signLockedUseApproval,
+} from './locked-use/client-keys'
 import {
   Button,
   FormField,
@@ -52,61 +56,8 @@ type ComputerSwitch =
   | 'cuaPrivateDesktop'
   | 'cuaPreventDisplaySleep'
   | 'cuaLockedUseEnabled'
-function base64(bytes: ArrayBuffer) {
-  return btoa(String.fromCharCode(...new Uint8Array(bytes)))
-}
-async function signingKey(id: string, enroll: boolean) {
-  const db = await new Promise<IDBDatabase>((resolve, reject) => {
-    const open = indexedDB.open('dovo-locked-use', 1)
-    open.onupgradeneeded = () => open.result.createObjectStore('keys')
-    open.onerror = () => reject(open.error)
-    open.onsuccess = () => resolve(open.result)
-  })
-  try {
-    const saved = await new Promise<CryptoKeyPair | undefined>((resolve, reject) => {
-      const read = db.transaction('keys').objectStore('keys').get(id)
-      read.onsuccess = () => resolve(read.result)
-      read.onerror = () => reject(read.error)
-    })
-    if (!saved && !enroll) throw new Error('Enroll this browser while the Mac is unlocked.')
-    const pair =
-      saved ??
-      ((await crypto.subtle.generateKey('Ed25519', false, ['sign', 'verify'])) as CryptoKeyPair)
-    if (!saved)
-      await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction('keys', 'readwrite')
-        tx.objectStore('keys').add(pair, id)
-        tx.oncomplete = () => resolve()
-        tx.onabort = () => reject(tx.error)
-      })
-    return {
-      publicKey: base64(await crypto.subtle.exportKey('spki', pair.publicKey)),
-      privateKey: pair.privateKey,
-    }
-  } finally {
-    db.close()
-  }
-}
 async function signedRequest(runtimeId: string, challenge?: LockedUseChallenge) {
-  if (
-    challenge &&
-    (challenge.runtimeId !== runtimeId || !(Date.parse(challenge.expiresAt) > Date.now()))
-  )
-    throw new Error('Unlock request expired or belongs to another Mac.')
-  try {
-    const key = await signingKey(runtimeId, !challenge)
-    if (!challenge) return { algorithm: 'ed25519', publicKey: key.publicKey }
-    const bytes = new TextEncoder().encode(lockedUseCanonicalPayload(challenge))
-    return {
-      challengeId: challenge.challengeId,
-      signature: base64(await crypto.subtle.sign('Ed25519', key.privateKey, bytes)),
-    }
-  } catch (error) {
-    if (error instanceof Error && error.message.startsWith('Enroll')) throw error
-    throw new Error(
-      'Secure Ed25519 signing unavailable. Use another enrolled device or unlock locally.',
-    )
-  }
+  return challenge ? signLockedUseApproval(runtimeId, challenge) : enrollLockedUseKey(runtimeId)
 }
 export function CommandSettings({ computerUse = false }: { computerUse?: boolean }) {
   const uiText = useInterfaceText()
@@ -259,7 +210,7 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
   }, [monitor, request, snapshot?.runtimeId])
   const status = cua?.computerUse
   const locked = status?.lockedUse
-  const signing = Boolean(globalThis.crypto?.subtle && typeof indexedDB !== 'undefined')
+  const signing = canSignLockedUse()
   const switches = [
     [
       snapshot?.cuaDisplaySleepGuardSupported === true,
@@ -819,7 +770,7 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
               {output && (
                 <pre
                   role="status"
-                  className="max-h-80 overflow-auto whitespace-pre-wrap break-all rounded-[var(--radius-card)] border border-border-hairline bg-surface-inset p-3 font-mono text-xs"
+                  className="overflow-x-auto whitespace-pre-wrap break-all rounded-[var(--radius-card)] border border-border-hairline bg-surface-inset p-3 font-mono text-xs"
                 >
                   {output}
                 </pre>

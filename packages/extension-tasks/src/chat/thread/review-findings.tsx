@@ -56,7 +56,7 @@ export function ReviewFindings({
             <Wrench className="size-3.5" /> Fix all
           </Button>
         </div>
-        <ul className="max-h-48 space-y-0.5 overflow-y-auto border-t px-1 py-1">
+        <ul className="space-y-0.5 border-t px-1 py-1">
           {findings.map((finding, index) => (
             <li key={index} className="flex items-start gap-1 rounded px-2 py-1 hover:bg-muted/40">
               <button

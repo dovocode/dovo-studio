@@ -105,7 +105,7 @@ export function ActivityLog() {
         </p>
       )}
       <div
-        className="max-h-96 overflow-auto rounded-lg border bg-card px-4"
+        className="rounded-lg border bg-card px-4"
         aria-busy={loading}
         tabIndex={data.events.length ? 0 : undefined}
         role="region"
@@ -121,7 +121,7 @@ export function ActivityLog() {
               </>
             }
           >
-            <pre className="overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted/40 p-3">
+            <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded-md bg-muted/40 p-3">
               {e.payload}
             </pre>
           </Disclosure>

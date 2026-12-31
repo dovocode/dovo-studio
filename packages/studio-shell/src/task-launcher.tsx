@@ -43,6 +43,7 @@ import {
   SelectLabel,
   SelectTrigger,
   SelectValue,
+  Textarea,
   type ComposerControlSlots,
 } from '@dovo/studio-ui'
 import { ArrowLeft, ChevronDown, Folder, MessageCircle, ScanSearch, X } from 'lucide-react'
@@ -228,7 +229,7 @@ function LauncherOptions({
         align="end"
         sideOffset={4}
         aria-label={uiText('Options')}
-        className="studio-menu-surface z-[var(--z-popover)] grid max-w-[calc(100vw-1rem)] gap-1 p-2 text-xs"
+        className="studio-menu-surface z-[var(--z-popover)] grid max-h-[var(--available-height)] max-w-[calc(100vw-1rem)] gap-1 overflow-y-auto overscroll-contain p-2 text-xs"
       >
         <label className="flex min-h-7 cursor-pointer items-center gap-2 px-1 text-ink-primary">
           <Checkbox
@@ -667,10 +668,10 @@ export function TaskLauncherForm({
             <p className="text-ink-secondary">
               A send was pending. This text is separate from that message.
             </p>
-            <textarea
+            <Textarea
               aria-label="Waiting draft"
               readOnly
-              className="w-full rounded-[var(--radius-inner)] border border-border-hairline bg-surface-inset p-2 text-xs text-ink-primary"
+              className="text-xs"
               value={blockedPrefill}
             />
             <div className="flex gap-2">

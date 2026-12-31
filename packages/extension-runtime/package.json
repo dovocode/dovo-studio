@@ -7,7 +7,8 @@
     ".": "./src/index.ts",
     "./bot-computer": "./src/bot-computer/index.ts",
     "./live-thumbnails": "./src/bot-computer/live-thumbnails.ts",
-    "./remote-desktop-viewer": "./src/remote-desktop-view.tsx"
+    "./remote-desktop-viewer": "./src/remote-desktop-view.tsx",
+    "./quick-unlock": "./src/locked-use/quick-unlock-dialog.tsx"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit"

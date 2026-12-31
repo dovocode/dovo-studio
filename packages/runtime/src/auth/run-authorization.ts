@@ -188,11 +188,20 @@ export function authorizeRunRoute(
       grant.readOnly &&
       path !== '/api/previews/devices' &&
       path !== '/api/devices/reservations' &&
+      path !== '/api/device-hosts/forwards' &&
       !(
         path === '/api/previews/action' &&
-        ['screenshot', 'apps', 'capabilities', 'readiness', 'ui_snapshot', 'ui_wait'].some(
-          (action) => input.action === action,
-        )
+        [
+          'screenshot',
+          'apps',
+          'capabilities',
+          'readiness',
+          'wait_ready',
+          'logs',
+          'clipboard_get',
+          'ui_snapshot',
+          'ui_wait',
+        ].some((action) => input.action === action)
       )
     )
       denied()

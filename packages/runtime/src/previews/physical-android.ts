@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import sharp from 'sharp'
@@ -35,7 +36,8 @@ export async function physicalAndroid(
   let width = size.width,
     height = size.height,
     down: { x: number; y: number } | undefined,
-    stop = () => {}
+    stop = () => {},
+    onActivity = () => {}
   const point = (x: number, y: number) => ({
     x: Math.round(Math.max(0, Math.min(width - 1, x * 2))),
     y: Math.round(Math.max(0, Math.min(height - 1, y * 2))),
@@ -47,42 +49,113 @@ export async function physicalAndroid(
     screenPoints: () => ({ width: width / 2, height: height / 2 }),
     start(publish, report) {
       let stopped = false,
-        failures = 0
+        failures = 0,
+        unchanged = 0,
+        useRaw = true,
+        lastHash = '',
+        lastInputAt = Date.now()
       let next: ReturnType<typeof setTimeout> | undefined
+      let inFlight = false
       const captureController = new AbortController()
+      const encodeRawRgba = async (raw: Buffer) => {
+        if (raw.length < 16) return undefined
+        const w = raw.readUInt32LE(0)
+        const h = raw.readUInt32LE(4)
+        const format = raw.readUInt32LE(8)
+        if (format !== 1 || w <= 0 || w > 8192 || h <= 0 || h > 8192) return undefined
+        const expected = w * h * 4
+        const header = raw.length === expected + 16 ? 16 : raw.length === expected + 12 ? 12 : 0
+        if (!header) return undefined
+        const pixels = raw.subarray(header)
+        const hash = createHash('sha1').update(pixels).digest('hex')
+        width = w
+        height = h
+        if (hash === lastHash) return { unchanged: true as const }
+        const data = await sharp(pixels, { raw: { width: w, height: h, channels: 4 } })
+          .resize({ width: 960, height: 1600, fit: 'inside', withoutEnlargement: true })
+          .jpeg({ quality: 72 })
+          .toBuffer()
+        lastHash = hash
+        return { unchanged: false as const, data }
+      }
       const capture = async () => {
-        if (stopped) return
+        if (stopped || inFlight) return
+        inFlight = true
         try {
-          const { stdout } = await exec(adb, [...target, 'exec-out', 'screencap', '-p'], {
-            signal: captureController.signal,
-            windowsHide: true,
-            encoding: 'buffer',
-            timeout: 10000,
-            maxBuffer: 12 * 1024 * 1024,
-          })
-          const image = sharp(stdout)
-          const metadata = await image.metadata()
-          if (!metadata.width || !metadata.height) throw new Error('Invalid Android screen frame')
-          width = metadata.width
-          height = metadata.height
-          const data = await image
-            .resize({ width: 960, height: 1600, fit: 'inside', withoutEnlargement: true })
-            .jpeg({ quality: 75 })
-            .toBuffer()
+          let result: { unchanged: true } | { unchanged: false; data: Buffer } | undefined
+          if (useRaw) {
+            try {
+              const { stdout } = await exec(adb, [...target, 'exec-out', 'screencap'], {
+                signal: captureController.signal,
+                windowsHide: true,
+                encoding: 'buffer',
+                timeout: 10000,
+                maxBuffer: 48 * 1024 * 1024,
+              })
+              result = await encodeRawRgba(stdout)
+              if (!result) useRaw = false
+            } catch {
+              useRaw = false
+            }
+          }
+          if (!result) {
+            const { stdout } = await exec(adb, [...target, 'exec-out', 'screencap', '-p'], {
+              signal: captureController.signal,
+              windowsHide: true,
+              encoding: 'buffer',
+              timeout: 10000,
+              maxBuffer: 12 * 1024 * 1024,
+            })
+            const hash = createHash('sha1').update(stdout).digest('hex')
+            if (hash === lastHash) {
+              result = { unchanged: true }
+            } else {
+              const image = sharp(stdout)
+              const metadata = await image.metadata()
+              if (!metadata.width || !metadata.height)
+                throw new Error('Invalid Android screen frame')
+              width = metadata.width
+              height = metadata.height
+              const data = await image
+                .resize({ width: 960, height: 1600, fit: 'inside', withoutEnlargement: true })
+                .jpeg({ quality: 74 })
+                .toBuffer()
+              lastHash = hash
+              result = { unchanged: false, data }
+            }
+          }
           failures = 0
-          if (!stopped) publish({ type: 'frame', data, width: width / 2, height: height / 2 })
+          if (result.unchanged) {
+            unchanged++
+          } else {
+            unchanged = 0
+            if (!stopped)
+              publish({ type: 'frame', data: result.data, width: width / 2, height: height / 2 })
+          }
         } catch (error) {
           if (stopped) return
           if (++failures >= 3) {
             if (!stopped) report(error instanceof Error ? error : new Error(String(error)))
             return
           }
+        } finally {
+          inFlight = false
         }
-        if (!stopped) next = setTimeout(() => void capture(), 350)
+        const active = Date.now() - lastInputAt < 1500 || unchanged < 4
+        if (!stopped) next = setTimeout(() => void capture(), active ? 80 : 250)
+      }
+      onActivity = () => {
+        lastInputAt = Date.now()
+        unchanged = 0
+        if (!stopped && !inFlight && next) {
+          clearTimeout(next)
+          next = setTimeout(() => void capture(), 50)
+        }
       }
       void capture()
       stop = () => {
         stopped = true
+        onActivity = () => {}
         clearTimeout(next)
         captureController.abort()
       }
@@ -91,6 +164,7 @@ export async function physicalAndroid(
     async input(input, authorize, signal) {
       authorize?.()
       signal?.throwIfAborted()
+      onActivity()
       if (input.type === 'gesture') {
         if (input.gesture !== 'long-press' && input.gesture !== 'drag')
           throw new HttpError(409, 'This gesture is unavailable through Android’s ADB transport.')
@@ -140,10 +214,27 @@ export async function physicalAndroid(
         const codes = androidKeys(input.key)
         await shellInput([codes.length > 1 ? 'keycombination' : 'keyevent', ...codes.map(String)])
       } else if (input.type === 'text') {
-        if (!/^[\x20-\x7e]+$/.test(input.text) || input.text.includes('%s'))
-          throw new HttpError(400, 'This Android keyboard supports basic Latin text only.')
-        const quoted = "'" + input.text.replaceAll(' ', '%s').replaceAll("'", "'\\''") + "'"
-        await shellInput(['text', quoted])
+        if (/^[\x20-\x7e]+$/.test(input.text) && !input.text.includes('%s')) {
+          const quoted = "'" + input.text.replaceAll(' ', '%s').replaceAll("'", "'\\''") + "'"
+          await shellInput(['text', quoted])
+        } else {
+          const quoted = "'" + input.text.replaceAll("'", "'\\''") + "'"
+          try {
+            const { stdout } = await command(
+              ['shell', 'cmd', 'clipboard', 'set-text', quoted],
+              signal,
+            )
+            if (/unknown command|can't find service/i.test(stdout)) {
+              throw new Error('unsupported')
+            }
+            await shellInput(['keyevent', '279'])
+          } catch {
+            throw new HttpError(
+              400,
+              'This Android device requires Android 12+ clipboard support for non-ASCII text.',
+            )
+          }
+        }
       }
     },
     async release() {

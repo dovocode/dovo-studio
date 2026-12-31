@@ -130,7 +130,7 @@ export function BotTemplateGalleryAndImport({
               ),
             )}
           </div>
-          <div className="grid max-h-60 grid-cols-1 gap-1.5 overflow-y-auto sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
             {filtered.map((template) => (
               <button
                 key={template.id}

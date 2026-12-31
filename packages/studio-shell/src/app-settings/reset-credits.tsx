@@ -137,92 +137,98 @@ export function ResetCredits({ window }: { window: PlanLimit & { sourceId?: stri
         Reset credits
       </Button>
       <Dialog open={open} onOpenChange={(value) => !busy && setOpen(value)}>
-        <DialogContent className="max-w-md">
-          <DialogTitle>Subscription reset credits</DialogTitle>
-          <DialogDescription>
+        <DialogContent className="flex max-h-[85dvh] max-w-md flex-col overflow-hidden">
+          <DialogTitle className="shrink-0">Subscription reset credits</DialogTitle>
+          <DialogDescription className="shrink-0">
             {window.account?.label} · Redeeming a reset spends one provider credit. It does not
             reset local usage history.
           </DialogDescription>
-          {sources.length > 1 && (
-            <ChoicePicker
-              aria-label="Computer for reset"
-              value={profile?.id ?? ''}
-              disabled={busy}
-              onValueChange={(id) => {
-                setRuntimeId(id)
-                setCredits(null)
-                setError('')
-                setConfirming(false)
-              }}
-            >
-              {sources.map((source) => (
-                <option key={source.profile.id} value={source.profile.id}>
-                  {runtimeComputerName(source)}
-                </option>
-              ))}
-            </ChoicePicker>
-          )}
-          {busy && (
-            <p role="status" className="text-xs text-muted-foreground">
-              {uiText('Contacting provider…')}
-            </p>
-          )}
-          {credits && checked === selection && (
-            <div className="space-y-2 text-xs">
-              <p>
-                {credits.supported ? `${credits.availableCount} resets available` : credits.reason}
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pr-1">
+            {sources.length > 1 && (
+              <ChoicePicker
+                aria-label="Computer for reset"
+                value={profile?.id ?? ''}
+                disabled={busy}
+                onValueChange={(id) => {
+                  setRuntimeId(id)
+                  setCredits(null)
+                  setError('')
+                  setConfirming(false)
+                }}
+              >
+                {sources.map((source) => (
+                  <option key={source.profile.id} value={source.profile.id}>
+                    {runtimeComputerName(source)}
+                  </option>
+                ))}
+              </ChoicePicker>
+            )}
+            {busy && (
+              <p role="status" className="text-xs text-muted-foreground">
+                {uiText('Contacting provider…')}
               </p>
-              {credits.availableCount > 0 && !credits.credits.length && (
-                <p className="text-xs text-muted-foreground">
-                  {uiText('Credit expiry details not reported.')}
-                </p>
-              )}
-              {credits.credits.map((credit) => (
-                <p key={credit.id}>
-                  {credit.title} ·{' '}
-                  {credit.expiresAt
-                    ? `Expires ${new Date(credit.expiresAt).toLocaleString()}`
-                    : uiText('Expiry not reported')}
-                </p>
-              ))}
-              {credits.availableCount > 0 && (
+            )}
+            {credits && checked === selection && (
+              <div className="space-y-2 text-xs">
                 <p>
-                  {preview
-                    ? 'Reset ' +
-                      preview.eligible.join(', ') +
-                      ' · Unaffected ' +
-                      (preview.unaffected.join(', ') || 'None')
-                    : 'The affected limits could not be verified. Reset is unavailable.'}
+                  {credits.supported
+                    ? `${credits.availableCount} resets available`
+                    : credits.reason}
                 </p>
-              )}
-              {preview && (
-                <Button
-                  disabled={busy}
-                  onClick={() => (confirming ? void consume() : setConfirming(true))}
-                >
-                  {confirming ? 'Confirm: use one reset credit' : uiText('Use reset')}
-                </Button>
-              )}
-              {confirming && (
-                <Button variant="ghost" disabled={busy} onClick={() => setConfirming(false)}>
-                  {uiText('Cancel')}
-                </Button>
-              )}
-            </div>
-          )}
-          {!!outcome && (
-            <p role="status" className="text-xs">
-              {outcome}
-            </p>
-          )}
-          {!!error && (
-            <p role="alert" className="text-xs text-destructive">
-              {error}
-            </p>
-          )}
-          <Button variant="outline" disabled={busy} onClick={() => void check()}>
-            Refresh credits
-          </Button>
+                {credits.availableCount > 0 && !credits.credits.length && (
+                  <p className="text-xs text-muted-foreground">
+                    {uiText('Credit expiry details not reported.')}
+                  </p>
+                )}
+                {credits.credits.map((credit) => (
+                  <p key={credit.id}>
+                    {credit.title} ·{' '}
+                    {credit.expiresAt
+                      ? `Expires ${new Date(credit.expiresAt).toLocaleString()}`
+                      : uiText('Expiry not reported')}
+                  </p>
+                ))}
+                {credits.availableCount > 0 && (
+                  <p>
+                    {preview
+                      ? 'Reset ' +
+                        preview.eligible.join(', ') +
+                        ' · Unaffected ' +
+                        (preview.unaffected.join(', ') || 'None')
+                      : 'The affected limits could not be verified. Reset is unavailable.'}
+                  </p>
+                )}
+                {preview && (
+                  <Button
+                    disabled={busy}
+                    onClick={() => (confirming ? void consume() : setConfirming(true))}
+                  >
+                    {confirming ? 'Confirm: use one reset credit' : uiText('Use reset')}
+                  </Button>
+                )}
+                {confirming && (
+                  <Button variant="ghost" disabled={busy} onClick={() => setConfirming(false)}>
+                    {uiText('Cancel')}
+                  </Button>
+                )}
+              </div>
+            )}
+            {!!outcome && (
+              <p role="status" className="text-xs">
+                {outcome}
+              </p>
+            )}
+            {!!error && (
+              <p role="alert" className="text-xs text-destructive">
+                {error}
+              </p>
+            )}
+          </div>
+          <div className="flex shrink-0 justify-end">
+            <Button variant="outline" disabled={busy} onClick={() => void check()}>
+              Refresh credits
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
     </>

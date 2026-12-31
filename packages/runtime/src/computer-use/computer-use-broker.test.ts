@@ -262,3 +262,31 @@ it('verifies a device signature through the provider, isolates the grant and rel
     await provider.dispose()
   }
 })
+
+it('creates manual unlock challenges and publishes cross-machine lock summaries', async () => {
+  const { broker, settings, createChallenge } = fixture('locked')
+  settings.cuaLockedUseEnabled = true
+  await broker.inspect('physical')
+  const initialSummary = broker.lockSummary()
+  expect(initialSummary).toMatchObject({
+    platform: 'darwin',
+    state: 'locked',
+    remoteUnlockSupported: true,
+    remoteDesktopEnabled: true,
+    lockedUseEnabled: true,
+    lockedUseState: 'ready',
+    lockedUseGrantState: 'none',
+    enrolledDeviceIds: ['phone'],
+  })
+  expect(initialSummary.checkedAt).toBeGreaterThan(0)
+
+  const challenge = await broker.createManualChallenge({
+    purpose: 'Open Simulator from Linux desktop',
+    scope: 'input',
+  })
+  expect(createChallenge).toHaveBeenCalledOnce()
+  expect(challenge.turnId.startsWith('manual:')).toBe(true)
+  expect(challenge.taskId).toBe('manual-unlock')
+  expect(broker.listPendingChallenges()).toEqual([challenge])
+  expect(broker.lockSummary().lockedUseGrantState).toBe('pending_signature')
+})

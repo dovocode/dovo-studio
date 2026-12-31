@@ -311,19 +311,21 @@ export function TaskWaitingPanel({
           if (!open && !busy) setConfirmation(undefined)
         }}
       >
-        <DialogContent>
-          <DialogHeader>
+        <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden">
+          <DialogHeader className="shrink-0">
             <DialogTitle>Stop watching?</DialogTitle>
+          </DialogHeader>
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain">
             <DialogDescription>
               Updates for this item will stop arriving in this thread.
             </DialogDescription>
-          </DialogHeader>
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
-          <div className="flex justify-end gap-2">
+            {error && (
+              <p role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
+            )}
+          </div>
+          <div className="flex shrink-0 justify-end gap-2">
             <Button variant="ghost" disabled={busy} onClick={() => setConfirmation(undefined)}>
               Keep watching
             </Button>

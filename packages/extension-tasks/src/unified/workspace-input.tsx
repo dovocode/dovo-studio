@@ -201,7 +201,7 @@ function WorkspaceOptions({
         align="end"
         sideOffset={4}
         aria-label={uiText('Options')}
-        className="studio-menu-surface z-[var(--z-popover)] flex max-h-[var(--available-height)] w-64 max-w-[calc(100vw-1rem)] flex-col items-start gap-1 overflow-y-auto p-1.5 text-xs text-muted-foreground [&>button]:w-full [&>button]:max-w-full [&>button]:shrink-0"
+        className="studio-menu-surface z-[var(--z-popover)] flex max-h-[var(--available-height)] w-64 max-w-[calc(100vw-1rem)] flex-col items-start gap-1 overflow-y-auto overscroll-contain p-1.5 text-xs text-muted-foreground [&>button]:w-full [&>button]:max-w-full [&>button]:shrink-0"
       >
         {children}
       </Popover.Content>

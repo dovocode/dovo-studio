@@ -121,15 +121,14 @@ export function CreateGithub({
             if (!pending.current) setOpen(value)
           }}
         >
-          <DialogContent>
-            <DialogTitle>Create GitHub repository</DialogTitle>
-            <DialogDescription>
+          <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden">
+            <DialogTitle className="shrink-0">Create GitHub repository</DialogTitle>
+            <DialogDescription className="shrink-0">
               Uses the GitHub account signed in on the runtime computer. Initializes Git if needed
               and adds origin.
             </DialogDescription>
-            <p className="break-all text-xs text-muted-foreground">{path}</p>
             <form
-              className="space-y-3"
+              className="flex min-h-0 flex-1 flex-col gap-3"
               onSubmit={(event) => {
                 event.preventDefault()
                 event.stopPropagation()
@@ -168,77 +167,84 @@ export function CreateGithub({
                   })
               }}
             >
-              {enhanced && owners && (
+              <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pr-1">
+                <p className="break-all text-xs text-muted-foreground">{path}</p>
+                {enhanced && owners && (
+                  <label className="grid gap-1 text-xs">
+                    {uiText('Owner')}
+                    <ChoicePicker
+                      aria-label="GitHub owner"
+                      value={owner || owners.login}
+                      disabled={busy}
+                      onValueChange={setOwner}
+                    >
+                      <option value={owners.login}>{owners.login} (personal)</option>
+                      {owners.organizations.map((org) => (
+                        <option key={org} value={org}>
+                          {org}
+                        </option>
+                      ))}
+                    </ChoicePicker>
+                  </label>
+                )}
+                {enhanced && ownersError && (
+                  <p role="status" className="text-xs text-muted-foreground">
+                    {ownersError}
+                  </p>
+                )}
                 <label className="grid gap-1 text-xs">
-                  {uiText('Owner')}
-                  <ChoicePicker
-                    aria-label="GitHub owner"
-                    value={owner || owners.login}
-                    disabled={busy}
-                    onValueChange={setOwner}
-                  >
-                    <option value={owners.login}>{owners.login} (personal)</option>
-                    {owners.organizations.map((org) => (
-                      <option key={org} value={org}>
-                        {org}
-                      </option>
-                    ))}
-                  </ChoicePicker>
-                </label>
-              )}
-              {enhanced && ownersError && (
-                <p role="status" className="text-xs text-muted-foreground">
-                  {ownersError}
-                </p>
-              )}
-              <label className="grid gap-1 text-xs">
-                {enhanced && owners ? 'Repository name' : 'Repository name or owner/name'}
-                <Input
-                  required
-                  value={name}
-                  disabled={busy}
-                  onChange={(event) => setName(event.target.value)}
-                />
-              </label>
-              {enhanced && (
-                <label className="grid gap-1 text-xs">
-                  Description (optional)
+                  {enhanced && owners ? 'Repository name' : 'Repository name or owner/name'}
                   <Input
-                    value={description}
+                    required
+                    value={name}
                     disabled={busy}
-                    maxLength={350}
-                    placeholder="Short repository description"
-                    onChange={(event) => setDescription(event.target.value)}
+                    onChange={(event) => setName(event.target.value)}
                   />
                 </label>
-              )}
-              <ChoicePicker
-                aria-label="Repository visibility"
-                value={visibility}
-                disabled={busy}
-                onValueChange={(value) => setVisibility(value === 'public' ? 'public' : 'private')}
-              >
-                <option value="private">Private</option>
-                <option value="public">Public — visible to everyone</option>
-              </ChoicePicker>
-              {enhanced && (
-                <label className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <Checkbox
-                    checked={push}
-                    disabled={busy}
-                    onCheckedChange={(checked) => setPush(checked === true)}
-                  />
-                  Push existing commits to origin right away
-                </label>
-              )}
-              {status && (
-                <p role="status" className="text-xs text-muted-foreground">
-                  {status}
-                </p>
-              )}
-              <Button type="submit" disabled={busy || !connected || !fullTarget}>
-                {busy ? uiText('Creating…') : `Create ${visibility} repository`}
-              </Button>
+                {enhanced && (
+                  <label className="grid gap-1 text-xs">
+                    Description (optional)
+                    <Input
+                      value={description}
+                      disabled={busy}
+                      maxLength={350}
+                      placeholder="Short repository description"
+                      onChange={(event) => setDescription(event.target.value)}
+                    />
+                  </label>
+                )}
+                <ChoicePicker
+                  aria-label="Repository visibility"
+                  value={visibility}
+                  disabled={busy}
+                  onValueChange={(value) =>
+                    setVisibility(value === 'public' ? 'public' : 'private')
+                  }
+                >
+                  <option value="private">Private</option>
+                  <option value="public">Public — visible to everyone</option>
+                </ChoicePicker>
+                {enhanced && (
+                  <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                    <Checkbox
+                      checked={push}
+                      disabled={busy}
+                      onCheckedChange={(checked) => setPush(checked === true)}
+                    />
+                    Push existing commits to origin right away
+                  </label>
+                )}
+                {status && (
+                  <p role="status" className="text-xs text-muted-foreground">
+                    {status}
+                  </p>
+                )}
+              </div>
+              <div className="flex shrink-0 justify-end">
+                <Button type="submit" disabled={busy || !connected || !fullTarget}>
+                  {busy ? uiText('Creating…') : `Create ${visibility} repository`}
+                </Button>
+              </div>
             </form>
           </DialogContent>
         </Dialog>

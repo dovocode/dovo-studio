@@ -99,8 +99,8 @@ export function LayoutEditor({
     setHovered('')
   }
   return (
-    <div className="grid items-start gap-4 @min-[64rem]:grid-cols-[minmax(0,1fr)_21rem]">
-      <div className="@container min-w-0">
+    <div className="grid items-start gap-4 @min-[64rem]:min-h-0 @min-[64rem]:flex-1 @min-[64rem]:grid-cols-[minmax(0,1fr)_21rem] @min-[64rem]:items-stretch">
+      <div className="@container min-w-0 @min-[64rem]:min-h-0 @min-[64rem]:overflow-y-auto @min-[64rem]:pr-1">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-3 text-xs">
           <div className="flex items-baseline gap-2">
             <h2 className="font-medium text-ink-primary">Layout</h2>

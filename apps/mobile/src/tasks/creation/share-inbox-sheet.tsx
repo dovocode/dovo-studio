@@ -6,7 +6,7 @@ import { randomUUID } from 'expo-crypto'
 import { File } from 'expo-file-system'
 import { Effect } from 'effect'
 import { useMemo, useRef } from 'react'
-import { Image, Pressable, TextInput, View } from 'react-native'
+import { Image, Pressable, TextInput, useWindowDimensions, View } from 'react-native'
 import { AppScrollView as ScrollView } from '../../ui/layout/scroll'
 import { CreationTarget } from '../../runtime/connection/creation-target'
 import { useRuntime } from '../../runtime/connection/provider'
@@ -43,6 +43,8 @@ export function ShareInboxSheet({
 }) {
   const uiText = useInterfaceText()
   const { colors, styles } = useTheme()
+  const { height: windowHeight } = useWindowDimensions()
+  const noteMaxHeight = Math.max(88, Math.min(160, Math.round(windowHeight * 0.22)))
   const runtime = useRuntime()
 
   const effectivePreferredThread = useMemo<OpenThreadRef | null>(() => {
@@ -456,7 +458,7 @@ export function ShareInboxSheet({
           placeholderTextColor={colors.muted}
           style={{
             minHeight: files.length > 0 ? 52 : 76,
-            maxHeight: 160,
+            maxHeight: noteMaxHeight,
             color: colors.text,
             fontSize: 15,
             lineHeight: 20,

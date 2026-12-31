@@ -6,7 +6,15 @@ import { runClientEffect } from '@dovo/client-runtime'
 import { useApplicationState } from '../../runtime/state/application-state'
 import { type ComponentRef, useEffect, useLayoutEffect, useRef } from 'react'
 import { captureRef } from 'react-native-view-shot'
-import { Image, Keyboard, Platform, View, StyleSheet, TextInput } from 'react-native'
+import {
+  Image,
+  Keyboard,
+  Platform,
+  View,
+  StyleSheet,
+  TextInput,
+  useWindowDimensions,
+} from 'react-native'
 import { SafeAreaView } from 'react-native-screens/experimental'
 import { WebView } from 'react-native-webview'
 import {
@@ -16,7 +24,10 @@ import {
   previewUrl,
   previewPresets,
   runningVirtualDevices,
+  runtimeComputerName,
   type PreviewDevice,
+  type RuntimeProfile,
+  type RuntimeSnapshot,
 } from '@dovo/protocol'
 import * as runtimeProvider from '../../runtime/connection/provider'
 import type { Runtime } from '../../runtime/connection/context'
@@ -33,6 +44,7 @@ import { RemoteBrowser } from './remote-browser'
 import { BrowserToolbar, type BrowserMode } from './browser-toolbar'
 import { PhysicalControls } from './physical-controls'
 import { DeviceActions, type DeviceForward } from './device-actions'
+import { MobileQuickUnlockSheet } from '../list/mobile-quick-unlock-sheet'
 import { deviceHostMessage } from '../../screens/device-host-form'
 import { usePreviewActive } from './use-preview-active'
 const addresses = new Map<string, string>()
@@ -208,8 +220,11 @@ function PreviewPane({
 const selectMobilePreviewPane = (runtime: Runtime) => ({
   profile: runtime.profile,
   profiles: runtime.profiles,
+  snapshot: runtime.snapshot,
+  overviews: runtime.overviews,
   connected: runtime.connected,
   read: runtime.read,
+  readRuntime: runtime.readRuntime,
   callEffect: runtime.callEffect,
 })
 
@@ -233,14 +248,13 @@ function BrowserContent({
   const uiText = useInterfaceText()
 
   const { colors, styles } = useTheme()
+  const { height: windowHeight } = useWindowDimensions()
 
   const screenshots = useScreenshotAttachment(taskId)
   const browserCapture = useRef<ComponentRef<typeof View>>(null)
   const openLink = useOpenAppLink(taskId)
-  const { profile, profiles, connected, read, callEffect } = useSelectedRuntime(
-      runtimeProvider,
-      selectMobilePreviewPane,
-    ),
+  const { profile, profiles, snapshot, overviews, connected, read, readRuntime, callEffect } =
+      useSelectedRuntime(runtimeProvider, selectMobilePreviewPane),
     { busy, error, act } = useAction()
   const active = usePreviewActive()
   const [input, setInput] = useApplicationState(
@@ -256,6 +270,14 @@ function BrowserContent({
   const [actionDevice, setActionDevice] = useApplicationState<PreviewDevice | null>(null)
   const [forward, setForward] = useApplicationState<DeviceForward | null>(null)
   const [hubEnabled, setHubEnabled] = useApplicationState<boolean | null>(null)
+  const [configuredHosts, setConfiguredHosts] = useApplicationState<
+    typeof deviceHostSettingsResultSchema.Type.hosts
+  >([])
+  const [unlockTarget, setUnlockTarget] = useApplicationState<{
+    owner: RuntimeProfile
+    computerName: string
+    snapshot: RuntimeSnapshot | null
+  } | null>(null)
   const listGeneration = useRef(0)
   useEffect(
     () => () => {
@@ -303,6 +325,7 @@ function BrowserContent({
         )
         if (generation !== listGeneration.current) return
         setHubEnabled(settings.enabled === true)
+        setConfiguredHosts(settings.hosts)
         if (settings.enabled !== true) {
           setDevices([])
           setDiagnostics([])
@@ -422,6 +445,26 @@ function BrowserContent({
       onClose={() => setSetupDevice(undefined)}
     />
   ) : null
+  const unlockSheet = unlockTarget ? (
+    <MobileQuickUnlockSheet
+      owner={unlockTarget.owner}
+      computerName={unlockTarget.computerName}
+      snapshot={unlockTarget.snapshot}
+      readRuntime={readRuntime}
+      onClose={() => setUnlockTarget(null)}
+    />
+  ) : null
+  const findHostOverview = (device: PreviewDevice) => {
+    if (!device.hostId) {
+      return profile ? { profile, snapshot } : undefined
+    }
+    const configured = configuredHosts.find((host) => host.id === device.hostId)
+    if (!configured) return undefined
+    const matched = overviews.find(
+      (entry) => entry.profile.connection.address === configured.runtimeAddress,
+    )
+    return matched ? { profile: matched.profile, snapshot: matched.snapshot } : undefined
+  }
   const previewControls =
     mode === 'web' ? (
       <View style={{ display: expanded ? 'none' : 'flex' }}>
@@ -546,14 +589,12 @@ function BrowserContent({
             disabled={!connected || busy}
             onPress={() => setActionDevice(liveDevice)}
           />
-          {liveDevice.kind === 'physical' && liveDevice.platform === 'ios' && (
-            <IconButton
-              icon="settings"
-              label={uiText('Device controls')}
-              disabled={!connected || busy}
-              onPress={() => setSetupDevice(liveDevice)}
-            />
-          )}
+          <IconButton
+            icon="tune"
+            label={uiText('Device controls & logs')}
+            disabled={!connected || busy}
+            onPress={() => setSetupDevice(liveDevice)}
+          />
         </View>
         <RemoteBrowser
           key={`${scope}:${liveDevice.id}`}
@@ -580,12 +621,16 @@ function BrowserContent({
       {mode === 'web' ? (
         url ? (
           <ScrollView
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
             contentContainerStyle={{
               flexGrow: 1,
             }}
           >
             <ScrollView
               horizontal
+              nestedScrollEnabled
+              keyboardShouldPersistTaps="handled"
               style={{ flex: 1, width: '100%' }}
               contentContainerStyle={{
                 flexGrow: 1,
@@ -682,6 +727,8 @@ function BrowserContent({
         )
       ) : (
         <ScrollView
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           contentContainerStyle={{
             padding: 16,
             gap: 16,
@@ -755,7 +802,13 @@ function BrowserContent({
                 </Text>
               )}
               <Text style={styles.text}>{device.name}</Text>
-              <Text style={styles.muted}>{device.hostName ?? uiText('Local runtime')}</Text>
+              <Text style={styles.muted}>
+                {device.hostName ?? uiText('Local runtime')}
+                {device.osVersion ? ` · ${device.osVersion}` : ''}
+                {device.batteryLevel !== undefined
+                  ? ` · ${device.batteryLevel}%${device.batteryState === 'charging' ? '+' : ''}`
+                  : ''}
+              </Text>
               <Text style={styles.muted}>
                 {device.kind === 'physical'
                   ? uiText('Physical {value0} · {value1}', {
@@ -763,9 +816,19 @@ function BrowserContent({
                       value1: device.connection,
                     })
                   : `${device.platform === 'ios' ? uiText('iOS simulator') : uiText('Android emulator')} · ${device.state}`}
-                {device.kind === 'physical' &&
-                  ` · ${device.state === 'booted' ? uiText('Ready') : uiText('Unavailable')}`}
+                {device.readinessState === 'locked'
+                  ? ` · ${uiText('Locked')}`
+                  : device.readinessState === 'trust_required'
+                    ? ` · ${uiText('Trust required')}`
+                    : device.kind === 'physical'
+                      ? ` · ${device.state === 'booted' ? uiText('Ready') : uiText('Unavailable')}`
+                      : ''}
               </Text>
+              {device.reservation && (
+                <Text style={styles.muted}>
+                  {uiText('Reserved by {value0}', { value0: device.reservation.owner })}
+                </Text>
+              )}
               {device.state === 'booted' && device.liveSupported === false && (
                 <Text style={styles.muted}>{uiText('Live preview unavailable')}</Text>
               )}
@@ -792,10 +855,39 @@ function BrowserContent({
                 />
                 <Action
                   secondary
+                  label={uiText('Controls & logs')}
+                  disabled={!connected || busy || device.state !== 'booted'}
+                  onPress={() => setSetupDevice(device)}
+                />
+                <Action
+                  secondary
                   label={uiText('Install app / URL forwards')}
                   disabled={!connected || busy}
                   onPress={() => setActionDevice(device)}
                 />
+                {(() => {
+                  const hostOverview = findHostOverview(device)
+                  if (hostOverview?.snapshot?.desktopLockSummary?.state !== 'locked') return null
+                  return (
+                    <Action
+                      secondary
+                      label={uiText('Unlock Mac')}
+                      disabled={busy}
+                      onPress={() =>
+                        setUnlockTarget({
+                          owner: hostOverview.profile,
+                          computerName:
+                            device.hostName ??
+                            runtimeComputerName({
+                              profile: hostOverview.profile,
+                              snapshot: hostOverview.snapshot,
+                            }),
+                          snapshot: hostOverview.snapshot,
+                        })
+                      }
+                    />
+                  )
+                })()}
                 {device.kind === 'physical' && (
                   <>
                     {device.platform === 'android' && (
@@ -804,14 +896,6 @@ function BrowserContent({
                         label={uiText('Open URL')}
                         disabled={!connected || busy || device.state !== 'booted'}
                         onPress={() => deviceAction(device, 'open')}
-                      />
-                    )}
-                    {device.platform === 'ios' && (
-                      <Action
-                        secondary
-                        label={uiText('Device controls')}
-                        disabled={!connected || busy}
-                        onPress={() => setSetupDevice(device)}
                       />
                     )}
                     <Action
@@ -850,6 +934,7 @@ function BrowserContent({
           ))}
           {setup}
           {actions}
+          {unlockSheet}
           {image && (
             <>
               <Text style={styles.muted}>
@@ -865,7 +950,7 @@ function BrowserContent({
                 resizeMode="contain"
                 style={{
                   width: '100%',
-                  height: 540,
+                  height: Math.max(240, Math.min(540, Math.round(windowHeight * 0.6))),
                 }}
               />
             </>

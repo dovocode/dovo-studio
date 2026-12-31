@@ -7,9 +7,12 @@ import * as Crypto from 'expo-crypto'
 import {
   deviceHostSettingsResultSchema,
   deviceHostTestResultSchema,
+  deviceHostTransport,
+  iosDeployConfigResultSchema,
   runtimeComputerName,
   type DeviceHostSettings as HostSettingsInput,
   type DeviceHostTestResult,
+  type IosDeployConfigResult,
 } from '@dovo/protocol'
 import { useRuntime } from '../runtime/connection/provider'
 import { useApplicationState } from '../runtime/state/application-state'
@@ -17,7 +20,11 @@ import { Text } from '../ui/content/text'
 import { ScreenHeader } from '../ui/layout/screen-header'
 import { SettingsPage, useSettingsTheme } from './settings-theme'
 import { SettingsGroup, SettingsRow, SettingsSwitchRow } from './settings-group'
-import { SettingsAction as Action, SettingsChoice as Choice } from './settings-controls'
+import {
+  SettingsAction as Action,
+  SettingsChoice as Choice,
+  SettingsField as Field,
+} from './settings-controls'
 import { DeviceHostEditor, type DeviceHostDraft } from './device-host-editor'
 import {
   deviceHostDraft,
@@ -38,14 +45,25 @@ export function DeviceHostSettings({
   const uiText = useInterfaceText()
 
   const { styles } = useSettingsTheme()
-  const { profile, profiles, connected, read, call } = useRuntime()
+  const { profile, profiles, snapshot, overviews, connected, read, call } = useRuntime()
+  const directSupported = snapshot?.directDeviceHostsSupported === true
+  const iosDeployConfigSupported = snapshot?.iosDeployConfigSupported === true
   const [settings, setSettings] = useApplicationState<Settings | null>(null)
+  const [iosDeploy, setIosDeploy] = useApplicationState<IosDeployConfigResult | null>(null)
+  const [deployRepo, setDeployRepo] = useApplicationState('')
+  const [deployTeamId, setDeployTeamId] = useApplicationState('')
+  const [deployNotice, setDeployNotice] = useApplicationState('')
   const [draft, setDraft] = useApplicationState<DeviceHostDraft | null>(null)
   const [test, setTest] = useApplicationState<DeviceHostTestResult | null>(null)
   const [busy, setBusy] = useApplicationState(false)
   const [loading, setLoading] = useApplicationState(false)
   const [error, setError] = useApplicationState('')
   const [retry, setRetry] = useApplicationState(0)
+  const applyIosDeploy = (value: IosDeployConfigResult) => {
+    setIosDeploy(value)
+    setDeployRepo(value.repository ?? value.detectedRepositories[0]?.path ?? '')
+    setDeployTeamId(value.teamId ?? value.detectedTeams[0]?.teamId ?? '')
+  }
   useSettingsDraft(draft !== null, busy)
   const readinessGeneration = useRef(0)
   const selectedToken = profiles.find((entry) => entry.id === draft?.pairedProfileId)?.connection
@@ -92,10 +110,19 @@ export function DeviceHostSettings({
       .finally(() => {
         if (mounted.current && version === generation.current) setLoading(false)
       })
+    if (iosDeployConfigSupported) {
+      void read('/api/device-hosts/ios-deploy', undefined, iosDeployConfigResultSchema, 'GET')
+        .then((value) => {
+          if (mounted.current && version === generation.current) applyIosDeploy(value)
+        })
+        .catch(() => {})
+    } else {
+      setIosDeploy(null)
+    }
     return () => {
       generation.current++
     }
-  }, [read, connected, retry])
+  }, [read, connected, iosDeployConfigSupported, retry])
   useEffect(() => {
     onDirtyChange?.(draft !== null)
   }, [draft, onDirtyChange])
@@ -143,6 +170,13 @@ export function DeviceHostSettings({
   }
   const disabled = busy || loading || !connected
   const destinations = profiles.filter((entry) => entry.id !== profile?.id)
+  const unlinkedDestinations =
+    directSupported && settings?.enabled
+      ? destinations.filter(
+          (entry) =>
+            !settings.hosts.some((host) => host.runtimeAddress === entry.connection.address),
+        )
+      : []
   return (
     <View style={{ gap: 20 }}>
       <Text style={styles.muted}>
@@ -151,9 +185,9 @@ export function DeviceHostSettings({
             value0: profile ? runtimeComputerName({ profile }) : uiText('the current runtime'),
           }}
         >
-          {
-            'Saved on {value0}. Discover and control simulators and connected phones on other paired computers over SSH.'
-          }
+          {directSupported
+            ? 'Saved on {value0}. Discover and control simulators and phones directly on paired computers or over SSH.'
+            : 'Saved on {value0}. Discover and control simulators and connected phones on other paired computers over SSH.'}
         </InterfaceText>
       </Text>
       {!connected && (
@@ -201,11 +235,163 @@ export function DeviceHostSettings({
           }
         />
       </SettingsGroup>
+      {iosDeployConfigSupported && iosDeploy?.supported && !draft && (
+        <View style={styles.card}>
+          <Text style={styles.text}>
+            <InterfaceText>{'Signed iPhone deployment'}</InterfaceText>
+          </Text>
+          <Text style={styles.muted}>
+            {iosDeploy.configured
+              ? `${iosDeploy.repository} · Team ${iosDeploy.teamId} · ${iosDeploy.envFileConfigured ? uiText('Saved for restarts.') : uiText('Active for this session.')}`
+              : uiText(
+                  'Configure a Dovo Studio checkout and Apple Team ID on this Mac to build and install Dovo Studio on paired iPhones.',
+                )}
+          </Text>
+          {iosDeploy.detectedRepositories.length > 0 && (
+            <Choice
+              label={uiText('Detected checkout')}
+              value={
+                iosDeploy.detectedRepositories.some((repo) => repo.path === deployRepo)
+                  ? deployRepo
+                  : ''
+              }
+              disabled={disabled}
+              items={[
+                { id: '', name: uiText('Custom path') },
+                ...iosDeploy.detectedRepositories.map((repo) => ({
+                  id: repo.path,
+                  name: `${repo.name} (${repo.path})`,
+                })),
+              ]}
+              onChange={(value) => {
+                if (value) {
+                  setDeployRepo(value)
+                  setDeployNotice('')
+                }
+              }}
+            />
+          )}
+          <Field
+            label={uiText('Dovo Studio checkout path')}
+            value={deployRepo}
+            editable={!disabled}
+            onChangeText={(value) => {
+              setDeployRepo(value)
+              setDeployNotice('')
+            }}
+            autoCapitalize="none"
+            autoCorrect={false}
+            placeholder="/Users/you/Code/dovocode/dovo-studio"
+          />
+          {iosDeploy.detectedTeams.length > 0 && (
+            <Choice
+              label={uiText('Detected Apple team')}
+              value={
+                iosDeploy.detectedTeams.some(
+                  (team) => team.teamId === deployTeamId.trim().toUpperCase(),
+                )
+                  ? deployTeamId.trim().toUpperCase()
+                  : ''
+              }
+              disabled={disabled}
+              items={[
+                { id: '', name: uiText('Custom Team ID') },
+                ...iosDeploy.detectedTeams.map((team) => ({
+                  id: team.teamId,
+                  name: `${team.name} (${team.teamId})`,
+                })),
+              ]}
+              onChange={(value) => {
+                if (value) {
+                  setDeployTeamId(value)
+                  setDeployNotice('')
+                }
+              }}
+            />
+          )}
+          <Field
+            label={uiText('Apple Team ID')}
+            value={deployTeamId}
+            editable={!disabled}
+            maxLength={10}
+            autoCapitalize="characters"
+            autoCorrect={false}
+            onChangeText={(value) => {
+              setDeployTeamId(value.toUpperCase())
+              setDeployNotice('')
+            }}
+            placeholder={uiText('Team ID (10 characters)')}
+          />
+          <Action
+            label={uiText('Save iPhone deployment')}
+            disabled={disabled || !deployRepo.trim() || !deployTeamId.trim()}
+            onPress={() =>
+              run(async (current) => {
+                const updated = await call(
+                  '/api/device-hosts/ios-deploy',
+                  { repository: deployRepo.trim(), teamId: deployTeamId.trim().toUpperCase() },
+                  iosDeployConfigResultSchema,
+                )
+                if (current()) {
+                  applyIosDeploy(updated)
+                  setDeployNotice(
+                    updated.configured
+                      ? uiText('Signed iPhone deployment enabled immediately.')
+                      : uiText('Signed iPhone deployment disabled.'),
+                  )
+                }
+              })
+            }
+          />
+          <Action
+            secondary
+            label={uiText('Refresh detection')}
+            disabled={disabled}
+            onPress={() =>
+              run(async (current) => {
+                const refreshed = await read(
+                  '/api/device-hosts/ios-deploy',
+                  undefined,
+                  iosDeployConfigResultSchema,
+                  'GET',
+                )
+                if (current()) {
+                  applyIosDeploy(refreshed)
+                  setDeployNotice(uiText('Refreshed local checkouts and Apple teams.'))
+                }
+              })
+            }
+          />
+          {iosDeploy.configured && (
+            <Action
+              secondary
+              destructive
+              label={uiText('Disable iPhone deployment')}
+              disabled={disabled}
+              onPress={() =>
+                run(async (current) => {
+                  const cleared = await call(
+                    '/api/device-hosts/ios-deploy',
+                    { repository: '', teamId: '' },
+                    iosDeployConfigResultSchema,
+                  )
+                  if (current()) {
+                    applyIosDeploy(cleared)
+                    setDeployNotice(uiText('Signed iPhone deployment disabled.'))
+                  }
+                })
+              }
+            />
+          )}
+          {!!deployNotice && <Text style={styles.muted}>{deployNotice}</Text>}
+        </View>
+      )}
       {settings?.enabled === true &&
         (draft ? (
           <DeviceHostEditor
             draft={draft}
             profiles={destinations}
+            directSupported={directSupported}
             busy={disabled}
             ready={test?.ok === true}
             checks={test?.checks ?? []}
@@ -275,24 +461,39 @@ export function DeviceHostSettings({
               <SettingsGroup
                 title={uiText('Remote device hosts')}
                 footer={uiText(
-                  'The destination requires an updated installed Dovo runtime and an existing pairing. SSH alone does not grant Dovo access.',
+                  directSupported
+                    ? 'Direct hosts connect over LAN/VPN using the existing pairing with no SSH required. SSH remains available when direct access is blocked.'
+                    : 'The destination requires an updated installed Dovo runtime and an existing pairing. SSH alone does not grant Dovo access.',
                 )}
               >
-                {settings.hosts.map((host, index) => (
-                  <SettingsRow
-                    key={host.id}
-                    title={host.name}
-                    subtitle={`${host.sshUser}@${host.sshHost}:${host.sshPort} · ${host.agentAccess ? uiText('Agent access on') : uiText('Agent access off')}`}
-                    icon="device"
-                    last={index === settings.hosts.length - 1}
-                    disabled={disabled}
-                    onPress={() => {
-                      setDraft(deviceHostDraft(host))
-                      setTest(null)
-                      setError('')
-                    }}
-                  />
-                ))}
+                {settings.hosts.map((host, index) => {
+                  const transport = deviceHostTransport(host)
+                  const overview = overviews.find(
+                    (entry) => entry.profile.connection.address === host.runtimeAddress,
+                  )
+                  const locked = overview?.snapshot?.desktopLockSummary?.state === 'locked'
+                  const endpoint =
+                    transport === 'direct'
+                      ? `Direct · ${host.runtimeAddress}`
+                      : `SSH · ${host.sshUser}@${host.sshHost}:${host.sshPort}`
+                  return (
+                    <SettingsRow
+                      key={host.id}
+                      title={
+                        locked ? uiText('{value0} · Locked', { value0: host.name }) : host.name
+                      }
+                      subtitle={`${endpoint} · ${host.agentAccess ? uiText('Agent access on') : uiText('Agent access off')}`}
+                      icon="device"
+                      last={index === settings.hosts.length - 1}
+                      disabled={disabled}
+                      onPress={() => {
+                        setDraft(deviceHostDraft(host))
+                        setTest(null)
+                        setError('')
+                      }}
+                    />
+                  )
+                })}
                 {!settings.hosts.length && (
                   <View style={{ padding: 16 }}>
                     <Text style={styles.muted}>
@@ -303,6 +504,54 @@ export function DeviceHostSettings({
                   </View>
                 )}
               </SettingsGroup>
+              {unlinkedDestinations.length > 0 && (
+                <SettingsGroup
+                  title={uiText('Quick-connect paired computers')}
+                  footer={uiText('Tap once to connect directly over LAN or VPN without SSH.')}
+                >
+                  {unlinkedDestinations.map((entry, index) => {
+                    const label = runtimeComputerName({
+                      profile: entry,
+                      snapshot: overviews.find((item) => item.profile.id === entry.id)?.snapshot,
+                    })
+                    return (
+                      <SettingsRow
+                        key={entry.id}
+                        title={label}
+                        subtitle={uiText('Connect directly · {value0}', {
+                          value0: entry.connection.address,
+                        })}
+                        icon="device"
+                        last={index === unlinkedDestinations.length - 1}
+                        disabled={disabled || settings.hosts.length >= 20}
+                        onPress={() =>
+                          run(async (current) => {
+                            const fresh = await freshSettings(current)
+                            const host = {
+                              id: Crypto.randomUUID(),
+                              name: label,
+                              transport: 'direct' as const,
+                              runtimeAddress: entry.connection.address,
+                              token: entry.connection.token,
+                              agentAccess: false,
+                            }
+                            await update(
+                              {
+                                ...deviceHostSettingsInput(fresh),
+                                hosts: [
+                                  ...fresh.hosts.map(({ hasToken: _hasToken, ...item }) => item),
+                                  host,
+                                ],
+                              },
+                              current,
+                            )
+                          })
+                        }
+                      />
+                    )
+                  })}
+                </SettingsGroup>
+              )}
               <Action
                 label={uiText('Add device host')}
                 disabled={disabled || settings.hosts.length >= 20}
@@ -310,6 +559,7 @@ export function DeviceHostSettings({
                   setDraft({
                     id: Crypto.randomUUID(),
                     name: '',
+                    transport: directSupported ? 'direct' : 'ssh',
                     sshHost: '',
                     sshUser: '',
                     sshPort: '22',

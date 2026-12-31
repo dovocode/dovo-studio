@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native'
 import { designTokens } from '@dovo/design'
 import {
   pullArtifactCommitStatus,
@@ -48,6 +48,7 @@ export function MobilePullArtifacts({
   onOpen: (url: string) => void
 }) {
   const uiText = useInterfaceText()
+  const { height: windowHeight } = useWindowDimensions()
   const { colors, styles, highContrast } = useTheme()
   const [commitScope, setCommitScope] = useState<PullArtifactCommitScope>('current')
   const [items, setItems] = useState<PullArtifact[]>([])
@@ -282,7 +283,7 @@ export function MobilePullArtifacts({
             ) : (
               <View
                 style={{
-                  height: 460,
+                  height: Math.max(240, Math.min(460, Math.round(windowHeight * 0.55))),
                   overflow: 'hidden',
                   borderRadius: designTokens.radius.card,
                 }}

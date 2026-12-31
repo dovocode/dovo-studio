@@ -606,7 +606,7 @@ export function BrowserAddressInput({
           id={id}
           role="listbox"
           aria-label="Address suggestions"
-          className="studio-menu-surface absolute left-0 top-full z-50 mt-2 max-h-[min(28rem,60vh)] w-full overflow-y-auto rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1.5"
+          className="studio-menu-surface absolute left-0 top-full z-50 mt-2 max-h-[min(28rem,60dvh)] w-full overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1.5"
         >
           {isScopePicker && scopeOptions.length > 0 && (
             <>

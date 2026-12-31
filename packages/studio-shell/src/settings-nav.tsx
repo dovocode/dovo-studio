@@ -523,7 +523,7 @@ export function SettingsNav({
                                 side="right"
                                 align="start"
                                 sideOffset={8}
-                                className="studio-menu-surface z-50 w-72 max-w-[calc(100vw-24px)] space-y-2 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-3 text-xs"
+                                className="studio-menu-surface z-50 max-h-[var(--available-height)] w-72 max-w-[calc(100vw-24px)] space-y-2 overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-3 text-xs"
                               >
                                 <p className="font-semibold">
                                   {uiText(view.title)} · {label}

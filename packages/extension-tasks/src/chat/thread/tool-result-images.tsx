@@ -99,27 +99,35 @@ function ResultImage({
         content
       )}
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-5xl">
-          <DialogTitle>{label}</DialogTitle>
-          {expanded.error && (
-            <div role="alert">
-              {expanded.error}{' '}
-              <Button size="sm" onClick={expanded.retry}>
-                {uiText('Retry')} {label}
-              </Button>
-            </div>
-          )}
-          {image ? <ImageViewer src={image} alt={label} className="h-[55dvh] min-h-48" /> : content}
+        <DialogContent className="flex max-h-[90dvh] max-w-5xl flex-col overflow-hidden">
+          <DialogTitle className="shrink-0">{label}</DialogTitle>
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain">
+            {expanded.error && (
+              <div role="alert">
+                {expanded.error}{' '}
+                <Button size="sm" onClick={expanded.retry}>
+                  {uiText('Retry')} {label}
+                </Button>
+              </div>
+            )}
+            {image ? (
+              <ImageViewer src={image} alt={label} className="h-[55dvh] min-h-48" />
+            ) : (
+              content
+            )}
+          </div>
           {image && (
-            <EditChatImage
-              source={
-                reference
-                  ? { taskId, eventId: reference.eventId, index: reference.index }
-                  : { uri: image }
-              }
-              label={label}
-              onEdit={() => setOpen(false)}
-            />
+            <div className="shrink-0">
+              <EditChatImage
+                source={
+                  reference
+                    ? { taskId, eventId: reference.eventId, index: reference.index }
+                    : { uri: image }
+                }
+                label={label}
+                onEdit={() => setOpen(false)}
+              />
+            </div>
           )}
         </DialogContent>
       </Dialog>

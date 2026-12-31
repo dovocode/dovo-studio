@@ -1,6 +1,5 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Alert, View } from 'react-native'
-import { AppScrollView as ScrollView } from '../layout/scroll'
 import type { AccountClient, Artifact, OpenShare } from '@dovo/protocol'
 import { useArtifactFeed } from '@dovo/studio-core'
 import * as runtimeProvider from '../../runtime/connection/provider'
@@ -96,13 +95,13 @@ export function ArtifactFeedSetup({
             }))}
           />
           {feed.target && (
-            <ScrollView style={{ maxHeight: 140 }}>
+            <View>
               <Text selectable style={styles.muted}>
                 {feed.target.description}
                 {'\n'}
                 {JSON.stringify(feed.target.inputSchema, null, 2)}
               </Text>
-            </ScrollView>
+            </View>
           )}
           <Field
             label={uiText('Query arguments (JSON)')}
@@ -149,11 +148,11 @@ export function ArtifactFeedSetup({
               }
             </InterfaceText>
           </Text>
-          <ScrollView style={{ maxHeight: 200 }}>
+          <View>
             <Text selectable accessibilityLabel={uiText('Selected feed data')} style={styles.text}>
               {JSON.stringify(feed.plan.data, null, 2)}
             </Text>
-          </ScrollView>
+          </View>
           <Action
             label={uiText('Approve and enable live feed')}
             disabled={feed.busy || !connected}

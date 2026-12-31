@@ -79,7 +79,7 @@ export function ReviewAnnotationTray({
       </div>
 
       {drafts.length > 0 && (
-        <ul className="mt-1 max-h-52 divide-y divide-border-hairline overflow-y-auto">
+        <ul className="mt-1 divide-y divide-border-hairline">
           {drafts.map((ann) => (
             <li
               key={ann.id}

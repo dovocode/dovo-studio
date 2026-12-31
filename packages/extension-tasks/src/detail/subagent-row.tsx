@@ -3,7 +3,7 @@ import { Bot, Send, Square } from 'lucide-react'
 import { randomUUID, taskFamilyRunToken, type Subagent, type Task } from '@dovo/protocol'
 import { responses, type WorkspaceContextValue } from '@dovo/studio-core'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { Button } from '@dovo/studio-ui'
+import { Button, Input } from '@dovo/studio-ui'
 
 export type SubagentControls = {
   /** The running child thread that receives a note. Provider agents have no input of their own. */
@@ -149,10 +149,10 @@ export function SubagentRow({
             }, uiText('Note sent.'))
           }}
         >
-          <input
+          <Input
             aria-label={uiText('Send a note to {value0}', { value0: name })}
             placeholder={uiText('Send a note…')}
-            className="h-6 min-w-0 flex-1 rounded-[var(--radius-control)] border bg-background px-2 text-xs"
+            className="h-6 min-w-0 flex-1 px-2 text-xs"
             value={note}
             onChange={(event) => setNote(event.target.value)}
           />

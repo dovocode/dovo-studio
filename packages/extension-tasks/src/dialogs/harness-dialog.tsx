@@ -146,8 +146,8 @@ export function HarnessDialog({
         if (!open && !busy && !handoff.busy) onClose()
       }}
     >
-      <DialogContent className="max-h-[85dvh] overflow-y-auto">
-        <DialogHeader>
+      <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden">
+        <DialogHeader className="shrink-0">
           <DialogTitle>Thread harness</DialogTitle>
           <DialogDescription>
             {onSave
@@ -155,110 +155,108 @@ export function HarnessDialog({
               : 'Model, reasoning and access for this thread. Saved agents stay unchanged.'}
           </DialogDescription>
         </DialogHeader>
-        <fieldset className="grid gap-3" disabled={locked}>
-          {customAgent && !handoff.available ? (
-            <>
-              <p className="text-xs text-muted-foreground">
-                {customAgent.name} uses its saved instructions, skills and MCP servers.
-              </p>
-              <ModelSettings
-                preferences={snapshot?.defaults?.modelPreferences}
-                agent={{ ...customAgent, ...value }}
-                connected={connected}
-                loadModels={loadModels}
-                onChange={(next) => setValue(decode(taskHarnessSchema, next))}
-              />
-              <FormField label="Access mode">
-                <ChoicePicker
-                  aria-label="Harness access"
-                  value={permissionPolicyLabel(value) === 'Custom' ? 'custom' : value.permission}
-                  onValueChange={(permission) =>
-                    setValue(
-                      selectPermissionPreset(
-                        value,
-                        decode(taskHarnessSchema.fields.permission, permission),
-                      ),
-                    )
-                  }
-                >
-                  {permissionPolicyLabel(value) === 'Custom' && (
-                    <option value="custom" disabled>
-                      {uiText('Custom')}
-                    </option>
-                  )}
-                  {selectableAccessModes(
-                    value.permission,
-                    value.provider,
-                    value.acpInstallationId,
-                  ).map((mode) => (
-                    <option
-                      key={mode.id}
-                      value={mode.id}
-                      disabled={
-                        !supportsAccess(value.provider, mode.id) ||
-                        (mode.id === 'auto' && !!autoLimit)
-                      }
-                    >
-                      {mode.name}
-                    </option>
-                  ))}
-                </ChoicePicker>
-              </FormField>
-              {autoLimit && (
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto">
+          <fieldset className="grid gap-3" disabled={locked}>
+            {customAgent && !handoff.available ? (
+              <>
                 <p className="text-xs text-muted-foreground">
-                  {uiText(claudeAutoRestrictionText[autoLimit])}
+                  {customAgent.name} uses its saved instructions, skills and MCP servers.
                 </p>
-              )}
-              <PermissionPolicyFields
+                <ModelSettings
+                  preferences={snapshot?.defaults?.modelPreferences}
+                  agent={{ ...customAgent, ...value }}
+                  connected={connected}
+                  loadModels={loadModels}
+                  onChange={(next) => setValue(decode(taskHarnessSchema, next))}
+                />
+                <FormField label="Access mode">
+                  <ChoicePicker
+                    aria-label="Harness access"
+                    value={permissionPolicyLabel(value) === 'Custom' ? 'custom' : value.permission}
+                    onValueChange={(permission) =>
+                      setValue(
+                        selectPermissionPreset(
+                          value,
+                          decode(taskHarnessSchema.fields.permission, permission),
+                        ),
+                      )
+                    }
+                  >
+                    {permissionPolicyLabel(value) === 'Custom' && (
+                      <option value="custom" disabled>
+                        {uiText('Custom')}
+                      </option>
+                    )}
+                    {selectableAccessModes(
+                      value.permission,
+                      value.provider,
+                      value.acpInstallationId,
+                    ).map((mode) => (
+                      <option
+                        key={mode.id}
+                        value={mode.id}
+                        disabled={
+                          !supportsAccess(value.provider, mode.id) ||
+                          (mode.id === 'auto' && !!autoLimit)
+                        }
+                      >
+                        {mode.name}
+                      </option>
+                    ))}
+                  </ChoicePicker>
+                </FormField>
+                {autoLimit && (
+                  <p className="text-xs text-muted-foreground">
+                    {uiText(claudeAutoRestrictionText[autoLimit])}
+                  </p>
+                )}
+                <PermissionPolicyFields
+                  value={value}
+                  supported={snapshot?.permissionPolicySupported === true}
+                  disabled={locked}
+                  onChange={(policy) => setValue({ ...value, ...policy })}
+                />
+              </>
+            ) : (
+              <HarnessFields
                 value={value}
-                supported={snapshot?.permissionPolicySupported === true}
-                disabled={locked}
-                onChange={(policy) => setValue({ ...value, ...policy })}
+                onChange={setValue}
+                lockedProvider={providerLock}
+                lockedInstallationId={installationLock}
+                claudeAutoLimit={autoLimit}
               />
-            </>
-          ) : (
-            <HarnessFields
-              value={value}
-              onChange={setValue}
-              lockedProvider={providerLock}
-              lockedInstallationId={installationLock}
-              claudeAutoLimit={autoLimit}
-            />
+            )}
+          </fieldset>
+          {handoff.notice}
+          {!onSave && task.status === 'running' && !canDefer && (
+            <p className="text-xs text-muted-foreground">
+              Stop the current turn to change its harness.
+            </p>
           )}
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={busy || handoff.busy}
-              onClick={onClose}
-            >
-              {uiText('Cancel')}
-            </Button>
-            <Button
-              disabled={
-                !!permissionPolicyUIIssue(value, snapshot?.permissionPolicySupported === true) ||
-                !supportsAccess(value.provider, value.permission) ||
-                (!!providerLock && value.provider !== providerLock) ||
-                (installationLock !== undefined &&
-                  (value.acpInstallationId ?? '') !== installationLock)
-              }
-              onClick={() => void save()}
-            >
-              Save harness
-            </Button>
-          </DialogFooter>
-        </fieldset>
-        {handoff.notice}
-        {!onSave && task.status === 'running' && !canDefer && (
-          <p className="text-xs text-muted-foreground">
-            Stop the current turn to change its harness.
-          </p>
-        )}
-        {error && (
-          <p role="alert" className="text-xs text-destructive">
-            {error}
-          </p>
-        )}
+          {error && (
+            <p role="alert" className="text-xs text-destructive">
+              {error}
+            </p>
+          )}
+        </div>
+        <DialogFooter className="shrink-0">
+          <Button type="button" variant="outline" disabled={busy || handoff.busy} onClick={onClose}>
+            {uiText('Cancel')}
+          </Button>
+          <Button
+            disabled={
+              locked ||
+              !!permissionPolicyUIIssue(value, snapshot?.permissionPolicySupported === true) ||
+              !supportsAccess(value.provider, value.permission) ||
+              (!!providerLock && value.provider !== providerLock) ||
+              (installationLock !== undefined &&
+                (value.acpInstallationId ?? '') !== installationLock)
+            }
+            onClick={() => void save()}
+          >
+            Save harness
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   )

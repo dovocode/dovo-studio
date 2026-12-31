@@ -3,6 +3,7 @@ import { ChevronDown, ChevronUp, X } from 'lucide-react'
 import { Schema } from 'effect'
 import { mutableArray, mutableStruct } from '@dovo/protocol'
 import type { WorkspaceContextValue } from '@dovo/studio-core'
+import { Input } from '@dovo/studio-ui'
 
 const searchMatchSchema = mutableStruct({
   lineNumber: Schema.Number,
@@ -101,7 +102,7 @@ export function TerminalFindBar({
       className="absolute right-3 top-2 z-20 flex max-w-md flex-col gap-1 rounded-[var(--radius-overlay)] border border-border-hairline bg-surface-l4 text-ink-primary shadow-[var(--skin-shadow-elevation-2)] p-1.5 text-xs"
     >
       <div className="flex items-center gap-1">
-        <input
+        <Input
           ref={inputRef}
           type="text"
           value={query}
@@ -118,7 +119,7 @@ export function TerminalFindBar({
           }}
           placeholder="Find in terminal…"
           aria-label="Find in terminal"
-          className="h-6 min-w-44 flex-1 rounded bg-background px-2 text-xs text-foreground outline-none ring-1 ring-border focus:ring-primary"
+          className="h-6 min-w-44 flex-1 px-2 text-xs"
         />
         <span className="min-w-12 text-center tabular-nums text-micro text-muted-foreground">
           {!query.trim()

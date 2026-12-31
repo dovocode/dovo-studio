@@ -1,3 +1,4 @@
+import nacl from 'tweetnacl'
 import { Schema } from 'effect'
 import { maxValue, minValue, mutableArray, mutableStruct } from '../shared/schema.js'
 
@@ -69,6 +70,69 @@ export function lockedUseCanonicalPayload(
     challenge.scope,
     challenge.expiresAt,
   ].join('\n')
+}
+
+const ED25519_SPKI_PREFIX = new Uint8Array([
+  0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00,
+])
+
+function encodeBase64Bytes(bytes: Uint8Array): string {
+  let binary = ''
+  for (let index = 0; index < bytes.length; index++) binary += String.fromCharCode(bytes[index]!)
+  return btoa(binary)
+}
+
+function decodeBase64Bytes(encoded: string): Uint8Array {
+  const binary = atob(encoded.trim())
+  const bytes = new Uint8Array(binary.length)
+  for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index)
+  return bytes
+}
+
+/** Wrap a 32-byte raw Ed25519 public key into DER SPKI base64 matching macOS/Node verifiers. */
+export function encodeEd25519SpkiBase64(rawPublicKey: Uint8Array): string {
+  if (rawPublicKey.length !== nacl.sign.publicKeyLength)
+    throw new Error('Expected a 32-byte Ed25519 public key.')
+  const spki = new Uint8Array(ED25519_SPKI_PREFIX.length + rawPublicKey.length)
+  spki.set(ED25519_SPKI_PREFIX, 0)
+  spki.set(rawPublicKey, ED25519_SPKI_PREFIX.length)
+  return encodeBase64Bytes(spki)
+}
+
+/** Generate a portable Ed25519 key pair that works on HTTP LAN/VPN browsers, Desktop, and Mobile. */
+export function generateLockedUseKeyPair(): { publicKey: string; secretKey: string } {
+  const seed = nacl.randomBytes(nacl.sign.seedLength)
+  const pair = nacl.sign.keyPair.fromSeed(seed)
+  return {
+    publicKey: encodeEd25519SpkiBase64(pair.publicKey),
+    secretKey: encodeBase64Bytes(pair.secretKey),
+  }
+}
+
+export function lockedUsePublicKeyFromSecret(secretKeyBase64: string): string {
+  const secretKey = decodeBase64Bytes(secretKeyBase64)
+  if (secretKey.length !== nacl.sign.secretKeyLength)
+    throw new Error('Invalid Ed25519 secret key length.')
+  const pair = nacl.sign.keyPair.fromSecretKey(secretKey)
+  return encodeEd25519SpkiBase64(pair.publicKey)
+}
+
+export function signLockedUsePayload(payload: string, secretKeyBase64: string): string {
+  const secretKey = decodeBase64Bytes(secretKeyBase64)
+  if (secretKey.length !== nacl.sign.secretKeyLength)
+    throw new Error('Invalid Ed25519 secret key length.')
+  const signature = nacl.sign.detached(new TextEncoder().encode(payload), secretKey)
+  return encodeBase64Bytes(signature)
+}
+
+export function signLockedUseChallenge(
+  challenge: Pick<
+    LockedUseChallenge,
+    'runtimeId' | 'challengeId' | 'nonce' | 'taskId' | 'turnId' | 'scope' | 'expiresAt'
+  >,
+  secretKeyBase64: string,
+): string {
+  return signLockedUsePayload(lockedUseCanonicalPayload(challenge), secretKeyBase64)
 }
 
 export const lockedUseGrantStatusSchema = Schema.Union([
@@ -203,3 +267,30 @@ export const lockedUseRevokeRequestSchema = mutableStruct({
   reason: Schema.optional(maxValue(Schema.String, 200)),
 })
 export type LockedUseRevokeRequest = typeof lockedUseRevokeRequestSchema.Type
+
+export const lockedUseCreateChallengeRequestSchema = mutableStruct({
+  purpose: Schema.optional(maxValue(Schema.String, 300)),
+  scope: Schema.optional(Schema.Literals(['observe', 'input'])),
+  taskId: Schema.optional(maxValue(minValue(Schema.String, 1), 120)),
+})
+export type LockedUseCreateChallengeRequest = typeof lockedUseCreateChallengeRequestSchema.Type
+
+export const desktopLockSummarySchema = mutableStruct({
+  platform: Schema.String,
+  state: desktopReadinessStateSchema,
+  remoteUnlockSupported: Schema.Boolean,
+  remoteDesktopEnabled: Schema.Boolean,
+  lockedUseEnabled: Schema.Boolean,
+  lockedUseState: cuaLockedUseStatusSchema.fields.state,
+  lockedUseGrantState: Schema.Literals([
+    'none',
+    'pending_signature',
+    'preparing',
+    'active',
+    'relocking',
+    'failed',
+  ]),
+  enrolledDeviceIds: mutableArray(Schema.String),
+  checkedAt: Schema.Number,
+})
+export type DesktopLockSummary = typeof desktopLockSummarySchema.Type

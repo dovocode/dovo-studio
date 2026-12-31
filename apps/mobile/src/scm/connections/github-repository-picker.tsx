@@ -88,7 +88,11 @@ export function GithubRepositoryPicker({
   return (
     <View
       style={{
+        flex: 1,
         gap: 12,
+        paddingHorizontal: 16,
+        paddingTop: 8,
+        paddingBottom: 16,
       }}
     >
       <Text style={styles.text}>
@@ -128,12 +132,11 @@ export function GithubRepositoryPicker({
         data={repositories}
         keyExtractor={(repo) => repo.fullName}
         style={{
-          maxHeight: 350,
+          flex: 1,
         }}
         contentContainerStyle={{
           gap: 8,
         }}
-        nestedScrollEnabled
         keyboardShouldPersistTaps="handled"
         initialNumToRender={12}
         windowSize={7}

@@ -201,7 +201,11 @@ function SovereignAppScreenBody({ appId }: { appId?: string }) {
         />
       </View>
 
-      <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 40 }}>
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 40 }}
+      >
         {!connected ? (
           <View style={[styles.card, { gap: 8 }]}>
             <Text style={styles.muted}>
@@ -306,6 +310,8 @@ function SovereignAppScreenBody({ appId }: { appId?: string }) {
                   <>
                     <ScrollView
                       horizontal
+                      nestedScrollEnabled
+                      keyboardShouldPersistTaps="handled"
                       persistentScrollbar={false}
                       contentContainerStyle={{ gap: 8 }}
                     >

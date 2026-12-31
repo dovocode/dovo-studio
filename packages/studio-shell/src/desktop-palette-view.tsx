@@ -76,7 +76,7 @@ import { LauncherWorldClock } from './launcher-world-clock'
 import { QuickAi } from './quick-ai'
 import type { AiChat, AiSeed } from './quick-ai-session'
 import { compareLauncherRows, rankLauncherRow, type LauncherMatchResult } from './launcher-ranker'
-import { Badge, Button, Input, ChoicePicker, Checkbox, Kbd } from '@dovo/studio-ui'
+import { Badge, Button, Input, ChoicePicker, Checkbox, Kbd, Textarea } from '@dovo/studio-ui'
 import {
   AppWindow,
   ArrowLeft,
@@ -389,8 +389,8 @@ function Settings({
                 value={editor.name}
                 onChange={(e) => setEditor({ ...editor, name: e.target.value })}
               />
-              <textarea
-                className="w-full rounded-[var(--radius-inner)] border border-border-default bg-surface-l0 p-2 text-xs text-ink-primary placeholder:text-ink-tertiary focus-visible:border-border-focus focus-visible:outline-none"
+              <Textarea
+                className="text-xs"
                 aria-label="Command value"
                 placeholder={
                   editor.kind === 'link'
@@ -3152,10 +3152,10 @@ export function DesktopPaletteView({
               onChange={(e) => setNewSnippet({ ...newSnippet, alias: e.target.value })}
             />
           </div>
-          <textarea
+          <Textarea
             aria-label="Snippet content"
             placeholder="Snippet text (supports {clipboard}, {input}, {app}…)"
-            className="h-16 w-full resize-none rounded-[var(--radius-inner)] border border-border-default bg-surface-l1 p-2 font-mono text-xs text-ink-primary placeholder:text-ink-tertiary focus-visible:border-border-focus focus-visible:outline-none"
+            className="h-16 resize-none font-mono text-xs"
             value={newSnippet.value}
             onChange={(e) => setNewSnippet({ ...newSnippet, value: e.target.value })}
           />

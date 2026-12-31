@@ -1,6 +1,7 @@
+import { useState } from 'react'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Pressable, View } from 'react-native'
-import { AppScrollView as ScrollView } from '../ui/layout/scroll'
+import { Sheet } from '../ui/layout/sheet'
 import {
   formatBatchedReviewAnnotations,
   type LineAttributionSpan,
@@ -27,8 +28,39 @@ export function MobileReviewAnnotationTray({
 }) {
   const uiText = useInterfaceText()
   const { colors, styles } = useTheme()
+  const [sheetOpen, setSheetOpen] = useState(false)
   const drafts = annotations.filter((a) => a.status !== 'sent')
   const aiCount = (attributionSpans ?? []).filter((s) => s.author === 'ai').length
+  const visibleDrafts = drafts.slice(0, 2)
+
+  const renderDraft = (ann: ReviewAnnotation) => (
+    <View
+      key={ann.id}
+      style={{
+        padding: 10,
+        borderRadius: 10,
+        borderWidth: 1,
+        borderColor: colors.border,
+        backgroundColor: colors.surface,
+        gap: 4,
+      }}
+    >
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12 }}>
+        <Text style={[styles.muted, { flexShrink: 1, minWidth: 0, fontSize: 12 }]}>
+          {`${ann.path}:L${ann.startLine}${ann.endLine > ann.startLine ? `-L${ann.endLine}` : ''}`}
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${uiText('Remove')} ${ann.path}:L${ann.startLine}`}
+          hitSlop={14}
+          onPress={() => onRemove(ann.id)}
+        >
+          <Text style={styles.muted}>{uiText('Remove')}</Text>
+        </Pressable>
+      </View>
+      <Text>{ann.note}</Text>
+    </View>
+  )
 
   return (
     <View style={{ gap: 10, padding: 12 }}>
@@ -45,37 +77,24 @@ export function MobileReviewAnnotationTray({
           disabled={drafts.length === 0}
           onPress={() => onSendBatch(formatBatchedReviewAnnotations(drafts), drafts)}
         />
+        {drafts.length > visibleDrafts.length && (
+          <Action
+            secondary
+            label={`${uiText('View all')} (${drafts.length})`}
+            onPress={() => setSheetOpen(true)}
+          />
+        )}
       </View>
-      <ScrollView style={{ maxHeight: 240 }} contentContainerStyle={{ gap: 8 }}>
-        {drafts.map((ann) => (
-          <View
-            key={ann.id}
-            style={{
-              padding: 10,
-              borderRadius: 10,
-              borderWidth: 1,
-              borderColor: colors.border,
-              backgroundColor: colors.surface,
-              gap: 4,
-            }}
-          >
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12 }}>
-              <Text style={[styles.muted, { flexShrink: 1, minWidth: 0, fontSize: 12 }]}>
-                {`${ann.path}:L${ann.startLine}${ann.endLine > ann.startLine ? `-L${ann.endLine}` : ''}`}
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`${uiText('Remove')} ${ann.path}:L${ann.startLine}`}
-                hitSlop={14}
-                onPress={() => onRemove(ann.id)}
-              >
-                <Text style={styles.muted}>{uiText('Remove')}</Text>
-              </Pressable>
-            </View>
-            <Text>{ann.note}</Text>
-          </View>
-        ))}
-      </ScrollView>
+      {visibleDrafts.length > 0 && <View style={{ gap: 8 }}>{visibleDrafts.map(renderDraft)}</View>}
+      {sheetOpen && (
+        <Sheet
+          size="half"
+          title={`${uiText('Review notes')} (${drafts.length})`}
+          onClose={() => setSheetOpen(false)}
+        >
+          <View style={{ gap: 8 }}>{drafts.map(renderDraft)}</View>
+        </Sheet>
+      )}
     </View>
   )
 }

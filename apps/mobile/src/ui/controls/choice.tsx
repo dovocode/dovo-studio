@@ -5,7 +5,6 @@ import { Icon, type IconName } from './icon'
 import { Platform, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native'
 import { Text } from '../content/text'
 import { useTheme } from '../theme'
-import { AppScrollView as ScrollView } from '../layout/scroll'
 import { Sheet, useInsideSheet } from '../layout/sheet'
 import { SearchField } from './field'
 import { ChoiceMenu } from './choice-menu'
@@ -52,7 +51,7 @@ export function Choice({
 
   const [open, setOpen] = useApplicationState(false),
     [search, setSearch] = useApplicationState('')
-  const { width, height, fontScale } = useWindowDimensions()
+  const { width, fontScale } = useWindowDimensions()
   const insideSheet = useInsideSheet()
   const selected = items.find((item) => item.id === value)
   const horizontal = row && fontScale < 1.5 && width / fontScale >= 360
@@ -276,18 +275,7 @@ export function Choice({
             }}
           >
             {searchField}
-            <ScrollView
-              nestedScrollEnabled
-              keyboardShouldPersistTaps="handled"
-              style={{
-                flexGrow: 0,
-                flexShrink: 0,
-                maxHeight: 320,
-                height: items.length > 6 ? Math.min(320, height * 0.4) : undefined,
-              }}
-            >
-              {optionRows}
-            </ScrollView>
+            {optionRows}
           </View>
         ) : (
           <Sheet size={searchField ? 'full' : 'half'} title={label} onClose={() => setOpen(false)}>

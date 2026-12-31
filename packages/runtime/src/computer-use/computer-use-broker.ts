@@ -10,6 +10,7 @@ import type {
   CuaDisplaySleepStatus,
   CuaPrivateDesktopStatus,
   CuaLockedUseStatus,
+  DesktopLockSummary,
   DesktopReadiness,
   DesktopReadinessTarget,
   LockedUseChallenge,
@@ -84,6 +85,8 @@ export class ComputerUseBroker {
   private tokens = new Map<string, Turn>()
   private queue = Promise.resolve()
   private disposed = false
+  private cachedReadiness: { readiness: DesktopReadiness; checkedAt: number } | null = null
+  private summaryRefresh: Promise<void> | null = null
   constructor(private options: Options) {
     this.botDesktops = new BotDesktops(
       options.botDesktopApps ?? (() => undefined),
@@ -146,6 +149,9 @@ export class ComputerUseBroker {
       this.options.readiness(target),
       this.options.lockedUseProvider.status(),
     ])
+    if (target === 'physical') {
+      this.cachedReadiness = { readiness: { ...readiness, target }, checkedAt: Date.now() }
+    }
     return {
       readiness: { ...readiness, target },
       displaySleep: this.options.displaySleep.status(),
@@ -153,6 +159,68 @@ export class ComputerUseBroker {
       lockedUse,
       recovery: this.options.recovery(),
     }
+  }
+  lockSummary(): DesktopLockSummary {
+    const lockedUse = this.options.lockedUseProvider.snapshot()
+    const recovery = this.options.recovery()
+    const cached = this.cachedReadiness
+    return {
+      platform: cached?.readiness.platform ?? process.platform,
+      state: cached?.readiness.state ?? 'unknown',
+      remoteUnlockSupported: recovery.remoteUnlockSupported,
+      remoteDesktopEnabled: recovery.remoteDesktopEnabled,
+      lockedUseEnabled: lockedUse.enabled,
+      lockedUseState: lockedUse.state,
+      lockedUseGrantState: lockedUse.grant.state,
+      enrolledDeviceIds: lockedUse.enrolledDevices.map((device) => device.deviceId),
+      checkedAt: cached?.checkedAt ?? 0,
+    }
+  }
+  refreshSummaryIfStale(maxAgeMs = 15_000): void {
+    if (this.disposed || this.summaryRefresh || process.env.VITEST) return
+    if (process.platform !== 'darwin' && !this.isLockedUseActive()) return
+    const now = Date.now()
+    if (this.cachedReadiness && now - this.cachedReadiness.checkedAt < maxAgeMs) return
+    const before = this.lockSummary()
+    this.summaryRefresh = this.inspect('physical')
+      .then(() => {
+        if (this.disposed) return
+        const after = this.lockSummary()
+        if (
+          before.state !== after.state ||
+          before.lockedUseState !== after.lockedUseState ||
+          before.lockedUseGrantState !== after.lockedUseGrantState ||
+          before.lockedUseEnabled !== after.lockedUseEnabled ||
+          before.remoteDesktopEnabled !== after.remoteDesktopEnabled ||
+          before.enrolledDeviceIds.join(',') !== after.enrolledDeviceIds.join(',')
+        ) {
+          this.options.changed()
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        this.summaryRefresh = null
+      })
+  }
+  async createManualChallenge(input: {
+    purpose?: string
+    scope?: LockedUseChallenge['scope']
+    taskId?: string
+  }): Promise<LockedUseChallenge> {
+    const taskId = input.taskId?.trim() || 'manual-unlock'
+    const turnId = `manual:${randomUUID()}`
+    const challenge = await this.options.lockedUseProvider.createChallenge({
+      taskId,
+      turnId,
+      scope: input.scope ?? 'input',
+      purpose: (input.purpose?.trim() || 'Manual remote unlock').slice(0, 300),
+    })
+    this.cachedReadiness = {
+      readiness: { platform: process.platform, state: 'locked', target: 'physical' },
+      checkedAt: Date.now(),
+    }
+    this.options.changed()
+    return challenge
   }
   isLockedUseActive() {
     const provider = this.options.lockedUseProvider
@@ -194,7 +262,10 @@ export class ComputerUseBroker {
   listPendingChallenges() {
     return this.options.lockedUseProvider
       .listPendingChallenges()
-      .filter((c) => this.turns.get(c.turnId)?.owner.taskId === c.taskId)
+      .filter(
+        (c) =>
+          c.turnId.startsWith('manual:') || this.turns.get(c.turnId)?.owner.taskId === c.taskId,
+      )
   }
   private async update(turn: Turn, value: Omit<ComputerUseTaskStatus, 'taskId' | 'updatedAt'>) {
     if (value.state !== 'active') await this.drop(turn)

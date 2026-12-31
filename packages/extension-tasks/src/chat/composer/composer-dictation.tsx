@@ -24,7 +24,7 @@ import {
 import { useSelectedWorkspace, useWorkspaceLiveRef } from '../../workspace-selector'
 import { dictationSession } from '@dovo/studio-core/dictation-session'
 import { useRuntimeDictationBridge } from '@dovo/studio-core/runtime-dictation'
-import { Button, IconButton } from '@dovo/studio-ui'
+import { Button, IconButton, Textarea } from '@dovo/studio-ui'
 import { LiveDictationWaveform } from '@dovo/studio-ui/dictation-waveform'
 import { Mic, Square, LoaderCircle } from 'lucide-react'
 import type { createComposerDraft } from './composer-draft'
@@ -305,12 +305,12 @@ export function ComposerDictation({
         </div>
       )}
       {(state.transcript || state.preview) && (
-        <textarea
+        <Textarea
           aria-label={state.transcript ? 'Dictation transcript' : 'Live dictation preview'}
           readOnly
           value={state.transcript || state.preview}
           rows={2}
-          className="w-full resize-y rounded border bg-background px-2 py-1"
+          className="min-h-0 resize-y px-2 py-1"
         />
       )}
       <div className="flex flex-wrap gap-2">

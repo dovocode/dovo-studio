@@ -311,3 +311,29 @@ it('notifies session persistence after app settings are saved and rejects untrus
   expect(saved).toHaveBeenCalledTimes(1)
   expect(untrusted.returnValue).toEqual({ error: expect.stringContaining('Untrusted') })
 })
+
+it('stores, reads, and deletes encrypted locked-use keys while rejecting untrusted frames', async () => {
+  const main = event()
+  const readKey = (source: StorageEvent, id: unknown) =>
+    f.handlers.get('locked-use:key-read')!(source, id)
+  const writeKey = (source: StorageEvent, id: unknown, secret: unknown) =>
+    f.handlers.get('locked-use:key-write')!(source, id, secret)
+  const deleteKey = (source: StorageEvent, id: unknown) =>
+    f.handlers.get('locked-use:key-delete')!(source, id)
+
+  const secret = 'A'.repeat(88)
+  expect(await readKey(main, 'rt-mac-mini')).toBeNull()
+  expect(await writeKey(main, 'rt-mac-mini', secret)).toBe(true)
+  expect(await readKey(main, 'rt-mac-mini')).toBe(secret)
+  const keyFile = join(f.directory, 'locked-use-keys.enc')
+  expect((await stat(keyFile)).mode & 0o777).toBe(0o600)
+
+  await expect(writeKey(main, 'rt-mac-mini', 'short')).rejects.toThrow('Invalid locked-use')
+  await expect(readKey(event('https://foreign.test/'), 'rt-mac-mini')).rejects.toThrow('Untrusted')
+  await expect(
+    writeKey(event('file:///app/index.html#task-launcher'), 'rt-mac-mini', secret),
+  ).rejects.toThrow('Untrusted')
+
+  expect(await deleteKey(main, 'rt-mac-mini')).toBe(true)
+  expect(await readKey(main, 'rt-mac-mini')).toBeNull()
+})

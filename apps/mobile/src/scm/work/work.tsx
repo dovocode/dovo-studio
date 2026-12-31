@@ -55,7 +55,7 @@ import { formatShortDate } from '../../ui/content/format-date'
 import { Choice } from '../../ui/controls/choice'
 import { Action } from '../../ui/controls/action'
 import { Icon } from '../../ui/controls/icon'
-import { ScreenHeader, type HeaderAction } from '../../ui/layout/screen-header'
+import { HeaderBackButton, ScreenHeader, type HeaderAction } from '../../ui/layout/screen-header'
 import { useChromeInsets, visibleFill } from '../../ui/layout/chrome-insets'
 import { SearchField } from '../../ui/controls/field'
 import { Sheet, type SheetHandle } from '../../ui/layout/sheet'
@@ -337,7 +337,7 @@ export function WorkScreen({
               })
         }
         leading={
-          onBack ? <Action secondary label={uiText('Back to PR')} onPress={onBack} /> : undefined
+          onBack ? <HeaderBackButton label={uiText('Back to PR')} onPress={onBack} /> : undefined
         }
         buttons={[
           {

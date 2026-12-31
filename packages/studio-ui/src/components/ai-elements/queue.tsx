@@ -36,7 +36,13 @@ export function QueueSectionTrigger({ className, children, ...props }: Component
   )
 }
 export function QueueList({ className, ...props }: ComponentProps<'ol'>) {
-  return <ol tabIndex={0} className={cn('mt-1 max-h-36 overflow-auto', className)} {...props} />
+  return (
+    <ol
+      tabIndex={0}
+      className={cn('mt-1 max-h-[min(9rem,30dvh)] overflow-auto overscroll-contain', className)}
+      {...props}
+    />
+  )
 }
 export function QueueItem({ className, ...props }: ComponentProps<'li'>) {
   return (

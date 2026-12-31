@@ -635,6 +635,7 @@ const NON_AGENT_RUN_ENDPOINTS = [
   '/api/device-hosts/install',
   '/api/device-hosts/deploy',
   '/api/device-hosts/forward',
+  '/api/device-hosts/forwards',
   '/api/device-hosts/forward/stop',
   '/api/terminals/run',
   '/api/terminals/summary',

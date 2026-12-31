@@ -32,18 +32,20 @@ export function LicenseSettingsRow() {
         </Button>
       </SettingRow>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
-          <DialogTitle>{uiText('Open source notices')}</DialogTitle>
-          <DialogDescription>
+        <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden sm:max-w-2xl">
+          <DialogTitle className="shrink-0">{uiText('Open source notices')}</DialogTitle>
+          <DialogDescription className="shrink-0">
             Notices included with Dovo’s adapted components and optional tools.
           </DialogDescription>
-          {notices.map(([name, text]) => (
-            <Disclosure key={name} title={<>{name}</>}>
-              <pre className="mt-3 whitespace-pre-wrap break-words text-xs text-muted-foreground">
-                {text}
-              </pre>
-            </Disclosure>
-          ))}
+          <div className="min-h-0 flex-1 space-y-2 overflow-y-auto">
+            {notices.map(([name, text]) => (
+              <Disclosure key={name} title={<>{name}</>}>
+                <pre className="mt-3 whitespace-pre-wrap break-words text-xs text-muted-foreground">
+                  {text}
+                </pre>
+              </Disclosure>
+            ))}
+          </div>
         </DialogContent>
       </Dialog>
     </>

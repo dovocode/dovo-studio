@@ -552,16 +552,22 @@
   }
 
   .studio-composer-activity[data-expanded='true'][data-wide='true'] {
-    width: min(460px, 100%);
+    width: min(580px, 100%);
   }
 
   .studio-composer-activity-panel {
-    max-height: min(56vh, 26rem);
+    max-height: min(56dvh, 26rem);
     overflow-y: auto;
     overscroll-behavior: contain;
     border-bottom: var(--skin-border-width, 1px) var(--skin-border-style, solid)
       var(--border-hairline);
     padding: var(--space-2_5) var(--space-3);
+  }
+
+  .studio-composer-activity-panel[data-self-scroll='true'] {
+    max-height: min(68dvh, 36rem);
+    overflow: hidden;
+    padding: 0;
   }
 
   .studio-composer-activity-panel [data-approval-id] {

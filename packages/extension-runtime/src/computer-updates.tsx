@@ -139,9 +139,9 @@ export function ComputerUpdates() {
           Computer updates
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
-        <section className="space-y-3 rounded-lg border bg-card/40 p-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+      <DialogContent className="flex max-h-[90dvh] max-w-3xl flex-col overflow-hidden">
+        <section className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden rounded-lg border bg-card/40 p-3">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
             <div>
               <DialogTitle>Computer updates</DialogTitle>
               <DialogDescription>
@@ -159,11 +159,11 @@ export function ComputerUpdates() {
             </Button>
           </div>
           {state.error && (
-            <p role="alert" className="text-xs text-destructive">
+            <p role="alert" className="shrink-0 text-xs text-destructive">
               {state.error}
             </p>
           )}
-          <div className="divide-y">
+          <div className="min-h-0 flex-1 divide-y overflow-y-auto pr-1">
             {targets.map((entry) => {
               const id = entry.profile.id,
                 update = runtimeUpdate(entry.snapshot, state.releases)
@@ -202,7 +202,7 @@ export function ComputerUpdates() {
                     </p>
                     {update.available && (
                       <Disclosure className="text-xs" title={<>What’s new</>}>
-                        <div className="my-2 max-h-40 overflow-y-auto">
+                        <div className="my-2">
                           <MessageResponse baseURL={update.latest?.url}>
                             {update.latest?.notes || 'Release notes are unavailable.'}
                           </MessageResponse>
@@ -282,21 +282,23 @@ export function ComputerUpdates() {
             })}
           </div>
           <Dialog open={confirmAll} onOpenChange={setConfirmAll}>
-            <DialogContent className="max-w-md">
-              <DialogTitle>Update all computers</DialogTitle>
-              <DialogDescription>
-                Servers install and restart automatically. Desktops download, install and restart.
-                Running desktop threads are interrupted. Leave the box off to resume manually, or
-                enable it to resume automatically after this restart.
-              </DialogDescription>
-              <label className="flex items-center gap-2 text-sm">
-                <Checkbox
-                  checked={resumeInterrupted}
-                  onCheckedChange={(checked) => setResumeInterrupted(checked === true)}
-                />
-                Resume interrupted threads after restart
-              </label>
-              <div className="flex justify-end gap-2">
+            <DialogContent className="flex max-h-[85dvh] max-w-md flex-col overflow-hidden">
+              <DialogTitle className="shrink-0">Update all computers</DialogTitle>
+              <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain">
+                <DialogDescription>
+                  Servers install and restart automatically. Desktops download, install and restart.
+                  Running desktop threads are interrupted. Leave the box off to resume manually, or
+                  enable it to resume automatically after this restart.
+                </DialogDescription>
+                <label className="flex items-center gap-2 text-sm">
+                  <Checkbox
+                    checked={resumeInterrupted}
+                    onCheckedChange={(checked) => setResumeInterrupted(checked === true)}
+                  />
+                  Resume interrupted threads after restart
+                </label>
+              </div>
+              <div className="flex shrink-0 justify-end gap-2">
                 <Button variant="outline" onClick={() => setConfirmAll(false)}>
                   {uiText('Cancel')}
                 </Button>
@@ -312,7 +314,7 @@ export function ComputerUpdates() {
               </div>
             </DialogContent>
           </Dialog>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex shrink-0 flex-wrap gap-2">
             <Button
               size="sm"
               disabled={!all.length || state.checking || !!state.busy.length}
@@ -341,7 +343,7 @@ export function ComputerUpdates() {
               </Button>
             )}
           </div>
-          <p className="text-xs text-muted-foreground">
+          <p className="shrink-0 text-xs text-muted-foreground">
             Servers install and restart after downloading. Desktop updates include their bundled
             server. Other installs show host upgrade guidance.
           </p>

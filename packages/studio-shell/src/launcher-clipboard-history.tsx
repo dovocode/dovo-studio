@@ -20,7 +20,7 @@ import {
   Wand2,
   X,
 } from 'lucide-react'
-import { Badge, Button, Checkbox, ChoicePicker, Input } from '@dovo/studio-ui'
+import { Badge, Button, Checkbox, ChoicePicker, Input, Textarea } from '@dovo/studio-ui'
 import type { PaletteRequest, PaletteState } from '@dovo/protocol'
 import {
   formatClipLabel,
@@ -610,10 +610,10 @@ export function ClipboardInspectorPane({
       <div className="min-h-0 flex-1 overflow-auto p-3.5">
         {isEditing ? (
           <div className="flex h-full flex-col gap-2">
-            <textarea
+            <Textarea
               autoFocus
               aria-label="Edit copy before copying"
-              className="min-h-40 flex-1 w-full resize-none rounded-[var(--radius-card)] border border-border-focus bg-surface-l0 p-2.5 font-mono text-xs leading-relaxed text-ink-primary focus-visible:outline-none"
+              className="min-h-40 flex-1 resize-none font-mono text-xs leading-relaxed"
               value={editingText}
               onChange={(e) => onChangeEdit(e.target.value)}
             />

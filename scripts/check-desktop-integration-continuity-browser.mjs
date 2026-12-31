@@ -38,7 +38,7 @@ export * from '${root}packages/studio-ui/src/sidebar-header.tsx';
 export const useSidebarKeyboard=()=>({searchRef:{current:null},onKeyDown:()=>{}});
 export * as DropdownMenu from '${root}packages/studio-ui/src/components/ui/dropdown-menu';export * as ContextMenu from '${root}packages/studio-ui/src/components/ui/context-menu';
 export const Button=({children,size,variant,...props})=><button {...props}>{children}</button>;
-export const Input=props=><input {...props}/>;export const ChoicePicker=({children,onValueChange,...props})=><select {...props} onChange={e=>onValueChange(e.target.value)}>{children}</select>;
+export const Input=props=><input {...props}/>;export const Textarea=props=><textarea {...props}/>;export const ChoicePicker=({children,onValueChange,...props})=><select {...props} onChange={e=>onValueChange(e.target.value)}>{children}</select>;
 export const Badge=({children})=><span>{children}</span>;export const PageHeader=({title,children})=><header><h1>{title}</h1>{children}</header>;
 export const Dialog=({open,children})=>open===false?null:<div role="dialog">{children}</div>;export const DialogContent=({children})=><div>{children}</div>;export const DialogHeader=DialogContent;export const DialogTitle=({children})=><h2>{children}</h2>;export const DialogDescription=({children})=><p>{children}</p>;
 export const TooltipProvider=({children})=>children;export const ErrorBoundary=({children})=>children;export const useCompactLayout=()=>false;

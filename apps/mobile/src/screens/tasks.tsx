@@ -1522,6 +1522,7 @@ function Welcome() {
     <View style={styles.screen}>
       <ScreenHeader title={uiText('Threads')} buttons={moreActions} scrollUnder />
       <ScrollView
+        keyboardShouldPersistTaps="handled"
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={{
           ...visibleFill(chrome),

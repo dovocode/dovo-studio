@@ -198,21 +198,21 @@ export function PromoteToBriefDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
-        <DialogTitle>
+      <DialogContent className="flex max-h-[85dvh] max-w-lg flex-col overflow-hidden">
+        <DialogTitle className="shrink-0">
           {mode.kind === 'prototype'
             ? 'Save prototype to Brief'
             : mode.kind === 'work'
               ? 'Promote work item to Brief'
               : 'Promote decision to Brief'}
         </DialogTitle>
-        <DialogDescription>
+        <DialogDescription className="shrink-0">
           {mode.kind === 'prototype'
             ? 'Copies immutable prototype bytes into Brief storage so approved versions survive thread deletion.'
             : 'Saved in this Brief so future threads and worktrees receive it automatically.'}
         </DialogDescription>
 
-        <div className="mt-3 flex flex-col gap-3">
+        <div className="mt-3 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain pr-1">
           <div className="flex flex-col gap-1 text-xs font-medium">
             <span>Target Brief</span>
             <Select value={selectedBriefId} onValueChange={setSelectedBriefId}>
@@ -310,23 +310,23 @@ export function PromoteToBriefDialog({
               {error}
             </p>
           )}
+        </div>
 
-          <div className="flex justify-end gap-2 pt-1">
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              {uiText('Cancel')}
-            </Button>
-            <Button
-              type="button"
-              disabled={busy || !connected || !title.trim()}
-              onClick={() => void submit()}
-            >
-              {busy
-                ? uiText('Saving…')
-                : mode.kind === 'prototype'
-                  ? 'Save prototype'
-                  : 'Save to Brief'}
-            </Button>
-          </div>
+        <div className="flex shrink-0 justify-end gap-2 pt-1">
+          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            {uiText('Cancel')}
+          </Button>
+          <Button
+            type="button"
+            disabled={busy || !connected || !title.trim()}
+            onClick={() => void submit()}
+          >
+            {busy
+              ? uiText('Saving…')
+              : mode.kind === 'prototype'
+                ? 'Save prototype'
+                : 'Save to Brief'}
+          </Button>
         </div>
       </DialogContent>
     </Dialog>

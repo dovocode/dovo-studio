@@ -359,17 +359,19 @@ function MemorySettings() {
           if (!open && !busy) setDeleting(null)
         }}
       >
-        <DialogContent>
-          <DialogTitle>Delete memory note?</DialogTitle>
-          <DialogDescription>
-            “{deleting?.key}” will be permanently deleted from this scope.
-          </DialogDescription>
-          {error && (
-            <p role="alert" className="text-xs text-destructive">
-              {error}
-            </p>
-          )}
-          <DialogFooter>
+        <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden">
+          <DialogTitle className="shrink-0">Delete memory note?</DialogTitle>
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain">
+            <DialogDescription>
+              “{deleting?.key}” will be permanently deleted from this scope.
+            </DialogDescription>
+            {error && (
+              <p role="alert" className="text-xs text-destructive">
+                {error}
+              </p>
+            )}
+          </div>
+          <DialogFooter className="shrink-0">
             <Button type="button" variant="ghost" disabled={busy} onClick={() => setDeleting(null)}>
               {uiText('Cancel')}
             </Button>

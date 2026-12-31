@@ -119,7 +119,7 @@ export function DraftStash(props: {
           }
         }}
       >
-        <DialogContent className="max-w-lg">
+        <DialogContent className="flex max-w-lg flex-col overflow-hidden">
           <DialogTitle>Stashed drafts</DialogTitle>
           <DialogDescription>
             Text saved on this device for this thread. Restoring appends to your draft and keeps a
@@ -130,7 +130,7 @@ export function DraftStash(props: {
               Remove attachments before stashing or restoring a text draft.
             </p>
           )}
-          <div className="max-h-[50vh] space-y-2 overflow-y-auto">
+          <div className="min-h-0 flex-1 space-y-2 overflow-y-auto">
             {!busy && !entries.length && (
               <p className="text-sm text-muted-foreground">No stashed drafts yet.</p>
             )}

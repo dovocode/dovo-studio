@@ -51,7 +51,7 @@ export function OrganizeReview({
   const blocked =
     disabled || !review.ready || !connected || review.organizing || !review.progress?.files.length
   return (
-    <div className="max-h-[45%] shrink-0 overflow-y-auto px-0 py-2 text-xs">
+    <div className="max-h-[45%] shrink-0 overflow-y-auto overscroll-contain px-0 py-2 text-xs">
       <Disclosure
         title={
           <>

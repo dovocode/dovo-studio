@@ -167,7 +167,7 @@ export function BotMemory({ taskId }: { taskId: string }) {
             .toLocaleLowerCase()
             .includes(query.trim().toLocaleLowerCase()),
         ) && <p className="text-xs text-muted-foreground">No matching loaded notes.</p>}
-      <div aria-label="Saved memory notes" className="max-h-72 space-y-2 overflow-y-auto">
+      <div aria-label="Saved memory notes" className="space-y-2">
         {notes
           .filter((note) =>
             `${note.key} ${note.content}`

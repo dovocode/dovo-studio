@@ -67,6 +67,21 @@
   {
     "file": "apps/desktop/electron/connection-storage.ts",
     "kind": "ipcMain.handle",
+    "name": "locked-use:key-delete"
+  },
+  {
+    "file": "apps/desktop/electron/connection-storage.ts",
+    "kind": "ipcMain.handle",
+    "name": "locked-use:key-read"
+  },
+  {
+    "file": "apps/desktop/electron/connection-storage.ts",
+    "kind": "ipcMain.handle",
+    "name": "locked-use:key-write"
+  },
+  {
+    "file": "apps/desktop/electron/connection-storage.ts",
+    "kind": "ipcMain.handle",
     "name": "runtime:registry-read"
   },
   {

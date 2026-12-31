@@ -92,7 +92,7 @@ export function ChangesMenu({
             </MenuCheckboxItem>
             <DropdownMenu.Sub>
               <MenuSubTrigger className="pl-7">{uiText('Turn checkpoints')}</MenuSubTrigger>
-              <MenuSubContent className="max-h-72 overflow-y-auto">
+              <MenuSubContent className="max-h-[min(18rem,var(--available-height))] overflow-y-auto overscroll-contain">
                 {turns
                   .map((turn, index) => ({ turn, number: index + 1 }))
                   .reverse()

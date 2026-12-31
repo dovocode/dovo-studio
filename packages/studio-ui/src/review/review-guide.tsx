@@ -60,7 +60,7 @@ export function ReviewGuideCard({
             {excerpt.path}:{excerpt.start}–{excerpt.end} ·{' '}
             {excerpt.side === 'after' ? 'new' : 'old'} version
           </figcaption>
-          <pre className="max-h-64 overflow-auto p-2 text-micro">
+          <pre className="overflow-x-auto p-2 text-micro">
             <code>{excerpt.text}</code>
           </pre>
         </figure>

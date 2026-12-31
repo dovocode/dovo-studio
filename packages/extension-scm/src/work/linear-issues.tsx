@@ -58,7 +58,7 @@ export function LinearIssuesDialog({
         if (!open) onClose()
       }}
     >
-      <DialogContent className="flex max-h-[85vh] w-full max-w-3xl flex-col gap-0 overflow-hidden p-0">
+      <DialogContent className="flex max-h-[85dvh] w-full max-w-3xl flex-col gap-0 overflow-hidden p-0">
         <DialogTitle className="shrink-0 border-b border-border-hairline px-5 py-3 pr-12 text-sm font-semibold text-ink-primary">
           {uiText('Linear issues')}
         </DialogTitle>

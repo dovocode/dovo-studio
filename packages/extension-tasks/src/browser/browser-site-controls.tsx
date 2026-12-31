@@ -29,6 +29,7 @@ import {
   Button,
   Checkbox,
   IconButton,
+  Input,
   Popover,
   Select,
   SelectContent,
@@ -154,7 +155,7 @@ export function BrowserSiteControls({
         align="start"
         sideOffset={8}
         aria-label="Website permissions"
-        className="studio-menu-surface studio-browser-site-controls z-50 max-h-[calc(100vh-6rem)] overflow-y-auto w-80 max-w-[calc(100vw-1rem)] space-y-4 rounded-2xl border bg-[var(--studio-floating-fill)] p-4 text-popover-foreground"
+        className="studio-menu-surface studio-browser-site-controls z-50 max-h-[min(calc(100dvh-6rem),var(--available-height))] w-80 max-w-[calc(100vw-1rem)] space-y-4 overflow-y-auto overscroll-contain rounded-2xl border bg-[var(--studio-floating-fill)] p-4 text-popover-foreground"
       >
         <div>
           <h2 className="truncate text-sm font-medium">{page?.host}</h2>
@@ -457,19 +458,19 @@ function BrowserProfileNativeSection({ tabKey, origin }: { tabKey: string; origi
           )}
           {addingLogin && (
             <div className="space-y-1.5 rounded-lg border p-2">
-              <input
+              <Input
                 type="text"
                 value={newUser}
                 onChange={(e) => setNewUser(e.target.value)}
                 placeholder="Username or email"
-                className="h-7 w-full rounded border bg-background px-2 text-xs"
+                className="h-7 w-full text-xs"
               />
-              <input
+              <Input
                 type="password"
                 value={newPass}
                 onChange={(e) => setNewPass(e.target.value)}
                 placeholder={uiText('Password')}
-                className="h-7 w-full rounded border bg-background px-2 text-xs"
+                className="h-7 w-full text-xs"
               />
               <Button
                 type="button"
@@ -649,30 +650,30 @@ function BrowserProfileNativeSection({ tabKey, origin }: { tabKey: string; origi
             </SelectContent>
           </Select>
           {proxy.mode === 'fixed_servers' && (
-            <input
+            <Input
               type="text"
               value={proxyRules}
               onChange={(e) => setProxyRules(e.target.value)}
               placeholder="http=127.0.0.1:8080;https=127.0.0.1:8080"
-              className="h-7 w-full rounded border bg-background px-2 font-mono text-micro"
+              className="h-7 w-full font-mono text-micro"
             />
           )}
           {proxy.mode === 'pac_script' && (
-            <input
+            <Input
               type="text"
               value={pacScript}
               onChange={(e) => setPacScript(e.target.value)}
               placeholder="http://127.0.0.1:8080/proxy.pac"
-              className="h-7 w-full rounded border bg-background px-2 font-mono text-micro"
+              className="h-7 w-full font-mono text-micro"
             />
           )}
           {(proxy.mode === 'fixed_servers' || proxy.mode === 'pac_script') && (
-            <input
+            <Input
               type="text"
               value={proxyBypass}
               onChange={(e) => setProxyBypass(e.target.value)}
               placeholder="Bypass rules (e.g. localhost,127.0.0.1)"
-              className="h-7 w-full rounded border bg-background px-2 font-mono text-micro"
+              className="h-7 w-full font-mono text-micro"
             />
           )}
           <div className="flex items-center gap-1.5">

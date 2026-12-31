@@ -1,6 +1,6 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useState } from 'react'
-import { ActivityIndicator, View } from 'react-native'
+import { ActivityIndicator, useWindowDimensions, View } from 'react-native'
 import { AppScrollView as ScrollView } from '../layout/scroll'
 import {
   artifactResponseSchema,
@@ -40,6 +40,8 @@ export function InlineArtifact({
     sameRuntimeSlice,
   )
   const { colors, styles, typography } = useTheme()
+  const { height: windowHeight } = useWindowDimensions()
+  const previewHeight = Math.max(180, Math.min(320, Math.round(windowHeight * 0.42)))
   const [artifact, setArtifact] = useState<Artifact>()
   const [error, setError] = useState('')
   const [reload, setReload] = useState(0)
@@ -110,7 +112,9 @@ export function InlineArtifact({
         />
         <IconButton label={uiText('Expand inline artifact')} icon="expand" onPress={onOpen} />
       </View>
-      <View style={{ height: 320 }}>
+      <View
+        style={interactive && !source ? { height: previewHeight } : { maxHeight: previewHeight }}
+      >
         {!artifact && !error && <ActivityIndicator color={colors.accent} />}
         {!!error && (
           <View style={{ padding: 16, gap: 8 }}>
@@ -135,7 +139,11 @@ export function InlineArtifact({
               </View>
             )}
             {(source || artifact.format === 'code' || artifact.format === 'markdown') && (
-              <ScrollView contentContainerStyle={{ padding: 16 }}>
+              <ScrollView
+                nestedScrollEnabled
+                keyboardShouldPersistTaps="handled"
+                contentContainerStyle={{ padding: 16 }}
+              >
                 {!source && artifact.format === 'markdown' ? (
                   <Markdown text={artifact.content} />
                 ) : (sourceArtifact?.content ?? artifact.content).length <= 1024 * 1024 ? (

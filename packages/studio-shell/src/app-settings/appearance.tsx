@@ -1577,8 +1577,8 @@ export default function AppearanceSettings() {
           if (!open) setStudioDraft(null)
         }}
       >
-        <DialogContent className="max-w-3xl">
-          <DialogHeader>
+        <DialogContent className="flex max-h-[85dvh] max-w-3xl flex-col overflow-hidden">
+          <DialogHeader className="shrink-0">
             <DialogTitle>
               {studioDraft?.isEditing ? `Edit skin · ${studioDraft.skin.name}` : 'Skin Studio'}
             </DialogTitle>
@@ -1604,12 +1604,12 @@ export default function AppearanceSettings() {
           if (!open) setSkinImportError('')
         }}
       >
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
+        <DialogContent className="flex max-h-[85dvh] max-w-lg flex-col overflow-hidden">
+          <DialogHeader className="shrink-0">
             <DialogTitle>Import custom skin JSON</DialogTitle>
             <DialogDescription>Paste custom skin JSON or upload a .json file.</DialogDescription>
           </DialogHeader>
-          <div className="space-y-3 border-t border-border-hairline pt-3">
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain border-t border-border-hairline pr-1 pt-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label className="block text-xs font-medium" htmlFor="custom-skin-json-input">
                 Custom skin JSON
@@ -1657,27 +1657,27 @@ export default function AppearanceSettings() {
                 {skinImportError}
               </p>
             )}
-            <div className="flex justify-end gap-2 border-t border-border-hairline pt-2.5">
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                onClick={() => {
-                  setImportOpen(false)
-                  setSkinImportError('')
-                }}
-              >
-                {uiText('Cancel')}
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                disabled={!skinJsonInput.trim()}
-                onClick={() => importSkinJson()}
-              >
-                Save &amp; apply skin
-              </Button>
-            </div>
+          </div>
+          <div className="flex shrink-0 justify-end gap-2 border-t border-border-hairline pt-2.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setImportOpen(false)
+                setSkinImportError('')
+              }}
+            >
+              {uiText('Cancel')}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={!skinJsonInput.trim()}
+              onClick={() => importSkinJson()}
+            >
+              Save &amp; apply skin
+            </Button>
           </div>
         </DialogContent>
       </Dialog>

@@ -349,7 +349,7 @@ export function WorkspaceTerminalSurface({
           {!!family.length && (
             <nav
               aria-label="Related terminals"
-              className="max-h-24 shrink-0 overflow-auto border-b px-3 py-1"
+              className="max-h-[min(6rem,20dvh)] shrink-0 overflow-auto overscroll-contain border-b px-3 py-1"
             >
               {family.map((link) => (
                 <button
@@ -366,7 +366,7 @@ export function WorkspaceTerminalSurface({
           {status?.childDetails && (
             <ul
               aria-label="Child agents needing input"
-              className="max-h-24 shrink-0 overflow-y-auto border-b px-3 py-1 text-xs text-status-warning"
+              className="max-h-[min(6rem,20dvh)] shrink-0 overflow-y-auto overscroll-contain border-b px-3 py-1 text-xs text-status-warning"
             >
               {status.childDetails.map((line) => (
                 <li key={line} className="break-words">

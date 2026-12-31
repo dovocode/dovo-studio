@@ -444,7 +444,7 @@ export function TerminalSession({
           )}
         </div>
       </ContextMenu.Trigger>
-      <ContextMenu.Content className="studio-menu-surface z-50 min-w-40 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1">
+      <ContextMenu.Content className="studio-menu-surface z-50 max-h-[var(--available-height)] min-w-40 overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1">
         <ContextMenu.Item
           className={menuItem}
           disabled={!hasSelection}

@@ -57,6 +57,7 @@ export function ScreenHeader({
   titleContent,
   titleMenu = false,
   titleMenuDisabled = false,
+  titleMenuLabel,
   titleMenuContext,
   subtitle,
   leading,
@@ -73,6 +74,7 @@ export function ScreenHeader({
   titleContent?: ReactNode
   titleMenu?: boolean | 'avatar'
   titleMenuDisabled?: boolean
+  titleMenuLabel?: string
   titleMenuContext?: string
   subtitle?: string
   leading?: ReactNode
@@ -110,7 +112,7 @@ export function ScreenHeader({
   const titlePadding = glass ? 14 : 0
   const menuButton = {
     accessibilityRole: 'button',
-    accessibilityLabel: uiText('Thread actions'),
+    accessibilityLabel: titleMenuLabel ?? uiText('Thread actions'),
     accessibilityHint: titleMenuContext,
     disabled: titleMenuDisabled,
     accessibilityState: { disabled: titleMenuDisabled },

@@ -150,16 +150,18 @@ function WorktreeList({ revision }: { revision: number }) {
           if (!open && !busy) setRemoval([])
         }}
       >
-        <DialogContent>
-          <DialogTitle>
+        <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden">
+          <DialogTitle className="shrink-0">
             {uiText('Remove')} {removal.length} worktree{removal.length === 1 ? '' : 's'} on{' '}
             {computerName || connection?.address}?
           </DialogTitle>
-          <DialogDescription>
-            Only unused, clean Dovo checkouts are removed. Branches are kept. Ignored local files in
-            these checkouts are deleted.
-          </DialogDescription>
-          <DialogFooter>
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+            <DialogDescription>
+              Only unused, clean Dovo checkouts are removed. Branches are kept. Ignored local files
+              in these checkouts are deleted.
+            </DialogDescription>
+          </div>
+          <DialogFooter className="shrink-0">
             <Button variant="ghost" disabled={!!busy} onClick={() => setRemoval([])}>
               {uiText('Cancel')}
             </Button>

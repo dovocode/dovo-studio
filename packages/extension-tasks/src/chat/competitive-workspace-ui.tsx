@@ -495,11 +495,11 @@ export function SwarmBoardPanel({
               )}
               {editingThis && onSwapModel && (
                 <span className="inline-flex items-center gap-1">
-                  <input
+                  <Input
                     aria-label={`New model for ${m.name}`}
                     value={swapModelDraft}
                     onChange={(e) => setSwapModelDraft(e.target.value)}
-                    className="h-5 w-28 rounded border bg-background px-1 text-micro"
+                    className="h-6 w-28 px-1.5 text-micro"
                   />
                   <button
                     type="button"
@@ -522,7 +522,7 @@ export function SwarmBoardPanel({
           )
         })}
       </div>
-      <div className="max-h-40 space-y-1 overflow-y-auto">
+      <div className="max-h-[min(22rem,40dvh)] space-y-1 overflow-y-auto overscroll-contain">
         {swarm.posts.map((p) => (
           <div key={p.id} className="rounded bg-muted/25 px-2 py-1">
             <span className="font-medium">@{p.author}:</span> {p.body}

@@ -227,217 +227,220 @@ export function CreatePull({
         if (!open && !pending.current) onClose()
       }}
     >
-      <DialogContent className="max-h-[85vh] overflow-y-auto">
-        <DialogHeader>
+      <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden">
+        <DialogHeader className="shrink-0">
           <DialogTitle>Create pull request</DialogTitle>
           <DialogDescription>
             Compare existing remote branches. Push your changes before creating the PR.
           </DialogDescription>
         </DialogHeader>
         <form
-          className="grid gap-4"
+          className="flex min-h-0 flex-1 flex-col overflow-hidden"
           onSubmit={(e) => {
             e.preventDefault()
             void submit()
           }}
         >
-          <FormField label={uiText('Project')}>
-            <ChoicePicker
-              aria-label="Create PR project"
-              value={repositoryId}
-              disabled={busy || parentBusy}
-              onValueChange={(value) => {
-                setRepository(value)
-                setSourceTask('')
-                setParent(undefined)
-                setBase('')
-                setHead(workspace.repositories.find((repo) => repo.id === value)?.branch ?? '')
-              }}
-            >
-              {workspace.repositories.map((repo) => (
-                <option key={repo.id} value={repo.id}>
-                  {repo.name}
-                </option>
-              ))}
-            </ChoicePicker>
-          </FormField>
-          {sourceTasks.length > 0 && (
-            <FormField label="From thread (optional)">
+          <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto pr-1">
+            <FormField label={uiText('Project')}>
               <ChoicePicker
-                aria-label="PR source thread"
-                value={sourceTask}
-                disabled={busy}
-                onValueChange={(id) => {
-                  setSourceTask(id)
-                  const task = sourceTasks.find((task) => task.id === id)
-                  if (!task?.workItem || !task.checkoutBranch) return
-                  setTitle(task.workItem.title)
-                  setHead(task.checkoutBranch)
-                  setBody(`Related ${task.workItem.kind}: ${task.workItem.url}\n\n`)
+                aria-label="Create PR project"
+                value={repositoryId}
+                disabled={busy || parentBusy}
+                onValueChange={(value) => {
+                  setRepository(value)
+                  setSourceTask('')
+                  setParent(undefined)
+                  setBase('')
+                  setHead(workspace.repositories.find((repo) => repo.id === value)?.branch ?? '')
                 }}
               >
-                <option value="">Choose a linked thread…</option>
-                {sourceTasks.map((task) => (
-                  <option key={task.id} value={task.id}>
-                    {task.title} · {task.checkoutBranch}
+                {workspace.repositories.map((repo) => (
+                  <option key={repo.id} value={repo.id}>
+                    {repo.name}
+                  </option>
+                ))}
+              </ChoicePicker>
+            </FormField>
+            {sourceTasks.length > 0 && (
+              <FormField label="From thread (optional)">
+                <ChoicePicker
+                  aria-label="PR source thread"
+                  value={sourceTask}
+                  disabled={busy}
+                  onValueChange={(id) => {
+                    setSourceTask(id)
+                    const task = sourceTasks.find((task) => task.id === id)
+                    if (!task?.workItem || !task.checkoutBranch) return
+                    setTitle(task.workItem.title)
+                    setHead(task.checkoutBranch)
+                    setBody(`Related ${task.workItem.kind}: ${task.workItem.url}\n\n`)
+                  }}
+                >
+                  <option value="">Choose a linked thread…</option>
+                  {sourceTasks.map((task) => (
+                    <option key={task.id} value={task.id}>
+                      {task.title} · {task.checkoutBranch}
+                    </option>
+                  ))}
+                </ChoicePicker>
+                <p className="text-xs text-muted-foreground">
+                  Use the thread branch and reference its source. Review the fields before
+                  submitting.
+                </p>
+              </FormField>
+            )}
+            <FormField label="Stack on a PR (optional)">
+              <ChoicePicker
+                aria-label="Parent pull request"
+                value={String(parent?.number ?? '')}
+                disabled={busy || parentBusy}
+                onValueChange={(value) => void chooseParent(value)}
+              >
+                <option value="">Independent PR</option>
+                {[
+                  ...new Map(
+                    [...(parent ? [parent] : []), ...parents].map((pull) => [pull.number, pull]),
+                  ).values(),
+                ].map((pull) => (
+                  <option key={pull.number} value={pull.number}>
+                    #{pull.number} · {pull.title}
                   </option>
                 ))}
               </ChoicePicker>
               <p className="text-xs text-muted-foreground">
-                Use the thread branch and reference its source. Review the fields before submitting.
+                The next PR targets the parent’s branch, keeping its changes separate.
               </p>
+              {parentError && (
+                <p role="alert" className="text-xs text-destructive">
+                  {parentError}
+                </p>
+              )}
             </FormField>
-          )}
-          <FormField label="Stack on a PR (optional)">
-            <ChoicePicker
-              aria-label="Parent pull request"
-              value={String(parent?.number ?? '')}
-              disabled={busy || parentBusy}
-              onValueChange={(value) => void chooseParent(value)}
-            >
-              <option value="">Independent PR</option>
-              {[
-                ...new Map(
-                  [...(parent ? [parent] : []), ...parents].map((pull) => [pull.number, pull]),
-                ).values(),
-              ].map((pull) => (
-                <option key={pull.number} value={pull.number}>
-                  #{pull.number} · {pull.title}
-                </option>
-              ))}
-            </ChoicePicker>
-            <p className="text-xs text-muted-foreground">
-              The next PR targets the parent’s branch, keeping its changes separate.
-            </p>
-            {parentError && (
+            <FormField label={uiText('Title')}>
+              <div className="flex gap-2">
+                <Input
+                  aria-label="New PR title"
+                  autoFocus
+                  value={title}
+                  disabled={busy}
+                  maxLength={300}
+                  onChange={(e) => setTitle(e.target.value)}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="shrink-0 gap-1"
+                  disabled={busy || describing || !connected || !head.trim() || !base.trim()}
+                  title="Write the title and description from the branch’s changes and its thread"
+                  onClick={() => {
+                    const seq = ++describeSeq.current
+                    const startedContext = { repositoryId, head, base, sourceTask }
+                    const startedTitleRev = titleEditRev.current
+                    const startedBodyRev = bodyEditRev.current
+                    setDescribing(true)
+                    setError('')
+                    void request(
+                      '/api/scm/pulls/describe',
+                      { repositoryId, head, base, ...(sourceTask ? { taskId: sourceTask } : {}) },
+                      describedSchema,
+                    )
+                      .then((result) => {
+                        if (!mounted.current || describeSeq.current !== seq) return
+                        const cur = describeContext.current
+                        if (
+                          cur.repositoryId !== startedContext.repositoryId ||
+                          cur.head !== startedContext.head ||
+                          cur.base !== startedContext.base ||
+                          cur.sourceTask !== startedContext.sourceTask
+                        )
+                          return
+                        if (titleEditRev.current === startedTitleRev) setTitleState(result.title)
+                        if (bodyEditRev.current === startedBodyRev) setBodyState(result.body)
+                      })
+                      .catch((cause: unknown) => {
+                        if (!mounted.current || describeSeq.current !== seq) return
+                        setError(cause instanceof Error ? cause.message : String(cause))
+                      })
+                      .finally(() => {
+                        if (mounted.current && describeSeq.current === seq) setDescribing(false)
+                      })
+                  }}
+                >
+                  <Sparkles className="size-3.5" />
+                  {describing ? 'Writing…' : 'Write'}
+                </Button>
+              </div>
+            </FormField>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <FormField label="Head branch">
+                <Input
+                  aria-label="New PR head branch"
+                  value={head}
+                  disabled={busy}
+                  onChange={(e) => setHead(e.target.value)}
+                />
+              </FormField>
+              <FormField label="Base branch">
+                <Input
+                  aria-label="New PR base branch"
+                  placeholder="main"
+                  value={base}
+                  disabled={busy || parentBusy}
+                  onChange={(e) => {
+                    setParent(undefined)
+                    setBase(e.target.value)
+                  }}
+                />
+              </FormField>
+            </div>
+            <FormField label={uiText('Description')}>
+              <Textarea
+                aria-label="New PR description"
+                className="min-h-32"
+                value={body}
+                disabled={busy}
+                maxLength={60000}
+                onChange={(e) => setBody(e.target.value)}
+                placeholder="Markdown supported"
+              />
+            </FormField>
+            {options?.draft && (
+              <label className="flex items-center gap-2 text-sm">
+                <Checkbox
+                  checked={draft}
+                  disabled={busy}
+                  onCheckedChange={(value) => setDraft(value === true)}
+                />
+                Create as draft
+              </label>
+            )}
+            {created !== null && (
+              <div role="status">
+                <p>Pull request #{created} created.</p>
+                <Button
+                  type="button"
+                  onClick={() => {
+                    onCreated(repositoryId, created)
+                    onClose()
+                  }}
+                >
+                  Open created PR
+                </Button>
+              </div>
+            )}
+            {optionsError && (
               <p role="alert" className="text-xs text-destructive">
-                {parentError}
+                {optionsError}
               </p>
             )}
-          </FormField>
-          <FormField label={uiText('Title')}>
-            <div className="flex gap-2">
-              <Input
-                aria-label="New PR title"
-                autoFocus
-                value={title}
-                disabled={busy}
-                maxLength={300}
-                onChange={(e) => setTitle(e.target.value)}
-              />
-              <Button
-                type="button"
-                variant="outline"
-                className="shrink-0 gap-1"
-                disabled={busy || describing || !connected || !head.trim() || !base.trim()}
-                title="Write the title and description from the branch’s changes and its thread"
-                onClick={() => {
-                  const seq = ++describeSeq.current
-                  const startedContext = { repositoryId, head, base, sourceTask }
-                  const startedTitleRev = titleEditRev.current
-                  const startedBodyRev = bodyEditRev.current
-                  setDescribing(true)
-                  setError('')
-                  void request(
-                    '/api/scm/pulls/describe',
-                    { repositoryId, head, base, ...(sourceTask ? { taskId: sourceTask } : {}) },
-                    describedSchema,
-                  )
-                    .then((result) => {
-                      if (!mounted.current || describeSeq.current !== seq) return
-                      const cur = describeContext.current
-                      if (
-                        cur.repositoryId !== startedContext.repositoryId ||
-                        cur.head !== startedContext.head ||
-                        cur.base !== startedContext.base ||
-                        cur.sourceTask !== startedContext.sourceTask
-                      )
-                        return
-                      if (titleEditRev.current === startedTitleRev) setTitleState(result.title)
-                      if (bodyEditRev.current === startedBodyRev) setBodyState(result.body)
-                    })
-                    .catch((cause: unknown) => {
-                      if (!mounted.current || describeSeq.current !== seq) return
-                      setError(cause instanceof Error ? cause.message : String(cause))
-                    })
-                    .finally(() => {
-                      if (mounted.current && describeSeq.current === seq) setDescribing(false)
-                    })
-                }}
-              >
-                <Sparkles className="size-3.5" />
-                {describing ? 'Writing…' : 'Write'}
-              </Button>
-            </div>
-          </FormField>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <FormField label="Head branch">
-              <Input
-                aria-label="New PR head branch"
-                value={head}
-                disabled={busy}
-                onChange={(e) => setHead(e.target.value)}
-              />
-            </FormField>
-            <FormField label="Base branch">
-              <Input
-                aria-label="New PR base branch"
-                placeholder="main"
-                value={base}
-                disabled={busy || parentBusy}
-                onChange={(e) => {
-                  setParent(undefined)
-                  setBase(e.target.value)
-                }}
-              />
-            </FormField>
+            {error && (
+              <p role="alert" className="text-xs text-destructive">
+                {error}
+              </p>
+            )}
           </div>
-          <FormField label={uiText('Description')}>
-            <Textarea
-              aria-label="New PR description"
-              className="min-h-32"
-              value={body}
-              disabled={busy}
-              maxLength={60000}
-              onChange={(e) => setBody(e.target.value)}
-              placeholder="Markdown supported"
-            />
-          </FormField>
-          {options?.draft && (
-            <label className="flex items-center gap-2 text-sm">
-              <Checkbox
-                checked={draft}
-                disabled={busy}
-                onCheckedChange={(value) => setDraft(value === true)}
-              />
-              Create as draft
-            </label>
-          )}
-          {created !== null && (
-            <div role="status">
-              <p>Pull request #{created} created.</p>
-              <Button
-                type="button"
-                onClick={() => {
-                  onCreated(repositoryId, created)
-                  onClose()
-                }}
-              >
-                Open created PR
-              </Button>
-            </div>
-          )}
-          {optionsError && (
-            <p role="alert" className="text-xs text-destructive">
-              {optionsError}
-            </p>
-          )}
-          {error && (
-            <p role="alert" className="text-xs text-destructive">
-              {error}
-            </p>
-          )}
-          <div className="flex flex-wrap justify-end gap-2">
+          <div className="mt-4 flex shrink-0 flex-wrap justify-end gap-2">
             <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>
               {uiText('Cancel')}
             </Button>

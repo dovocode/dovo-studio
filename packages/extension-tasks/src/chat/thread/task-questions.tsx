@@ -14,7 +14,7 @@ import {
   type WorkspaceContextValue,
 } from '@dovo/studio-core'
 import { useSelectedWorkspace, useWorkspaceLiveRef } from '../../workspace-selector'
-import { QuestionForm } from '@dovo/studio-ui'
+import { QuestionForm, Textarea } from '@dovo/studio-ui'
 import { VerifiedElicitationBadge } from '../round3-4-chat-cards'
 import { PromoteToBriefDialog } from '../../briefs/promote-to-brief-dialog'
 import { Schema } from 'effect'
@@ -146,10 +146,24 @@ export function TaskQuestions({
       data-human-input-task={taskId}
     >
       {questions.length > 1 && (
-        <p className="pb-1 text-micro text-muted-foreground">{questions.length} requests waiting</p>
+        <p
+          className={
+            embedded
+              ? 'px-4 pt-2.5 pb-1 text-micro text-muted-foreground'
+              : 'pb-1 text-micro text-muted-foreground'
+          }
+        >
+          {questions.length} requests waiting
+        </p>
       )}
       {pending.taskId !== taskId && (
-        <p className="pb-1 text-xs text-muted-foreground">
+        <p
+          className={
+            embedded
+              ? 'px-4 pt-2 pb-1 text-xs text-muted-foreground'
+              : 'pb-1 text-xs text-muted-foreground'
+          }
+        >
           For child thread · {pendingTaskTitle ?? pending.taskId}
         </p>
       )}
@@ -159,13 +173,13 @@ export function TaskQuestions({
           data-request-kind="input"
           data-request-id={pending.id}
           tabIndex={-1}
-          className="pb-1 text-xs font-medium"
+          className={embedded ? 'px-4 pt-2 pb-1 text-xs font-medium' : 'pb-1 text-xs font-medium'}
         >
           {pending.prompt.title}
         </p>
       )}
       {verifiedElicitationRequesterSupported && (
-        <div className="pb-1">
+        <div className={embedded ? 'px-4 pt-2 pb-1' : 'pb-1'}>
           <VerifiedElicitationBadge
             supported
             fallbackInput={{
@@ -184,6 +198,7 @@ export function TaskQuestions({
           pending.id,
         ])}
         pending={pending}
+        embedded={embedded}
       />
     </div>
   )
@@ -194,7 +209,13 @@ const selectQuestionCardTransport = (value: WorkspaceContextValue) => ({
   connected: value.connected,
 })
 
-function QuestionCard({ pending }: { pending: PendingQuestion }) {
+function QuestionCard({
+  pending,
+  embedded = false,
+}: {
+  pending: PendingQuestion
+  embedded?: boolean
+}) {
   const { request, connected } = useWorkspaceSelector(
     selectQuestionCardTransport,
     sameWorkspaceFields,
@@ -226,6 +247,7 @@ function QuestionCard({ pending }: { pending: PendingQuestion }) {
   return (
     <QuestionForm
       request={pending}
+      embedded={embedded}
       savedDrafts={saved?.drafts}
       onDraftsChange={(drafts) => store.update(scope, pending, drafts)}
       onAnswered={() => {
@@ -369,10 +391,10 @@ function RecoveredAnswers({
             .map((q) => (
               <div key={q.id} className="space-y-1 py-2">
                 <p className="text-xs">{q.question}</p>
-                <textarea
+                <Textarea
                   aria-label={`Saved answer: ${q.question}`}
                   readOnly
-                  className="w-full rounded border p-2 text-sm"
+                  className="text-sm"
                   value={[...(entry.drafts[q.id]?.selected ?? []), entry.drafts[q.id]?.text ?? '']
                     .filter(Boolean)
                     .join('\n')}

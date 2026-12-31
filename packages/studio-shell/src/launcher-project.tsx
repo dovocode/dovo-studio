@@ -1,6 +1,6 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useState } from 'react'
-import { Button, Checkbox, ChoicePicker, Input } from '@dovo/studio-ui'
+import { Button, Checkbox, ChoicePicker, Input, Textarea } from '@dovo/studio-ui'
 import { useCheckpointReview } from '@dovo/studio-core/checkpoint-review'
 import {
   createRuntimeClient,
@@ -376,10 +376,10 @@ function Review({
                   {line}
                 </p>
               ))}
-              <textarea
+              <Textarea
                 aria-label="Team objective"
                 placeholder="Objective for the builder and challenger"
-                className="w-full rounded-[var(--radius-control)] border border-border-default bg-surface-inset p-2.5 text-xs text-ink-primary placeholder:text-ink-tertiary focus-visible:border-border-focus focus-visible:outline-none"
+                className="text-xs"
                 maxLength={4000}
                 value={review.note}
                 onChange={(e) => {

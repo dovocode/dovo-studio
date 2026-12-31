@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AccessibilityInfo, ActivityIndicator, View } from 'react-native'
-import { AppScrollView as ScrollView } from '../../ui/layout/scroll'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
   activitySchema,
@@ -208,7 +207,20 @@ export function MarkdownExportSheet({
   }
 
   return (
-    <Sheet title={uiText('Export Markdown')} onClose={onClose}>
+    <Sheet
+      title={uiText('Export Markdown')}
+      onClose={onClose}
+      footer={
+        <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8 }}>
+          <Action label={uiText('Cancel')} variant="ghost" onPress={onClose} />
+          <Action
+            label={uiText('Copy Markdown')}
+            disabled={loading || loadingActivity || !!activityError || total === 0}
+            onPress={() => void confirmCopy()}
+          />
+        </View>
+      }
+    >
       <View style={{ gap: 12 }}>
         {loading && (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -273,9 +285,8 @@ export function MarkdownExportSheet({
           <Text>{uiText('Include attachment names')}</Text>
           <Switch value={includeAttachmentNames} onValueChange={setIncludeAttachmentNames} />
         </View>
-        <ScrollView
+        <View
           style={{
-            maxHeight: 220,
             borderWidth: 1,
             borderColor: colors.border,
             borderRadius: 10,
@@ -285,14 +296,6 @@ export function MarkdownExportSheet({
           <Text selectable style={{ fontSize: 12 }}>
             {preview}
           </Text>
-        </ScrollView>
-        <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8 }}>
-          <Action label={uiText('Cancel')} variant="ghost" onPress={onClose} />
-          <Action
-            label={uiText('Copy Markdown')}
-            disabled={loading || loadingActivity || !!activityError || total === 0}
-            onPress={() => void confirmCopy()}
-          />
         </View>
       </View>
     </Sheet>

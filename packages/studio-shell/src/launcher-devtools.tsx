@@ -11,7 +11,7 @@ import {
   Palette,
   Regex,
 } from 'lucide-react'
-import { Badge, Button, Input, Kbd } from '@dovo/studio-ui'
+import { Badge, Button, Input, Kbd, Textarea } from '@dovo/studio-ui'
 import { copyTextToClipboard, readTextFromClipboard } from '@dovo/studio-ui/clipboard'
 import { formatRelativeTime } from './launcher-clipboard-helpers'
 import { LAUNCHER_FOOTER_BAR, LAUNCHER_HEADER_BAR } from './launcher-thread-style'
@@ -329,10 +329,10 @@ export function LauncherDevTools({
                 <Clipboard size={12} /> Paste clipboard
               </Button>
             </div>
-            <textarea
+            <Textarea
               aria-label="JWT token"
               placeholder="Paste eyJhbGciOi… token here"
-              className="h-20 w-full resize-none rounded-[var(--radius-card)] border border-border-default bg-surface-l1 p-2.5 font-mono text-xs text-ink-primary placeholder:text-ink-tertiary focus-visible:border-border-focus focus-visible:outline-none"
+              className="h-20 resize-none font-mono text-xs"
               value={jwtInput}
               onChange={(e) => setJwtInput(e.target.value)}
             />
@@ -367,7 +367,7 @@ export function LauncherDevTools({
                       <Copy size={12} /> {uiText('Copy')}
                     </Button>
                   </div>
-                  <pre className="overflow-auto font-mono text-micro text-ink-primary">
+                  <pre className="overflow-x-auto font-mono text-micro text-ink-primary">
                     {JSON.stringify(jwt.header, null, 2)}
                   </pre>
                 </div>
@@ -383,7 +383,7 @@ export function LauncherDevTools({
                       <Copy size={12} /> {uiText('Copy')}
                     </Button>
                   </div>
-                  <pre className="overflow-auto font-mono text-micro text-ink-primary">
+                  <pre className="overflow-x-auto font-mono text-micro text-ink-primary">
                     {JSON.stringify(jwt.payload, null, 2)}
                   </pre>
                 </div>
@@ -412,10 +412,10 @@ export function LauncherDevTools({
               />
             </div>
             {regexResult.error && <p className="text-xs text-destructive">{regexResult.error}</p>}
-            <textarea
+            <Textarea
               aria-label="Test string"
               placeholder="Paste text to test against…"
-              className="h-28 w-full resize-none rounded-[var(--radius-card)] border border-border-default bg-surface-l1 p-2.5 font-mono text-xs text-ink-primary placeholder:text-ink-tertiary focus-visible:border-border-focus focus-visible:outline-none"
+              className="h-28 resize-none font-mono text-xs"
               value={sample}
               onChange={(e) => setSample(e.target.value)}
             />
@@ -509,17 +509,17 @@ export function LauncherDevTools({
         {mode === 'diff' && (
           <>
             <div className="grid grid-cols-2 gap-2">
-              <textarea
+              <Textarea
                 aria-label="Original text"
                 placeholder="Original text (A)…"
-                className="h-24 resize-none rounded-[var(--radius-card)] border border-border-default bg-surface-l1 p-2 font-mono text-micro text-ink-primary placeholder:text-ink-tertiary focus-visible:border-border-focus focus-visible:outline-none"
+                className="h-24 resize-none p-2 font-mono text-micro"
                 value={diffLeft}
                 onChange={(e) => setDiffLeft(e.target.value)}
               />
-              <textarea
+              <Textarea
                 aria-label="Modified text"
                 placeholder="Modified text (B)…"
-                className="h-24 resize-none rounded-[var(--radius-card)] border border-border-default bg-surface-l1 p-2 font-mono text-micro text-ink-primary placeholder:text-ink-tertiary focus-visible:border-border-focus focus-visible:outline-none"
+                className="h-24 resize-none p-2 font-mono text-micro"
                 value={diffRight}
                 onChange={(e) => setDiffRight(e.target.value)}
               />
@@ -554,7 +554,7 @@ export function LauncherDevTools({
                 </Button>
               )}
             </div>
-            <div className="max-h-64 overflow-auto rounded-[var(--radius-card)] border border-border-hairline bg-surface-l1 p-2 font-mono text-micro">
+            <div className="overflow-x-auto rounded-[var(--radius-card)] border border-border-hairline bg-surface-l1 p-2 font-mono text-micro">
               {!diffLines.length ? (
                 <p className="py-6 text-center text-ink-tertiary">
                   Paste text in A and B to compare
@@ -633,10 +633,10 @@ export function LauncherDevTools({
 
         {mode === 'codec' && (
           <>
-            <textarea
+            <Textarea
               aria-label="Text to encode or decode"
               placeholder="Paste text, Base64, or URL-encoded string…"
-              className="h-24 w-full resize-none rounded-[var(--radius-card)] border border-border-default bg-surface-l1 p-2.5 font-mono text-xs text-ink-primary placeholder:text-ink-tertiary focus-visible:border-border-focus focus-visible:outline-none"
+              className="h-24 resize-none font-mono text-xs"
               value={codecInput}
               onChange={(e) => setCodecInput(e.target.value)}
             />

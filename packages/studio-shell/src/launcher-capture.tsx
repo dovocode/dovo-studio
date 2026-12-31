@@ -154,7 +154,7 @@ export function LauncherCapture({
               ref={img}
               draggable={false}
               src={'data:image/png;base64,' + image}
-              className="block max-h-[60vh] max-w-full"
+              className="block max-h-[60dvh] max-w-full"
             />
             {region && (
               <span

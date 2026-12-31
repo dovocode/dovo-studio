@@ -47,10 +47,14 @@ function SignedInThreadSharing({
         Share thread
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-h-[85vh] overflow-y-auto">
-          <DialogTitle>Share thread</DialogTitle>
-          <DialogDescription>Choose who can access “{title}”.</DialogDescription>
-          {open && <Content taskId={taskId} account={account} />}
+        <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden">
+          <DialogTitle className="shrink-0">Share thread</DialogTitle>
+          <DialogDescription className="shrink-0">
+            Choose who can access “{title}”.
+          </DialogDescription>
+          <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+            {open && <Content taskId={taskId} account={account} />}
+          </div>
         </DialogContent>
       </Dialog>
     </>

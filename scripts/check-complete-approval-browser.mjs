@@ -12,7 +12,7 @@ const built = await bundleBrowser(
       contents: `
 import{useState}from'react';import{createRoot}from'react-dom/client';
 import{ApprovalDetails as Desktop}from'./packages/extension-tasks/src/chat/actions/approval-details';import{ApprovalDetails as Mobile}from'./apps/mobile/src/tasks/detail/approval-details';
-function App(){const[mode,setMode]=useState('desktop'),[detail,setDetail]=useState('');window.show=(mode,detail)=>{setMode(mode);setDetail(detail)};return <><textarea aria-label="Draft" defaultValue="Keep my draft"/>{detail&&<section key={mode}>{mode==='desktop'?<Desktop detail={detail}/>:<Mobile detail={detail}/>}</section>}</>};createRoot(document.getElementById('app')).render(<App/>);`,
+function App(){const[mode,setMode]=useState('desktop'),[detail,setDetail]=useState(''),[embedded,setEmbedded]=useState(false);window.show=(mode,detail,embedded=false)=>{setMode(mode);setDetail(detail);setEmbedded(embedded)};return <><textarea aria-label="Draft" defaultValue="Keep my draft"/>{detail&&<section key={mode+embedded}>{mode==='desktop'?<Desktop detail={detail} embedded={embedded}/>:<Mobile detail={detail}/>}</section>}</>};createRoot(document.getElementById('app')).render(<App/>);`,
     },
     bundle: true,
     write: false,
@@ -85,6 +85,11 @@ try {
         if (payload.command) {
           const preview = page.getByRole('region', { name: 'Command', exact: true })
           assert.equal(await preview.textContent(), payload.command)
+          assert.equal(
+            await preview.evaluate((el) => el.className.includes('overflow-auto')),
+            false,
+            'CodePreview must not nest an inner vertical scrollbar inside ApprovalDetails',
+          )
           await preview.focus()
           assert.equal(await preview.evaluate((el) => el === document.activeElement), true)
         }
@@ -103,6 +108,18 @@ try {
       await page.evaluate(() => window.show('none', ''))
       await page.locator('section').waitFor({ state: 'detached' })
     }
+  await page.evaluate(() =>
+    window.show('desktop', JSON.stringify({ command: 'echo embedded-single-scroll' }), true),
+  )
+  const embeddedDetails = page.getByRole('region', { name: 'Request details', exact: true })
+  await embeddedDetails.waitFor()
+  assert.equal(
+    await embeddedDetails.evaluate((el) => el.className.includes('overflow-auto')),
+    false,
+    'Embedded ApprovalDetails must defer scrolling to its parent panel',
+  )
+  await page.evaluate(() => window.show('none', ''))
+  await page.locator('section').waitFor({ state: 'detached' })
   assert.deepEqual(errors, [])
   console.log(
     'Approval details: complete long commands, MCP arguments and resolved form actions pass on desktop/mobile. Mounting keeps composer focus and draft. Native views are fixtures.',

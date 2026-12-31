@@ -1,7 +1,6 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useState } from 'react'
 import { Pressable, View } from 'react-native'
-import { AppScrollView as ScrollView } from '../../ui/layout/scroll'
 import { responses, type LocalCommit } from '@dovo/protocol'
 import * as runtimeProvider from '../../runtime/connection/provider'
 import { sameRuntimeSlice, useSelectedRuntime } from '../../runtime/connection/selector'
@@ -129,44 +128,42 @@ export function LocalCommitPicker({
               {'Changes against the first parent. Merge commits use their first parent.'}
             </InterfaceText>
           </Text>
-          <ScrollView style={{ maxHeight: 480 }} keyboardShouldPersistTaps="handled">
-            {current?.error ? (
-              <View>
-                <Text accessibilityRole="alert" style={styles.error}>
-                  {current.error}
-                </Text>
+          {current?.error ? (
+            <View>
+              <Text accessibilityRole="alert" style={styles.error}>
+                {current.error}
+              </Text>
+              <Action
+                secondary
+                label={uiText('Retry commit list')}
+                onPress={() => setRetry((value) => value + 1)}
+              />
+            </View>
+          ) : !current ? (
+            <Text>
+              <InterfaceText>{'Loading commits…'}</InterfaceText>
+            </Text>
+          ) : !current.commits.length ? (
+            <Text>
+              <InterfaceText>{'No commits in this checkout.'}</InterfaceText>
+            </Text>
+          ) : (
+            current.commits.map((commit) => (
+              <View key={commit.sha} style={{ paddingVertical: 6 }}>
                 <Action
                   secondary
-                  label={uiText('Retry commit list')}
-                  onPress={() => setRetry((value) => value + 1)}
+                  label={`${commit.sha.slice(0, 8)} · ${commit.subject || uiText('(no subject)')}`}
+                  onPress={() => {
+                    onSelect(commit)
+                    setOpen(false)
+                  }}
                 />
+                <Text style={styles.muted}>
+                  {commit.author} · {new Date(commit.date).toLocaleDateString()}
+                </Text>
               </View>
-            ) : !current ? (
-              <Text>
-                <InterfaceText>{'Loading commits…'}</InterfaceText>
-              </Text>
-            ) : !current.commits.length ? (
-              <Text>
-                <InterfaceText>{'No commits in this checkout.'}</InterfaceText>
-              </Text>
-            ) : (
-              current.commits.map((commit) => (
-                <View key={commit.sha} style={{ paddingVertical: 6 }}>
-                  <Action
-                    secondary
-                    label={`${commit.sha.slice(0, 8)} · ${commit.subject || uiText('(no subject)')}`}
-                    onPress={() => {
-                      onSelect(commit)
-                      setOpen(false)
-                    }}
-                  />
-                  <Text style={styles.muted}>
-                    {commit.author} · {new Date(commit.date).toLocaleDateString()}
-                  </Text>
-                </View>
-              ))
-            )}
-          </ScrollView>
+            ))
+          )}
           {current?.hasMore && current.commits.at(-1)?.parents[0] && (
             <Action
               secondary

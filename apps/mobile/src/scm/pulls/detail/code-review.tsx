@@ -320,6 +320,7 @@ function LocalMobilePullCodeReview({
       {open && (
         <Sheet
           busy={review.publishing}
+          scrollable={!patchPath}
           scrollViewProps={{
             ref: reportScroll,
             scrollEventThrottle: 16,
@@ -583,7 +584,7 @@ function LocalMobilePullCodeReview({
               </Text>
             </View>
           ) : patchPath ? (
-            <View style={{ gap: 12 }}>
+            <View style={{ flex: 1, gap: 12, paddingHorizontal: 16, paddingTop: 8 }}>
               <Text style={styles.muted}>
                 {uiText('Captured patch at {value0}', {
                   value0: (findingPatch?.commit ?? current?.headSha)?.slice(0, 7),
@@ -592,7 +593,7 @@ function LocalMobilePullCodeReview({
                   ` · ${findingPatch.finding.line} · ${findingPatch.finding.side}`}
               </Text>
               {selectedPatch?.patch ? (
-                <View style={{ height: 420 }}>
+                <View style={{ flex: 1 }}>
                   <DiffView
                     path={selectedPatch.path}
                     focusedLine={

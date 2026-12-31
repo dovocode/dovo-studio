@@ -234,7 +234,7 @@ export function ComposerTextarea({
       {!hidden && preview && markdownComposerPreview && value.trim() && (
         <div
           aria-label="Formatted message preview"
-          className="max-h-40 overflow-y-auto border-b px-4 py-3 text-sm"
+          className="max-h-[min(10rem,28dvh)] overflow-y-auto overscroll-contain border-b px-4 py-3 text-sm"
         >
           <MessageResponse>{value}</MessageResponse>
         </div>

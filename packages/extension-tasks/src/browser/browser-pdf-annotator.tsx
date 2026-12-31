@@ -1,6 +1,6 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
-import { Button, IconButton } from '@dovo/studio-ui'
+import { Button, IconButton, Input } from '@dovo/studio-ui'
 import {
   ChevronLeft,
   ChevronRight,
@@ -483,7 +483,7 @@ export function BrowserPdfAnnotator({
       )}
       {noteDraft && (
         <div className="flex items-center gap-2 border-b bg-status-warning/10 px-3 py-2 text-xs">
-          <input
+          <Input
             type="text"
             autoFocus
             value={noteDraft.text}
@@ -493,7 +493,7 @@ export function BrowserPdfAnnotator({
               if (event.key === 'Escape') setNoteDraft(null)
             }}
             placeholder="Type note text and press Enter…"
-            className="h-7 flex-1 rounded-md border bg-background px-2 text-xs"
+            className="h-7 flex-1 text-xs"
           />
           <Button type="button" size="sm" className="h-7" onClick={commitNote}>
             Add note

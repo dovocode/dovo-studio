@@ -236,7 +236,7 @@ export function ExtensionAction({
           </p>
         )}
         {result && (
-          <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-all rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2/60 p-2.5 text-xs">
+          <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2/60 p-2.5 text-xs">
             {result}
           </pre>
         )}
@@ -273,7 +273,7 @@ export function ExtensionAction({
         </p>
       )}
       {result && (
-        <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-all text-xs">{result}</pre>
+        <pre className="overflow-x-auto whitespace-pre-wrap break-all text-xs">{result}</pre>
       )}
       {open && connected && contribution.kind === 'app' && (
         <Suspense fallback={<p>Loading app…</p>}>

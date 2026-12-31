@@ -1,6 +1,7 @@
+import { useState } from 'react'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Pressable, TextInput, View } from 'react-native'
-import { AppScrollView as ScrollView } from '../ui/layout/scroll'
+import { Sheet } from '../ui/layout/sheet'
 import {
   formatAnnotationTrayDraft,
   type BrowserAnnotationItem,
@@ -27,6 +28,63 @@ export function MobileDesignAnnotationTray({
 }) {
   const uiText = useInterfaceText()
   const { colors, styles } = useTheme()
+  const [sheetOpen, setSheetOpen] = useState(false)
+  const visibleItems = items.slice(0, 2)
+
+  const renderItem = (item: BrowserAnnotationItem, idx: number) => (
+    <View
+      key={item.id}
+      style={{
+        padding: 10,
+        borderRadius: 10,
+        borderWidth: 1,
+        borderColor: colors.border,
+        backgroundColor: colors.surface,
+        gap: 6,
+      }}
+    >
+      <View
+        style={{
+          flexDirection: 'row',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: 12,
+        }}
+      >
+        <Text
+          numberOfLines={2}
+          style={{ flexShrink: 1, minWidth: 0, fontWeight: '600', fontSize: 13 }}
+        >
+          {item.kind === 'element'
+            ? `#${idx + 1} ${item.element.selector}`
+            : `#${idx + 1} ${uiText('Screenshot drawing')}`}
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${uiText('Remove')} ${idx + 1}`}
+          hitSlop={14}
+          onPress={() => onRemoveItem(item.id)}
+        >
+          <Text style={styles.muted}>{uiText('Remove')}</Text>
+        </Pressable>
+      </View>
+      <TextInput
+        value={item.note}
+        onChangeText={(value) => onUpdateNote(item.id, value)}
+        accessibilityLabel={uiText('Add feedback note…')}
+        placeholder={uiText('Add feedback note…')}
+        placeholderTextColor={colors.muted}
+        style={{
+          borderWidth: 1,
+          borderColor: colors.border,
+          borderRadius: 8,
+          paddingHorizontal: 10,
+          paddingVertical: 6,
+          color: colors.text,
+        }}
+      />
+    </View>
+  )
 
   return (
     <View style={{ gap: 10, padding: 12 }}>
@@ -41,63 +99,24 @@ export function MobileDesignAnnotationTray({
             if (snapshot) onSendBatch(formatAnnotationTrayDraft(snapshot, items), items)
           }}
         />
+        {items.length > visibleItems.length && (
+          <Action
+            secondary
+            label={`${uiText('View all')} (${items.length})`}
+            onPress={() => setSheetOpen(true)}
+          />
+        )}
       </View>
-      <ScrollView style={{ maxHeight: 260 }} contentContainerStyle={{ gap: 8 }}>
-        {items.map((item, idx) => (
-          <View
-            key={item.id}
-            style={{
-              padding: 10,
-              borderRadius: 10,
-              borderWidth: 1,
-              borderColor: colors.border,
-              backgroundColor: colors.surface,
-              gap: 6,
-            }}
-          >
-            <View
-              style={{
-                flexDirection: 'row',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: 12,
-              }}
-            >
-              <Text
-                numberOfLines={2}
-                style={{ flexShrink: 1, minWidth: 0, fontWeight: '600', fontSize: 13 }}
-              >
-                {item.kind === 'element'
-                  ? `#${idx + 1} ${item.element.selector}`
-                  : `#${idx + 1} ${uiText('Screenshot drawing')}`}
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`${uiText('Remove')} ${idx + 1}`}
-                hitSlop={14}
-                onPress={() => onRemoveItem(item.id)}
-              >
-                <Text style={styles.muted}>{uiText('Remove')}</Text>
-              </Pressable>
-            </View>
-            <TextInput
-              value={item.note}
-              onChangeText={(value) => onUpdateNote(item.id, value)}
-              accessibilityLabel={uiText('Add feedback note…')}
-              placeholder={uiText('Add feedback note…')}
-              placeholderTextColor={colors.muted}
-              style={{
-                borderWidth: 1,
-                borderColor: colors.border,
-                borderRadius: 8,
-                paddingHorizontal: 10,
-                paddingVertical: 6,
-                color: colors.text,
-              }}
-            />
-          </View>
-        ))}
-      </ScrollView>
+      {visibleItems.length > 0 && <View style={{ gap: 8 }}>{visibleItems.map(renderItem)}</View>}
+      {sheetOpen && (
+        <Sheet
+          size="half"
+          title={`${uiText('Design feedback')} (${items.length})`}
+          onClose={() => setSheetOpen(false)}
+        >
+          <View style={{ gap: 8 }}>{items.map(renderItem)}</View>
+        </Sheet>
+      )}
     </View>
   )
 }

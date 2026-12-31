@@ -79,7 +79,7 @@ export function ShadowPairPanel() {
       ref={badge}
       data-shadow-pair={state.phase}
       aria-label="Shadow Pair Mode"
-      className="fixed top-12 right-4 z-[100] w-80 space-y-3 rounded-xl border bg-popover p-4 text-sm text-popover-foreground shadow-lg"
+      className="fixed top-12 right-4 z-[100] max-h-[calc(100dvh-4rem)] w-80 max-w-[calc(100vw-2rem)] space-y-3 overflow-y-auto overscroll-contain rounded-xl border bg-popover p-4 text-sm text-popover-foreground shadow-lg"
     >
       <strong role="status" className="flex items-center gap-2">
         {state.phase === 'recording' && <span className="size-2 rounded-full bg-destructive" />}
@@ -97,7 +97,7 @@ export function ShadowPairPanel() {
       {!pair ? (
         <p>Local dictation is unavailable.</p>
       ) : state.phase === 'review' ? (
-        <div className="max-h-64 space-y-2 overflow-auto whitespace-pre-wrap break-words">
+        <div className="max-h-[min(16rem,40dvh)] space-y-2 overflow-y-auto overscroll-contain whitespace-pre-wrap break-words">
           <p>{state.investigation.narration || 'No narration to show.'}</p>
           <strong>Visible errors</strong>
           <p>{state.investigation.observations.join('\n') || 'No error alerts captured.'}</p>

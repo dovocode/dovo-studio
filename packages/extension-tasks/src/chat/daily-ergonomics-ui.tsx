@@ -151,7 +151,7 @@ export function MruThreadSwitcherOverlay({
       <ul
         role="listbox"
         aria-label="Recent threads"
-        className="max-h-72 space-y-0.5 overflow-y-auto"
+        className="max-h-[min(18rem,60dvh)] space-y-0.5 overflow-y-auto overscroll-contain"
       >
         {items.map((item, idx) => {
           const selected = idx === resolvedIndex
@@ -523,7 +523,7 @@ export function WorktreeCompareAndCherryPickPanel({
       {files.length === 0 ? (
         <p className="text-muted-foreground">No differing files between these worktrees.</p>
       ) : (
-        <div className="max-h-72 space-y-1.5 overflow-y-auto">
+        <div className="space-y-1.5">
           {files.map((file) => (
             <div
               key={file.path}
@@ -615,7 +615,7 @@ export function ThreadErgonomicsToolbar({
       <Popover.Content
         align="end"
         sideOffset={6}
-        className="studio-menu-surface z-50 w-56 max-h-[var(--available-height)] overflow-auto rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1"
+        className="studio-menu-surface z-50 max-h-[var(--available-height)] w-56 overflow-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1"
       >
         <div className="flex flex-col gap-0.5" role="group" aria-label="Thread workspace actions">
           <Button

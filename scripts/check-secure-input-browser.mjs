@@ -66,6 +66,10 @@ createRoot(document.getElementById('app')).render(<App/>);`,
       contents: `export const useWorkspace=()=>({});export {clientScopeKey} from '${root}packages/client-runtime/src/effects/request-scope.ts';`,
     },
     {
+      path: '@dovo/studio-ui',
+      contents: `export {Input} from '${root}packages/studio-ui/src/components/ui/input.tsx';`,
+    },
+    {
       path: '../../runtime/connection/provider',
       importer: root + 'apps/mobile/src/tasks/detail',
       contents: 'export const useRuntime=()=>({});',

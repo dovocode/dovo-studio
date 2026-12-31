@@ -291,6 +291,7 @@ export function MobileActivityInbox({
       >
         <ScrollView
           horizontal
+          keyboardShouldPersistTaps="handled"
           persistentScrollbar={false}
           accessibilityRole="tablist"
           contentContainerStyle={{ gap: 6, paddingHorizontal: 4, alignItems: 'center' }}
@@ -417,6 +418,8 @@ export function MobileActivityInbox({
         <FlatList
           data={visibleEntries}
           keyExtractor={(item) => item.key}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           initialNumToRender={12}
           maxToRenderPerBatch={8}
           updateCellsBatchingPeriod={60}

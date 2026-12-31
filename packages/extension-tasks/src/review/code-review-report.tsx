@@ -825,7 +825,7 @@ function RunReview({
               <MenuSubTrigger disabled={disabled}>
                 {uiText('Reviewer: {name}', { name: reviewer?.name ?? uiText('Thread model') })}
               </MenuSubTrigger>
-              <MenuSubContent className="max-h-72 overflow-y-auto">
+              <MenuSubContent className="max-h-[min(18rem,var(--available-height))] overflow-y-auto overscroll-contain">
                 <MenuCheckboxItem checked={!reviewer} onCheckedChange={() => onAgent('')}>
                   {uiText('Thread model · fresh session')}
                 </MenuCheckboxItem>

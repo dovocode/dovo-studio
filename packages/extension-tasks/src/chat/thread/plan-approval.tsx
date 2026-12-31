@@ -10,7 +10,7 @@ import {
 } from '@dovo/protocol'
 import { responses, useWorkspaceSelector, sameWorkspaceFields, type Task } from '@dovo/studio-core'
 import { selectRequestConnection } from './workspace-selection'
-import { Button } from '@dovo/studio-ui'
+import { Button, Input } from '@dovo/studio-ui'
 
 /** Interactive plan approval: strike steps to skip, attach inline notes, and send a compact delta. */
 export function PlanApproval({ task, embedded = false }: { task: Task; embedded?: boolean }) {
@@ -105,12 +105,12 @@ export function PlanApproval({ task, embedded = false }: { task: Task; embedded?
                     </div>
                   </div>
                   {(editingNoteStep === step.index || edit?.note) && !skipped && (
-                    <input
+                    <Input
                       type="text"
                       value={edit?.note ?? ''}
                       onChange={(event) => updateNote(step.index, event.target.value)}
                       placeholder="Short note for this step…"
-                      className="ml-4 rounded border border-border bg-background px-2 py-0.5 text-micro outline-none focus:border-primary"
+                      className="ml-4 h-7 w-auto px-2 py-0.5 text-micro"
                     />
                   )}
                 </li>

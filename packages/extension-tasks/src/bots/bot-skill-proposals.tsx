@@ -57,7 +57,7 @@ export function BotSkillProposals({
                 From a completed worker or conversation turn. Applies only to this Bot’s future
                 turns.
               </p>
-              <pre className="max-h-80 overflow-auto whitespace-pre-wrap text-xs">{p.patch}</pre>
+              <pre className="overflow-x-auto whitespace-pre-wrap text-xs">{p.patch}</pre>
               <p className="text-xs">
                 Description: {p.before?.description ?? '(new skill)'} → {p.skill.description}
               </p>

@@ -1024,10 +1024,12 @@ export function Conversation({
   const latest = useCallback(() => {
     clearMomentumFallback()
     cancelRestore()
-    move(scroll.latest())
+    cancelMove()
+    offset.current = 0
+    move(scroll.latest() ?? 0)
     syncScrolling(false)
     syncFollowing(true)
-  }, [clearMomentumFallback, move, scroll, cancelRestore, syncScrolling, syncFollowing])
+  }, [clearMomentumFallback, cancelRestore, cancelMove, move, scroll, syncScrolling, syncFollowing])
   const previousFollow = useRef({ key: positionKey, value: followRequest })
   useEffect(() => {
     const before = previousFollow.current
@@ -1326,13 +1328,7 @@ export function Conversation({
       offset.current = nativeEvent.contentOffset.y
       scroll.scroll(nativeEvent.contentOffset.y)
       syncFollowing(scroll.following)
-      if (
-        visible &&
-        !historyInteraction.current &&
-        scroll.following &&
-        !restoration.current &&
-        nativeEvent.contentOffset.y > 1
-      )
+      if (visible && scroll.anchored && !restoration.current && nativeEvent.contentOffset.y > 1)
         move(0)
     },
     [viewport, syncFollowing, move],
@@ -1353,7 +1349,7 @@ export function Conversation({
         // If UIKit decides not to decelerate after announcing a small velocity, settle MVCP cleanly.
         momentumFallback.current = setTimeout(() => {
           momentumFallback.current = undefined
-          scrollEnv.current.scroll.endInteraction(offset.current)
+          scrollEnv.current.scroll.settleDragFallback(offset.current)
           syncFollowing(scrollEnv.current.scroll.following)
           syncScrolling(false)
           viewport.refresh()

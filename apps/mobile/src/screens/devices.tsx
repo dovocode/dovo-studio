@@ -17,6 +17,7 @@ import {
   summarizeMissingCapabilities,
 } from '@dovo/protocol'
 import { DeviceHostSettings } from './device-host-settings'
+import { MobileQuickUnlockSheet } from '../tasks/list/mobile-quick-unlock-sheet'
 import { ComputerUpdates } from './computer-updates'
 import { TaskDefaultSettings } from '../runtime/preferences/task-default-settings'
 import { RuntimePreferences } from '../runtime/connection/runtime-preferences'
@@ -191,9 +192,16 @@ export default function DevicesScreen() {
                 title={runtimeComputerName(entry)}
                 subtitle={
                   entry.connected
-                    ? uiText('Online · {value0}', {
-                        value0: connectionType(entry.profile.connection, entry.connected)?.label,
-                      })
+                    ? [
+                        uiText('Online · {value0}', {
+                          value0: connectionType(entry.profile.connection, entry.connected)?.label,
+                        }),
+                        entry.snapshot?.desktopLockSummary?.state === 'locked'
+                          ? uiText('Locked')
+                          : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')
                     : !entry.error
                       ? uiText('Connecting…')
                       : entry.lastSeen
@@ -484,6 +492,7 @@ function ComputerSettings({ onClose }: { onClose: () => void }) {
     recovering,
     error: connectionError,
     refresh,
+    readRuntime,
     renameRuntimeEffect,
     setPeerRelayEffect,
     forgetRuntimeEffect,
@@ -492,6 +501,7 @@ function ComputerSettings({ onClose }: { onClose: () => void }) {
   const togglePin = useContext(ToggleRuntimePin)
   const [name, setName] = useApplicationState(profile?.name ?? '')
   const [help, setHelp] = useApplicationState(false)
+  const [showUnlock, setShowUnlock] = useState(false)
   const [changingAddress, setChangingAddress] = useApplicationState(false)
   const [pairingBusy, setPairingBusy] = useApplicationState(false)
   const [deviceHostsBusy, setDeviceHostsBusy] = useApplicationState(false)
@@ -646,9 +656,33 @@ function ComputerSettings({ onClose }: { onClose: () => void }) {
           <RuntimePreferences />
           <TaskDefaultSettings />
           <SettingsGroup title={uiText('On this computer')}>
+            {connected &&
+              (snapshot?.desktopLockSummary?.platform === 'darwin' ||
+                snapshot?.cuaLockedUseSupported) &&
+              (snapshot?.crossMachineUnlockSupported || snapshot?.cuaUnlockRecoverySupported) && (
+                <SettingsRow
+                  title={
+                    snapshot?.desktopLockSummary?.state === 'locked'
+                      ? uiText('Unlock this Mac')
+                      : uiText('Remote unlock')
+                  }
+                  subtitle={
+                    snapshot?.desktopLockSummary?.state === 'locked'
+                      ? uiText('Locked · Device-signed or Screen Sharing unlock')
+                      : uiText('Device-signed enrollment and Screen Sharing unlock')
+                  }
+                  icon="lock"
+                  tint={
+                    snapshot?.desktopLockSummary?.state === 'locked'
+                      ? colors.warning
+                      : colors.accent
+                  }
+                  onPress={() => setShowUnlock(true)}
+                />
+              )}
             <SettingsRow
               title={uiText('Device previews')}
-              subtitle={uiText('Remote SSH device hosts')}
+              subtitle={uiText('Direct paired runtimes and remote SSH device hosts')}
               icon="device"
               onPress={() => setPanel('device-hosts')}
             />
@@ -758,6 +792,15 @@ function ComputerSettings({ onClose }: { onClose: () => void }) {
             }
           />
         </>
+      )}
+      {showUnlock && (
+        <MobileQuickUnlockSheet
+          owner={profile}
+          computerName={runtimeComputerName({ profile, snapshot })}
+          snapshot={snapshot}
+          readRuntime={readRuntime}
+          onClose={() => setShowUnlock(false)}
+        />
       )}
     </Sheet>
   )

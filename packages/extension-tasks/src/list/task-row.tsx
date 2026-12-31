@@ -374,7 +374,7 @@ function TaskRowView({
         </DropdownMenu.Trigger>
         <DropdownMenu.Content
           sideOffset={4}
-          className="studio-menu-surface z-50 max-w-xs rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1 text-popover-foreground"
+          className="studio-menu-surface z-50 max-h-[var(--available-height)] max-w-xs overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1 text-popover-foreground"
         >
           {linkedPulls.map((pull) => (
             <DropdownMenu.Item

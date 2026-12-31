@@ -99,7 +99,7 @@ export function TaskPullLinkDialog({ task, onClose }: { task: Task; onClose: () 
         if (!open && !busy) onClose()
       }}
     >
-      <DialogContent className="max-w-md">
+      <DialogContent className="flex max-w-md flex-col overflow-hidden">
         <DialogTitle className="flex items-center gap-2 text-sm">
           <GitPullRequest size={16} />
           Linked pull requests
@@ -107,7 +107,7 @@ export function TaskPullLinkDialog({ task, onClose }: { task: Task; onClose: () 
         <DialogDescription className="text-xs">
           Paste a PR URL from any project, or enter a PR number for this thread’s project.
         </DialogDescription>
-        <div className="max-h-[40vh] space-y-1 overflow-y-auto">
+        <div className="min-h-0 flex-1 space-y-1 overflow-y-auto">
           {links.map((pull) => (
             <div
               key={pull.url}

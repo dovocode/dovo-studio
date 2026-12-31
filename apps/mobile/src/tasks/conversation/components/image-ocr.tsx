@@ -1,5 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Image, Pressable, TextInput, View } from 'react-native'
+import {
+  ActivityIndicator,
+  Image,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  TextInput,
+  View,
+  useWindowDimensions,
+} from 'react-native'
 import { AppScrollView as ScrollView } from '../../../ui/layout/scroll'
 import { runClientEffect } from '@dovo/client-runtime'
 import { attachmentReadSchema, attachmentOcrResultSchema, type Attachment } from '@dovo/protocol'
@@ -38,6 +47,7 @@ export function ImageOcr({
     selectImageOcrRuntime,
   )
   const { styles, colors } = useTheme()
+  const { height: windowHeight } = useWindowDimensions()
   const uiText = useInterfaceText()
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -111,94 +121,103 @@ export function ImageOcr({
         />
       )}
       <SafeModal visible={open} animationType="slide" onRequestClose={() => setOpen(false)}>
-        <View style={styles.screen}>
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 12,
-              paddingHorizontal: 16,
-              paddingTop: 16,
-            }}
-          >
-            <Text accessibilityRole="header" style={[styles.title, { flex: 1, minWidth: 0 }]}>
-              {uiText('Text from {value0}', { value0: file.name })}
-            </Text>
-            <IconButton
-              label={uiText('Close')}
-              icon="close"
-              variant="bordered"
-              onPress={() => setOpen(false)}
-            />
-          </View>
-          <ScrollView
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ padding: 16, gap: 16 }}
-          >
-            <Text style={styles.muted}>
-              {uiText('Extracted on your Studio computer. Check the text before using it.')}
-            </Text>
-            {!!image && (
-              <Image
-                source={{ uri: image }}
-                accessibilityLabel={file.name}
-                resizeMode="contain"
-                style={{ width: '100%', height: 220 }}
-              />
-            )}
-            {busy && <ActivityIndicator accessibilityLabel={uiText('Extracting text')} />}
-            {!!error && (
-              <Text accessibilityRole="alert" style={styles.error}>
-                {error}
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <View style={styles.screen}>
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 12,
+                paddingHorizontal: 16,
+                paddingTop: 16,
+              }}
+            >
+              <Text accessibilityRole="header" style={[styles.title, { flex: 1, minWidth: 0 }]}>
+                {uiText('Text from {value0}', { value0: file.name })}
               </Text>
-            )}
-            {text !== null && (
-              <>
-                <TextInput
-                  multiline
-                  accessibilityLabel={uiText('Extracted text')}
-                  value={text}
-                  onChangeText={setText}
+              <IconButton
+                label={uiText('Close')}
+                icon="close"
+                variant="bordered"
+                onPress={() => setOpen(false)}
+              />
+            </View>
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
+              contentContainerStyle={{ padding: 16, gap: 16 }}
+            >
+              <Text style={styles.muted}>
+                {uiText('Extracted on your Studio computer. Check the text before using it.')}
+              </Text>
+              {!!image && (
+                <Image
+                  source={{ uri: image }}
+                  accessibilityLabel={file.name}
+                  resizeMode="contain"
                   style={{
-                    minHeight: 140,
-                    color: colors.text,
-                    borderColor: colors.border,
-                    borderWidth: 1,
-                    borderRadius: 8,
-                    padding: 12,
-                    textAlignVertical: 'top',
+                    width: '100%',
+                    height: Math.max(140, Math.min(220, Math.round(windowHeight * 0.28))),
                   }}
                 />
-                {!text && <Text>{uiText('No text found.')}</Text>}
-              </>
-            )}
-            {!!error && (
-              <Action
-                secondary
-                label={uiText('Try again')}
-                disabled={busy || !connected}
-                onPress={() => void extract()}
-              />
-            )}
-            {attachText && (
-              <Action
-                label={uiText('Attach text file')}
-                disabled={busy || disabled || !connected || !text?.trim()}
-                onPress={() => {
-                  if (!text?.trim()) return
-                  setOpen(false)
-                  void attachText(
-                    text,
-                    `${file.name.replace(/\.[^.]+$/, '').slice(0, 220)}-ocr.txt`,
-                  ).catch((cause: unknown) => {
-                    setError(cause instanceof Error ? cause.message : String(cause))
-                    setOpen(true)
-                  })
-                }}
-              />
-            )}
-          </ScrollView>
-        </View>
+              )}
+              {busy && <ActivityIndicator accessibilityLabel={uiText('Extracting text')} />}
+              {!!error && (
+                <Text accessibilityRole="alert" style={styles.error}>
+                  {error}
+                </Text>
+              )}
+              {text !== null && (
+                <>
+                  <TextInput
+                    multiline
+                    accessibilityLabel={uiText('Extracted text')}
+                    value={text}
+                    onChangeText={setText}
+                    style={{
+                      minHeight: 140,
+                      color: colors.text,
+                      borderColor: colors.border,
+                      borderWidth: 1,
+                      borderRadius: 8,
+                      padding: 12,
+                      textAlignVertical: 'top',
+                    }}
+                  />
+                  {!text && <Text>{uiText('No text found.')}</Text>}
+                </>
+              )}
+              {!!error && (
+                <Action
+                  secondary
+                  label={uiText('Try again')}
+                  disabled={busy || !connected}
+                  onPress={() => void extract()}
+                />
+              )}
+              {attachText && (
+                <Action
+                  label={uiText('Attach text file')}
+                  disabled={busy || disabled || !connected || !text?.trim()}
+                  onPress={() => {
+                    if (!text?.trim()) return
+                    setOpen(false)
+                    void attachText(
+                      text,
+                      `${file.name.replace(/\.[^.]+$/, '').slice(0, 220)}-ocr.txt`,
+                    ).catch((cause: unknown) => {
+                      setError(cause instanceof Error ? cause.message : String(cause))
+                      setOpen(true)
+                    })
+                  }}
+                />
+              )}
+            </ScrollView>
+          </View>
+        </KeyboardAvoidingView>
       </SafeModal>
     </>
   )

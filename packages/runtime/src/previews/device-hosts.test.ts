@@ -586,3 +586,110 @@ it('supports older device hosts without lightweight readiness and lists task-own
     db.close()
   }
 })
+
+it('supports direct paired device hosts without SSH for testing, HTTP upload, and WebSocket TCP reverse forwards', async () => {
+  const { createServer: createHttpServer } = await import('node:http')
+  const { createServer: createTcpServer } = await import('node:net')
+  const { once } = await import('node:events')
+  const { startRuntime } = await import('../index')
+  const ownerToken = 'direct-device-host-owner-token-at-least-32-chars'
+  const destination = await startRuntime({
+    databasePath: ':memory:',
+    ownerToken,
+    port: 0,
+  })
+  const destBase = `http://127.0.0.1:${destination.port}`
+  const destHeaders = {
+    authorization: `Bearer ${ownerToken}`,
+    'content-type': 'application/json',
+  }
+  const localApp = createHttpServer((req, res) => {
+    res.setHeader('content-type', 'text/plain')
+    res.end(`pong:${req.url}`)
+  })
+  localApp.listen(0, '127.0.0.1')
+  await once(localApp, 'listening')
+  const localAddr = localApp.address()
+  if (!localAddr || typeof localAddr === 'string') throw new Error('Expected local TCP address')
+
+  const probe = createTcpServer()
+  probe.listen(0, '127.0.0.1')
+  await once(probe, 'listening')
+  const probeAddr = probe.address()
+  if (!probeAddr || typeof probeAddr === 'string') throw new Error('Expected probe port')
+  const remotePort = probeAddr.port
+  await new Promise<void>((resolve, reject) =>
+    probe.close((err) => (err ? reject(err) : resolve())),
+  )
+
+  const root = await mkdtemp(join(tmpdir(), 'dovo-direct-upload-'))
+  const apkPath = join(root, 'demo.apk')
+  await writeFile(apkPath, Buffer.from('PK\x03\x04direct-apk-payload'))
+
+  const db = openDatabase(':memory:')
+  const manager = new DeviceHosts(db, async () => {})
+  try {
+    const initialSettings = (await (
+      await fetch(`${destBase}/api/device-hosts`, { headers: destHeaders })
+    ).json()) as { revision: number }
+    const enableRes = await fetch(`${destBase}/api/device-hosts`, {
+      method: 'POST',
+      headers: destHeaders,
+      body: JSON.stringify({
+        enabled: true,
+        revision: initialSettings.revision,
+        hosts: [],
+      }),
+    })
+    expect(enableRes.status).toBe(200)
+
+    const directHost = {
+      id: 'mac-direct',
+      name: 'Mac Direct',
+      transport: 'direct' as const,
+      runtimeAddress: destBase,
+      token: ownerToken,
+      agentAccess: true,
+    }
+    await manager.save({ enabled: true, hosts: [directHost] })
+
+    const testResult = await manager.test(directHost)
+    expect(testResult.ok).toBe(true)
+    expect(testResult.checks).toContainEqual(expect.objectContaining({ name: 'runtime', ok: true }))
+
+    const uploadInit = (await manager.client.request(directHost, '/api/device-host/upload', {
+      taskId: 'task-direct',
+      extension: '.apk',
+    })) as { id: string; path: string }
+    await expect(
+      manager.client.uploadArtifactDirect(directHost, 'task-direct', uploadInit.id, apkPath, false),
+    ).resolves.toBeUndefined()
+    await manager.client.request(directHost, '/api/device-host/upload/remove', {
+      taskId: 'task-direct',
+      id: uploadInit.id,
+    })
+
+    const forward = await manager.forward({
+      taskId: 'task-direct',
+      hostId: directHost.id,
+      localPort: localAddr.port,
+      remotePort,
+    })
+    expect(forward.url).toBe(`http://127.0.0.1:${remotePort}`)
+    expect(manager.listForwards('task-direct', true).forwards).toHaveLength(1)
+
+    const tunneled = await fetch(`${forward.url}/hello`)
+    expect(tunneled.status).toBe(200)
+    expect(await tunneled.text()).toBe('pong:/hello')
+
+    await manager.stopForward(forward.id, 'task-direct')
+    expect(manager.listForwards('task-direct', true).forwards).toEqual([])
+    await expect(fetch(`${forward.url}/hello`)).rejects.toThrow(/fetch failed|ECONNREFUSED|Error/)
+  } finally {
+    await manager.dispose()
+    db.close()
+    await new Promise<void>((resolve) => localApp.close(() => resolve()))
+    await destination.close()
+    await rm(root, { recursive: true, force: true })
+  }
+})

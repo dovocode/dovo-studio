@@ -1,7 +1,7 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useState } from 'react'
 import type { AgentFeedbackPreview } from '@dovo/protocol'
-import { Button } from '@dovo/studio-ui'
+import { Button, Input } from '@dovo/studio-ui'
 
 export interface WelcomeCliCheckItem {
   provider: string
@@ -93,12 +93,12 @@ export function PdfPasswordPrompt({
         This PDF is password-protected. Enter the password to view it locally.
       </p>
       <div className="flex items-center gap-2">
-        <input
+        <Input
           type="password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           placeholder="PDF password"
-          className="h-8 flex-1 rounded-md border border-border bg-background px-2 text-xs text-foreground"
+          className="h-8 flex-1 text-xs"
         />
         <Button type="submit" size="sm" disabled={!password}>
           Unlock

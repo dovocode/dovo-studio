@@ -72,6 +72,7 @@ import {
   ConversationScrollButton,
   Button,
   IconButton,
+  Input,
 } from '@dovo/studio-ui'
 import type { Task } from '@dovo/studio-core'
 import { useCommittedCallback } from '../../detail/use-committed-callback'
@@ -747,7 +748,7 @@ export function ChatThread({
       />
       {searchOpen && (
         <div className="flex shrink-0 items-center justify-end gap-1 border-b px-3 py-1">
-          <input
+          <Input
             ref={searchInput}
             type="search"
             autoFocus
@@ -768,7 +769,7 @@ export function ChatThread({
                   (index) => (index + (event.shiftKey ? matches.length - 1 : 1)) % matches.length,
                 )
             }}
-            className="h-7 min-w-0 flex-1 rounded border bg-background px-2 text-xs"
+            className="h-7 min-w-0 flex-1 px-2 text-xs"
           />
           <span role="status" className="text-xs tabular-nums text-muted-foreground">
             {matches.length ? Math.min(matchIndex + 1, matches.length) : 0}/{matches.length}

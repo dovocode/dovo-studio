@@ -16,7 +16,7 @@ import {
   taskRemoteHumanInputs,
   type EditableApprovalField,
 } from '@dovo/protocol'
-import { Pressable, TextInput, View } from 'react-native'
+import { Pressable, TextInput, useWindowDimensions, View } from 'react-native'
 import { AppScrollView as ScrollView } from '../../ui/layout/scroll'
 import { taskHref } from '../../shell/task-route'
 import { Effect } from 'effect'
@@ -77,7 +77,13 @@ function extractEditableFields(detail: string): EditableApprovalField[] {
   }
 }
 
-export function TaskApprovals({ taskId }: { taskId: string }) {
+export function TaskApprovals({
+  taskId,
+  embedded = false,
+}: {
+  taskId: string
+  embedded?: boolean
+}) {
   const uiText = useInterfaceText()
 
   const { colors, styles, typography } = useTheme()
@@ -144,6 +150,8 @@ export function TaskApprovals({ taskId }: { taskId: string }) {
     }
   })
   const runtimeRef = useRuntimeLiveRef(runtimeProvider)
+  const { height: windowHeight } = useWindowDimensions()
+  const approvalDetailMaxHeight = Math.max(140, Math.min(260, Math.round(windowHeight * 0.32)))
   const { busy, error, act } = useAction()
   const scope = JSON.stringify([
     profile?.id,
@@ -603,9 +611,17 @@ export function TaskApprovals({ taskId }: { taskId: string }) {
               </View>
             ) : (
               <>
-                <ScrollView style={{ maxHeight: 220 }} nestedScrollEnabled>
+                {embedded ? (
                   <ApprovalDetails key={item.id} detail={item.detail} />
-                </ScrollView>
+                ) : (
+                  <ScrollView
+                    style={{ maxHeight: approvalDetailMaxHeight }}
+                    nestedScrollEnabled
+                    keyboardShouldPersistTaps="handled"
+                  >
+                    <ApprovalDetails key={item.id} detail={item.detail} />
+                  </ScrollView>
+                )}
                 <View style={{ gap: 4 }}>
                   {[immediate, scoped]
                     .filter((group) => group.length)

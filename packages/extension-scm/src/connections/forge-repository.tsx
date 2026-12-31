@@ -92,7 +92,7 @@ function RepositoryResults({
         value={filter}
         onChange={(e) => setFilter(e.target.value)}
       />
-      <div className="grid max-h-52 gap-1 overflow-y-auto">
+      <div className="grid gap-1">
         {repositories.map((repo) => (
           <Button
             key={repo.id}

@@ -12,6 +12,7 @@ export {Conversation,ConversationContent,ConversationHistory,ConversationScrollB
 
 export const Text=({children,accessibilityRole})=><div role={accessibilityRole}>{children}</div>;
 export const Action=({label,onPress,disabled})=><button disabled={disabled} onClick={onPress}>{label}</button>;
+export const Pill=({label,onPress,testID})=><button data-testid={testID} onClick={onPress}>{label}</button>;
 export const Field=({label,value,onChangeText,editable})=><label>{label}<input aria-label={label} value={value} disabled={editable===false} onChange={e=>onChangeText(e.target.value)}/></label>;
 export const Button=({children,...props})=><button {...props}>{children}</button>;
 export const Input=props=><input {...props}/>;
@@ -82,7 +83,7 @@ function App(){const[task,setTask]=useState(project(selected,undefined,false));c
               if (
                 path === '@dovo/studio-ui' ||
                 path === 'react-native' ||
-                /ui\/(content\/text|controls\/(action|field)|layout\/screen-header|theme)$/.test(
+                /ui\/(content\/text|controls\/(action|field|pill)|layout\/screen-header|theme)$/.test(
                   path,
                 )
               )

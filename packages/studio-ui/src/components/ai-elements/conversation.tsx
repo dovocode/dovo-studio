@@ -370,7 +370,7 @@ export function ConversationScrollButton({
   const effectiveLabel = attention ? label : hasNewReply && newReplyLabel ? newReplyLabel : label
   return (
     <SharedConversationScrollButton
-      reduceMotion={reducedMotion()}
+      reduceMotion={reducedMotion}
       label={effectiveLabel}
       attention={attention}
     />

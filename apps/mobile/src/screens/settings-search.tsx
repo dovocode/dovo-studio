@@ -88,6 +88,8 @@ export function SettingsScrollView({
     <ScrollContext.Provider value={reveal}>
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         scrollToOverflowEnabled={coveredTop > 0}
         {...props}
         ref={scroll}

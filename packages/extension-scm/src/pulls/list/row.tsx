@@ -317,7 +317,7 @@ export function PullRow({
             </button>
           </ContextMenu.Trigger>
           <ContextMenu.Content
-            className="studio-menu-surface studio-row-menu z-50 min-w-48 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1"
+            className="studio-menu-surface studio-row-menu z-50 max-h-[var(--available-height)] min-w-48 overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1"
             collisionPadding={8}
           >
             {menu(ContextMenu)}
@@ -353,7 +353,7 @@ export function PullRow({
             align="end"
             sideOffset={4}
             collisionPadding={8}
-            className="studio-menu-surface studio-row-menu z-50 min-w-48 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1"
+            className="studio-menu-surface studio-row-menu z-50 max-h-[var(--available-height)] min-w-48 overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1"
           >
             {menu(DropdownMenu)}
           </DropdownMenu.Content>

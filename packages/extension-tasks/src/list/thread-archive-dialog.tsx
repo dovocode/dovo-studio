@@ -102,7 +102,7 @@ function ThreadArchiveDialog({
   const [limit, setLimit] = useState(pageSize)
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="flex h-[85dvh] max-w-3xl flex-col">
+      <DialogContent className="flex h-[85dvh] max-w-3xl flex-col overflow-hidden">
         <DialogTitle>{archive.task.title || uiText('Untitled thread')}</DialogTitle>
         <DialogDescription>
           {uiText('Saved thread, read only · {value0} messages · {value1} tool calls', {
@@ -120,7 +120,7 @@ function ThreadArchiveDialog({
               {item.kind === 'tool' ? (
                 <details className="rounded-md border px-3 py-2 text-xs">
                   <summary className="cursor-pointer truncate">{item.summary}</summary>
-                  <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words">
+                  <pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-words">
                     {item.detail}
                   </pre>
                 </details>

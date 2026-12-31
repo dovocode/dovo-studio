@@ -64,7 +64,8 @@
     "./review-readiness": "./src/review-readiness.ts",
     "./work-home": "./src/work-home.ts",
     "./use-fleet": "./src/use-fleet.ts",
-    "./normalized-entity-store": "./src/normalized-entity-store.ts"
+    "./normalized-entity-store": "./src/normalized-entity-store.ts",
+    "./locked-use-keys": "./src/workspace/locked-use-keys.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit"

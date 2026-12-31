@@ -1298,7 +1298,7 @@ export function TaskReview({
           title={`${contextPreview.path}:${contextPreview.line}`}
           onClose={() => setContextPreview(null)}
         >
-          <ScrollView>
+          <View style={{ gap: 8 }}>
             <Text style={styles.muted}>
               <InterfaceText>{'Surrounding code · unchanged file'}</InterfaceText>
             </Text>
@@ -1311,7 +1311,7 @@ export function TaskReview({
                 )
                 .join('\n')}
             </Text>
-          </ScrollView>
+          </View>
         </Sheet>
       )}
       {comment && file && (

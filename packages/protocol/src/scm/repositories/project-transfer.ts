@@ -1,6 +1,11 @@
 import { Schema } from 'effect'
 import { maxValue, minValue, mutableArray, mutableStruct } from '../../shared/schema.js'
-import { deviceHostSchema } from '../../runtime/previews/device-hosts.js'
+import {
+  deviceHostSchema,
+  deviceHostSshHostSchema,
+  deviceHostSshPortSchema,
+  deviceHostSshUserSchema,
+} from '../../runtime/previews/device-hosts.js'
 import type { RuntimeProfile, RuntimeOverview } from '../../runtime/connection/runtime-fleet.js'
 
 export const PROJECT_TRANSFER_MAX_FILES = 250000
@@ -12,11 +17,11 @@ const integer = Schema.Number.pipe(
   Schema.check(Schema.isGreaterThanOrEqualTo(0)),
 )
 export const projectTransferSshSchema = mutableStruct({
-  sshHost: deviceHostSchema.fields.sshHost,
-  sshUser: deviceHostSchema.fields.sshUser,
-  sshPort: deviceHostSchema.fields.sshPort,
+  sshHost: deviceHostSshHostSchema,
+  sshUser: deviceHostSshUserSchema,
+  sshPort: deviceHostSshPortSchema,
   identityFile: deviceHostSchema.fields.identityFile,
-  runtimePort: deviceHostSchema.fields.sshPort,
+  runtimePort: deviceHostSshPortSchema,
 })
 const transferThreadSchema = mutableStruct({
   title: text(200),

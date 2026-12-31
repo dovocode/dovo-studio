@@ -45,7 +45,7 @@ function DiagramError({ chart }: { chart: string }) {
       <p className="mb-2 text-xs text-muted-foreground">
         Could not render diagram. Mermaid source:
       </p>
-      <pre className="overflow-auto text-xs">
+      <pre className="overflow-x-auto text-xs">
         <code>{chart}</code>
       </pre>
     </div>

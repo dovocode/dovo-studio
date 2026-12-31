@@ -102,7 +102,7 @@ function ConfirmationDialog({
     >
       <DialogContent
         data-surface={options.destructive ? 'solid' : undefined}
-        className="max-w-md"
+        className="flex max-w-md flex-col overflow-hidden"
         initialFocus={() => cancel.current}
         finalFocus={() => returnFocus}
       >
@@ -115,7 +115,7 @@ function ConfirmationDialog({
             role="region"
             aria-label="Details"
             tabIndex={0}
-            className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-lg border bg-muted/30 p-3 text-xs"
+            className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words rounded-lg border bg-muted/30 p-3 text-xs"
           >
             {options.details}
           </pre>

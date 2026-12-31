@@ -200,11 +200,36 @@ function TablePreview({ data, table }: { data: SovereignAppLaunchData; table: st
         </Button>
       </form>
       <ToolError message={error} />
-      {!error && (
-        <pre className="max-h-40 overflow-auto rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset p-2 font-mono text-micro">
-          {JSON.stringify(rows, null, 2)}
-        </pre>
-      )}
+      {!error && <QueryJsonPreview rows={rows} />}
     </>
+  )
+}
+
+function QueryJsonPreview({ rows }: { rows: unknown }) {
+  const uiText = useInterfaceText()
+  const [expanded, setExpanded] = useState(false)
+  const formatted = JSON.stringify(rows, null, 2)
+  const lines = formatted.split('\n')
+  const truncated = lines.length > 20
+  const visible = truncated && !expanded ? lines.slice(0, 20).join('\n') : formatted
+  return (
+    <div className="space-y-1">
+      <pre className="overflow-x-auto rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset p-2 font-mono text-micro">
+        {visible}
+      </pre>
+      {truncated && (
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          className="h-6 px-2 text-micro"
+          onClick={() => setExpanded((value) => !value)}
+        >
+          {expanded
+            ? uiText('Show less')
+            : uiText('Show all {count} lines', { count: lines.length })}
+        </Button>
+      )}
+    </div>
   )
 }

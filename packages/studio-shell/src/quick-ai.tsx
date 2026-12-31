@@ -19,7 +19,7 @@ import {
   Square,
   X,
 } from 'lucide-react'
-import { Button, ChoicePicker } from '@dovo/studio-ui'
+import { Button, ChoicePicker, Textarea } from '@dovo/studio-ui'
 import { copyTextToClipboard, readTextFromClipboard } from '@dovo/studio-ui/clipboard'
 import {
   createRuntimeClient,
@@ -686,9 +686,9 @@ export function QuickAi({
             )}
             {editing && (
               <div className="flex items-start gap-1">
-                <textarea
+                <Textarea
                   disabled={busy || reading}
-                  className="h-20 min-w-0 flex-1 resize-none rounded-[var(--radius-inner)] border border-border-hairline bg-surface-inset p-2.5 text-xs text-ink-primary placeholder:text-ink-tertiary focus-visible:border-border-focus focus-visible:outline-none"
+                  className="h-20 min-w-0 flex-1 resize-none text-xs"
                   aria-label="Attached text"
                   placeholder="Paste or type the text to work on…"
                   value={chat.context}
@@ -708,8 +708,8 @@ export function QuickAi({
                 </Button>
               </div>
             )}
-            <textarea
-              className="block h-16 w-full resize-none rounded-[var(--radius-card)] border border-border-default bg-surface-inset p-3 text-sm text-ink-primary placeholder:text-ink-tertiary focus-visible:border-border-focus focus-visible:outline-none"
+            <Textarea
+              className="h-16 resize-none text-sm"
               ref={input}
               aria-label="Ask Quick AI"
               placeholder={last ? uiText('Ask a follow-up…') : 'Ask anything…'}

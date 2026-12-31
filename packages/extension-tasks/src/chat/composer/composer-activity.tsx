@@ -461,7 +461,10 @@ export function ComposerActivity({
           <div
             id={panelId}
             hidden={!open}
-            className={`studio-composer-activity-panel ${showQueuePanel ? 'p-0' : ''}`}
+            data-self-scroll={
+              showQuestionPanel || (showApprovalPanel && totalApprovals === 1) ? 'true' : undefined
+            }
+            className={`studio-composer-activity-panel ${showQueuePanel || showQuestionPanel ? 'p-0' : ''}`}
           >
             {/* Keep blocking forms mounted while collapsed so partial answers and edits persist. */}
             {onUseDraft && (hasQuestion || showQuestionPanel) && (

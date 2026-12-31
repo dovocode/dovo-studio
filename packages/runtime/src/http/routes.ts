@@ -149,6 +149,7 @@ import { runtimeDiagnostics } from './diagnostics.js'
 import { cuaCheckRequest, cuaActionRequest } from '@dovo/protocol'
 import {
   lockedUseApproveRequestSchema,
+  lockedUseCreateChallengeRequestSchema,
   lockedUseDenyRequestSchema,
   lockedUseEnrollRequestSchema,
   lockedUseRevokeRequestSchema,
@@ -2746,7 +2747,23 @@ export function route(
           yield* serviceResult(body(request)),
         )
         requirePreviewTask(taskId)
-        return yield* serviceResult(s.deviceHosts.list(taskId, hostId, agentDeviceAccess))
+        const listed = yield* serviceResult(s.deviceHosts.list(taskId, hostId, agentDeviceAccess))
+        for (const entry of listed.devices) {
+          const reservation = s.deviceReservations.get(entry.id)
+          if (!reservation) continue
+          let owner = reservation.ownerTaskId
+          try {
+            owner = s.store.taskSummary(reservation.ownerTaskId).title || reservation.ownerTaskId
+          } catch {
+            // Task may have been deleted or archived.
+          }
+          entry.reservation = {
+            taskId: reservation.ownerTaskId,
+            owner,
+            expiresAt: reservation.expiresAt,
+          }
+        }
+        return listed
       }
       if (method === 'POST' && path === '/api/previews/live-views') {
         if (agentDeviceAccess)
@@ -3805,6 +3822,22 @@ export function route(
         )
         yield* serviceResult(s.lockedUseProvider.deny(device.id, input))
         return yield* serviceResult({ ok: true })
+      }
+      if (method === 'POST' && path === '/api/commands/cua/locked-use/challenge') {
+        if (agentDeviceAccess)
+          throw new HttpError(403, 'Locked computer access requires a paired human client.')
+        const input = decode(
+          lockedUseCreateChallengeRequestSchema,
+          yield* serviceResult(body(request, 16 * 1024)),
+        )
+        const challenge = yield* serviceResult(s.computerUseBroker.createManualChallenge(input))
+        return yield* serviceResult({ challenge })
+      }
+      if (method === 'POST' && path === '/api/commands/cua/locked-use/summary') {
+        if (agentDeviceAccess)
+          throw new HttpError(403, 'Locked computer access requires a paired human client.')
+        yield* serviceResult(s.computerUseBroker.inspect('physical'))
+        return yield* serviceResult(s.computerUseBroker.lockSummary())
       }
       if (method === 'POST' && path === '/api/commands/cua/locked-use/revoke') {
         if (agentDeviceAccess)

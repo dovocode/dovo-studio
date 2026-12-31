@@ -171,7 +171,7 @@ export function ComposerSettingsControls({
           align="end"
           sideOffset={8}
           collisionPadding={12}
-          className="studio-menu-surface z-[var(--z-popover)] max-h-[var(--available-height)] w-80 max-w-[calc(100vw-24px)] overflow-y-auto rounded-[var(--radius-overlay)] border border-border-default bg-[var(--studio-floating-fill)] p-1.5 text-ink-primary shadow-[var(--skin-shadow-elevation-4)]"
+          className="studio-menu-surface z-[var(--z-popover)] max-h-[var(--available-height)] w-80 max-w-[calc(100vw-24px)] overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-default bg-[var(--studio-floating-fill)] p-1.5 text-ink-primary shadow-[var(--skin-shadow-elevation-4)]"
         >
           <DropdownMenu.Label className="px-3 py-1.5 text-xs font-medium text-ink-secondary">
             {uiText('Access mode')}
@@ -259,7 +259,7 @@ export function ComposerSettingsControls({
             <DropdownMenu.SubContent
               sideOffset={8}
               collisionPadding={12}
-              className="studio-menu-surface z-[var(--z-popover)] w-80 rounded-[var(--radius-overlay)] border border-border-default bg-[var(--studio-floating-fill)] p-1.5 text-ink-primary shadow-[var(--skin-shadow-elevation-4)]"
+              className="studio-menu-surface z-[var(--z-popover)] max-h-[var(--available-height)] w-80 max-w-[calc(100vw-1rem)] overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-default bg-[var(--studio-floating-fill)] p-1.5 text-ink-primary shadow-[var(--skin-shadow-elevation-4)]"
             >
               <DropdownMenu.RadioGroup
                 aria-label={uiText('Approval policy')}
@@ -325,7 +325,7 @@ export function ComposerSettingsControls({
             <DropdownMenu.SubContent
               sideOffset={8}
               collisionPadding={12}
-              className="studio-menu-surface z-[var(--z-popover)] w-80 rounded-[var(--radius-overlay)] border border-border-default bg-[var(--studio-floating-fill)] p-1.5 text-ink-primary shadow-[var(--skin-shadow-elevation-4)]"
+              className="studio-menu-surface z-[var(--z-popover)] max-h-[var(--available-height)] w-80 max-w-[calc(100vw-1rem)] overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-default bg-[var(--studio-floating-fill)] p-1.5 text-ink-primary shadow-[var(--skin-shadow-elevation-4)]"
             >
               <DropdownMenu.RadioGroup
                 aria-label={uiText('Sandbox')}

@@ -846,7 +846,7 @@ function LocalPullCodeReviewPanel({
                   <summary className="cursor-pointer">
                     {check.command || check.name} · {uiText(pullReviewCheckLabels[check.status])}
                   </summary>
-                  <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded bg-muted p-2">
+                  <pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-words rounded bg-muted p-2">
                     {check.output || uiText('Waiting for command output')}
                   </pre>
                   {check.exitCode !== undefined && (
@@ -947,7 +947,7 @@ function LocalPullCodeReviewPanel({
                         <summary className="cursor-pointer">
                           {uiText('Evidence and finding check')}
                         </summary>
-                        <pre className="mt-2 overflow-auto whitespace-pre-wrap border-l-2 border-l-border-default pl-3">
+                        <pre className="mt-2 overflow-x-auto whitespace-pre-wrap border-l-2 border-l-border-default pl-3">
                           {finding.evidence}
                         </pre>
                         <p className="mt-2">{finding.verification}</p>
@@ -1125,9 +1125,7 @@ function LocalPullCodeReviewPanel({
                     <summary className="cursor-pointer break-all">
                       {file.path} · {file.ref.slice(0, 7)}
                     </summary>
-                    <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap">
-                      {file.text}
-                    </pre>
+                    <pre className="mt-2 overflow-x-auto whitespace-pre-wrap">{file.text}</pre>
                   </details>
                 ))}
               </details>
@@ -1290,7 +1288,7 @@ function LocalPullCodeReviewPanel({
                 value1: selectedPatch?.path,
               })}
             </p>
-            <div className="max-h-[75vh] overflow-auto">
+            <div className="overflow-x-auto">
               {selectedPatch?.patch ? (
                 <PullPatch
                   key={current.id + selectedPatch.path}
@@ -1316,7 +1314,10 @@ function LocalPullCodeReviewPanel({
       )}
       {findingPatch && (
         <Dialog open onOpenChange={(open) => !open && setFindingPatch(undefined)}>
-          <DialogContent className="max-w-4xl" finalFocus={() => findingTrigger.current}>
+          <DialogContent
+            className="flex max-w-4xl flex-col overflow-hidden"
+            finalFocus={() => findingTrigger.current}
+          >
             <DialogTitle className="break-all">{findingPatch.finding.path}</DialogTitle>
             <DialogDescription>
               {uiText('Captured patch at {value0}', {
@@ -1325,7 +1326,7 @@ function LocalPullCodeReviewPanel({
               {findingPatch.finding.anchored &&
                 ` · ${findingPatch.finding.line} · ${findingPatch.finding.side}`}
             </DialogDescription>
-            <div className="max-h-[65vh] min-w-0 overflow-auto">
+            <div className="min-h-0 flex-1 min-w-0 overflow-auto">
               {findingPatch.patch ? (
                 <PullPatch
                   file={{
@@ -1365,7 +1366,7 @@ function LocalPullCodeReviewPanel({
         >
           <DialogContent
             data-surface="solid"
-            className="max-h-[85vh] overflow-y-auto break-words sm:max-w-2xl"
+            className="flex max-h-[85dvh] flex-col overflow-hidden break-words sm:max-w-2xl"
             finalFocus={() => {
               const trigger = previewTrigger.current
               return trigger && !trigger.disabled ? trigger : draftHeading.current
@@ -1394,7 +1395,7 @@ function LocalPullCodeReviewPanel({
                 {review.error}
               </p>
             )}
-            <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-lg border bg-muted/30 p-4 text-xs">
+            <pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words rounded-lg border bg-muted/30 p-4 text-xs">
               {pullCodeReviewBody(preview)}
             </pre>
             {pullReviewReferences(pullCodeReviewBody(preview)).length > 0 && (
@@ -1407,12 +1408,14 @@ function LocalPullCodeReviewPanel({
             <Button
               data-autofocus
               variant="outline"
+              className="shrink-0"
               disabled={review.publishing}
               onClick={() => setPreview(undefined)}
             >
               {uiText('Back to draft')}
             </Button>
             <Button
+              className="shrink-0"
               disabled={
                 !connected ||
                 stale ||

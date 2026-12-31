@@ -212,13 +212,13 @@ export function BrowserClientCertDialog({
 
   return (
     <div
-      className="flex min-h-0 flex-1 items-center justify-center overflow-auto bg-background/95 p-6"
+      className="flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-background/95 p-6"
       role="dialog"
       aria-modal="true"
       aria-label="Select client certificate"
     >
-      <div className="w-full max-w-lg space-y-4 rounded-[var(--radius-overlay)] border border-border-hairline bg-surface-l4 p-6 shadow-[var(--skin-shadow-elevation-3)]">
-        <div className="space-y-1">
+      <div className="flex max-h-full w-full max-w-lg flex-col gap-4 overflow-hidden rounded-[var(--radius-overlay)] border border-border-hairline bg-surface-l4 p-6 shadow-[var(--skin-shadow-elevation-3)]">
+        <div className="shrink-0 space-y-1">
           <h2 className="text-base font-semibold">Select a client certificate</h2>
           <p className="text-xs text-muted-foreground">
             <span className="font-mono text-foreground">{request.origin}</span> requested a client
@@ -226,7 +226,7 @@ export function BrowserClientCertDialog({
           </p>
         </div>
 
-        <div className="max-h-64 space-y-2 overflow-y-auto">
+        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
           {request.certificates.map((cert) => {
             const active = selected === cert.fingerprint
             return (
@@ -249,7 +249,7 @@ export function BrowserClientCertDialog({
           })}
         </div>
 
-        <label className="flex items-center gap-2 text-xs text-muted-foreground">
+        <label className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
           <Checkbox
             checked={remember}
             onCheckedChange={(checked) => setRemember(checked === true)}
@@ -257,7 +257,7 @@ export function BrowserClientCertDialog({
           Remember this certificate for {request.origin} in this session
         </label>
 
-        <div className="flex justify-end gap-2">
+        <div className="flex shrink-0 justify-end gap-2">
           <Button
             type="button"
             size="sm"

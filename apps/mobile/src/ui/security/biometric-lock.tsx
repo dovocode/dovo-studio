@@ -1,10 +1,11 @@
 import { requireOptionalNativeModule } from 'expo'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AppState, Modal, Platform, View } from 'react-native'
+import { AppState, Platform, View } from 'react-native'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useMobilePreferences } from '../../runtime/preferences/app-preferences'
 import { Text } from '../content/text'
 import { Action } from '../controls/action'
+import { SafeModal } from '../layout/safe-modal'
 import { useTheme } from '../theme'
 
 interface LocalAuthModule {
@@ -119,12 +120,11 @@ export function BiometricLockGate() {
   if (!biometricAppLock || !locked) return null
 
   return (
-    <Modal
+    <SafeModal
       visible
       transparent={false}
       animationType="none"
       presentationStyle="overFullScreen"
-      statusBarTranslucent
       onRequestClose={() => {}}
     >
       <View
@@ -142,6 +142,6 @@ export function BiometricLockGate() {
         {!!message && <Text style={styles.muted}>{message}</Text>}
         <Action label={uiText('Continue')} onPress={() => void unlock()} />
       </View>
-    </Modal>
+    </SafeModal>
   )
 }

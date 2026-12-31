@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { Schema } from 'effect'
 import {
   Button,
+  Input,
   Select,
   SelectContent,
   SelectItem,
@@ -252,19 +253,19 @@ export function LeapfrogControls({
 
       {showVisualFix && (
         <div className="flex flex-wrap items-center gap-1.5 rounded border border-border/70 bg-muted/30 p-1.5">
-          <input
+          <Input
             type="text"
             value={visualNote}
             onChange={(e) => setVisualNote(e.target.value)}
             placeholder="What looks wrong? (e.g., button clipped on iPhone SE)"
-            className="min-w-[200px] flex-1 rounded border border-border bg-background px-2 py-0.5 text-micro"
+            className="h-6 min-w-[200px] flex-1 px-2 py-0.5 text-micro"
           />
-          <input
+          <Input
             type="text"
             value={visualSelector}
             onChange={(e) => setVisualSelector(e.target.value)}
             placeholder="Optional label / selector"
-            className="w-40 rounded border border-border bg-background px-2 py-0.5 text-micro"
+            className="h-6 w-40 px-2 py-0.5 text-micro"
           />
           <Button
             type="button"
@@ -316,7 +317,7 @@ export function LeapfrogControls({
               {uiText('Close')}
             </Button>
           </div>
-          <pre className="max-h-40 overflow-auto whitespace-pre-wrap text-micro text-muted-foreground">
+          <pre className="overflow-x-auto whitespace-pre-wrap text-micro text-muted-foreground">
             {distillPreview}
           </pre>
         </div>

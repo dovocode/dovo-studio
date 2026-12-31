@@ -78,6 +78,7 @@ export function QuestionForm({
   notificationAccessible,
   notificationTaskId,
   notificationRuntimeIdentity,
+  embedded = false,
 }: {
   request: PendingQuestion
   connected: boolean
@@ -98,10 +99,11 @@ export function QuestionForm({
   notificationTaskId?: string
   /** This computer's identity, which a parent on another computer uses in its push. */
   notificationRuntimeIdentity?: string
+  embedded?: boolean
 }) {
   const uiText = useInterfaceText()
 
-  const { styles } = useTheme()
+  const { colors, styles } = useTheme()
   const dimensions =
     typeof useWindowDimensions === 'function'
       ? useWindowDimensions()
@@ -300,13 +302,21 @@ export function QuestionForm({
           : undefined
       }
       enabled={notificationAccessible && connected && !busy}
-      style={[
-        styles.card,
-        {
-          padding: 10,
-          gap: 8,
-        },
-      ]}
+      style={
+        embedded
+          ? {
+              paddingHorizontal: 12,
+              paddingVertical: 10,
+              gap: 8,
+            }
+          : [
+              styles.card,
+              {
+                padding: 10,
+                gap: 8,
+              },
+            ]
+      }
     >
       <View
         style={[
@@ -349,16 +359,26 @@ export function QuestionForm({
         nestedScrollEnabled
         style={{
           maxHeight: bodyMaxHeight,
+          flexShrink: 1,
         }}
         contentContainerStyle={{
           gap: 14,
         }}
         keyboardShouldPersistTaps="handled"
       >
-        {request.prompt.questions.map((q) => (
+        {request.prompt.questions.map((q, index) => (
           <View
             key={q.id}
-            style={{ gap: 8 }}
+            style={
+              index > 0
+                ? {
+                    gap: 8,
+                    paddingTop: 12,
+                    borderTopWidth: 1,
+                    borderTopColor: colors.border,
+                  }
+                : { gap: 8 }
+            }
             onLayout={(event) => positions.current.set(q.id, event.nativeEvent.layout.y)}
           >
             <QuestionField

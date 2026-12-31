@@ -11,7 +11,7 @@ import {
   useEffect,
 } from 'react'
 import type { SettingsChange } from '@dovo/protocol'
-import { View, Pressable } from 'react-native'
+import { View, Pressable, useWindowDimensions } from 'react-native'
 import { AppScrollView as ScrollView } from '../ui/layout/scroll'
 import { SettingsAction } from './settings-controls'
 import { SettingsFooterContext } from './settings-footer-context'
@@ -55,6 +55,9 @@ export function SettingsSaveBar({
 
   const footer = useContext(SettingsFooterContext)
   const setFooter = inline ? null : footer
+  const scrollReview = Boolean(setFooter)
+  const { height: windowHeight } = useWindowDimensions()
+  const reviewMaxHeight = Math.max(180, Math.min(Math.round(windowHeight * 0.32), 300))
   const { colors, styles } = useTheme()
   const handlers = useRef({ onSave, onDiscard })
   handlers.current = { onSave, onDiscard }
@@ -94,8 +97,49 @@ export function SettingsSaveBar({
         ? 'Changes saved.'
         : 'No unsaved changes'
   const changesKey = JSON.stringify(changes)
-  const content = useMemo(
-    () => (
+  const content = useMemo(() => {
+    const reviewBody = dirty && review && (
+      <>
+        <Text style={styles.text}>
+          <InterfaceText>{'Your changes'}</InterfaceText>
+        </Text>
+        {changes.map((change) => (
+          <View key={change.key} style={{ paddingVertical: 4 }}>
+            <Text style={styles.text}>{change.label}</Text>
+            <Text style={styles.muted}>
+              {change.before} → {change.after}
+            </Text>
+          </View>
+        ))}
+        {latest && (
+          <>
+            <Text style={styles.text}>
+              <InterfaceText>{'Latest saved changes · your draft is kept'}</InterfaceText>
+            </Text>
+            {latest.length ? (
+              latest.map((change) => (
+                <View key={change.key} style={{ paddingVertical: 4 }}>
+                  <Text style={styles.text}>{change.label}</Text>
+                  <Text style={styles.muted}>
+                    {change.before} → {change.after}
+                  </Text>
+                </View>
+              ))
+            ) : (
+              <Text style={styles.muted}>
+                <InterfaceText>{'No remotely changed fields found.'}</InterfaceText>
+              </Text>
+            )}
+            <Text style={styles.muted}>
+              <InterfaceText>
+                {'Discard and reload to use the latest saved settings.'}
+              </InterfaceText>
+            </Text>
+          </>
+        )}
+      </>
+    )
+    return (
       <View
         accessibilityLabel={uiText('Settings save actions')}
         accessibilityState={{ busy: saving }}
@@ -171,50 +215,19 @@ export function SettingsSaveBar({
               />
             </View>
           </View>
-          {dirty && review && (
-            <ScrollView
-              style={{ maxHeight: 180 }}
-              accessibilityLabel={uiText('Settings change review')}
-            >
-              <Text style={styles.text}>
-                <InterfaceText>{'Your changes'}</InterfaceText>
-              </Text>
-              {changes.map((change) => (
-                <View key={change.key} style={{ paddingVertical: 4 }}>
-                  <Text style={styles.text}>{change.label}</Text>
-                  <Text style={styles.muted}>
-                    {change.before} → {change.after}
-                  </Text>
-                </View>
-              ))}
-              {latest && (
-                <>
-                  <Text style={styles.text}>
-                    <InterfaceText>{'Latest saved changes · your draft is kept'}</InterfaceText>
-                  </Text>
-                  {latest.length ? (
-                    latest.map((change) => (
-                      <View key={change.key} style={{ paddingVertical: 4 }}>
-                        <Text style={styles.text}>{change.label}</Text>
-                        <Text style={styles.muted}>
-                          {change.before} → {change.after}
-                        </Text>
-                      </View>
-                    ))
-                  ) : (
-                    <Text style={styles.muted}>
-                      <InterfaceText>{'No remotely changed fields found.'}</InterfaceText>
-                    </Text>
-                  )}
-                  <Text style={styles.muted}>
-                    <InterfaceText>
-                      {'Discard and reload to use the latest saved settings.'}
-                    </InterfaceText>
-                  </Text>
-                </>
-              )}
-            </ScrollView>
-          )}
+          {reviewBody &&
+            (scrollReview ? (
+              <ScrollView
+                nestedScrollEnabled
+                keyboardShouldPersistTaps="handled"
+                style={{ maxHeight: reviewMaxHeight }}
+                accessibilityLabel={uiText('Settings change review')}
+              >
+                {reviewBody}
+              </ScrollView>
+            ) : (
+              <View accessibilityLabel={uiText('Settings change review')}>{reviewBody}</View>
+            ))}
           {!!reviewError && (
             <Text accessibilityRole="alert" style={styles.error}>
               <InterfaceText values={{ value0: reviewError }}>
@@ -224,25 +237,26 @@ export function SettingsSaveBar({
           )}
         </Surface>
       </View>
-    ),
-    [
-      saveLabel,
-      dirty,
-      saving,
-      disabled,
-      saved,
-      count,
-      status,
-      scopeLabel,
-      changesKey,
-      colors,
-      styles,
-      review,
-      latest,
-      reviewError,
-      uiText,
-    ],
-  )
+    )
+  }, [
+    saveLabel,
+    dirty,
+    saving,
+    disabled,
+    saved,
+    count,
+    status,
+    scopeLabel,
+    changesKey,
+    colors,
+    styles,
+    review,
+    latest,
+    reviewError,
+    reviewMaxHeight,
+    scrollReview,
+    uiText,
+  ])
   useLayoutEffect(() => {
     setFooter?.(content)
     return () => setFooter?.(null)

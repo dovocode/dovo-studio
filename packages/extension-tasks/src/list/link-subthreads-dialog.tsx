@@ -57,7 +57,7 @@ export function LinkSubthreadsDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md space-y-3">
+      <DialogContent className="flex max-w-md flex-col gap-3 overflow-hidden">
         <DialogTitle>
           Group {childTitles.length === 1 ? 'thread' : `${childTitles.length} threads`} under a
           parent thread
@@ -75,7 +75,7 @@ export function LinkSubthreadsDialog({
           className="h-8 text-xs"
         />
 
-        <div className="max-h-56 space-y-1 overflow-y-auto rounded-lg border border-border p-1.5">
+        <div className="min-h-0 flex-1 space-y-1 overflow-y-auto rounded-lg border border-border p-1.5">
           {filtered.length === 0 ? (
             <p className="py-4 text-center text-xs text-muted-foreground">
               No eligible parent threads.

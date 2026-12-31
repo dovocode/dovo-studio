@@ -118,84 +118,90 @@ export function ThreadActionEditor({
       }}
     >
       {/* Portaled outside the card, so it needs its own human-only marker. */}
-      <DialogContent className="max-h-[85dvh] overflow-y-auto" data-studio-human-only="true">
-        <DialogHeader>
+      <DialogContent
+        className="flex max-h-[85dvh] flex-col overflow-hidden"
+        data-studio-human-only="true"
+      >
+        <DialogHeader className="shrink-0">
           <DialogTitle>New agent thread</DialogTitle>
           <DialogDescription>
             Review the prompt, harness and model before Send. Preparation starts no work.
           </DialogDescription>
         </DialogHeader>
         <form
-          className="grid gap-3"
+          className="flex min-h-0 flex-1 flex-col overflow-hidden"
           onSubmit={(event) => {
             event.preventDefault()
             void send()
           }}
         >
-          <fieldset className="grid min-w-0 gap-3" disabled={busy || !!draft.attempt}>
-            <FormField label="Destination">
-              <Select
-                value={draft.repositoryId}
-                disabled={busy || !!draft.attempt}
-                onValueChange={(value) =>
-                  change({ ...draft, repositoryId: value, agentId: undefined })
-                }
-              >
-                <SelectTrigger aria-label="New thread project">
-                  <SelectValue placeholder="Unavailable project" />
-                </SelectTrigger>
-                <SelectContent>
-                  {!repository && draft.repositoryId && (
-                    <SelectItem value={draft.repositoryId} disabled>
-                      Unavailable project
-                    </SelectItem>
-                  )}
-                  {repositories.map((item) => (
-                    <SelectItem key={item.id} value={item.id}>
-                      {item.kind === 'scratch' ? 'No project' : item.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </FormField>
-            <FormField label="Prompt">
-              <Textarea
-                aria-label="New thread prompt"
-                value={draft.prompt}
-                maxLength={120000}
-                required
-                onChange={(event) => change({ ...draft, prompt: event.target.value })}
+          <div className="grid min-h-0 flex-1 gap-3 overflow-y-auto pr-1">
+            <fieldset className="grid min-w-0 gap-3" disabled={busy || !!draft.attempt}>
+              <FormField label="Destination">
+                <Select
+                  value={draft.repositoryId}
+                  disabled={busy || !!draft.attempt}
+                  onValueChange={(value) =>
+                    change({ ...draft, repositoryId: value, agentId: undefined })
+                  }
+                >
+                  <SelectTrigger aria-label="New thread project">
+                    <SelectValue placeholder="Unavailable project" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {!repository && draft.repositoryId && (
+                      <SelectItem value={draft.repositoryId} disabled>
+                        Unavailable project
+                      </SelectItem>
+                    )}
+                    {repositories.map((item) => (
+                      <SelectItem key={item.id} value={item.id}>
+                        {item.kind === 'scratch' ? 'No project' : item.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </FormField>
+              <FormField label="Prompt">
+                <Textarea
+                  aria-label="New thread prompt"
+                  value={draft.prompt}
+                  maxLength={120000}
+                  required
+                  onChange={(event) => change({ ...draft, prompt: event.target.value })}
+                />
+              </FormField>
+              <HarnessFields
+                value={draft.harness}
+                agents={agents}
+                selectedAgentId={draft.agentId}
+                onSelectAgent={(agentId) => {
+                  const agent = agents.find((item) => item.id === agentId)
+                  if (agent)
+                    change({ ...draft, agentId, harness: decode(taskHarnessSchema, agent) })
+                }}
+                onChange={(harness) => change({ ...draft, agentId: undefined, harness })}
               />
-            </FormField>
-            <HarnessFields
-              value={draft.harness}
-              agents={agents}
-              selectedAgentId={draft.agentId}
-              onSelectAgent={(agentId) => {
-                const agent = agents.find((item) => item.id === agentId)
-                if (agent) change({ ...draft, agentId, harness: decode(taskHarnessSchema, agent) })
-              }}
-              onChange={(harness) => change({ ...draft, agentId: undefined, harness })}
-            />
-          </fieldset>
-          {!connected && <p role="status">Reconnect the source computer before sending.</p>}
-          {issue && (
-            <p role="alert" className="text-sm text-destructive">
-              {issue}
-            </p>
-          )}
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
-          {draft.attempt && (
-            <p role="status" className="text-xs text-muted-foreground">
-              Retry sends the same prompt and settings to recover the same thread after a lost
-              reply.
-            </p>
-          )}
-          <div className="flex justify-end gap-2">
+            </fieldset>
+            {!connected && <p role="status">Reconnect the source computer before sending.</p>}
+            {issue && (
+              <p role="alert" className="text-sm text-destructive">
+                {issue}
+              </p>
+            )}
+            {error && (
+              <p role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
+            )}
+            {draft.attempt && (
+              <p role="status" className="text-xs text-muted-foreground">
+                Retry sends the same prompt and settings to recover the same thread after a lost
+                reply.
+              </p>
+            )}
+          </div>
+          <div className="mt-3 flex shrink-0 justify-end gap-2">
             <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>
               {uiText('Close')}
             </Button>

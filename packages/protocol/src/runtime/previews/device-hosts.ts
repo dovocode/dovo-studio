@@ -5,12 +5,22 @@ const port = Schema.Number.pipe(
   Schema.check(Schema.isInt()),
   Schema.check(Schema.isBetween({ minimum: 1, maximum: 65535 })),
 )
+export const deviceHostTransportSchema = Schema.Literals(['ssh', 'direct'])
+export type DeviceHostTransport = Schema.Schema.Type<typeof deviceHostTransportSchema>
+export const deviceHostSshHostSchema = text(255).pipe(
+  Schema.check(Schema.isPattern(/^[a-zA-Z0-9][a-zA-Z0-9.:%_-]*$/)),
+)
+export const deviceHostSshUserSchema = text(100).pipe(
+  Schema.check(Schema.isPattern(/^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$/)),
+)
+export const deviceHostSshPortSchema = port
 const fields = {
   id: text(80).pipe(Schema.check(Schema.isPattern(/^[a-zA-Z0-9_-]+$/))),
   name: text(),
-  sshHost: text(255).pipe(Schema.check(Schema.isPattern(/^[a-zA-Z0-9][a-zA-Z0-9.:%_-]*$/))),
-  sshUser: text(100).pipe(Schema.check(Schema.isPattern(/^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$/))),
-  sshPort: port,
+  transport: Schema.optional(deviceHostTransportSchema),
+  sshHost: Schema.optional(deviceHostSshHostSchema),
+  sshUser: Schema.optional(deviceHostSshUserSchema),
+  sshPort: Schema.optional(deviceHostSshPortSchema),
   identityFile: Schema.optional(
     text(4096).pipe(
       Schema.check(
@@ -43,12 +53,30 @@ const fields = {
   ),
   agentAccess: Schema.Boolean,
 }
+const requireTransportFields = Schema.makeFilter(
+  (value: {
+    transport?: DeviceHostTransport
+    sshHost?: string
+    sshUser?: string
+    sshPort?: number
+  }) =>
+    value.transport === 'direct' ||
+    (Boolean(value.sshHost) && Boolean(value.sshUser) && value.sshPort !== undefined),
+  { message: 'SSH device hosts require sshHost, sshUser, and sshPort.' },
+)
+export function deviceHostTransport(
+  host: Pick<{ transport?: DeviceHostTransport }, 'transport'>,
+): DeviceHostTransport {
+  return host.transport ?? 'ssh'
+}
 export const deviceHostSchema = mutableStruct({
   ...fields,
   token: Schema.optional(maxValue(Schema.String, 4096)),
-})
+}).pipe(Schema.check(requireTransportFields))
 export type DeviceHost = Schema.Schema.Type<typeof deviceHostSchema>
-export const publicDeviceHostSchema = mutableStruct({ ...fields, hasToken: Schema.Boolean })
+export const publicDeviceHostSchema = mutableStruct({ ...fields, hasToken: Schema.Boolean }).pipe(
+  Schema.check(requireTransportFields),
+)
 export type PublicDeviceHost = Schema.Schema.Type<typeof publicDeviceHostSchema>
 export const deviceHostSettingsSchema = mutableStruct({
   enabled: Schema.optional(Schema.Boolean),

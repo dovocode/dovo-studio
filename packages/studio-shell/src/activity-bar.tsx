@@ -242,7 +242,7 @@ export function ActivityBar({
             return view.id === 'browser' && onDetachBrowser ? (
               <ContextMenu.Root key={view.id}>
                 {button}
-                <ContextMenu.Content className="studio-menu-surface z-50 min-w-44 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1">
+                <ContextMenu.Content className="studio-menu-surface z-50 max-h-[var(--available-height)] min-w-44 overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1">
                   <ContextMenu.Item
                     className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm outline-none focus:bg-accent"
                     onSelect={onDetachBrowser}
@@ -306,7 +306,7 @@ export function ActivityBar({
             <Popover.Content
               side="right"
               sideOffset={10}
-              className="studio-menu-surface z-50 w-80 max-w-[calc(100vw-4rem)] rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-4"
+              className="studio-menu-surface z-50 flex max-h-[min(32rem,var(--available-height))] w-80 max-w-[calc(100vw-4rem)] flex-col overflow-hidden rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-4"
               aria-label="Desktop update"
               initialFocus={
                 update?.status === 'downloading' || update?.status === 'restarting'
@@ -314,15 +314,15 @@ export function ActivityBar({
                   : 'auto'
               }
             >
-              <h2 className="text-sm font-semibold">Dovo Studio {update?.version}</h2>
+              <h2 className="shrink-0 text-sm font-semibold">Dovo Studio {update?.version}</h2>
               <UpdateProgress state={update} />
-              <p className="mt-3 text-xs text-muted-foreground">
+              <p className="mt-3 shrink-0 text-xs text-muted-foreground">
                 {update?.version
                   ? 'What’s new in this update'
                   : `Check the ${update?.channel === 'nightly' ? 'Nightly' : 'Stable'} channel. Change it in Settings → General → Updates.`}
               </p>
               {update?.version && (
-                <div className="mt-2 max-h-56 overflow-y-auto text-xs leading-5">
+                <div className="mt-2 min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1 text-xs leading-5">
                   <MessageResponse
                     baseURL={`https://github.com/dovocode/dovo-studio/releases/tag/v${update?.version}`}
                   >
@@ -331,14 +331,14 @@ export function ActivityBar({
                 </div>
               )}
               {update?.error && (
-                <p role="alert" className="mt-2 text-xs text-destructive">
+                <p role="alert" className="mt-2 shrink-0 text-xs text-destructive">
                   {update.error}
                 </p>
               )}
               {(!update ||
                 ['idle', 'error', 'available', 'downloaded'].includes(update.status)) && (
                 <Button
-                  className="mt-4 w-full"
+                  className="mt-4 w-full shrink-0"
                   size="sm"
                   onClick={
                     update?.status === 'available' || update?.status === 'downloaded'

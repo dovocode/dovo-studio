@@ -107,7 +107,7 @@ export function BrowserGroups({
         if (!open) onClose()
       }}
     >
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="flex max-h-[90dvh] flex-col overflow-hidden sm:max-w-lg">
         <DialogTitle>Organize tabs</DialogTitle>
         <DialogDescription>
           Group regular tabs in this window. Pinned and private tabs stay separate.
@@ -141,7 +141,7 @@ export function BrowserGroups({
             {uiText('Clear selection')}
           </Button>
         </div>
-        <div className="max-h-[32vh] overflow-auto">
+        <div className="min-h-0 flex-1 overflow-y-auto">
           {matches.map((tab) => (
             <label
               key={tab.id}

@@ -45,7 +45,7 @@ export function PreferenceLayers({ field, label }: { field: PreferenceField; lab
         <Popover.Content
           sideOffset={6}
           align="start"
-          className="studio-menu-surface z-50 max-h-[min(480px,70vh)] w-80 max-w-[calc(100vw-24px)] overflow-y-auto rounded-[var(--radius-overlay)] border border-border-hairline p-3 text-xs text-popover-foreground"
+          className="studio-menu-surface z-50 max-h-[min(30rem,var(--available-height))] w-80 max-w-[calc(100vw-24px)] overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline p-3 text-xs text-popover-foreground"
         >
           <p className="font-semibold">{label}</p>
           <p className="mt-1 text-muted-foreground">

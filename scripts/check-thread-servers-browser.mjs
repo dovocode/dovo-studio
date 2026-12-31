@@ -371,6 +371,11 @@ function App(){const[config,setConfig]=useState({owner:'alpha',taskId:'one',moun
         importer: directory,
         contents: 'export const usePreviewActive=()=>true;',
       },
+      {
+        path: '../list/mobile-quick-unlock-sheet',
+        importer: directory,
+        contents: 'export const MobileQuickUnlockSheet=()=>null;',
+      },
     ],
   )
   const page = await browser.newPage()

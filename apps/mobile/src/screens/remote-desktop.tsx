@@ -13,6 +13,7 @@ import {
   remoteDesktopRequestSchema,
   remoteDesktopResponseSchema,
   responses,
+  type RuntimeProfile,
 } from '@dovo/protocol'
 import html from '../../assets/remote-desktop.json'
 import { useRuntime } from '../runtime/connection/provider'
@@ -55,17 +56,33 @@ export function MobileRemoteDesktop({
   botName,
   webrtcSignal,
   dvrFrames,
+  targetProfile,
 }: {
   onClose: () => void
   botId?: string
   botName?: string
   webrtcSignal?: BotWebRtcSignal | null
   dvrFrames?: readonly BotDvrFrame[]
+  targetProfile?: RuntimeProfile
 }) {
   const uiText = useInterfaceText()
 
   const { styles } = useTheme()
-  const { connected, snapshot, connection, readEffect } = useRuntime()
+  const runtime = useRuntime()
+  const targetOverview = targetProfile
+    ? runtime.overviews.find((entry) => entry.profile.id === targetProfile.id)
+    : undefined
+  const connected = targetProfile ? (targetOverview?.connected ?? false) : runtime.connected
+  const snapshot = targetProfile ? (targetOverview?.snapshot ?? null) : runtime.snapshot
+  const connection = targetProfile ? targetProfile.connection : runtime.connection
+  const runRequest = <A,>(
+    path: string,
+    input: unknown,
+    schema: Schema.Codec<A, unknown, never, never>,
+  ): Promise<A> =>
+    targetProfile
+      ? runtime.readRuntime(targetProfile, path, input, schema, 'POST')
+      : runClientEffect(runtime.readEffect(path, input, schema))
   const isBot = Boolean(botId)
   const enabled = isBot
     ? snapshot?.botDesktopSupported === true
@@ -107,9 +124,7 @@ export function MobileRemoteDesktop({
   const stop = async (id = live.current.id) => {
     if (!id) return
     try {
-      await runClientEffect(
-        readEffect('/api/remote-desktop', { action: 'stop', id }, remoteDesktopResponseSchema),
-      )
+      await runRequest('/api/remote-desktop', { action: 'stop', id }, remoteDesktopResponseSchema)
       if (live.current.id === id) live.current.id = null
     } catch {
       if (live.current.active)
@@ -286,8 +301,10 @@ export function MobileRemoteDesktop({
                   message.action === 'stream'
                     ? '/ws/remote-desktop/stream'
                     : '/ws/remote-desktop/unlock'
-                const ticket = await runClientEffect(
-                  readEffect(ticketPath, { id: message.sessionId }, responses.ticket),
+                const ticket = await runRequest(
+                  ticketPath,
+                  { id: message.sessionId },
+                  responses.ticket,
                 )
                 return createRuntimeClient(connection).socketUrl(socketPath, ticket)
               }
@@ -306,8 +323,10 @@ export function MobileRemoteDesktop({
                   throw new Error('Stop the current desktop session first')
                 live.current.id = input.id
               } else if (input.id !== live.current.id) throw new Error('Desktop session ended')
-              const result = await runClientEffect(
-                readEffect('/api/remote-desktop', input, remoteDesktopResponseSchema),
+              const result = await runRequest(
+                '/api/remote-desktop',
+                input,
+                remoteDesktopResponseSchema,
               )
               if (
                 (input.action === 'stop' || (isStart && !result.session)) &&

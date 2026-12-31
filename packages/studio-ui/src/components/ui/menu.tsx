@@ -4,7 +4,7 @@ import { Check, ChevronRight } from 'lucide-react'
 import { cn } from '../../lib/utils'
 
 export const menuContentClassName =
-  'studio-menu-surface z-[var(--z-popover)] min-w-44 overflow-hidden rounded-[var(--radius-overlay)] [--radius-outer:var(--radius-overlay)] [--pad-container:var(--space-1)] border border-border-default bg-[var(--surface-overlay-effective)] p-1 text-ink-primary shadow-[var(--skin-shadow-elevation-4)]'
+  'studio-menu-surface z-[var(--z-popover)] max-h-[var(--available-height)] min-w-44 overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] [--radius-outer:var(--radius-overlay)] [--pad-container:var(--space-1)] border border-border-default bg-[var(--surface-overlay-effective)] p-1 text-ink-primary shadow-[var(--skin-shadow-elevation-4)]'
 
 export const menuItemClassName =
   'relative flex cursor-default select-none items-center gap-2 rounded-[var(--radius-inner)] px-2.5 py-1.5 text-xs text-ink-primary outline-none transition-colors duration-[var(--motion-instant)] focus:bg-control-hover focus:text-ink-primary data-[highlighted]:bg-control-hover data-[highlighted]:text-ink-primary data-[disabled]:pointer-events-none data-[disabled]:text-ink-disabled [&_svg]:size-3.5 [&_svg]:shrink-0'

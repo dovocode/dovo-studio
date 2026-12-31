@@ -40,6 +40,7 @@ function App(){const [file,setFile]=useState('image');window.switchImage=()=>set
       path: '@dovo/studio-ui',
       contents: `
 export {Button} from '${root}packages/studio-ui/src/components/ui/button';
+export {Textarea} from '${root}packages/studio-ui/src/components/ui/textarea';
 export {IconButton} from '${root}packages/studio-ui/src/components/icon-button';
 export * from '${root}packages/studio-ui/src/components/ui/dialog';
 export {TooltipProvider} from '${root}packages/studio-ui/src/components/ui/tooltip';

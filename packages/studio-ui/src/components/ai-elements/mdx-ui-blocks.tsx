@@ -425,7 +425,7 @@ function MdxHttpNode({ node }: { node: Extract<MdxUiNode, { kind: 'http' }> }) {
             )}
           </div>
           {activePayload && (
-            <pre className="m-0 max-h-64 overflow-auto p-3 font-mono text-xs leading-relaxed text-ink-primary">
+            <pre className="m-0 overflow-x-auto p-3 font-mono text-xs leading-relaxed text-ink-primary">
               <code>{activePayload}</code>
             </pre>
           )}
@@ -1266,7 +1266,7 @@ function MdxNodeView({
             </div>
             <MdxCodeCopyButton text={node.raw} label="Copy diff" />
           </div>
-          <div className="max-h-96 overflow-auto py-1 font-mono text-xs leading-relaxed">
+          <div className="overflow-x-auto py-1 font-mono text-xs leading-relaxed">
             {node.lines.map((line, idx) => (
               <div
                 key={idx}
@@ -1318,7 +1318,7 @@ function MdxNodeView({
               {renderMarkdown(fenced)}
             </div>
           ) : (
-            <pre className="m-0 max-h-96 overflow-auto p-3 font-mono text-xs leading-relaxed text-ink-primary">
+            <pre className="m-0 overflow-x-auto p-3 font-mono text-xs leading-relaxed text-ink-primary">
               {codeLines.map((line, idx) => (
                 <div key={idx} className="flex gap-3">
                   {node.showLineNumbers && (
@@ -1362,7 +1362,7 @@ function MdxNodeView({
               />
             </div>
           </div>
-          <pre className="m-0 max-h-80 overflow-auto p-3 font-mono text-xs leading-relaxed text-ink-primary/90">
+          <pre className="m-0 overflow-x-auto p-3 font-mono text-xs leading-relaxed text-ink-primary/90">
             <code>{node.output || '(no output)'}</code>
           </pre>
         </section>
@@ -1594,7 +1594,7 @@ function MdxNodeView({
               {node.title}
             </div>
           )}
-          <div className="max-h-72 overflow-auto divide-y divide-border-hairline/60 font-mono text-xs">
+          <div className="divide-y divide-border-hairline/60 font-mono text-xs">
             {node.entries.map((entry, idx) => (
               <div key={idx} className="flex items-baseline gap-2 px-3 py-1.5">
                 {entry.time && (

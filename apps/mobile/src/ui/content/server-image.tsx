@@ -1,6 +1,6 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Image, View, Pressable } from 'react-native'
+import { ActivityIndicator, Image, View, Pressable, useWindowDimensions } from 'react-native'
 import { AppScrollView as ScrollView } from '../layout/scroll'
 import { clientTaskScope } from '@dovo/client-runtime'
 import { Effect } from 'effect'
@@ -68,6 +68,7 @@ export function ServerImage({
   taskId?: string
 }) {
   const uiText = useInterfaceText()
+  const { height: windowHeight } = useWindowDimensions()
   const label = labelOverride ?? uiText('Image')
 
   const original = useAction()
@@ -333,7 +334,10 @@ export function ServerImage({
                 source={{ uri: expanded?.uri ?? uri }}
                 accessibilityLabel={label}
                 resizeMode="contain"
-                style={{ width: '100%', height: 600 }}
+                style={{
+                  width: '100%',
+                  height: Math.max(240, Math.min(600, Math.round(windowHeight * 0.68))),
+                }}
                 onError={() => {
                   if (expanded?.uri)
                     setExpandedImage({

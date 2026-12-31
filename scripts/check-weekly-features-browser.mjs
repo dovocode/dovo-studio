@@ -7,6 +7,7 @@ const mobile = root + 'apps/mobile/src/'
 const native = `
 const flat=style=>Object.assign({},...[style].flat(Infinity).filter(Boolean));
 export const Platform={OS:'web'};
+export const useWindowDimensions=()=>({width:innerWidth,height:innerHeight,fontScale:1,scale:1});
 export const Alert={alert:()=>{}};
 export const View=({children,style,accessibilityLabel})=><div aria-label={accessibilityLabel} style={flat(style)}>{children}</div>;
 export const ScrollView=({children,style,contentContainerStyle,accessibilityLabel})=><div aria-label={accessibilityLabel} style={{overflow:'auto',...flat(style)}}><div style={flat(contentContainerStyle)}>{children}</div></div>;
@@ -86,6 +87,11 @@ try {
               importer: mobile + 'tasks/',
               contents: `export const Choice=({label,value,items,onChange})=><select aria-label={label} value={value} onChange={event=>onChange(event.target.value)}>{items.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select>;`,
             },
+            {
+              path: '../../ui/layout/sheet',
+              importer: mobile + 'tasks/',
+              contents: `export const Sheet=({title,onClose,children})=><div role="dialog" aria-label={title}>{children}<button onClick={onClose}>Close</button></div>;`,
+            },
           ].filter((stub) => stub !== text)),
     ]
     const { page, errors } = await mount(
@@ -118,18 +124,28 @@ function App(){const[,render]=useState(0);window.refresh=()=>render(x=>x+1);retu
         '44px',
       )
     } else {
-      await page.getByRole('textbox', { name: 'Column width', exact: true }).fill('220')
+      assert.equal(
+        await page.getByRole('textbox', { name: 'Column width', exact: true }).count(),
+        0,
+      )
+      await page.getByRole('button', { name: 'Sizes', exact: true }).click()
+      const sizesSheet = page.getByRole('dialog', { name: 'Column & row sizes', exact: true })
+      await sizesSheet.waitFor()
+      await sizesSheet.getByRole('textbox', { name: 'Column width', exact: true }).fill('220')
       await page.waitForFunction(() =>
         [...document.querySelectorAll('span')].some(
           (node) =>
             node.textContent === '<img src=x onerror=alert(1)>' && node.style.width === '220px',
         ),
       )
+      await sizesSheet.getByRole('button', { name: 'Reset sizes', exact: true }).click()
+      await sizesSheet.getByRole('button', { name: 'Close', exact: true }).click()
+      await sizesSheet.waitFor({ state: 'detached' })
       await page.getByRole('button', { name: 'Next rows', exact: true }).click()
       await page.getByText('Rows 26–30 of 30', { exact: true }).waitFor()
     }
-    await page.getByRole('button', { name: 'Reset sizes', exact: true }).click()
     if (platform === 'desktop') {
+      await page.getByRole('button', { name: 'Reset sizes', exact: true }).click()
       await page.getByRole('combobox', { name: 'Worksheet', exact: true }).click()
       await page.getByRole('option', { name: 'Second', exact: true }).click()
     } else {

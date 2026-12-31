@@ -1,7 +1,7 @@
 import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useRef } from 'react'
-import { Image, Pressable, View } from 'react-native'
+import { Image, Pressable, View, useWindowDimensions } from 'react-native'
 import { AppScrollView as ScrollView } from '../../../ui/layout/scroll'
 import { shareAttachment } from './attachment-share'
 import { Effect, Schema } from 'effect'
@@ -80,6 +80,7 @@ export function AttachmentArchive({
   disabled?: boolean
 }) {
   const uiText = useInterfaceText()
+  const { height: windowHeight } = useWindowDimensions()
 
   const {
     connected,
@@ -267,6 +268,7 @@ export function AttachmentArchive({
             <>
               <ScrollView
                 accessibilityLabel={uiText('Archive file preview')}
+                keyboardShouldPersistTaps="handled"
                 style={{ flex: 1, minHeight: 0 }}
                 contentContainerStyle={{ padding: 16 }}
               >
@@ -275,7 +277,10 @@ export function AttachmentArchive({
                     source={{ uri: `data:${current.mime};base64,${current.data}` }}
                     accessibilityLabel={current.name}
                     resizeMode="contain"
-                    style={{ width: '100%', height: 360 }}
+                    style={{
+                      width: '100%',
+                      height: Math.max(200, Math.min(360, Math.round(windowHeight * 0.45))),
+                    }}
                   />
                 ) : (
                   <Text selectable style={styles.text}>
@@ -380,6 +385,7 @@ export function AttachmentArchive({
         ) : entries ? (
           <ScrollView
             accessibilityLabel={uiText('Archive files')}
+            keyboardShouldPersistTaps="handled"
             style={{ flex: 1, minHeight: 0 }}
           >
             {archiveChildren(entries, folder).map((entry) => (

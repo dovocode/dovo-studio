@@ -897,14 +897,16 @@ export function ForgeConnectionsButton({
         {uiText('Connections')}
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-h-[85dvh] overflow-y-auto">
-          <DialogHeader>
+        <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden">
+          <DialogHeader className="shrink-0">
             <DialogTitle>{uiText('Source control')}</DialogTitle>
             <DialogDescription>
               Connect GitHub, Bitbucket, Forgejo, Gitea or Azure DevOps to this runtime.
             </DialogDescription>
           </DialogHeader>
-          <ForgeConnections onChange={onChange} repositoryId={repositoryId} />
+          <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+            <ForgeConnections onChange={onChange} repositoryId={repositoryId} />
+          </div>
         </DialogContent>
       </Dialog>
     </>

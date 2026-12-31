@@ -1,7 +1,7 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useRaceComparison } from '@dovo/studio-core/race-comparison'
 import { View, Pressable } from 'react-native'
-import { AppScrollView as ScrollView } from '../../ui/layout/scroll'
+import { Sheet } from '../../ui/layout/sheet'
 import { Text } from '../../ui/content/text'
 import { useTheme } from '../../ui/theme'
 import * as runtimeProvider from '../../runtime/connection/provider'
@@ -77,7 +77,7 @@ export function RaceComparison({ raceId }: { raceId: string }) {
         <Text>{comparison.title}</Text>
       </Pressable>
       {comparison.expanded && (
-        <ScrollView nestedScrollEnabled style={{ maxHeight: 320 }}>
+        <Sheet size="half" title={comparison.title} onClose={comparison.toggle}>
           <Text style={styles.muted}>{comparison.description}</Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 16 }}>
             <Pressable
@@ -110,7 +110,7 @@ export function RaceComparison({ raceId }: { raceId: string }) {
               <Text style={styles.muted}>{row.result}</Text>
             </View>
           ))}
-        </ScrollView>
+        </Sheet>
       )}
     </View>
   )

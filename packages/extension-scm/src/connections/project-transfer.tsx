@@ -798,7 +798,7 @@ export function ProjectTransferSettings({
                         setIgnoredSearch('')
                       }}
                     />
-                    <div className="mt-2 max-h-40 space-y-1 overflow-auto">
+                    <div className="mt-2 space-y-1">
                       {!matchingIgnored.length && (
                         <p className="text-muted-foreground">{uiText('No matching files.')}</p>
                       )}
@@ -928,8 +928,8 @@ export function ProjectTransferDialog({
         onClose()
       }}
     >
-      <DialogContent className="project-transfer-dialog max-w-xl">
-        <DialogTitle>
+      <DialogContent className="project-transfer-dialog flex max-h-[85dvh] max-w-xl flex-col overflow-hidden">
+        <DialogTitle className="shrink-0">
           {sourceTask && continuation
             ? 'Continue on another computer'
             : sourceTask
@@ -938,12 +938,14 @@ export function ProjectTransferDialog({
                 : 'Copy project checkout to another computer'
               : 'Add to another computer'}
         </DialogTitle>
-        <ProjectTransferSettings
-          repository={repository}
-          sourceTask={sourceTask}
-          continuation={continuation}
-          initiallyOpen
-        />
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          <ProjectTransferSettings
+            repository={repository}
+            sourceTask={sourceTask}
+            continuation={continuation}
+            initiallyOpen
+          />
+        </div>
       </DialogContent>
     </Dialog>
   )

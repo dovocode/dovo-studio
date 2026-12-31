@@ -448,7 +448,7 @@ export function SharingPanel({
                   {sharing.preview && (
                     <pre
                       aria-label="Content to share"
-                      className="max-h-60 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-muted p-3 text-xs"
+                      className="overflow-x-auto whitespace-pre-wrap break-words rounded-lg bg-muted p-3 text-xs"
                     >
                       {sharing.preview.kind === 'thread'
                         ? sharing.preview.messages
@@ -700,20 +700,27 @@ export function SharingPanel({
               if (!open) setRemoving(undefined)
             }}
           >
-            <DialogContent>
-              <DialogTitle>
+            <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden">
+              <DialogTitle className="shrink-0">
                 {removing === 'links' ? 'Restrict link access?' : 'Remove this access?'}
               </DialogTitle>
-              <DialogDescription>
-                {removing === 'links'
-                  ? 'All anyone-with-link URLs will stop working. People you invited keep access.'
-                  : 'This person or link will lose access. Other readers keep access.'}{' '}
-                Saved copies cannot be recalled.
-                {kind === 'artifact'
-                  ? ' A live data feed must be approved again after access changes.'
-                  : ''}
-              </DialogDescription>
-              <div className="flex flex-wrap gap-2">
+              <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain">
+                <DialogDescription>
+                  {removing === 'links'
+                    ? 'All anyone-with-link URLs will stop working. People you invited keep access.'
+                    : 'This person or link will lose access. Other readers keep access.'}{' '}
+                  Saved copies cannot be recalled.
+                  {kind === 'artifact'
+                    ? ' A live data feed must be approved again after access changes.'
+                    : ''}
+                </DialogDescription>
+                {sharing.error && (
+                  <p role="alert" className="text-destructive">
+                    {sharing.error}
+                  </p>
+                )}
+              </div>
+              <div className="flex shrink-0 flex-wrap gap-2">
                 <Button
                   variant="outline"
                   disabled={sharing.busy}
@@ -738,11 +745,6 @@ export function SharingPanel({
                   Confirm remove access
                 </Button>
               </div>
-              {sharing.error && (
-                <p role="alert" className="text-destructive">
-                  {sharing.error}
-                </p>
-              )}
             </DialogContent>
           </Dialog>
         </>

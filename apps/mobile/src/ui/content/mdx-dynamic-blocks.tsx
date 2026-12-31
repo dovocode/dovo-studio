@@ -1277,6 +1277,7 @@ function MobileSortableTable({
         ) : (
           <ScrollView
             {...MDX_HORIZONTAL_SCROLL_PROPS}
+            keyboardShouldPersistTaps="handled"
             scrollEnabled={layout.mode === 'scroll'}
             showsHorizontalScrollIndicator={layout.mode === 'scroll'}
             persistentScrollbar={layout.mode === 'scroll'}
@@ -1384,6 +1385,7 @@ function MobileExpandableJson({
       </ButtonRow>
       <ScrollView
         {...MDX_HORIZONTAL_SCROLL_PROPS}
+        keyboardShouldPersistTaps="handled"
         style={{ width: '100%' }}
         contentContainerStyle={{ minWidth: '100%' }}
       >

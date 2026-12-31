@@ -50,14 +50,17 @@ export function SectionOrderDialog({
         </Button>
       )}
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-sm">
-          <DialogTitle>Organize sections</DialogTitle>
-          <DialogDescription>
+        <DialogContent className="flex max-h-[85dvh] max-w-sm flex-col overflow-hidden">
+          <DialogTitle className="shrink-0">Organize sections</DialogTitle>
+          <DialogDescription className="shrink-0">
             Pinned stays first. Needs input appears automatically below it and cannot be moved.
             Reorder the other categories. Empty sections stay hidden. Project and ungrouped threads
             use Open’s position.
           </DialogDescription>
-          <ol className="space-y-1" aria-label="Thread section order">
+          <ol
+            className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain pr-1"
+            aria-label="Thread section order"
+          >
             {order.map((id, index) => (
               <li key={id} className="flex items-center gap-2 rounded-md border px-3 py-1">
                 <span className="flex-1 text-sm">
@@ -103,24 +106,26 @@ export function SectionOrderDialog({
               </li>
             ))}
           </ol>
-          <Button
-            variant="outline"
-            disabled={isDefaultOrder}
-            onClick={() =>
-              updateAppPreferences({ threadSectionOrder: [...defaultThreadSectionOrder] })
-            }
-          >
-            Reset section order
-          </Button>
-          <Button
-            variant="ghost"
-            onClick={() => {
-              setOpen(false)
-              host.navigate({ viewId: 'task-list-settings' })
-            }}
-          >
-            Grouping and sorting…
-          </Button>
+          <div className="flex shrink-0 flex-col gap-2">
+            <Button
+              variant="outline"
+              disabled={isDefaultOrder}
+              onClick={() =>
+                updateAppPreferences({ threadSectionOrder: [...defaultThreadSectionOrder] })
+              }
+            >
+              Reset section order
+            </Button>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setOpen(false)
+                host.navigate({ viewId: 'task-list-settings' })
+              }}
+            >
+              Grouping and sorting…
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
     </>

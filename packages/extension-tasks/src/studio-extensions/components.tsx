@@ -251,7 +251,7 @@ function Node({ id, state }: { id: string; state: ExtensionViewState }) {
               {node.label}
             </Button>
           </DropdownMenu.Trigger>
-          <DropdownMenu.Content className="studio-menu-surface z-50 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1">
+          <DropdownMenu.Content className="studio-menu-surface z-50 max-h-[var(--available-height)] overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1">
             {node.items.map((item, index) => (
               <DropdownMenu.Item
                 key={index}
@@ -347,9 +347,14 @@ function Node({ id, state }: { id: string; state: ExtensionViewState }) {
               {node.label}
             </Button>
           </DialogTrigger>
-          <DialogContent aria-describedby={undefined}>
-            <DialogTitle>{node.label}</DialogTitle>
-            {child(node.child)}
+          <DialogContent
+            aria-describedby={undefined}
+            className="flex max-h-[85dvh] flex-col overflow-hidden"
+          >
+            <DialogTitle className="shrink-0">{node.label}</DialogTitle>
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+              {child(node.child)}
+            </div>
           </DialogContent>
         </Dialog>
       )

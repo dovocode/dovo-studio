@@ -115,18 +115,22 @@ export function TaskLauncherControls({
         }}
       />
       <Dialog open={configure} onOpenChange={setConfigure}>
-        <DialogContent>
-          <DialogTitle>{uiText('Agent configuration')}</DialogTitle>
-          <DialogDescription>Configure the agent for this thread.</DialogDescription>
-          {configure && (
-            <ModelSettings
-              agent={{ ...value, id: selectedAgent?.id ?? 'launcher', name: selection.name }}
-              onChange={(agent) => void change(decode(taskHarnessSchema, agent))}
-              loadModels={loadModels}
-              connected={!disabled}
-              preferences={defaults?.modelPreferences}
-            />
-          )}
+        <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden">
+          <DialogTitle className="shrink-0">{uiText('Agent configuration')}</DialogTitle>
+          <DialogDescription className="shrink-0">
+            Configure the agent for this thread.
+          </DialogDescription>
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+            {configure && (
+              <ModelSettings
+                agent={{ ...value, id: selectedAgent?.id ?? 'launcher', name: selection.name }}
+                onChange={(agent) => void change(decode(taskHarnessSchema, agent))}
+                loadModels={loadModels}
+                connected={!disabled}
+                preferences={defaults?.modelPreferences}
+              />
+            )}
+          </div>
         </DialogContent>
       </Dialog>
     </>

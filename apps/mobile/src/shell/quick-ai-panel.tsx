@@ -8,7 +8,7 @@ import {
 } from '@dovo/protocol'
 import { randomUUID } from 'expo-crypto'
 import { useEffect, useRef, useState, type ComponentRef } from 'react'
-import { ActivityIndicator, Pressable, View } from 'react-native'
+import { ActivityIndicator, Pressable, useWindowDimensions, View } from 'react-native'
 import { AppScrollView as ScrollView, type AppScrollViewRef } from '../ui/layout/scroll'
 import { copyText, readClipboardText } from '../ui/content/clipboard'
 import { Text } from '../ui/content/text'
@@ -70,6 +70,9 @@ export function QuickAiPanel({
 }) {
   const uiText = useInterfaceText()
   const { colors, styles } = useTheme()
+  const { height: windowHeight } = useWindowDimensions()
+  const contextMaxHeight = Math.max(72, Math.min(120, Math.round(windowHeight * 0.18)))
+  const questionMaxHeight = Math.max(68, Math.min(112, Math.round(windowHeight * 0.16)))
 
   const defaultOverview = resolveQuickAiRuntime(overviews, activeId, seed?.runtimeId)
   const resolvedChat =
@@ -778,7 +781,7 @@ export function QuickAiPanel({
               value={resolvedChat.context}
               onChangeText={(value) => commitChat({ ...resolvedChat, context: value })}
               autoCapitalize="sentences"
-              style={{ minHeight: 64, maxHeight: 120, fontSize: 14 }}
+              style={{ minHeight: 64, maxHeight: contextMaxHeight, fontSize: 14 }}
             />
           </View>
         )}
@@ -792,7 +795,7 @@ export function QuickAiPanel({
           value={resolvedChat.question}
           onChangeText={(value) => commitChat({ ...resolvedChat, question: value })}
           autoCapitalize="sentences"
-          style={{ minHeight: 54, maxHeight: 112, fontSize: 15 }}
+          style={{ minHeight: 54, maxHeight: questionMaxHeight, fontSize: 15 }}
         />
 
         {turnLimitReached && (

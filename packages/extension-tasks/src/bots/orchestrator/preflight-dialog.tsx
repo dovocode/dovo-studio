@@ -21,13 +21,13 @@ export function PreflightDialog({
   const fixable = preflight?.warnings.some((warning) => warning.fixable)
   return (
     <Dialog open={!!preflight} onOpenChange={(open) => !open && !busy && onClose()}>
-      <DialogContent className="max-w-md">
-        <DialogTitle>
+      <DialogContent className="flex max-h-[85dvh] max-w-md flex-col overflow-hidden">
+        <DialogTitle className="shrink-0">
           {preflight?.compatible
             ? uiText('Turn on Orchestrator?')
             : uiText('This Bot cannot be an Orchestrator yet')}
         </DialogTitle>
-        <DialogDescription>
+        <DialogDescription className="shrink-0">
           {preflight?.compatible
             ? uiText(
                 'These parts of the Bot pause while Orchestrator is on. They return when you turn it off.',
@@ -36,7 +36,10 @@ export function PreflightDialog({
                 'Its harness cannot enforce read-only mode. Choose a harness that can, then try again.',
               )}
         </DialogDescription>
-        <ul className="space-y-2 text-xs" aria-label={uiText('Orchestrator warnings')}>
+        <ul
+          className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain pr-1 text-xs"
+          aria-label={uiText('Orchestrator warnings')}
+        >
           {preflight?.warnings.map((warning) => (
             <li key={warning.code} className="flex items-start gap-2">
               <TriangleAlert
@@ -47,7 +50,7 @@ export function PreflightDialog({
             </li>
           ))}
         </ul>
-        <div className="flex flex-wrap justify-end gap-2">
+        <div className="flex shrink-0 flex-wrap justify-end gap-2">
           <Button variant="ghost" disabled={busy} onClick={onClose}>
             {uiText('Cancel')}
           </Button>

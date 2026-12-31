@@ -1,7 +1,7 @@
 import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useLayoutEffect, useRef, useState } from 'react'
-import { Pressable, View } from 'react-native'
+import { KeyboardAvoidingView, Platform, Pressable, View } from 'react-native'
 import { AppScrollView as ScrollView } from '../../ui/layout/scroll'
 import { File, Paths } from 'expo-file-system'
 import { randomUUID } from 'expo-crypto'
@@ -47,7 +47,7 @@ function ThreadContextModalList({
   const tasks = useSelectedRuntime(runtimeProvider, selectMobilePickerTasks)
   const lowered = query.toLowerCase()
   return (
-    <ScrollView>
+    <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
       {(tasks ?? [])
         .filter(
           (task) =>
@@ -171,43 +171,54 @@ export function ThreadContextPicker({
         </Pressable>
       )}
       <SafeModal visible={open} animationType="slide" onRequestClose={close}>
-        <View style={{ flex: 1, padding: 16, gap: 12 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-            <Text
-              accessibilityRole="header"
-              style={{ flex: 1, minWidth: 0, color: colors.text, fontSize: 20, fontWeight: '600' }}
-            >
-              <InterfaceText>{'Attach thread context'}</InterfaceText>
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <View style={{ flex: 1, padding: 16, gap: 12 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+              <Text
+                accessibilityRole="header"
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  color: colors.text,
+                  fontSize: 20,
+                  fontWeight: '600',
+                }}
+              >
+                <InterfaceText>{'Attach thread context'}</InterfaceText>
+              </Text>
+              <IconButton label={uiText('Close')} icon="close" variant="bordered" onPress={close} />
+            </View>
+            <Text style={{ color: colors.muted }}>
+              <InterfaceText>
+                {
+                  'Attach a snapshot from this computer, up to 5 MB. Review it before sending; existing attachments are listed by name only.'
+                }
+              </InterfaceText>
             </Text>
-            <IconButton label={uiText('Close')} icon="close" variant="bordered" onPress={close} />
-          </View>
-          <Text style={{ color: colors.muted }}>
-            <InterfaceText>
-              {
-                'Attach a snapshot from this computer, up to 5 MB. Review it before sending; existing attachments are listed by name only.'
-              }
-            </InterfaceText>
-          </Text>
-          <SearchField
-            label={uiText('Search threads')}
-            value={query}
-            onChangeText={setQuery}
-            placeholder={uiText('Search threads')}
-          />
-          {error ? (
-            <Text accessibilityRole="alert" style={{ color: colors.error }}>
-              {error}
-            </Text>
-          ) : null}
-          {open ? (
-            <ThreadContextModalList
-              taskId={taskId}
-              query={query}
-              disabled={busy || disabled || attachmentBusy || !connected}
-              onSelect={(task) => void attach(task)}
+            <SearchField
+              label={uiText('Search threads')}
+              value={query}
+              onChangeText={setQuery}
+              placeholder={uiText('Search threads')}
             />
-          ) : null}
-        </View>
+            {error ? (
+              <Text accessibilityRole="alert" style={{ color: colors.error }}>
+                {error}
+              </Text>
+            ) : null}
+            {open ? (
+              <ThreadContextModalList
+                taskId={taskId}
+                query={query}
+                disabled={busy || disabled || attachmentBusy || !connected}
+                onSelect={(task) => void attach(task)}
+              />
+            ) : null}
+          </View>
+        </KeyboardAvoidingView>
       </SafeModal>
     </>
   )

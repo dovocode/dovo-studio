@@ -206,8 +206,8 @@ export default function RuntimeView({
       </p>
       {pairingPhone && (
         <Dialog open onOpenChange={(open) => !open && setPairingPhone(null)}>
-          <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
-            <DialogHeader>
+          <DialogContent className="flex max-h-[90dvh] max-w-2xl flex-col overflow-hidden">
+            <DialogHeader className="shrink-0">
               <DialogTitle>{uiText('Connect your phone')}</DialogTitle>
               <DialogDescription>
                 Pairing with{' '}
@@ -216,9 +216,11 @@ export default function RuntimeView({
                 . Keep this window open until your phone finishes.
               </DialogDescription>
             </DialogHeader>
-            <WorkspaceScope profile={pairingPhone}>
-              <DeviceManager key={pairingPhone.id} connectPhone />
-            </WorkspaceScope>
+            <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+              <WorkspaceScope profile={pairingPhone}>
+                <DeviceManager key={pairingPhone.id} connectPhone />
+              </WorkspaceScope>
+            </div>
           </DialogContent>
         </Dialog>
       )}
@@ -229,8 +231,8 @@ export default function RuntimeView({
             if (!open) setManaging(null)
           }}
         >
-          <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
-            <DialogHeader>
+          <DialogContent className="flex max-h-[90dvh] max-w-3xl flex-col overflow-hidden">
+            <DialogHeader className="shrink-0">
               <DialogTitle>{source?.name ?? managing.name}</DialogTitle>
               <DialogDescription>
                 {source
@@ -238,42 +240,44 @@ export default function RuntimeView({
                   : 'This computer connection changed. Reopen its settings to continue.'}
               </DialogDescription>
             </DialogHeader>
-            {source ? (
-              <>
-                <RuntimeIconSettings source={source} />
-                <ComputerSshSettings key={source.profile.id} source={source} />
-                <WorkspaceScope profile={managing}>
-                  <DeviceManager key={managing.id} />
-                  {source.snapshot?.owner && <RuntimeDiagnosticsPanel />}
-                  {/* Per-computer settings live on their own pages, like Codex and T3 Code. */}
-                  <section className="space-y-3 border-t pt-4">
-                    <h2 className="text-sm font-semibold">{uiText('Computer settings')}</h2>
-                    <p className="text-xs text-muted-foreground">
-                      {uiText('Open a page to change settings saved on this computer.')}
-                    </p>
-                    <div className="flex flex-wrap gap-2">
-                      {[...runtimeSettings]
-                        .sort((a, b) => a.order - b.order)
-                        .map(({ id: viewId, title: label }) => (
-                          <Button
-                            key={viewId}
-                            variant="outline"
-                            size="sm"
-                            onClick={() => {
-                              setManaging(null)
-                              studio.navigate({ viewId, entityId: managing.id })
-                            }}
-                          >
-                            {label}
-                          </Button>
-                        ))}
-                    </div>
-                  </section>
-                </WorkspaceScope>
-              </>
-            ) : (
-              <Button onClick={() => setManaging(null)}>{uiText('Close')}</Button>
-            )}
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
+              {source ? (
+                <>
+                  <RuntimeIconSettings source={source} />
+                  <ComputerSshSettings key={source.profile.id} source={source} />
+                  <WorkspaceScope profile={managing}>
+                    <DeviceManager key={managing.id} />
+                    {source.snapshot?.owner && <RuntimeDiagnosticsPanel />}
+                    {/* Per-computer settings live on their own pages, like Codex and T3 Code. */}
+                    <section className="space-y-3 border-t pt-4">
+                      <h2 className="text-sm font-semibold">{uiText('Computer settings')}</h2>
+                      <p className="text-xs text-muted-foreground">
+                        {uiText('Open a page to change settings saved on this computer.')}
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        {[...runtimeSettings]
+                          .sort((a, b) => a.order - b.order)
+                          .map(({ id: viewId, title: label }) => (
+                            <Button
+                              key={viewId}
+                              variant="outline"
+                              size="sm"
+                              onClick={() => {
+                                setManaging(null)
+                                studio.navigate({ viewId, entityId: managing.id })
+                              }}
+                            >
+                              {label}
+                            </Button>
+                          ))}
+                      </div>
+                    </section>
+                  </WorkspaceScope>
+                </>
+              ) : (
+                <Button onClick={() => setManaging(null)}>{uiText('Close')}</Button>
+              )}
+            </div>
           </DialogContent>
         </Dialog>
       )}

@@ -33,7 +33,7 @@ const DialogContent = ({
     <Primitive.DialogBackdrop className="dovo-dialog-overlay dovo-dialog-fade fixed inset-0 z-[var(--z-modal-backdrop)]" />
     <Primitive.DialogContent
       className={cn(
-        'dovo-dialog-content dovo-dialog-fade fixed left-[50%] top-[calc((100dvh+var(--studio-window-top-inset,0px))/2)] grid w-[calc(100%-2rem)] max-w-lg max-h-[calc(100dvh-var(--studio-window-top-inset,0px)-2rem)] grid-cols-1 overflow-y-auto translate-x-[-50%] translate-y-[-50%] gap-4 p-6 transition-none',
+        'dovo-dialog-content dovo-dialog-fade fixed left-[50%] top-[calc((100dvh+var(--studio-window-top-inset,0px))/2)] grid w-[calc(100%-2rem)] max-w-lg max-h-[calc(100dvh-var(--studio-window-top-inset,0px)-2rem)] grid-cols-1 overflow-y-auto overscroll-contain translate-x-[-50%] translate-y-[-50%] gap-4 p-6 transition-none',
         className,
       )}
       {...props}

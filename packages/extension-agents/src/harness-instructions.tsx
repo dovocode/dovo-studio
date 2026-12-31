@@ -113,7 +113,7 @@ export function HarnessInstructions() {
             {draft?.diff && (
               <pre
                 aria-label="Harness instruction diff"
-                className="max-h-64 overflow-auto whitespace-pre-wrap rounded-lg border bg-muted/40 p-3 font-mono text-xs"
+                className="overflow-x-auto whitespace-pre-wrap rounded-lg border bg-muted/40 p-3 font-mono text-xs"
               >
                 {draft.diff}
               </pre>

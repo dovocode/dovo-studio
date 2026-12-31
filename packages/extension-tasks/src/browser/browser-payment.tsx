@@ -285,9 +285,9 @@ export function BrowserPayment({
         if (!visible) closeAndClear()
       }}
     >
-      <DialogContent className="max-h-[90vh] overflow-auto sm:max-w-xl">
-        <DialogTitle>Fill payment details</DialogTitle>
-        <DialogDescription>
+      <DialogContent className="flex max-h-[90dvh] flex-col overflow-hidden sm:max-w-xl">
+        <DialogTitle className="shrink-0">Fill payment details</DialogTitle>
+        <DialogDescription className="shrink-0">
           {origin ? (
             <>
               Review the payment details to fill once on{' '}
@@ -299,57 +299,59 @@ export function BrowserPayment({
             'Payment autofill is only available on HTTPS pages without embedded credentials.'
           )}
         </DialogDescription>
-        <div className="grid gap-2 sm:grid-cols-2">
-          {browserPaymentFields.map((field) => {
-            const config = paymentFieldConfigs[field]
-            const isMaskedNumber = config.masked === true
-            return (
-              <label key={field} className="text-sm">
-                <span className="flex items-center justify-between gap-2">
-                  <span>{config.label}</span>
-                  {isMaskedNumber && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      disabled={busy || !origin}
-                      aria-pressed={revealNumber}
-                      onClick={() => setRevealNumber((visible) => !visible)}
-                    >
-                      {revealNumber ? uiText('Hide') : uiText('Show')}
-                    </Button>
-                  )}
-                </span>
-                <Input
-                  type={isMaskedNumber && !revealNumber ? 'password' : 'text'}
-                  autoComplete="off"
-                  autoCorrect="off"
-                  autoCapitalize="off"
-                  spellCheck={false}
-                  inputMode={config.inputMode}
-                  disabled={busy || !origin}
-                  maxLength={200}
-                  placeholder={config.placeholder}
-                  value={values[field] ?? ''}
-                  onChange={(event) => {
-                    setMessage('')
-                    setValues((previous) => ({ ...previous, [field]: event.target.value }))
-                  }}
-                />
-              </label>
-            )
-          })}
-        </div>
-        <p className="text-xs text-muted-foreground">
-          Security code (CVV/CVC) is intentionally excluded. Enter it directly on the checkout page
-          before submitting.
-        </p>
-        {message && (
-          <p role="status" className="text-sm">
-            {message}
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
+          <div className="grid gap-2 sm:grid-cols-2">
+            {browserPaymentFields.map((field) => {
+              const config = paymentFieldConfigs[field]
+              const isMaskedNumber = config.masked === true
+              return (
+                <label key={field} className="text-sm">
+                  <span className="flex items-center justify-between gap-2">
+                    <span>{config.label}</span>
+                    {isMaskedNumber && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        disabled={busy || !origin}
+                        aria-pressed={revealNumber}
+                        onClick={() => setRevealNumber((visible) => !visible)}
+                      >
+                        {revealNumber ? uiText('Hide') : uiText('Show')}
+                      </Button>
+                    )}
+                  </span>
+                  <Input
+                    type={isMaskedNumber && !revealNumber ? 'password' : 'text'}
+                    autoComplete="off"
+                    autoCorrect="off"
+                    autoCapitalize="off"
+                    spellCheck={false}
+                    inputMode={config.inputMode}
+                    disabled={busy || !origin}
+                    maxLength={200}
+                    placeholder={config.placeholder}
+                    value={values[field] ?? ''}
+                    onChange={(event) => {
+                      setMessage('')
+                      setValues((previous) => ({ ...previous, [field]: event.target.value }))
+                    }}
+                  />
+                </label>
+              )
+            })}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Security code (CVV/CVC) is intentionally excluded. Enter it directly on the checkout
+            page before submitting.
           </p>
-        )}
-        <div className="flex flex-wrap gap-2">
+          {message && (
+            <p role="status" className="text-sm">
+              {message}
+            </p>
+          )}
+        </div>
+        <div className="flex shrink-0 flex-wrap gap-2">
           <Button
             type="button"
             disabled={busy || !origin || !fields.length}

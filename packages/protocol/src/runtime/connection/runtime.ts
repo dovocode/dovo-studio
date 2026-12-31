@@ -7,7 +7,11 @@ import {
 import { sshAddressSchema } from './ssh-address.js'
 import { localCommitsSchema } from '../../scm/local-commits.js'
 import { remoteDesktopSessionSchema } from '../remote-desktop.js'
-import { computerUseTaskStatusSchema, lockedUseChallengeSchema } from '../locked-use.js'
+import {
+  computerUseTaskStatusSchema,
+  desktopLockSummarySchema,
+  lockedUseChallengeSchema,
+} from '../locked-use.js'
 import { peerConfigSchema, peerRelayIdentitySchema, peerRelayProviderSchema } from './peer.js'
 import { scheduledThreadMoveSchema } from '../../tasks/thread-move.js'
 import { projectTransferSchema } from '../../scm/repositories/project-transfer.js'
@@ -1065,6 +1069,14 @@ export const snapshotSchema = mutableStruct({
   computerUseTasks: Schema.optional(mutableArray(computerUseTaskStatusSchema)),
   /** Active single-use device-signed unlock challenges awaiting paired-device signature. */
   lockedUseChallenges: Schema.optional(mutableArray(lockedUseChallengeSchema)),
+  /** Cross-machine unlock endpoints, on-demand challenge trigger, and live desktop lock summary. */
+  crossMachineUnlockSupported: Schema.optional(Schema.Literal(true)),
+  /** Cached desktop lock & unlock readiness summary so paired machines can unlock remotely. */
+  desktopLockSummary: Schema.optional(desktopLockSummarySchema),
+  /** Zero-SSH direct paired-runtime Device Host transport with HTTP artifact upload and WS port forwarding. */
+  directDeviceHostsSupported: Schema.optional(Schema.Literal(true)),
+  /** Expanded Device Hub v2 controls (all-platform orientation/appearance, logs, clipboard, location, permissions, wake). */
+  deviceHubControlsV2Supported: Schema.optional(Schema.Literal(true)),
   /** Review-card proposals for MCP servers, Bots, redacted problem reports, and guest shares. */
   agentPrepareProposalsSupported: Schema.optional(Schema.Literal(true)),
   /** Project-scoped Briefs for durable decisions, living specs, work items, and prototypes. */

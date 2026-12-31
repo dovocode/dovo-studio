@@ -388,7 +388,11 @@ export function RunControls({
           <section
             aria-label={uiText('Pending requests')}
             tabIndex={0}
-            className="max-h-[min(52cqh,24rem)] space-y-2 overflow-y-auto overscroll-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+            className={
+              embedded || pendingCount <= 1
+                ? 'space-y-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring'
+                : 'max-h-[min(52cqh,24rem)] space-y-2 overflow-y-auto overscroll-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring'
+            }
           >
             {remoteInputs.map((input) => (
               <div
@@ -547,7 +551,7 @@ export function RunControls({
                     </div>
                   ) : (
                     <>
-                      <ApprovalDetails detail={approval.detail} />
+                      <ApprovalDetails detail={approval.detail} embedded={pendingCount > 1} />
                       <div className="space-y-2 rounded-b-[var(--radius-card)] border-t border-border-hairline bg-surface-inset/50 px-3 py-2.5">
                         {response?.error && (
                           <p role="alert" className="break-words text-xs text-destructive">

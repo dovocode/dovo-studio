@@ -73,30 +73,32 @@ function RenameDialog({ target }: { target: RenameTarget }) {
         rename.close()
       }}
     >
-      <DialogContent className="max-w-md">
-        <DialogTitle>{uiText('Rename thread')}</DialogTitle>
-        <DialogDescription>{target.context}</DialogDescription>
+      <DialogContent className="flex max-h-[85dvh] max-w-md flex-col overflow-hidden">
+        <DialogTitle className="shrink-0">{uiText('Rename thread')}</DialogTitle>
+        <DialogDescription className="shrink-0">{target.context}</DialogDescription>
         <form
-          className="grid gap-4"
+          className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden"
           onSubmit={(event) => {
             event.preventDefault()
             void save()
           }}
         >
-          <FormField label={uiText('Title')}>
-            <Input
-              autoFocus
-              value={title}
-              onChange={(event) => setTitle(event.target.value)}
-              disabled={saving}
-            />
-          </FormField>
-          {error && (
-            <p role="alert" className="text-xs text-destructive">
-              {error}
-            </p>
-          )}
-          <div className="flex justify-end gap-2">
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain py-1">
+            <FormField label={uiText('Title')}>
+              <Input
+                autoFocus
+                value={title}
+                onChange={(event) => setTitle(event.target.value)}
+                disabled={saving}
+              />
+            </FormField>
+            {error && (
+              <p role="alert" className="text-xs text-destructive">
+                {error}
+              </p>
+            )}
+          </div>
+          <div className="flex shrink-0 justify-end gap-2">
             <Button type="button" variant="ghost" disabled={saving} onClick={rename.close}>
               {uiText('Cancel')}
             </Button>

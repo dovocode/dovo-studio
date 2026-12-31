@@ -24,6 +24,8 @@ import { NestedThreads } from '../list/nested-threads'
 import { useNavigation } from '../../shell/navigation'
 import { taskHref, type OpenThreadInInspector } from '../../shell/task-route'
 import { Action } from '../../ui/controls/action'
+import { Choice } from '../../ui/controls/choice'
+import { Sheet } from '../../ui/layout/sheet'
 import { useForegroundInterval, useScreenActive } from '../../runtime/state/app-active'
 import { usePowerConstrained } from '../../runtime/state/power'
 import { useApplicationState } from '../../runtime/state/application-state'
@@ -133,7 +135,7 @@ export function TaskAgents({
 }) {
   const uiText = useInterfaceText()
 
-  const { colors, styles, highContrast, typography } = useTheme()
+  const { colors, styles, typography } = useTheme()
 
   const { connected, profile, snapshot, callEffect } = useRuntimeSelector(
     selectMobileTaskAgentsRuntime,
@@ -418,6 +420,8 @@ export function TaskAgents({
       }}
     >
       <ScrollView
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         contentContainerStyle={{
           padding: 16,
           gap: 4,
@@ -454,140 +458,94 @@ export function TaskAgents({
           </View>
         </View>
         {canManualSpawn && spawnOpen && (
-          <View
-            style={{
-              gap: 10,
-              padding: 12,
-              marginBottom: 12,
-              borderRadius: designTokens.radius.card,
-              borderWidth: highContrast ? 1 : 0,
-              borderColor: colors.border,
-              backgroundColor: colors.surface,
-            }}
+          <Sheet
+            title={uiText('Add subagent')}
+            busy={spawnAction.busy}
+            onClose={() => setSpawnOpen(false)}
           >
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-              {MOBILE_SUBAGENT_PRESETS.map((preset) => (
-                <Action
-                  key={preset.id}
-                  secondary
-                  label={uiText(preset.label)}
-                  onPress={() => {
-                    setSpawnName(preset.name)
-                    setSpawnReadOnly(preset.permission === 'read-only')
-                    if (canSpawnWorktree) setSpawnWorktree(preset.id === 'helper')
-                    const isEmptyOrPreset =
-                      !spawnPrompt.trim() ||
-                      MOBILE_SUBAGENT_PRESETS.some(
-                        (item) => item.prompt && item.prompt === spawnPrompt,
-                      )
-                    if (preset.prompt && isEmptyOrPreset) setSpawnPrompt(preset.prompt)
-                  }}
-                />
-              ))}
-            </View>
-            <Field
-              label={uiText('Name')}
-              value={spawnName}
-              editable={!spawnAction.busy}
-              onChangeText={setSpawnName}
-            />
-            <View style={{ gap: 6 }}>
-              <Text style={[styles.muted, { fontSize: 12 }]}>
-                <InterfaceText>{'Harness / Agent'}</InterfaceText>
-              </Text>
-              <ScrollView horizontal persistentScrollbar={false}>
-                <View style={{ flexDirection: 'row', gap: 6 }}>
-                  {targetOptions.map((option) => (
-                    <Action
-                      key={option.value}
-                      secondary={spawnTarget !== option.value}
-                      label={option.label}
-                      onPress={() => handleTargetChange(option.value)}
-                    />
-                  ))}
-                </View>
-              </ScrollView>
-            </View>
-            {visibleModels.length > 0 ? (
-              <View style={{ gap: 6 }}>
-                <Text style={[styles.muted, { fontSize: 12 }]}>
-                  <InterfaceText>{'Model'}</InterfaceText>
-                </Text>
-                <ScrollView horizontal persistentScrollbar={false}>
-                  <View style={{ flexDirection: 'row', gap: 6 }}>
-                    <Action
-                      secondary={spawnModel !== ''}
-                      label={uiText('Default model')}
-                      onPress={() => handleModelChange('')}
-                    />
-                    {visibleModels.map((model) => (
-                      <Action
-                        key={model.id}
-                        secondary={spawnModel !== model.id}
-                        label={model.name || model.id}
-                        onPress={() => handleModelChange(model.id)}
-                      />
-                    ))}
-                  </View>
-                </ScrollView>
+            <View style={{ padding: 16, gap: 12 }}>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                {MOBILE_SUBAGENT_PRESETS.map((preset) => (
+                  <Action
+                    key={preset.id}
+                    compact
+                    secondary
+                    label={uiText(preset.label)}
+                    onPress={() => {
+                      setSpawnName(preset.name)
+                      setSpawnReadOnly(preset.permission === 'read-only')
+                      if (canSpawnWorktree) setSpawnWorktree(preset.id === 'helper')
+                      const isEmptyOrPreset =
+                        !spawnPrompt.trim() ||
+                        MOBILE_SUBAGENT_PRESETS.some(
+                          (item) => item.prompt && item.prompt === spawnPrompt,
+                        )
+                      if (preset.prompt && isEmptyOrPreset) setSpawnPrompt(preset.prompt)
+                    }}
+                  />
+                ))}
               </View>
-            ) : (
               <Field
-                label={uiText('Model (optional)')}
-                placeholder={uiText('Default model')}
-                value={spawnModel}
+                label={uiText('Name')}
+                value={spawnName}
                 editable={!spawnAction.busy}
-                onChangeText={handleModelChange}
+                onChangeText={setSpawnName}
               />
-            )}
-            {reasoningOptions.length > 0 && (
-              <View style={{ gap: 6 }}>
-                <Text style={[styles.muted, { fontSize: 12 }]}>
-                  <InterfaceText>{'Reasoning'}</InterfaceText>
-                </Text>
-                <ScrollView horizontal persistentScrollbar={false}>
-                  <View style={{ flexDirection: 'row', gap: 6 }}>
-                    <Action
-                      secondary={spawnReasoning !== ''}
-                      label={uiText('Default')}
-                      onPress={() => setSpawnReasoning('')}
-                    />
-                    {reasoningOptions.map((option) => (
-                      <Action
-                        key={option.id}
-                        secondary={spawnReasoning !== option.id}
-                        label={option.name || option.id}
-                        onPress={() => setSpawnReasoning(option.id)}
-                      />
-                    ))}
-                  </View>
-                </ScrollView>
-              </View>
-            )}
-            <Field
-              label={uiText('Prompt')}
-              value={spawnPrompt}
-              editable={!spawnAction.busy}
-              multiline
-              onChangeText={setSpawnPrompt}
-            />
-            <View
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-              }}
-            >
-              <Text style={styles.muted}>
-                <InterfaceText>{'Read only'}</InterfaceText>
-              </Text>
-              <Switch
-                accessibilityLabel={uiText('Read only')}
-                value={spawnReadOnly}
-                onValueChange={setSpawnReadOnly}
+              <Choice
+                label={uiText('Harness / Agent')}
+                value={spawnTarget}
+                disabled={spawnAction.busy}
+                items={targetOptions.map((option) => ({
+                  id: option.value,
+                  name: option.label,
+                }))}
+                onChange={handleTargetChange}
               />
-            </View>
-            {canSpawnWorktree && (
+              {visibleModels.length > 0 ? (
+                <Choice
+                  label={uiText('Model')}
+                  value={spawnModel}
+                  disabled={spawnAction.busy}
+                  items={[
+                    { id: '', name: uiText('Default model') },
+                    ...visibleModels.map((model) => ({
+                      id: model.id,
+                      name: model.name || model.id,
+                    })),
+                  ]}
+                  onChange={handleModelChange}
+                />
+              ) : (
+                <Field
+                  label={uiText('Model (optional)')}
+                  placeholder={uiText('Default model')}
+                  value={spawnModel}
+                  editable={!spawnAction.busy}
+                  onChangeText={handleModelChange}
+                />
+              )}
+              {reasoningOptions.length > 0 && (
+                <Choice
+                  label={uiText('Reasoning')}
+                  value={spawnReasoning}
+                  disabled={spawnAction.busy}
+                  items={[
+                    { id: '', name: uiText('Default') },
+                    ...reasoningOptions.map((option) => ({
+                      id: option.id,
+                      name: option.name || option.id,
+                    })),
+                  ]}
+                  onChange={setSpawnReasoning}
+                />
+              )}
+              <Field
+                label={uiText('Prompt')}
+                value={spawnPrompt}
+                editable={!spawnAction.busy}
+                multiline
+                onChangeText={setSpawnPrompt}
+              />
               <View
                 style={{
                   flexDirection: 'row',
@@ -596,60 +554,78 @@ export function TaskAgents({
                 }}
               >
                 <Text style={styles.muted}>
-                  <InterfaceText>{'Worktree'}</InterfaceText>
+                  <InterfaceText>{'Read only'}</InterfaceText>
                 </Text>
                 <Switch
-                  accessibilityLabel={uiText('Worktree')}
-                  value={spawnWorktree}
-                  onValueChange={setSpawnWorktree}
+                  accessibilityLabel={uiText('Read only')}
+                  value={spawnReadOnly}
+                  onValueChange={setSpawnReadOnly}
                 />
               </View>
-            )}
-            {!!spawnAction.error && (
-              <Text style={{ color: colors.error }}>{spawnAction.error}</Text>
-            )}
-            <View style={{ flexDirection: 'row', gap: 8 }}>
-              <Action
-                secondary
-                label={uiText('Cancel')}
-                disabled={spawnAction.busy}
-                onPress={() => setSpawnOpen(false)}
-              />
-              <Action
-                label={uiText('Start')}
-                disabled={spawnAction.busy || !spawnName.trim() || !spawnPrompt.trim()}
-                onPress={() =>
-                  spawnAction.act(() =>
-                    callEffect(
-                      '/api/tasks/subagent-spawn',
-                      {
-                        taskId: task.id,
-                        name: spawnName.trim(),
-                        prompt: spawnPrompt.trim(),
-                        ...(spawnTarget.startsWith('agent:')
-                          ? { agentId: spawnTarget.slice('agent:'.length) }
-                          : spawnTarget.startsWith('harness:')
-                            ? { provider: spawnTarget.slice('harness:'.length) }
-                            : {}),
-                        ...(spawnModel.trim() ? { model: spawnModel.trim() } : {}),
-                        ...(spawnReasoning.trim() ? { reasoning: spawnReasoning.trim() } : {}),
-                        ...(spawnReadOnly ? { permission: 'read-only' } : {}),
-                        ...(canSpawnWorktree && spawnWorktree ? { execution: 'worktree' } : {}),
-                      },
-                      manualSpawnResponseSchema,
-                    ).pipe(
-                      Effect.tap(() =>
-                        Effect.sync(() => {
-                          setSpawnPrompt('')
-                          setSpawnOpen(false)
-                        }),
+              {canSpawnWorktree && (
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                  }}
+                >
+                  <Text style={styles.muted}>
+                    <InterfaceText>{'Worktree'}</InterfaceText>
+                  </Text>
+                  <Switch
+                    accessibilityLabel={uiText('Worktree')}
+                    value={spawnWorktree}
+                    onValueChange={setSpawnWorktree}
+                  />
+                </View>
+              )}
+              {!!spawnAction.error && (
+                <Text style={{ color: colors.error }}>{spawnAction.error}</Text>
+              )}
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <Action
+                  secondary
+                  label={uiText('Cancel')}
+                  disabled={spawnAction.busy}
+                  onPress={() => setSpawnOpen(false)}
+                />
+                <Action
+                  label={uiText('Start')}
+                  disabled={spawnAction.busy || !spawnName.trim() || !spawnPrompt.trim()}
+                  onPress={() =>
+                    spawnAction.act(() =>
+                      callEffect(
+                        '/api/tasks/subagent-spawn',
+                        {
+                          taskId: task.id,
+                          name: spawnName.trim(),
+                          prompt: spawnPrompt.trim(),
+                          ...(spawnTarget.startsWith('agent:')
+                            ? { agentId: spawnTarget.slice('agent:'.length) }
+                            : spawnTarget.startsWith('harness:')
+                              ? { provider: spawnTarget.slice('harness:'.length) }
+                              : {}),
+                          ...(spawnModel.trim() ? { model: spawnModel.trim() } : {}),
+                          ...(spawnReasoning.trim() ? { reasoning: spawnReasoning.trim() } : {}),
+                          ...(spawnReadOnly ? { permission: 'read-only' } : {}),
+                          ...(canSpawnWorktree && spawnWorktree ? { execution: 'worktree' } : {}),
+                        },
+                        manualSpawnResponseSchema,
+                      ).pipe(
+                        Effect.tap(() =>
+                          Effect.sync(() => {
+                            setSpawnPrompt('')
+                            setSpawnOpen(false)
+                          }),
+                        ),
                       ),
-                    ),
-                  )
-                }
-              />
+                    )
+                  }
+                />
+              </View>
             </View>
-          </View>
+          </Sheet>
         )}
         {(activeAgents.size > 0 || canStopRemote) && (
           <Action

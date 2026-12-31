@@ -48,7 +48,7 @@ function CodePreview({ text, label, raw = false }: { text: string; label: string
         aria-label={label}
         tabIndex={0}
         data-approval-json={raw || undefined}
-        className={`m-0 whitespace-pre-wrap px-2.5 py-2 font-mono text-xs leading-relaxed [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring ${raw ? '' : 'max-h-[min(26dvh,10rem)] overflow-auto'}`}
+        className="m-0 whitespace-pre-wrap px-2.5 py-2 font-mono text-xs leading-relaxed [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
       >
         {approvalVisibleText(text)}
       </pre>
@@ -89,7 +89,15 @@ function Fields({ fields }: { fields: ApprovalDetailField[] }) {
   )
 }
 
-export function ApprovalDetails({ detail, fill = false }: { detail: string; fill?: boolean }) {
+export function ApprovalDetails({
+  detail,
+  fill = false,
+  embedded = false,
+}: {
+  detail: string
+  fill?: boolean
+  embedded?: boolean
+}) {
   const uiText = useInterfaceText()
   const presentation = useMemo(() => approvalDetails(detail), [detail])
   const [showJson, setShowJson] = useState(false)
@@ -101,7 +109,13 @@ export function ApprovalDetails({ detail, fill = false }: { detail: string; fill
         role="region"
         aria-label={uiText('Request details')}
         tabIndex={0}
-        className={`min-h-0 overflow-auto overscroll-contain py-2.5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring ${fill ? 'flex-1 px-4' : 'max-h-[min(35dvh,16rem)] px-3'}`}
+        className={`min-h-0 py-2.5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring ${
+          embedded
+            ? 'px-3'
+            : fill
+              ? 'flex-1 overflow-auto overscroll-contain px-4'
+              : 'max-h-[min(35dvh,16rem)] overflow-auto overscroll-contain px-3'
+        }`}
       >
         {raw ? (
           <CodePreview text={presentation.raw} label={uiText('Full JSON')} raw />

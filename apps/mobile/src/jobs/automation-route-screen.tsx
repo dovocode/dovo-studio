@@ -9,9 +9,8 @@ import * as runtimeProvider from '../runtime/connection/provider'
 import { useSelectedRuntime } from '../runtime/connection/selector'
 import { RuntimeRoute } from '../shell/runtime-route'
 import { backToCollection } from '../shell/source-route'
-import { IconButton } from '../ui/controls/icon-button'
 import { Action } from '../ui/controls/action'
-import { ScreenHeader } from '../ui/layout/screen-header'
+import { HeaderBackButton, ScreenHeader } from '../ui/layout/screen-header'
 import { Text } from '../ui/content/text'
 import { useSettingsTheme as useTheme, SettingsPage } from '../screens/settings-theme'
 import { AutomationCard } from './automation-card'
@@ -97,10 +96,8 @@ function AutomationDetail({ automationId, runId }: { automationId: string; runId
         subtitle={computerName}
         scrollUnder={!!flow}
         leading={
-          <IconButton
+          <HeaderBackButton
             label={uiText('Back to automations')}
-            icon="back"
-            variant="plain"
             onPress={() => backToCollection('/settings/automations')}
           />
         }

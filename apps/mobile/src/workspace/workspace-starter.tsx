@@ -4,7 +4,14 @@ import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { DovoWebKitBrowserView, useNativeBrowser } from '../browser/native-browser'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Keyboard, KeyboardAvoidingView, Platform, TextInput, View } from 'react-native'
+import {
+  Keyboard,
+  KeyboardAvoidingView,
+  Platform,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from 'react-native'
 import { router } from 'expo-router'
 import { randomUUID } from 'expo-crypto'
 import {
@@ -99,6 +106,8 @@ export function WorkspaceStarter({
   const preferences = useMobilePreferences()
   const { focused } = useNavigation()
   const { styles, colors, typography } = useTheme()
+  const { height: windowHeight } = useWindowDimensions()
+  const composerMaxHeight = Math.max(84, Math.min(144, Math.round(windowHeight * 0.22)))
   const chrome = useChromeInsets()
   const [mode, setMode] = useState<Mode>(initialMode)
   const [text, setText] = useState('')
@@ -723,7 +732,7 @@ export function WorkspaceStarter({
               paddingVertical: 11,
               lineHeight: 22,
               minHeight: 64,
-              maxHeight: 144,
+              maxHeight: composerMaxHeight,
               textAlignVertical: 'top',
             }}
           />

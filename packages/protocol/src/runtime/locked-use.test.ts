@@ -1,3 +1,4 @@
+import { createPublicKey, verify } from 'node:crypto'
 import { describe, expect, it } from 'vite-plus/test'
 import { decode } from '../shared/schema.js'
 import {
@@ -7,12 +8,18 @@ import {
   type CuaCheck,
 } from '../shared/commands.js'
 import { remoteDesktopSessionSchema } from './remote-desktop.js'
+import { deviceHostSchema, deviceHostTransport } from './previews/device-hosts.js'
 import {
   computerUseTaskStatusSchema,
+  desktopLockSummarySchema,
+  generateLockedUseKeyPair,
   lockedUseApproveRequestSchema,
   lockedUseCanonicalPayload,
   lockedUseChallengeSchema,
+  lockedUseCreateChallengeRequestSchema,
   lockedUseEnrollRequestSchema,
+  lockedUsePublicKeyFromSecret,
+  signLockedUseChallenge,
 } from './locked-use.js'
 
 describe('locked-use protocol contracts', () => {
@@ -151,5 +158,86 @@ describe('locked-use protocol contracts', () => {
       updatedAt: 1700000000000,
     })
     expect(status.recovery).toBe('device-signed')
+
+    const manualChallenge = decode(lockedUseCreateChallengeRequestSchema, {
+      purpose: 'Unlock Mac mini from Linux desktop',
+      scope: 'input',
+    })
+    expect(manualChallenge.scope).toBe('input')
+
+    const summary = decode(desktopLockSummarySchema, {
+      platform: 'darwin',
+      state: 'locked',
+      remoteUnlockSupported: true,
+      remoteDesktopEnabled: true,
+      lockedUseEnabled: true,
+      lockedUseState: 'ready',
+      lockedUseGrantState: 'none',
+      enrolledDeviceIds: ['phone-1'],
+      checkedAt: 1700000000000,
+    })
+    expect(summary.state).toBe('locked')
+  })
+
+  it('generates portable Ed25519 keys and signatures accepted by Node crypto verifiers', () => {
+    const pair = generateLockedUseKeyPair()
+    expect(lockedUsePublicKeyFromSecret(pair.secretKey)).toBe(pair.publicKey)
+    const challenge = decode(lockedUseChallengeSchema, {
+      challengeId: 'ch-portable',
+      nonce: 'fedcba9876543210fedcba9876543210',
+      runtimeId: 'rt-mac-mini',
+      taskId: 'manual-unlock',
+      turnId: 'manual:1',
+      purpose: 'Manual remote unlock',
+      scope: 'input',
+      createdAt: '2026-12-30T10:00:00.000Z',
+      expiresAt: '2026-12-30T10:05:00.000Z',
+    })
+    const signature = signLockedUseChallenge(challenge, pair.secretKey)
+    const publicKey = createPublicKey({
+      key: Buffer.from(pair.publicKey, 'base64'),
+      format: 'der',
+      type: 'spki',
+    })
+    expect(
+      verify(
+        null,
+        Buffer.from(lockedUseCanonicalPayload(challenge), 'utf8'),
+        publicKey,
+        Buffer.from(signature, 'base64'),
+      ),
+    ).toBe(true)
+    expect(
+      verify(
+        null,
+        Buffer.from(lockedUseCanonicalPayload({ ...challenge, nonce: '0000000000000000' }), 'utf8'),
+        publicKey,
+        Buffer.from(signature, 'base64'),
+      ),
+    ).toBe(false)
+  })
+
+  it('accepts direct paired device hosts without SSH fields and still requires SSH fields for SSH transport', () => {
+    const direct = decode(deviceHostSchema, {
+      id: 'mac-direct',
+      name: 'Mac mini',
+      transport: 'direct',
+      runtimeAddress: 'http://100.64.0.10:3000',
+      token: 'paired-token',
+      agentAccess: true,
+    })
+    expect(deviceHostTransport(direct)).toBe('direct')
+    expect(direct.sshHost).toBeUndefined()
+    expect(direct.sshUser).toBeUndefined()
+
+    expect(() =>
+      decode(deviceHostSchema, {
+        id: 'mac-ssh-missing',
+        name: 'Mac mini',
+        transport: 'ssh',
+        runtimeAddress: 'http://127.0.0.1:3000',
+        agentAccess: false,
+      }),
+    ).toThrow(/sshHost|SSH/)
   })
 })

@@ -461,6 +461,8 @@ export function PullDetail({
           <ScrollView
             ref={body}
             testID="PR detail content"
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
             contentInsetAdjustmentBehavior="automatic"
             scrollEventThrottle={16}
             onScroll={({ nativeEvent }) => {

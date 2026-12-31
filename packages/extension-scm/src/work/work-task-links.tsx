@@ -298,8 +298,8 @@ export function WorkTaskLinks({
         </details>
       )}
       <Dialog open={picking} onOpenChange={(open) => !busy && setPicking(open)}>
-        <DialogContent>
-          <DialogHeader>
+        <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden">
+          <DialogHeader className="shrink-0">
             <DialogTitle>Choose a project for this thread</DialogTitle>
             <DialogDescription>
               The project provides the checkout for your agent. Dovo saves the project link for
@@ -307,40 +307,42 @@ export function WorkTaskLinks({
             </DialogDescription>
           </DialogHeader>
           <form
-            className="space-y-4"
+            className="flex min-h-0 flex-1 flex-col gap-4"
             onSubmit={(event) => {
               event.preventDefault()
               if (destination) void start(destination)
             }}
           >
-            {workspace.repositories.length ? (
-              <FormField label="Thread project">
-                <ChoicePicker
-                  aria-label="Thread project"
-                  value={destination}
-                  disabled={busy || !!attemptedRepository.current}
-                  onValueChange={setDestination}
-                >
-                  <option value="">Choose a project…</option>
-                  {workspace.repositories.map((repository) => (
-                    <option key={repository.id} value={repository.id}>
-                      {repository.name}
-                    </option>
-                  ))}
-                </ChoicePicker>
-              </FormField>
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                Add a project from Threads to run an agent. You can keep working with this issue
-                here.
-              </p>
-            )}
-            {error && (
-              <p role="alert" className="text-sm text-destructive">
-                {error}
-              </p>
-            )}
-            <div className="flex justify-end gap-2">
+            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pr-1">
+              {workspace.repositories.length ? (
+                <FormField label="Thread project">
+                  <ChoicePicker
+                    aria-label="Thread project"
+                    value={destination}
+                    disabled={busy || !!attemptedRepository.current}
+                    onValueChange={setDestination}
+                  >
+                    <option value="">Choose a project…</option>
+                    {workspace.repositories.map((repository) => (
+                      <option key={repository.id} value={repository.id}>
+                        {repository.name}
+                      </option>
+                    ))}
+                  </ChoicePicker>
+                </FormField>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  Add a project from Threads to run an agent. You can keep working with this issue
+                  here.
+                </p>
+              )}
+              {error && (
+                <p role="alert" className="text-sm text-destructive">
+                  {error}
+                </p>
+              )}
+            </div>
+            <div className="flex shrink-0 justify-end gap-2">
               <Button
                 type="button"
                 variant="ghost"

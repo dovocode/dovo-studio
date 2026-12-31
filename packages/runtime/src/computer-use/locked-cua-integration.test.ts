@@ -87,10 +87,18 @@ describe('Locked-device Cua runtime HTTP integration', () => {
         cuaPrivateDesktopSupported?: boolean
         cuaLockedUseSupported?: boolean
         cuaLockedUseSetupSupported?: boolean
+        crossMachineUnlockSupported?: boolean
+        directDeviceHostsSupported?: boolean
+        deviceHubControlsV2Supported?: boolean
+        desktopLockSummary?: { platform: string; state: string }
       }
       expect(snapshot.cuaLockAwarenessSupported).toBe(true)
       expect(snapshot.cuaDisplaySleepGuardSupported).toBe(true)
       expect(snapshot.cuaUnlockRecoverySupported).toBe(true)
+      expect(snapshot.crossMachineUnlockSupported).toBe(true)
+      expect(snapshot.directDeviceHostsSupported).toBe(true)
+      expect(snapshot.deviceHubControlsV2Supported).toBe(true)
+      expect(snapshot.desktopLockSummary?.platform).toBe(process.platform)
       expect(snapshot.cuaPrivateDesktopSupported).toBe(
         process.platform === 'linux' ? true : undefined,
       )

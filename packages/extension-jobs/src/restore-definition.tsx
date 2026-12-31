@@ -129,65 +129,70 @@ function RestoreEditor({ scope, runId }: { scope: string; runId: string }) {
           }
         }}
       >
-        <DialogContent className="max-w-3xl">
+        <DialogContent className="flex max-w-3xl flex-col overflow-hidden">
           <DialogTitle>Restore automation definition</DialogTitle>
           <DialogDescription>
             Edit and compare this draft before saving. Current credentials stay in place. Automatic
             triggers will be paused. Running jobs keep their definitions.
           </DialogDescription>
-          <Textarea
-            aria-label="Restored automation definition"
-            className="h-64 font-mono text-xs"
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-            disabled={busy}
-          />
-          <div className="max-h-40 overflow-y-auto text-xs" aria-label="Definition changes">
-            {changes.map((change) => (
-              <p key={change.label}>
-                {change.label}: {change.before ?? uiText('None')} → {change.after ?? uiText('None')}
-              </p>
-            ))}
+          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
+            <Textarea
+              aria-label="Restored automation definition"
+              className="h-64 shrink-0 font-mono text-xs"
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              disabled={busy}
+            />
+            <div className="text-xs" aria-label="Definition changes">
+              {changes.map((change) => (
+                <p key={change.label}>
+                  {change.label}: {change.before ?? uiText('None')} →{' '}
+                  {change.after ?? uiText('None')}
+                </p>
+              ))}
+            </div>
+            {!valid && <p role="alert">Enter a valid automation definition.</p>}
+            {error && <p role="alert">{error}</p>}
           </div>
-          {!valid && <p role="alert">Enter a valid automation definition.</p>}
-          {error && <p role="alert">{error}</p>}
-          <Button
-            variant="outline"
-            disabled={busy || !connected}
-            onClick={() =>
-              void act(async (version) => {
-                const latest = await request(
-                  '/api/jobs/definition',
-                  { id: runId },
-                  automationRestoreDraftSchema,
-                )
-                if (version === generation.current) setExpected(latest.expected)
-              })
-            }
-          >
-            Compare with current definition
-          </Button>
-          <Button
-            disabled={!valid || !expected || busy || !connected || !!syncError}
-            onClick={() =>
-              void act(async (version) => {
-                const definition = decode(automationSchema, JSON.parse(draft))
-                await flush()
-                if (version !== generation.current) return
-                await request(
-                  '/api/jobs/restore',
-                  { id: runId, expected, definition },
-                  automationSchema,
-                )
-                if (version !== generation.current) return
-                setDraft('')
-                setExpected(undefined)
-                setNotice('Definition restored. Automatic triggers are paused.')
-              })
-            }
-          >
-            Save restored definition
-          </Button>
+          <div className="flex shrink-0 flex-wrap justify-end gap-2">
+            <Button
+              variant="outline"
+              disabled={busy || !connected}
+              onClick={() =>
+                void act(async (version) => {
+                  const latest = await request(
+                    '/api/jobs/definition',
+                    { id: runId },
+                    automationRestoreDraftSchema,
+                  )
+                  if (version === generation.current) setExpected(latest.expected)
+                })
+              }
+            >
+              Compare with current definition
+            </Button>
+            <Button
+              disabled={!valid || !expected || busy || !connected || !!syncError}
+              onClick={() =>
+                void act(async (version) => {
+                  const definition = decode(automationSchema, JSON.parse(draft))
+                  await flush()
+                  if (version !== generation.current) return
+                  await request(
+                    '/api/jobs/restore',
+                    { id: runId, expected, definition },
+                    automationSchema,
+                  )
+                  if (version !== generation.current) return
+                  setDraft('')
+                  setExpected(undefined)
+                  setNotice('Definition restored. Automatic triggers are paused.')
+                })
+              }
+            >
+              Save restored definition
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
     </div>

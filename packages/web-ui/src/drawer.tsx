@@ -29,7 +29,7 @@ const DrawerContent = ({ className, children, side = 'right', ...props }: Drawer
     <Primitive.DialogContent
       data-side={side}
       className={cn(
-        'dovo-dialog-content fixed z-[var(--z-modal)] flex flex-col gap-[var(--gap-md)] border-border-default bg-[var(--surface-overlay-effective)] p-[var(--module-pad)] text-ink-primary shadow-[var(--skin-shadow-elevation-4)] transition-transform duration-[var(--motion-structural)] ease-[var(--ease-structural)]',
+        'dovo-dialog-content fixed z-[var(--z-modal)] flex flex-col gap-[var(--gap-md)] overflow-hidden overscroll-contain border-border-default bg-[var(--surface-overlay-effective)] p-[var(--module-pad)] text-ink-primary shadow-[var(--skin-shadow-elevation-4)] transition-transform duration-[var(--motion-structural)] ease-[var(--ease-structural)]',
         sideClasses[side],
         className,
       )}

@@ -441,7 +441,7 @@ export function AddProject({
       : `~/.dovo/projects/${effectiveFolderName}`)
   return (
     <Sheet
-      scrollable={picker !== 'directory'}
+      scrollable={!picker}
       title={
         picker === 'directory'
           ? uiText('Choose folder')

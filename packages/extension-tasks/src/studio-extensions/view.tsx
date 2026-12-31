@@ -375,7 +375,7 @@ function ExtensionList({ focus }: { focus?: string }) {
             if (!open && !state.busy) setReview(undefined)
           }}
         >
-          <DialogContent>
+          <DialogContent className="flex flex-col overflow-hidden">
             <DialogTitle>Review proposed manifest</DialogTitle>
             <DialogDescription>{review.draft?.name}</DialogDescription>
             {reviewChanged && (
@@ -386,7 +386,7 @@ function ExtensionList({ focus }: { focus?: string }) {
                 {state.error}
               </p>
             )}
-            <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-all text-xs">
+            <pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-all text-xs">
               {JSON.stringify(review.draft, null, 2)}
             </pre>
             <div className="flex flex-wrap justify-end gap-2">

@@ -491,10 +491,9 @@ export function ComposerProject({
       sideOffset={8}
       aria-label="Choose a project"
       initialFocus={() => search.current}
-
-      className="studio-menu-surface z-50 w-80 max-w-[calc(100vw-24px)] rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-2"
+      className="studio-menu-surface z-50 flex max-h-[min(26rem,var(--available-height))] w-80 max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-2"
     >
-      <div className="mb-2 flex items-center gap-1.5">
+      <div className="mb-2 flex shrink-0 items-center gap-1.5">
         <Input
           ref={search}
           aria-label="Search projects"
@@ -537,6 +536,7 @@ export function ComposerProject({
         ref={projects}
         role="group"
         aria-label={uiText('Projects')}
+        className="flex min-h-0 flex-1 flex-col"
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing || event.keyCode === 229) return
           if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
@@ -560,7 +560,7 @@ export function ComposerProject({
         }}
       >
         {!prominent && !isPicker && scratch && (
-          <div className="mb-1 border-b pb-1">{projectRow(scratch)}</div>
+          <div className="mb-1 shrink-0 border-b pb-1">{projectRow(scratch)}</div>
         )}
         {!isPicker && autoAvailable && scratchRepository && (
           <button
@@ -568,7 +568,7 @@ export function ComposerProject({
             aria-label="Scope mode"
             aria-pressed={!!task.autoProject}
             disabled={locked || !autoAvailable || !scratchRepository}
-            className="flex w-full items-center gap-2 rounded-[var(--radius-control)] px-2 py-1.5 text-left text-xs hover:bg-accent"
+            className="flex w-full shrink-0 items-center gap-2 rounded-[var(--radius-control)] px-2 py-1.5 text-left text-xs hover:bg-accent"
             onClick={chooseScope}
           >
             <ScanSearch className="size-4" />
@@ -576,7 +576,7 @@ export function ComposerProject({
             {task.autoProject && <Check className="size-4" />}
           </button>
         )}
-        <div className="max-h-64 overflow-y-auto">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
           {useFlatUsageList
             ? matches.map(projectRow)
             : projectOrganizationSections(matches).map(({ name, projects }) => (
@@ -594,7 +594,7 @@ export function ComposerProject({
           )}
         </div>
       </div>
-      <div className="mt-2 border-t pt-2">
+      <div className="mt-2 shrink-0 border-t pt-2">
         <Button
           type="button"
           variant="ghost"
@@ -752,8 +752,7 @@ export function ComposerProject({
         align="start"
         sideOffset={8}
         aria-label="Choose a server"
-
-        className="studio-menu-surface z-50 w-72 max-w-[calc(100vw-24px)] rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-2"
+        className="studio-menu-surface z-50 max-h-[var(--available-height)] w-72 max-w-[calc(100vw-24px)] overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-2"
       >
         <p className="px-2 pb-2 text-xs text-muted-foreground">
           {task.autoProject ? (
@@ -953,9 +952,12 @@ export function ComposerProject({
               </div>
               <div className="flex items-center gap-1.5">
                 {(allProjectGroups.length > 4 || query.length > 0) && (
-                  <label className="flex items-center gap-1.5 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l1/70 px-2 py-0.5 text-xs text-muted-foreground focus-within:border-border-focus focus-within:text-foreground">
-                    <Search className="size-3 shrink-0" aria-hidden="true" />
-                    <input
+                  <div className="relative flex items-center">
+                    <Search
+                      className="pointer-events-none absolute left-2 size-3 text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                    <Input
                       ref={search}
                       type="search"
                       aria-label="Search projects"
@@ -972,9 +974,9 @@ export function ComposerProject({
                             ?.focus()
                         }
                       }}
-                      className="w-24 bg-transparent text-xs text-foreground outline-none placeholder:text-muted-foreground sm:w-32"
+                      className="h-6 w-28 pl-6 pr-2 text-xs sm:w-36"
                     />
-                  </label>
+                  </div>
                 )}
                 <Button
                   type="button"
@@ -1026,7 +1028,7 @@ export function ComposerProject({
                         : (index + (event.key === 'ArrowDown' ? 1 : -1)) % buttons.length
                   buttons[next]?.focus()
                 }}
-                className="startup-project-rows max-h-52 overflow-y-auto"
+                className="startup-project-rows max-h-[min(13rem,35dvh)] overflow-y-auto overscroll-contain"
               >
                 {sortBy === 'usage'
                   ? matches.map(prominentProjectRow)

@@ -50,7 +50,7 @@ function Panel<T>({
 }) {
   const uiText = useInterfaceText()
   return (
-    <div className="max-h-64 shrink-0 overflow-y-auto border-b border-border-hairline p-2 text-xs">
+    <div className="max-h-[min(16rem,35dvh)] shrink-0 overflow-y-auto overscroll-contain border-b border-border-hairline p-2 text-xs">
       {read?.data !== undefined ? (
         children(read.data)
       ) : (

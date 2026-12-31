@@ -121,7 +121,7 @@ export function ReportProblemPreviewView({ preview }: { preview: ProblemReportPr
   const uiText = useInterfaceText()
 
   const block =
-    'max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border bg-muted/40 p-3 font-mono text-xs'
+    'overflow-x-auto whitespace-pre-wrap break-words rounded-md border border-border bg-muted/40 p-3 font-mono text-xs'
   return (
     <div className="grid gap-4">
       <p className="text-xs text-muted-foreground">

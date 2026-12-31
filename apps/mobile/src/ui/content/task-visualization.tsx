@@ -74,7 +74,11 @@ export function TaskVisualization({
     ) : content === undefined ? (
       <ActivityIndicator color={colors.accent} />
     ) : source ? (
-      <ScrollView contentContainerStyle={{ padding: 16 }}>
+      <ScrollView
+        nestedScrollEnabled
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ padding: 16 }}
+      >
         <Text selectable style={styles.text}>
           {content}
         </Text>
@@ -121,7 +125,15 @@ export function TaskVisualization({
           <InterfaceText>{'Computer offline · Showing loaded preview'}</InterfaceText>
         </Text>
       )}
-      <View style={{ height: expanded ? Math.max(360, height * 0.8) : 360 }}>{preview()}</View>
+      <View
+        style={
+          source
+            ? { maxHeight: expanded ? Math.max(360, height * 0.8) : 360 }
+            : { height: expanded ? Math.max(360, height * 0.8) : 360 }
+        }
+      >
+        {preview()}
+      </View>
     </View>
   )
 }

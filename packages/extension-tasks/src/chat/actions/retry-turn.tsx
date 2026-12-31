@@ -85,7 +85,10 @@ export function RetryTurn({ taskId, turn }: { taskId: string; turn: TaskTurn }) 
           <RotateCcw size={13} />
         </MessageAction>
       </DropdownMenu.Trigger>
-      <MenuContent align="start" className="max-h-80 min-w-56 overflow-y-auto">
+      <MenuContent
+        align="start"
+        className="max-h-[min(20rem,var(--available-height))] min-w-56 overflow-y-auto overscroll-contain"
+      >
         <MenuItem onSelect={() => retry()}>
           {agent.model
             ? uiText('Try again with {value0}', { value0: agent.model })

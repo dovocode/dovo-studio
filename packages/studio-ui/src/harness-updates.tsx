@@ -135,7 +135,7 @@ export function HarnessUpdates() {
               : uiText('Network diagnostic failed')}{' '}
             · {(network.durationMs / 1000).toFixed(1)}s
           </p>
-          <pre className="max-h-64 overflow-auto whitespace-pre-wrap">{network.output}</pre>
+          <pre className="overflow-x-auto whitespace-pre-wrap">{network.output}</pre>
         </div>
       )}
       {items.map((item) => (

@@ -86,37 +86,39 @@ export function BrowserContact({
         }
       }}
     >
-      <DialogContent className="max-h-[90vh] overflow-auto sm:max-w-xl">
-        <DialogTitle>Fill contact details</DialogTitle>
-        <DialogDescription>
+      <DialogContent className="flex max-h-[90dvh] flex-col overflow-hidden sm:max-w-xl">
+        <DialogTitle className="shrink-0">Fill contact details</DialogTitle>
+        <DialogDescription className="shrink-0">
           Review the information you want to share with{' '}
           <strong className="break-all">{new URL(url).origin}</strong>. The site can read it
           immediately. Dovo fills empty, visible fields and keeps this card in memory until you
           leave this tab or clear it.
         </DialogDescription>
-        <div className="grid gap-2 sm:grid-cols-2">
-          {browserContactFields.map((field) => (
-            <label key={field} className="text-sm">
-              {labels[field]}
-              <Input
-                autoComplete="off"
-                disabled={busy}
-                maxLength={200}
-                value={values[field] ?? ''}
-                onChange={(event) => {
-                  setMessage('')
-                  setValues({ ...values, [field]: event.target.value })
-                }}
-              />
-            </label>
-          ))}
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
+          <div className="grid gap-2 sm:grid-cols-2">
+            {browserContactFields.map((field) => (
+              <label key={field} className="text-sm">
+                {labels[field]}
+                <Input
+                  autoComplete="off"
+                  disabled={busy}
+                  maxLength={200}
+                  value={values[field] ?? ''}
+                  onChange={(event) => {
+                    setMessage('')
+                    setValues({ ...values, [field]: event.target.value })
+                  }}
+                />
+              </label>
+            ))}
+          </div>
+          {message && (
+            <p role="status" className="text-sm">
+              {message}
+            </p>
+          )}
         </div>
-        {message && (
-          <p role="status" className="text-sm">
-            {message}
-          </p>
-        )}
-        <div className="flex flex-wrap gap-2">
+        <div className="flex shrink-0 flex-wrap gap-2">
           <Button disabled={busy || !fields.length} onClick={() => void fill()}>
             Fill visible fields
           </Button>

@@ -27,7 +27,7 @@ export function PullRevisionComparisonView({ comparison }: { comparison: PullRev
         <p>{text('No files changed between these revisions.')}</p>
       ) : (
         <div className="grid gap-3 lg:grid-cols-[minmax(12rem,1fr)_3fr]">
-          <ul className="max-h-80 space-y-1 overflow-auto">
+          <ul className="space-y-1">
             {comparison.files.map((item) => (
               <li key={item.path}>
                 <Button

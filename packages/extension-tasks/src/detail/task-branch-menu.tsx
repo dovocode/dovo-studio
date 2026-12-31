@@ -155,7 +155,7 @@ export function TaskBranchMenu({
       <DropdownMenu.Content
         sideOffset={4}
         align="start"
-        className="studio-menu-surface z-50 min-w-48 rounded-2xl border bg-[var(--studio-floating-fill)] p-1 text-popover-foreground"
+        className="studio-menu-surface z-50 max-h-[var(--available-height)] min-w-48 overflow-y-auto overscroll-contain rounded-2xl border bg-[var(--studio-floating-fill)] p-1 text-popover-foreground"
       >
         {inWorktree && (task.checkoutBranch || task.existingWorktreePath) && (
           <>
@@ -202,22 +202,24 @@ export function TaskBranchMenu({
         )}
       </DropdownMenu.Content>
       <Dialog open={moving} onOpenChange={(value) => !moveBusy && setMoving(value)}>
-        <DialogContent className="max-w-md">
-          <DialogTitle className="text-sm">
+        <DialogContent className="flex max-h-[85dvh] max-w-md flex-col overflow-hidden">
+          <DialogTitle className="shrink-0 text-sm">
             {inWorktree ? 'Move to the project folder?' : 'Move to its own worktree?'}
           </DialogTitle>
-          <DialogDescription className="text-xs">
-            {inWorktree
-              ? `The project folder switches to ${branch ?? 'this thread’s branch'} and the worktree is removed. The thread’s uncommitted changes come along. The project folder must have no uncommitted changes.`
-              : 'A new worktree and branch are created from the project folder’s current branch. All uncommitted changes in the project folder move with this thread, so the folder is clean afterwards.'}{' '}
-            The agent continues in a new session with this conversation.
-          </DialogDescription>
-          {moveError && (
-            <p role="alert" className="text-xs text-destructive">
-              {moveError} {link}
-            </p>
-          )}
-          <div className="flex justify-end gap-2">
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain">
+            <DialogDescription className="text-xs">
+              {inWorktree
+                ? `The project folder switches to ${branch ?? 'this thread’s branch'} and the worktree is removed. The thread’s uncommitted changes come along. The project folder must have no uncommitted changes.`
+                : 'A new worktree and branch are created from the project folder’s current branch. All uncommitted changes in the project folder move with this thread, so the folder is clean afterwards.'}{' '}
+              The agent continues in a new session with this conversation.
+            </DialogDescription>
+            {moveError && (
+              <p role="alert" className="text-xs text-destructive">
+                {moveError} {link}
+              </p>
+            )}
+          </div>
+          <div className="flex shrink-0 justify-end gap-2">
             <Button variant="outline" disabled={moveBusy} onClick={() => setMoving(false)}>
               {uiText('Cancel')}
             </Button>

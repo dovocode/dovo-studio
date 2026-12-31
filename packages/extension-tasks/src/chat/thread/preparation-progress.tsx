@@ -32,6 +32,7 @@ export function PreparationProgress({
   retryError?: string
 }) {
   const uiText = useInterfaceText()
+  const [errorExpanded, setErrorExpanded] = useState(false)
 
   const [now, setNow] = useState(() => Date.now())
   const { failed } = preparation
@@ -151,12 +152,27 @@ export function PreparationProgress({
         {failed && (
           <div className="space-y-2.5 border-t border-border-hairline bg-destructive/[0.04] px-3.5 py-3">
             {preparation.error && (
-              <p
-                role="alert"
-                className="max-h-24 overflow-auto whitespace-pre-wrap break-words text-micro leading-relaxed text-destructive"
-              >
-                {preparation.error}
-              </p>
+              <div className="space-y-1">
+                <p
+                  role="alert"
+                  className="whitespace-pre-wrap break-words text-micro leading-relaxed text-destructive"
+                >
+                  {preparation.error.length > 240 && !errorExpanded
+                    ? `${preparation.error.slice(0, 240)}…`
+                    : preparation.error}
+                </p>
+                {preparation.error.length > 240 && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-6 px-2 text-micro"
+                    onClick={() => setErrorExpanded((value) => !value)}
+                  >
+                    {errorExpanded ? uiText('Show less') : uiText('Show full error')}
+                  </Button>
+                )}
+              </div>
             )}
             {onRetry && (
               <div className="flex flex-wrap items-center gap-2">

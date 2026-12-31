@@ -94,6 +94,44 @@ export function registerConnectionStorage(
       throw new Error('Unlock your system keychain to save runtime connections securely')
   }
   const path = () => join(desktopRuntimeDirectory(), 'runtime-connections.enc')
+  const lockedUseKeyPath = () => join(desktopRuntimeDirectory(), 'locked-use-keys.enc')
+  let lockedUseKeyWrites: Promise<unknown> = Promise.resolve()
+  const readLockedUseKeyMap = async (): Promise<Record<string, string>> => {
+    try {
+      const parsed: unknown = JSON.parse(
+        safeStorage.decryptString(await readFile(lockedUseKeyPath())),
+      )
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+      const result: Record<string, string> = Object.create(null) as Record<string, string>
+      for (const [key, value] of Object.entries(parsed)) {
+        if (typeof value === 'string' && value.length > 0 && value.length <= 512)
+          result[key] = value
+      }
+      return result
+    } catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'ENOENT')
+        return Object.create(null) as Record<string, string>
+      throw error
+    }
+  }
+  const writeLockedUseKeyMap = async (map: Record<string, string>) => {
+    const target = lockedUseKeyPath()
+    const temporary = `${target}.${randomUUID()}.tmp`
+    try {
+      await writeFile(temporary, safeStorage.encryptString(JSON.stringify(map)), {
+        mode: 0o600,
+        flag: 'wx',
+      })
+      await rename(temporary, target)
+    } finally {
+      await rm(temporary, { force: true })
+    }
+  }
+  const validLockedUseRuntimeId = (value: unknown): string => {
+    if (typeof value !== 'string' || !/^[\x21-\x7e]{1,120}$/.test(value))
+      throw new Error('Invalid runtime ID')
+    return value
+  }
   ipcMain.on('app:settings-read', (event) => {
     try {
       trustedFrame(event, true)
@@ -153,6 +191,41 @@ export function registerConnectionStorage(
     })
     // A rejected save must not poison subsequent reads or writes.
     writes = save.catch(() => {})
+    return save
+  })
+  ipcMain.handle('locked-use:key-read', async (event, runtimeId: unknown) => {
+    trusted(event)
+    const id = validLockedUseRuntimeId(runtimeId)
+    await lockedUseKeyWrites
+    const keys = await readLockedUseKeyMap()
+    return keys[id] ?? null
+  })
+  ipcMain.handle('locked-use:key-write', async (event, runtimeId: unknown, secretKey: unknown) => {
+    trusted(event)
+    const id = validLockedUseRuntimeId(runtimeId)
+    if (typeof secretKey !== 'string' || secretKey.length < 32 || secretKey.length > 512)
+      throw new Error('Invalid locked-use signing key')
+    const save = lockedUseKeyWrites.then(async () => {
+      const keys = await readLockedUseKeyMap()
+      keys[id] = secretKey
+      await writeLockedUseKeyMap(keys)
+      return true
+    })
+    lockedUseKeyWrites = save.catch(() => {})
+    return save
+  })
+  ipcMain.handle('locked-use:key-delete', async (event, runtimeId: unknown) => {
+    trusted(event)
+    const id = validLockedUseRuntimeId(runtimeId)
+    const save = lockedUseKeyWrites.then(async () => {
+      const keys = await readLockedUseKeyMap()
+      if (id in keys) {
+        delete keys[id]
+        await writeLockedUseKeyMap(keys)
+      }
+      return true
+    })
+    lockedUseKeyWrites = save.catch(() => {})
     return save
   })
 }

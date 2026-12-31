@@ -1,4 +1,4 @@
-import { Image, Pressable, View } from 'react-native'
+import { Image, Pressable, View, useWindowDimensions } from 'react-native'
 import { useImperativeHandle, useRef, useState, type Ref } from 'react'
 import {
   useCheckpointReview,
@@ -45,6 +45,7 @@ function VoiceFeedback({
 }
 export function CheckpointReview(props: CheckpointReviewProps & { ref?: Ref<HeaderAction> }) {
   const r = useCheckpointReview(props)
+  const { height: windowHeight } = useWindowDimensions()
   const { title, setOpen } = r
   useImperativeHandle(
     props.ref,
@@ -272,7 +273,9 @@ export function CheckpointReview(props: CheckpointReviewProps & { ref?: Ref<Head
                   onPress={() => setMarking(!marking)}
                 />
                 <View
-                  style={{ height: 320 }}
+                  style={{
+                    height: Math.max(200, Math.min(320, Math.round(windowHeight * 0.4))),
+                  }}
                   onLayout={(event) => {
                     viewport.current = event.nativeEvent.layout
                   }}

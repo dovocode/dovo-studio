@@ -4,7 +4,14 @@ import { ScanText } from 'lucide-react'
 import { attachmentReadSchema, attachmentOcrResultSchema, type Attachment } from '@dovo/protocol'
 import { type WorkspaceContextValue } from '@dovo/studio-core'
 import { useSelectedWorkspace } from '../../workspace-selector'
-import { Button, Dialog, DialogContent, DialogTitle, DialogDescription } from '@dovo/studio-ui'
+import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  DialogDescription,
+  Textarea,
+} from '@dovo/studio-ui'
 import { ImageViewer } from '@dovo/studio-ui/image-viewer'
 
 function selectImageOcrWorkspace(store: WorkspaceContextValue) {
@@ -103,38 +110,40 @@ export function ImageOcr({
         <ScanText className={compact ? 'size-3' : 'size-3.5'} />
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-h-[85dvh] max-w-3xl overflow-auto">
-          <DialogTitle>Text from {file.name}</DialogTitle>
-          <DialogDescription>
+        <DialogContent className="flex max-h-[85dvh] max-w-3xl flex-col overflow-hidden">
+          <DialogTitle className="shrink-0">Text from {file.name}</DialogTitle>
+          <DialogDescription className="shrink-0">
             Extracted on your Studio computer. Check the text before using it.
           </DialogDescription>
-          {image && <ImageViewer src={image} alt={file.name} className="h-[30dvh] min-h-32" />}
-          {busy && (
-            <p role="status" className="text-sm text-muted-foreground">
-              Extracting text…
-            </p>
-          )}
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
-          {text !== null && (
-            <>
-              <textarea
-                aria-label="Extracted text"
-                value={text}
-                onChange={(event) => setText(event.target.value)}
-                className="min-h-32 w-full rounded-lg border bg-background p-3 text-sm"
-              />
-              {!text && (
-                <p role="status" className="text-sm text-muted-foreground">
-                  No text found.
-                </p>
-              )}
-            </>
-          )}
-          <div className="flex flex-wrap justify-end gap-2">
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
+            {image && <ImageViewer src={image} alt={file.name} className="h-[30dvh] min-h-32" />}
+            {busy && (
+              <p role="status" className="text-sm text-muted-foreground">
+                Extracting text…
+              </p>
+            )}
+            {error && (
+              <p role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
+            )}
+            {text !== null && (
+              <>
+                <Textarea
+                  aria-label="Extracted text"
+                  value={text}
+                  onChange={(event) => setText(event.target.value)}
+                  className="min-h-32 text-sm"
+                />
+                {!text && (
+                  <p role="status" className="text-sm text-muted-foreground">
+                    No text found.
+                  </p>
+                )}
+              </>
+            )}
+          </div>
+          <div className="flex shrink-0 flex-wrap justify-end gap-2">
             {error && (
               <Button
                 type="button"

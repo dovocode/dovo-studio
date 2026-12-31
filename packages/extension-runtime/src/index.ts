@@ -1,5 +1,9 @@
+import { registerDesktopUnlockLoader } from './locked-use/desktop-unlock-registry'
 import { runtimeSettings } from './settings-views'
 import { defineStudioExtension } from '@dovo/studio-core'
+
+registerDesktopUnlockLoader(async () => (await import('./desktop-unlock')).DesktopUnlock)
+
 export { WindowsRuntimeGate } from './windows-runtime'
 export const runtimeExtension = defineStudioExtension(
   {

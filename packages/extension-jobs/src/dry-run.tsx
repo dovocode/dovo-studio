@@ -347,7 +347,7 @@ function DryRunResult({ result }: { result: AutomationDryRun }) {
                     {step.inputs.map((item) => (
                       <div key={item.name}>
                         <dt className="font-medium">{item.name}</dt>
-                        <dd className="mt-0.5 max-h-60 overflow-auto rounded bg-muted/40 p-2 font-mono whitespace-pre-wrap break-words">
+                        <dd className="mt-0.5 overflow-x-auto rounded bg-muted/40 p-2 font-mono whitespace-pre-wrap break-words">
                           {item.value}
                         </dd>
                       </div>

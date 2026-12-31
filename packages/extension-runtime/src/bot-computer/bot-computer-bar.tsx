@@ -178,7 +178,7 @@ function GaugesPopover({ computer }: { computer: BotComputer }) {
       <Popover.Content
         align="end"
         sideOffset={6}
-        className="studio-menu-surface z-50 w-60 rounded-[var(--radius-overlay)] border border-border-hairline p-3 text-xs"
+        className="studio-menu-surface z-50 max-h-[var(--available-height)] w-60 overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline p-3 text-xs"
       >
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
           {facts.map((fact) => (
@@ -210,7 +210,7 @@ export function BotComputerLog({ computer }: { computer: BotComputer }) {
             <ChevronDown aria-hidden="true" />
             <span>{uiText('Build log · {value0} lines', { value0: logs.length })}</span>
           </summary>
-          <div className="flex max-h-40 flex-col-reverse overflow-y-auto rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset">
+          <div className="flex max-h-[min(12rem,30dvh)] flex-col-reverse overflow-y-auto overscroll-contain rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset">
             <pre className="whitespace-pre-wrap break-all p-2 font-mono text-micro">
               {logs.join('\n')}
             </pre>

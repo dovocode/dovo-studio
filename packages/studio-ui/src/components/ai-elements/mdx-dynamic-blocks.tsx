@@ -3,6 +3,7 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { MdxUiDynamicNode, MdxUiNode, MdxUiTone } from '@dovo/protocol'
 import { cn } from '../../lib/utils'
+import { Input } from '../ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
 import { MdxSignalsContext } from './mdx-ui-blocks'
 
@@ -1115,12 +1116,12 @@ function UnitConverterView({
       title={node.title ?? uiText('Unit converter')}
       right={
         <div className="flex items-center gap-1">
-          <input
+          <Input
             type="number"
             value={val}
             aria-label={node.fromUnit}
             onChange={(e) => setVal(Number(e.target.value) || 0)}
-            className="w-20 rounded border border-border-hairline bg-surface-l1 px-1.5 py-0.5 font-mono text-micro text-ink-primary"
+            className="h-6 w-20 px-1.5 py-0.5 font-mono text-micro"
           />
           <span className="font-mono text-micro text-ink-tertiary">{node.fromUnit}</span>
         </div>
@@ -1176,12 +1177,12 @@ function FilterableListView({
       }
     >
       <div className="space-y-2 border-b border-border-hairline p-3 text-xs">
-        <input
+        <Input
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder={node.placeholder ?? uiText('Filter items…')}
-          className="w-full rounded-lg border border-border-hairline bg-surface-l2/50 px-2.5 py-1.5 text-xs text-ink-primary"
+          className="h-7.5 w-full text-xs"
         />
         {tags.length > 0 && (
           <div className="flex flex-wrap gap-1">
@@ -1273,12 +1274,12 @@ function SortableTableView({
       title={node.title}
       right={
         node.searchable ? (
-          <input
+          <Input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Filter…"
-            className="w-32 rounded border border-border-hairline bg-surface-l1 px-2 py-0.5 text-micro text-ink-primary"
+            className="h-6 w-32 px-2 py-0.5 text-micro"
           />
         ) : undefined
       }
@@ -1348,12 +1349,12 @@ function SearchableGlossaryView({
     <Shell
       title={node.title ?? uiText('Glossary')}
       right={
-        <input
+        <Input
           type="search"
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder={uiText('Search terms…')}
-          className="w-36 rounded border border-border-hairline bg-surface-l1 px-2 py-0.5 text-micro text-ink-primary"
+          className="h-6 w-36 px-2 py-0.5 text-micro"
         />
       }
     >
@@ -2448,12 +2449,12 @@ function QuickFormView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'quic
                   </button>
                 </div>
               ) : (
-                <input
+                <Input
                   type="text"
                   value={values[field.name] ?? ''}
                   placeholder={field.placeholder}
                   onChange={(e) => setValues((v) => ({ ...v, [field.name]: e.target.value }))}
-                  className="w-full rounded-lg border border-border-hairline bg-surface-l2/50 px-2.5 py-1.5 text-ink-primary"
+                  className="h-8 w-full text-xs"
                 />
               )}
             </label>

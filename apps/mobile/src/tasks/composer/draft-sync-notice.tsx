@@ -1,6 +1,6 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
+import { useState } from 'react'
 import { Alert, View } from 'react-native'
-import { AppScrollView as ScrollView } from '../../ui/layout/scroll'
 import { Action } from '../../ui/controls/action'
 import { Text } from '../../ui/content/text'
 import { useTheme } from '../../ui/theme'
@@ -41,7 +41,10 @@ export function draftSyncMenuActions(
 export function DraftSyncNotice({ sync }: { sync: Sync }) {
   const uiText = useInterfaceText()
   const { styles } = useTheme()
+  const [expanded, setExpanded] = useState(false)
   if (!sync.enabled) return null
+  const computerText = sync.computerText || uiText('Empty draft')
+  const showFullAction = (sync.computerText?.length ?? 0) > 140
   return (
     <View style={{ gap: 6 }}>
       {sync.status === 'conflict' ? (
@@ -50,9 +53,17 @@ export function DraftSyncNotice({ sync }: { sync: Sync }) {
             {uiText('Both drafts changed. Choose which text to keep.')}
           </Text>
           <Text style={styles.muted}>{uiText('Computer draft')}</Text>
-          <ScrollView nestedScrollEnabled style={{ maxHeight: 128 }}>
-            <Text selectable>{sync.computerText || uiText('Empty draft')}</Text>
-          </ScrollView>
+          <Text selectable numberOfLines={expanded ? undefined : 3}>
+            {computerText}
+          </Text>
+          {showFullAction && (
+            <Action
+              compact
+              secondary
+              label={expanded ? uiText('Show less') : uiText('Show full draft')}
+              onPress={() => setExpanded((value) => !value)}
+            />
+          )}
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
             <Action
               compact

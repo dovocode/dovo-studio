@@ -105,103 +105,107 @@ export function ProjectDeletion({
       }}
     >
       <DialogContent
-        className="max-h-[90dvh] max-w-md overflow-y-auto"
+        className="flex max-h-[90dvh] max-w-md flex-col overflow-hidden"
         initialFocus={() => cancel.current}
       >
-        <DialogHeader>
+        <DialogHeader className="shrink-0">
           <DialogTitle>Delete “{repository.name}”?</DialogTitle>
           <DialogDescription>
             This deletion applies to {computer} only. You cannot undo it.
           </DialogDescription>
         </DialogHeader>
-        <dl className="space-y-3 text-sm">
-          <div>
-            <dt className="font-medium">Will be removed</dt>
-            <dd className="text-muted-foreground">
-              The project entry and its thread and conversation history from Dovo. Local artifact
-              feeds for those threads stop.
-            </dd>
-            {connected && snapshot && (
-              <dd className="text-muted-foreground">Project threads: {projectThreads}</dd>
-            )}
-            {connected && snapshot && worktrees > 0 && (
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
+          <dl className="space-y-3 text-sm">
+            <div>
+              <dt className="font-medium">Will be removed</dt>
               <dd className="text-muted-foreground">
-                {uiText('Threads with their own worktree: {value0}', { value0: worktrees })}
+                The project entry and its thread and conversation history from Dovo. Local artifact
+                feeds for those threads stop.
               </dd>
-            )}
-          </div>
-          <div>
-            <dt className="font-medium">Will change</dt>
-            <dd className="text-muted-foreground">
-              Dovo disables affected automations, redirects project targets to General, and removes
-              links to this checkout from other threads and automations.
-            </dd>
-            {connected && snapshot && (
-              <dd className="text-muted-foreground">Affected automations: {affectedAutomations}</dd>
-            )}
-          </div>
-          <div>
-            <dt className="font-medium">Will stay</dt>
-            <dd className="text-muted-foreground">
-              Repository and worktree files remain on disk. Other projects, their threads, and
-              hosted artifact copies remain.
-            </dd>
-          </div>
-        </dl>
-        {(!connected || !profile) && (
-          <p role="status" className="text-sm text-muted-foreground">
-            Connect to {computer} before deleting this project.
-          </p>
-        )}
-        {connected && profile && blocker && (
-          <div
-            role="status"
-            className="flex items-start gap-3 rounded-lg border border-status-warning/30 bg-status-warning/5 p-3 text-xs"
-          >
-            <AlertTriangle
-              className="mt-0.5 size-4 shrink-0 text-status-warning"
-              aria-hidden="true"
-            />
-            <div className="space-y-2">
-              <p className="font-medium text-foreground">Deletion blocked</p>
-              {blocker.name && <p className="break-words">{blocker.name}</p>}
-              {blocker.reasons.map((reason) => (
-                <p key={reason} className="leading-relaxed text-muted-foreground">
-                  {uiText(reason)}
-                </p>
-              ))}
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  setConfirmation(null)
-                  if (blocker.kind === 'thread') {
-                    host.navigate({ viewId: 'tasks', entityId: blocker.id })
-                  } else {
-                    host.navigate({
-                      viewId: 'jobs',
-                      entityId: blocker.id,
-                      automationTarget: {
-                        runtimeId: profile.id,
-                        automationId: blocker.automationId,
-                        runId: blocker.id,
-                      },
-                    })
-                  }
-                }}
-              >
-                {uiText(
-                  blocker.kind === 'thread'
-                    ? 'Open affected thread'
-                    : 'Open affected automation run',
-                )}
-              </Button>
+              {connected && snapshot && (
+                <dd className="text-muted-foreground">Project threads: {projectThreads}</dd>
+              )}
+              {connected && snapshot && worktrees > 0 && (
+                <dd className="text-muted-foreground">
+                  {uiText('Threads with their own worktree: {value0}', { value0: worktrees })}
+                </dd>
+              )}
             </div>
-          </div>
-        )}
-        {failure}
-        <div className="flex justify-end gap-2">
+            <div>
+              <dt className="font-medium">Will change</dt>
+              <dd className="text-muted-foreground">
+                Dovo disables affected automations, redirects project targets to General, and
+                removes links to this checkout from other threads and automations.
+              </dd>
+              {connected && snapshot && (
+                <dd className="text-muted-foreground">
+                  Affected automations: {affectedAutomations}
+                </dd>
+              )}
+            </div>
+            <div>
+              <dt className="font-medium">Will stay</dt>
+              <dd className="text-muted-foreground">
+                Repository and worktree files remain on disk. Other projects, their threads, and
+                hosted artifact copies remain.
+              </dd>
+            </div>
+          </dl>
+          {(!connected || !profile) && (
+            <p role="status" className="text-sm text-muted-foreground">
+              Connect to {computer} before deleting this project.
+            </p>
+          )}
+          {connected && profile && blocker && (
+            <div
+              role="status"
+              className="flex items-start gap-3 rounded-lg border border-status-warning/30 bg-status-warning/5 p-3 text-xs"
+            >
+              <AlertTriangle
+                className="mt-0.5 size-4 shrink-0 text-status-warning"
+                aria-hidden="true"
+              />
+              <div className="space-y-2">
+                <p className="font-medium text-foreground">Deletion blocked</p>
+                {blocker.name && <p className="break-words">{blocker.name}</p>}
+                {blocker.reasons.map((reason) => (
+                  <p key={reason} className="leading-relaxed text-muted-foreground">
+                    {uiText(reason)}
+                  </p>
+                ))}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setConfirmation(null)
+                    if (blocker.kind === 'thread') {
+                      host.navigate({ viewId: 'tasks', entityId: blocker.id })
+                    } else {
+                      host.navigate({
+                        viewId: 'jobs',
+                        entityId: blocker.id,
+                        automationTarget: {
+                          runtimeId: profile.id,
+                          automationId: blocker.automationId,
+                          runId: blocker.id,
+                        },
+                      })
+                    }
+                  }}
+                >
+                  {uiText(
+                    blocker.kind === 'thread'
+                      ? 'Open affected thread'
+                      : 'Open affected automation run',
+                  )}
+                </Button>
+              </div>
+            </div>
+          )}
+          {failure}
+        </div>
+        <div className="flex shrink-0 justify-end gap-2">
           <Button
             ref={cancel}
             type="button"

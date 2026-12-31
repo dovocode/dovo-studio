@@ -55,7 +55,7 @@ export function ThreadToolsPopover({
       <Popover.Content
         align="end"
         sideOffset={6}
-        className="studio-menu-surface z-50 w-56 max-h-[var(--available-height)] overflow-auto rounded-xl border bg-popover p-1"
+        className="studio-menu-surface z-50 max-h-[var(--available-height)] w-56 overflow-auto overscroll-contain rounded-xl border bg-popover p-1"
       >
         {children}
       </Popover.Content>

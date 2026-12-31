@@ -81,19 +81,17 @@ export function MobileReviewGuide({
                   {'{value0}:{value1}–{value2} · {value3} version'}
                 </InterfaceText>
               </Text>
-              <ScrollView style={{ maxHeight: 220, flexGrow: 0 }}>
-                <ScrollView horizontal contentContainerStyle={{ minWidth: '100%' }}>
-                  <Text
-                    selectable
-                    style={{
-                      color: colors.text,
-                      fontFamily: typography?.monospaceFontFamily,
-                      fontSize: 12,
-                    }}
-                  >
-                    {excerpt.text}
-                  </Text>
-                </ScrollView>
+              <ScrollView horizontal contentContainerStyle={{ minWidth: '100%' }}>
+                <Text
+                  selectable
+                  style={{
+                    color: colors.text,
+                    fontFamily: typography?.monospaceFontFamily,
+                    fontSize: 12,
+                  }}
+                >
+                  {excerpt.text}
+                </Text>
               </ScrollView>
             </View>
           ))}

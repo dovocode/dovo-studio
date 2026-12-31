@@ -43,7 +43,7 @@ import {
 } from '@dovo/protocol'
 import { updateAppPreferences, useAppPreferences } from '@dovo/studio-core'
 import { dictationSession, recordDictation } from '@dovo/studio-core/dictation-session'
-import { Badge, Button, ChoicePicker, Kbd, StatusDot } from '@dovo/studio-ui'
+import { Badge, Button, ChoicePicker, Kbd, StatusDot, Textarea } from '@dovo/studio-ui'
 import { LiveDictationWaveform } from '@dovo/studio-ui/dictation-waveform'
 import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 import {
@@ -427,7 +427,7 @@ export function LauncherDictation({
           <div
             ref={liveScrollRef}
             aria-live="polite"
-            className="max-h-10 w-full overflow-y-auto text-center text-control leading-snug text-ink-primary"
+            className="min-h-0 max-h-24 w-full overflow-y-auto overscroll-contain text-center text-control leading-snug text-ink-primary"
           >
             {liveText ? (
               <span>{liveText}</span>
@@ -732,12 +732,12 @@ export function LauncherDictation({
               </div>
 
               <div className="space-y-1.5">
-                <textarea
+                <Textarea
                   ref={textareaRef}
                   aria-label="Dictated text"
                   placeholder="Press Record or your dictation hotkey to start speaking…"
                   rows={3}
-                  className="w-full resize-none rounded-[var(--radius-inner)] border border-border-default bg-surface-inset p-2.5 text-sm leading-relaxed text-ink-primary placeholder:text-ink-tertiary focus-visible:border-border-focus focus-visible:outline-none"
+                  className="resize-none text-sm leading-relaxed"
                   value={transcript}
                   onChange={(event) => setTranscript(event.target.value)}
                   onKeyDown={(event) => {

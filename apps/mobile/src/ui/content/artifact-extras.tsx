@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { View } from 'react-native'
+import { useWindowDimensions, View } from 'react-native'
 import { AppScrollView as ScrollView } from '../layout/scroll'
 import {
   artifactAnnotationAddResponseSchema,
@@ -24,13 +24,17 @@ export function ArtifactExtras({
   versions,
   read,
   connected,
+  embedded = false,
 }: {
   artifact: Artifact
   versions: readonly ArtifactMetadata[]
   read: Runtime['read']
   connected: boolean
+  embedded?: boolean
 }) {
   const uiText = useInterfaceText()
+  const { height: windowHeight } = useWindowDimensions()
+  const diffMaxHeight = Math.max(150, Math.min(280, Math.round(windowHeight * 0.35)))
   const { colors, styles, highContrast } = useTheme()
   const [showDiff, setShowDiff] = useState(false)
   const [prevContent, setPrevContent] = useState<string | null>(null)
@@ -155,23 +159,44 @@ export function ArtifactExtras({
           {error}
         </Text>
       )}
-      {diff && (
-        <ScrollView style={{ maxHeight: 180 }} nestedScrollEnabled>
-          <Text style={[styles.muted, { fontSize: 12, marginBottom: 4 }]}>
-            {`v${prevRevision} → v${artifact.revision} (+${diff.added} / -${diff.removed})`}
-          </Text>
-          <CodeWell on="card">
-            <DiffText>
-              {diff.lines
-                .map(
-                  (entry) =>
-                    `${entry.kind === 'add' ? '+' : entry.kind === 'remove' ? '-' : ' '} ${entry.line}`,
-                )
-                .join('\n')}
-            </DiffText>
-          </CodeWell>
-        </ScrollView>
-      )}
+      {diff &&
+        (embedded ? (
+          <View>
+            <Text style={[styles.muted, { fontSize: 12, marginBottom: 4 }]}>
+              {`v${prevRevision} → v${artifact.revision} (+${diff.added} / -${diff.removed})`}
+            </Text>
+            <CodeWell on="card">
+              <DiffText>
+                {diff.lines
+                  .map(
+                    (entry) =>
+                      `${entry.kind === 'add' ? '+' : entry.kind === 'remove' ? '-' : ' '} ${entry.line}`,
+                  )
+                  .join('\n')}
+              </DiffText>
+            </CodeWell>
+          </View>
+        ) : (
+          <ScrollView
+            style={{ maxHeight: diffMaxHeight }}
+            nestedScrollEnabled
+            keyboardShouldPersistTaps="handled"
+          >
+            <Text style={[styles.muted, { fontSize: 12, marginBottom: 4 }]}>
+              {`v${prevRevision} → v${artifact.revision} (+${diff.added} / -${diff.removed})`}
+            </Text>
+            <CodeWell on="card">
+              <DiffText>
+                {diff.lines
+                  .map(
+                    (entry) =>
+                      `${entry.kind === 'add' ? '+' : entry.kind === 'remove' ? '-' : ' '} ${entry.line}`,
+                  )
+                  .join('\n')}
+              </DiffText>
+            </CodeWell>
+          </ScrollView>
+        ))}
       {showAnnotations && isHtml && (
         <View style={{ gap: 8 }}>
           {annotations.map((item) => (

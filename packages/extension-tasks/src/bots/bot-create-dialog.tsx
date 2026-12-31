@@ -52,35 +52,39 @@ export function BotCreateDialog({ onClose }: { onClose: () => void }) {
         if (!open && !busy) onClose()
       }}
     >
-      <DialogContent className="flex max-h-[90dvh] max-w-4xl flex-col overflow-y-auto">
-        <DialogTitle>{uiText('New Bot')}</DialogTitle>
-        <DialogDescription>Choose a computer and give your Bot a role.</DialogDescription>
-        <BotCreateForm
-          navigating={busy}
-          onCancel={onClose}
-          onCreated={async (id, profile) => {
-            setBusy(true)
-            try {
-              const pairing = botPairing(profile)
-              const paired = () =>
-                botCreateHosts(latest.current).some((item) => item.pairing === pairing)
-              if (!paired())
-                throw Error('This computer’s pairing changed. Reopen its Bots to continue.')
-              if (profile.id !== latest.current.activeRuntimeId)
-                await latest.current.switchRuntime(profile.id)
-              if (!mounted.current) return false
-              if (!paired())
-                throw Error('The active computer changed. Select Open Bot to continue.')
-              return await new Promise<boolean>((resolve, reject) => {
-                const request = { id, profile, resolve, reject }
-                pending.current = request
-                setOpening(request)
-              })
-            } finally {
-              if (mounted.current) setBusy(false)
-            }
-          }}
-        />
+      <DialogContent className="flex max-h-[90dvh] max-w-4xl flex-col overflow-hidden">
+        <DialogTitle className="shrink-0">{uiText('New Bot')}</DialogTitle>
+        <DialogDescription className="shrink-0">
+          Choose a computer and give your Bot a role.
+        </DialogDescription>
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <BotCreateForm
+            navigating={busy}
+            onCancel={onClose}
+            onCreated={async (id, profile) => {
+              setBusy(true)
+              try {
+                const pairing = botPairing(profile)
+                const paired = () =>
+                  botCreateHosts(latest.current).some((item) => item.pairing === pairing)
+                if (!paired())
+                  throw Error('This computer’s pairing changed. Reopen its Bots to continue.')
+                if (profile.id !== latest.current.activeRuntimeId)
+                  await latest.current.switchRuntime(profile.id)
+                if (!mounted.current) return false
+                if (!paired())
+                  throw Error('The active computer changed. Select Open Bot to continue.')
+                return await new Promise<boolean>((resolve, reject) => {
+                  const request = { id, profile, resolve, reject }
+                  pending.current = request
+                  setOpening(request)
+                })
+              } finally {
+                if (mounted.current) setBusy(false)
+              }
+            }}
+          />
+        </div>
       </DialogContent>
     </Dialog>
   )

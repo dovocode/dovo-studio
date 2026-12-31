@@ -292,6 +292,105 @@ function findHiddenScrollIndicators(source: string): number[] {
   return lines
 }
 
+function readJsxOpeningTag(
+  source: string,
+  start: number,
+): { tag: string; end: number; selfClosing: boolean } | null {
+  let i = start
+  let braceDepth = 0
+  let quote: '"' | "'" | '`' | null = null
+  while (i < source.length) {
+    const ch = source[i]!
+    if (quote) {
+      if (ch === '\\') {
+        i += 2
+        continue
+      }
+      if (ch === quote) quote = null
+      i += 1
+      continue
+    }
+    if (ch === '"' || ch === "'" || ch === '`') {
+      quote = ch
+      i += 1
+      continue
+    }
+    if (ch === '{') {
+      braceDepth += 1
+      i += 1
+      continue
+    }
+    if (ch === '}') {
+      braceDepth = Math.max(0, braceDepth - 1)
+      i += 1
+      continue
+    }
+    if (braceDepth === 0 && ch === '>') {
+      const selfClosing = source[i - 1] === '/'
+      return { tag: source.slice(start, i + 1), end: i + 1, selfClosing }
+    }
+    i += 1
+  }
+  return null
+}
+
+const SELF_SCROLLING_SHEET_CHILDREN = new Set([
+  'FlatList',
+  'AppFlatList',
+  'SectionList',
+  'AppSectionList',
+  'MobileActivityInbox',
+  'GithubRepositoryPicker',
+  'MobileBotHome',
+  'MobileBotRoomsPanel',
+  'DiffView',
+  'DirectoryPicker',
+])
+
+function findNestedVerticalScrollViewsInSheets(source: string): number[] {
+  const marker =
+    /<Sheet\b|<\/Sheet>|<(?:ScrollView|AppScrollView|FlatList|AppFlatList|SectionList|AppSectionList|MobileActivityInbox|GithubRepositoryPicker|MobileBotHome|MobileBotRoomsPanel|DiffView|DirectoryPicker)\b/g
+  const sheetStack: Array<'always' | 'conditional' | 'never'> = []
+  const lines: number[] = []
+  for (let match = marker.exec(source); match; match = marker.exec(source)) {
+    const token = match[0]
+    if (token === '</Sheet>') {
+      sheetStack.pop()
+      continue
+    }
+    const parsed = readJsxOpeningTag(source, match.index)
+    if (!parsed) break
+    marker.lastIndex = parsed.end
+    if (token === '<Sheet') {
+      if (!parsed.selfClosing) {
+        if (/\bscrollable=\{false\}/.test(parsed.tag)) {
+          sheetStack.push('never')
+        } else if (/\bscrollable=\{true\}/.test(parsed.tag) || !/\bscrollable\b/.test(parsed.tag)) {
+          sheetStack.push('always')
+        } else {
+          sheetStack.push('conditional')
+        }
+      }
+      continue
+    }
+    const tagName = token.slice(1)
+    if (SELF_SCROLLING_SHEET_CHILDREN.has(tagName)) {
+      if (tagName === 'MobileBotRoomsPanel' && /\bembedded(?:\b|=)/.test(parsed.tag)) continue
+      if (!sheetStack.includes('always')) continue
+    } else if (!sheetStack.some((mode) => mode !== 'never')) {
+      continue
+    }
+    if (
+      /\bhorizontal(?:\b|=)/.test(parsed.tag) ||
+      /\bnestedScrollEnabled(?:\b|=)/.test(parsed.tag)
+    ) {
+      continue
+    }
+    lines.push(source.slice(0, match.index).split('\n').length)
+  }
+  return lines
+}
+
 describe('mobile scrollbar regression guards', () => {
   it('routes all runtime ScrollView, FlatList, and SectionList usage through ui/layout/scroll', () => {
     expect(findRawScrollImports(`import { ScrollView, View } from 'react-native'`)).toEqual([
@@ -365,5 +464,166 @@ describe('mobile scrollbar regression guards', () => {
       }
     }
     expect(violations).toEqual([])
+  })
+
+  it('prevents nesting vertical ScrollViews and self-scrolling views inside scrollable Sheet containers', () => {
+    expect(
+      findNestedVerticalScrollViewsInSheets(
+        `<Sheet title="Logs" onClose={() => close()}>\n  <ScrollView style={{ maxHeight: 240 }} />\n</Sheet>`,
+      ),
+    ).toEqual([2])
+    expect(
+      findNestedVerticalScrollViewsInSheets(
+        `<Sheet title="Inbox" onClose={close}>\n  <MobileActivityInbox />\n  <FlatList data={[]} />\n</Sheet>`,
+      ),
+    ).toEqual([2, 3])
+    expect(
+      findNestedVerticalScrollViewsInSheets(
+        `<Sheet title="Logs" scrollable={false} onClose={close}>\n  <ScrollView />\n  <MobileActivityInbox />\n</Sheet>`,
+      ),
+    ).toEqual([])
+    expect(
+      findNestedVerticalScrollViewsInSheets(
+        `<Sheet title="Patch" scrollable={!patchPath} onClose={close}>\n  <DiffView />\n</Sheet>`,
+      ),
+    ).toEqual([])
+    expect(
+      findNestedVerticalScrollViewsInSheets(
+        `<Sheet title="Logs" onClose={close}>\n  <ScrollView horizontal />\n  <ScrollView nestedScrollEnabled />\n</Sheet>`,
+      ),
+    ).toEqual([])
+
+    const violations: string[] = []
+    for (const file of mobileSourceFiles()) {
+      const source = readFileSync(join(MOBILE_SRC, file), 'utf8')
+      for (const line of findNestedVerticalScrollViewsInSheets(source)) {
+        violations.push(`${file}:${line}`)
+      }
+    }
+    expect(violations).toEqual([])
+  })
+
+  it('keeps embedded mobile detail, picker, sharing, and tray components free of vertical ScrollViews', () => {
+    const findVerticalScrollViews = (source: string): number[] => {
+      const hits: number[] = []
+      const marker = /<(?:ScrollView|AppScrollView)\b/g
+      for (let match = marker.exec(source); match; match = marker.exec(source)) {
+        const parsed = readJsxOpeningTag(source, match.index)
+        if (!parsed) break
+        marker.lastIndex = parsed.end
+        if (/\bhorizontal(?:\b|=)/.test(parsed.tag)) continue
+        hits.push(source.slice(0, match.index).split('\n').length)
+      }
+      return hits
+    }
+
+    expect(findVerticalScrollViews(`<ScrollView style={{ maxHeight: 220 }} />`)).toEqual([1])
+    expect(findVerticalScrollViews(`<ScrollView horizontal />`)).toEqual([])
+
+    const embeddedFiles = [
+      'tasks/detail/approval-details.tsx',
+      'ui/controls/choice.tsx',
+      'ui/content/sharing-panel.tsx',
+      'scm/review/review-guide.tsx',
+      'scm/review-annotation-tray.tsx',
+      'browser/design-annotation-tray.tsx',
+      'tasks/detail/race-comparison.tsx',
+      'tasks/composer/draft-sync-notice.tsx',
+      'tasks/preview/remote-browser.tsx',
+      'terminal/workspace-terminal-screen.tsx',
+    ]
+    const violations: string[] = []
+    for (const file of embeddedFiles) {
+      const source = readFileSync(join(MOBILE_SRC, file), 'utf8')
+      for (const line of findVerticalScrollViews(source)) {
+        violations.push(`${file}:${line}`)
+      }
+    }
+    expect(violations).toEqual([])
+  })
+
+  it('keeps keyboardShouldPersistTaps="handled" on audited interactive mobile ScrollViews and FlatLists', () => {
+    const findScrollViewsMissingKeyboardTapHandling = (source: string): number[] => {
+      const hits: number[] = []
+      const marker = /<(?:ScrollView|AppScrollView|FlatList|AppFlatList)\b/g
+      for (let match = marker.exec(source); match; match = marker.exec(source)) {
+        const parsed = readJsxOpeningTag(source, match.index)
+        if (!parsed) break
+        marker.lastIndex = parsed.end
+        if (!/\bkeyboardShouldPersistTaps\s*=/.test(parsed.tag)) {
+          hits.push(source.slice(0, match.index).split('\n').length)
+        }
+      }
+      return hits
+    }
+
+    expect(findScrollViewsMissingKeyboardTapHandling(`<ScrollView style={{ flex: 1 }} />`)).toEqual(
+      [1],
+    )
+    expect(
+      findScrollViewsMissingKeyboardTapHandling(
+        `<ScrollView keyboardShouldPersistTaps="handled" />`,
+      ),
+    ).toEqual([])
+
+    const interactiveScrollFiles = [
+      'ui/content/inline-artifact.tsx',
+      'ui/content/task-visualization.tsx',
+      'tasks/composer/thread-context-picker.tsx',
+      'bots/bot-rooms-and-trust.tsx',
+      'tasks/detail/task-agents.tsx',
+      'app/(more)/sovereign-app.tsx',
+      'tasks/files/project-spreadsheet.tsx',
+      'tasks/composer/message-queue.tsx',
+      'screens/settings-save-bar.tsx',
+      'tasks/preview/browser-pane.tsx',
+      'tasks/conversation/components/image-ocr.tsx',
+      'screens/report-problem.tsx',
+      'screens/settings-search.tsx',
+      'scm/pulls/list/add-to-thread.tsx',
+      'ui/content/artifact-library-actions.tsx',
+      'tasks/detail/approvals.tsx',
+      'ui/content/artifact-extras.tsx',
+      'tasks/conversation/components/native-todos.tsx',
+      'ui/content/mdx-dynamic-blocks.tsx',
+      'scm/pulls/detail/pull-detail.tsx',
+      'tasks/detail/replicated-thread.tsx',
+      'workspace/activity-inbox.tsx',
+      'screens/tasks.tsx',
+      'tasks/conversation/components/attachment-archive.tsx',
+      'tasks/files/saved-file-preview.tsx',
+      'ui/content/artifacts.tsx',
+    ]
+    const violations: string[] = []
+    for (const file of interactiveScrollFiles) {
+      const source = readFileSync(join(MOBILE_SRC, file), 'utf8')
+      for (const line of findScrollViewsMissingKeyboardTapHandling(source)) {
+        violations.push(`${file}:${line}`)
+      }
+    }
+    expect(violations).toEqual([])
+
+    const imageOcrSource = readFileSync(
+      join(MOBILE_SRC, 'tasks/conversation/components/image-ocr.tsx'),
+      'utf8',
+    )
+    expect(imageOcrSource).toContain('<KeyboardAvoidingView')
+    expect(imageOcrSource).toContain('keyboardDismissMode="on-drag"')
+
+    for (const file of [
+      'ui/content/artifact-library-actions.tsx',
+      'tasks/composer/thread-context-picker.tsx',
+      'scm/review/file-review.tsx',
+    ]) {
+      const source = readFileSync(join(MOBILE_SRC, file), 'utf8')
+      expect(source).toContain('<KeyboardAvoidingView')
+    }
+
+    const biometricLockSource = readFileSync(
+      join(MOBILE_SRC, 'ui/security/biometric-lock.tsx'),
+      'utf8',
+    )
+    expect(biometricLockSource).toContain('<SafeModal')
+    expect(biometricLockSource).not.toMatch(/<Modal\b/)
   })
 })

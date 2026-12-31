@@ -93,7 +93,7 @@ function Content({ bridge }: { bridge: TaskLauncherBridge }) {
     }
   }, [bridge])
   return (
-    <main className="studio-menu-surface flex h-screen flex-col overflow-hidden rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--surface-overlay-effective)] text-ink-primary">
+    <main className="studio-menu-surface flex h-dvh flex-col overflow-hidden rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--surface-overlay-effective)] text-ink-primary">
       {error && (
         <p
           role="alert"

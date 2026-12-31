@@ -1,7 +1,7 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useState } from 'react'
 import { Schema } from 'effect'
-import { Button } from '@dovo/studio-ui'
+import { Button, Input } from '@dovo/studio-ui'
 
 export interface BuilderDraftPreview {
   name: string
@@ -62,7 +62,7 @@ export function AutomationBuilderChat({
     >
       <div className="font-medium text-foreground">Draft workflow from prompt</div>
       <div className="flex items-center gap-2">
-        <input
+        <Input
           type="text"
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
@@ -73,7 +73,7 @@ export function AutomationBuilderChat({
             }
           }}
           placeholder="e.g. Every weekday at 8am check open PRs and ask approval before posting"
-          className="h-8 flex-1 rounded-md border border-border bg-background px-2.5 text-xs text-foreground"
+          className="h-8 flex-1 text-xs"
         />
         <Button type="button" size="sm" disabled={busy || !prompt.trim()} onClick={generate}>
           Draft

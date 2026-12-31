@@ -235,7 +235,7 @@ const SideQuestionView = memo(function SideQuestionView({
             </DropdownMenu.Trigger>
             <DropdownMenu.Content
               align="end"
-              className="studio-menu-surface z-50 min-w-36 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1 text-sm text-popover-foreground"
+              className="studio-menu-surface z-50 max-h-[var(--available-height)] min-w-36 overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1 text-sm text-popover-foreground"
             >
               <DropdownMenu.Item
                 className="cursor-default rounded-sm px-2 py-1.5 outline-none focus:bg-accent"
@@ -432,11 +432,11 @@ const SideQuestionView = memo(function SideQuestionView({
           if (!open && !busy) setDialog(null)
         }}
       >
-        <DialogContent>
-          <DialogTitle>
+        <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden">
+          <DialogTitle className="shrink-0">
             {dialog === 'delete' ? 'Delete side chat?' : 'Rename side chat'}
           </DialogTitle>
-          <DialogDescription>
+          <DialogDescription className="shrink-0">
             {dialog === 'delete'
               ? `“${dialogChat?.title}” and its saved questions and answers will be permanently deleted.`
               : 'Give this conversation a name you can find later.'}
@@ -466,23 +466,25 @@ const SideQuestionView = memo(function SideQuestionView({
                 setDialog(null)
               })
             }}
-            className="space-y-3"
+            className="flex min-h-0 flex-1 flex-col gap-3"
           >
-            {dialog === 'rename' && (
-              <Input
-                aria-label="Side chat name"
-                value={title}
-                onChange={(event) => setTitle(event.target.value)}
-                maxLength={100}
-                autoFocus
-              />
-            )}
-            {error && (
-              <p role="alert" className="text-xs text-destructive">
-                {error}
-              </p>
-            )}
-            <DialogFooter>
+            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pr-1">
+              {dialog === 'rename' && (
+                <Input
+                  aria-label="Side chat name"
+                  value={title}
+                  onChange={(event) => setTitle(event.target.value)}
+                  maxLength={100}
+                  autoFocus
+                />
+              )}
+              {error && (
+                <p role="alert" className="text-xs text-destructive">
+                  {error}
+                </p>
+              )}
+            </div>
+            <DialogFooter className="shrink-0">
               <Button type="button" variant="ghost" disabled={busy} onClick={() => setDialog(null)}>
                 {uiText('Cancel')}
               </Button>

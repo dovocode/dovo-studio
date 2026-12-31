@@ -26,6 +26,7 @@ import {
   Platform,
   Pressable,
   StyleSheet,
+  useWindowDimensions,
   View,
 } from 'react-native'
 import { randomUUID } from 'expo-crypto'
@@ -55,7 +56,10 @@ export function TaskLauncherScreen() {
   const uiText = useInterfaceText()
 
   const { colors, styles, highContrast } = useTheme()
+  const { height: windowHeight } = useWindowDimensions()
+  const composerMaxHeight = Math.max(84, Math.min(144, Math.round(windowHeight * 0.22)))
   const [focused, setFocused] = useApplicationState(false)
+  const [pickerOpen, setPickerOpen] = useApplicationState(false)
   const [setupOpen, setSetupOpen] = useApplicationState(false)
 
   const { ready, profiles, overviews, activeId, readRuntime, refreshRuntime } = useRuntime()
@@ -273,6 +277,7 @@ export function TaskLauncherScreen() {
         !selection ||
         loadedRuntimeId !== runtimeId ||
         !text.trim()))
+  const showComposerOptions = focused || pickerOpen || text.trim().length > 0
   const agentPicker = selection &&
     snapshot &&
     selectedRepository &&
@@ -282,6 +287,7 @@ export function TaskLauncherScreen() {
           compact
           selection={selection}
           onChange={setSelection}
+          onOpenChange={setPickerOpen}
           snapshot={snapshot}
           repository={selectedRepository}
           disabled={locked || loading}
@@ -438,51 +444,78 @@ export function TaskLauncherScreen() {
                   backgroundColor: colors.surface,
                 }}
               >
-                <Field
-                  label={uiText('Message')}
-                  hideLabel
-                  placeholder={uiText('What would you like to work on?')}
-                  multiline
-                  value={text}
-                  onChangeText={setText}
-                  onFocus={() => setFocused(true)}
-                  onBlur={() => setFocused(false)}
-                  editable={!locked}
-                  maxLength={120000}
-                  autoCapitalize="sentences"
-                  style={{
-                    minHeight: 64,
-                    maxHeight: 144,
-                    lineHeight: 22,
-                    padding: 11,
-                    borderWidth: 0,
-                    backgroundColor: 'transparent',
-                    textAlignVertical: 'top',
-                  }}
-                />
                 <View
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    minHeight: 44,
-                    paddingLeft: 8,
-                  }}
+                  style={
+                    showComposerOptions
+                      ? undefined
+                      : { flexDirection: 'row', alignItems: 'flex-end' }
+                  }
                 >
-                  <View style={{ flex: 1, minWidth: 0 }}>{agentPicker}</View>
-                  <IconButton
-                    variant="filled"
-                    icon="send"
-                    label={
-                      busy
-                        ? uiText('Starting…')
-                        : attempt.current
-                          ? uiText('Retry start')
-                          : uiText('Start thread')
-                    }
-                    disabled={sendDisabled}
-                    onPress={() => void dispatch()}
-                  />
+                  <View style={showComposerOptions ? undefined : { flex: 1, minWidth: 0 }}>
+                    <Field
+                      label={uiText('Message')}
+                      hideLabel
+                      placeholder={uiText('What would you like to work on?')}
+                      multiline
+                      value={text}
+                      onChangeText={setText}
+                      onFocus={() => setFocused(true)}
+                      onBlur={() => setFocused(false)}
+                      editable={!locked}
+                      maxLength={120000}
+                      autoCapitalize="sentences"
+                      style={{
+                        minHeight: 64,
+                        maxHeight: composerMaxHeight,
+                        lineHeight: 22,
+                        padding: 11,
+                        borderWidth: 0,
+                        backgroundColor: 'transparent',
+                        textAlignVertical: 'top',
+                      }}
+                    />
+                  </View>
+                  {!showComposerOptions && (
+                    <IconButton
+                      variant="filled"
+                      icon="send"
+                      label={
+                        busy
+                          ? uiText('Starting…')
+                          : attempt.current
+                            ? uiText('Retry start')
+                            : uiText('Start thread')
+                      }
+                      disabled={sendDisabled}
+                      onPress={() => void dispatch()}
+                    />
+                  )}
                 </View>
+                {showComposerOptions && (
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      minHeight: 44,
+                      paddingLeft: 8,
+                    }}
+                  >
+                    <View style={{ flex: 1, minWidth: 0 }}>{agentPicker}</View>
+                    <IconButton
+                      variant="filled"
+                      icon="send"
+                      label={
+                        busy
+                          ? uiText('Starting…')
+                          : attempt.current
+                            ? uiText('Retry start')
+                            : uiText('Start thread')
+                      }
+                      disabled={sendDisabled}
+                      onPress={() => void dispatch()}
+                    />
+                  </View>
+                )}
               </View>
               {!!error && (
                 <Text accessibilityRole="alert" style={styles.error}>

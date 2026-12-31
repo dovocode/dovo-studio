@@ -273,7 +273,7 @@ export function useBotWorkspace({
         </Suspense>
       )}
       {homeOpen && (
-        <Sheet title={uiText('Bot Home')} onClose={() => setHomeOpen(false)}>
+        <Sheet title={uiText('Bot Home')} scrollable={false} onClose={() => setHomeOpen(false)}>
           <MobileBotHome
             task={task}
             onOpenTask={(id) => {

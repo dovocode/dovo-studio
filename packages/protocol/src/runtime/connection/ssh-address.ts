@@ -1,6 +1,10 @@
 import { Schema } from 'effect'
 import { decode } from '../../shared/schema.js'
-import { deviceHostSchema } from '../previews/device-hosts.js'
+import {
+  deviceHostSshHostSchema,
+  deviceHostSshPortSchema,
+  deviceHostSshUserSchema,
+} from '../previews/device-hosts.js'
 
 /** Share connection coordinates only; credentials and key paths belong to the source host. */
 export function parseSshAddress(value: string) {
@@ -15,9 +19,9 @@ export function parseSshAddress(value: string) {
   )
     throw new Error('Use ssh://user@host:port without passwords, paths or query parameters')
   return {
-    sshHost: decode(deviceHostSchema.fields.sshHost, url.hostname.replace(/^\[|\]$/g, '')),
-    sshUser: decode(deviceHostSchema.fields.sshUser, url.username),
-    sshPort: decode(deviceHostSchema.fields.sshPort, Number(url.port || 22)),
+    sshHost: decode(deviceHostSshHostSchema, url.hostname.replace(/^\[|\]$/g, '')),
+    sshUser: decode(deviceHostSshUserSchema, url.username),
+    sshPort: decode(deviceHostSshPortSchema, Number(url.port || 22)),
   }
 }
 /** Compose the split settings fields using the same validation as saved SSH URLs. */
@@ -35,7 +39,7 @@ export function formatSshAddress({
   if (!host && !user) return ''
   if (!/^[0-9]+$/.test(sshPort.trim()))
     throw new Error('SSH port must be a number between 1 and 65535')
-  const port = decode(deviceHostSchema.fields.sshPort, Number(sshPort.trim()))
+  const port = decode(deviceHostSshPortSchema, Number(sshPort.trim()))
   const address = `ssh://${user}@${host.includes(':') && !host.startsWith('[') ? `[${host}]` : host}:${port}`
   parseSshAddress(address)
   return address
