@@ -65,7 +65,7 @@ it('streams a live desktop tab over CDP, forwards inputs, and never closes or re
                 },
               },
             }
-          } else if (expr.includes('querySelector')) {
+          } else if (expr.includes('document.querySelector(')) {
             result = { result: { value: 'Deploy: Healthy' } }
           } else {
             result = {
@@ -74,6 +74,7 @@ it('streams a live desktop tab over CDP, forwards inputs, and never closes or re
                   url: 'https://partner.klipy.com/',
                   title: 'KLIPY Partner',
                   editable: true,
+                  audible: true,
                 },
               },
             }
@@ -168,6 +169,8 @@ it('streams a live desktop tab over CDP, forwards inputs, and never closes or re
     url: 'https://partner.klipy.com/',
     title: 'KLIPY Partner',
     editable: true,
+    loadProgress: 1,
+    audible: true,
   })
   expect(messages.find((m) => m.type === 'frame')).toMatchObject({
     width: 1440,
@@ -206,6 +209,7 @@ it('streams a live desktop tab over CDP, forwards inputs, and never closes or re
   )
   await stream.input('desktop:tab-mac-1', { type: 'zoom', direction: 'in' }, () => {})
   await stream.input('desktop:tab-mac-1', { type: 'mute', muted: true }, () => {})
+  await stream.input('desktop:tab-mac-1', { type: 'stop' }, () => {})
   await stream.input('desktop:tab-mac-1', { type: 'dialog', accept: true }, () => {})
   await stream.input(
     'desktop:tab-mac-1',
@@ -214,6 +218,7 @@ it('streams a live desktop tab over CDP, forwards inputs, and never closes or re
   )
   expect(receivedMethods).toContain('Emulation.setDeviceMetricsOverride')
   expect(receivedMethods).toContain('Emulation.setPageScaleFactor')
+  expect(receivedMethods).toContain('Page.stopLoading')
   expect(receivedMethods).toContain('Page.handleJavaScriptDialog')
   expect(messages.some((m) => m.type === 'notice' && /Print to PDF/i.test(m.message))).toBe(true)
 

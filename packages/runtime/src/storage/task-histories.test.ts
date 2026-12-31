@@ -456,3 +456,43 @@ it('materializes complete public tasks for legacy snapshots without retaining th
     db.close()
   }
 })
+
+it('uses partial conversation indexes for attachmentIds and upgrades legacy non-partial indexes cleanly', () => {
+  const db = openDatabase(':memory:')
+  try {
+    // Simulate a legacy database with non-partial expression indexes before opening WorkspaceStore.
+    db.exec(`
+      CREATE TABLE conversation_items (
+        task_id TEXT NOT NULL, kind TEXT NOT NULL, item_id TEXT NOT NULL,
+        ordinal INTEGER NOT NULL, value TEXT NOT NULL, PRIMARY KEY(task_id, kind, item_id));
+      CREATE INDEX conversation_items_role_order
+        ON conversation_items(task_id, kind, json_extract(value, '$.role'), ordinal DESC);
+      CREATE INDEX conversation_items_turn_status_order
+        ON conversation_items(task_id, kind, json_extract(value, '$.status'), ordinal DESC);
+    `)
+    const store = new WorkspaceStore(db)
+    const indexes = db
+      .prepare(
+        "SELECT name, sql FROM sqlite_master WHERE type = 'index' AND name IN ('conversation_items_role_order', 'conversation_items_turn_status_order', 'conversation_items_attachments')",
+      )
+      .all() as Array<{ name: string; sql: string }>
+    expect(indexes).toHaveLength(3)
+    for (const idx of indexes) expect(idx.sql).toMatch(/\bWHERE\b/i)
+
+    const plan = db
+      .prepare(
+        `EXPLAIN QUERY PLAN SELECT DISTINCT json_extract(attachment.value, '$.id') AS id
+         FROM conversation_items AS item, json_each(item.value, '$.attachments') AS attachment
+         WHERE item.kind = 'message' AND instr(item.value, '"attachments"') > 0 AND id IS NOT NULL`,
+      )
+      .all() as Array<{ detail: string }>
+    expect(plan).toContainEqual(
+      expect.objectContaining({
+        detail: expect.stringContaining('conversation_items_attachments'),
+      }),
+    )
+    expect(store.messageAttachmentIds()).toEqual(new Set())
+  } finally {
+    db.close()
+  }
+})

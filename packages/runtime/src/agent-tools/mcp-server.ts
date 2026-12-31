@@ -895,7 +895,7 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
     {
       name: 'browser',
       description:
-        'Isolated Chromium; batch: 1-15 steps; interactive snapshot default. Signed-in: studio_browsers.',
+        'Isolated Chromium; batch: 1-15 steps; interactive snapshot default. upload (input/drop/file_chooser; paths/attachmentIds), save_download, dialog, logs, viewport. Signed-in: studio_browsers.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -912,14 +912,18 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
                   'screenshot',
                   'click',
                   'fill',
+                  'type',
                   'select',
                   'hover',
                   'drag',
                   'scroll_into_view',
                   'wait',
+                  'logs',
                   'network',
                   'upload',
                   'save_download',
+                  'dialog',
+                  'viewport',
                   'key',
                   'scroll',
                   'back',
@@ -950,6 +954,18 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
             maxItems: BROWSER_UPLOAD_MAX_FILES,
             items: { type: 'string', minLength: 1, maxLength: 4000 },
           },
+          attachmentIds: {
+            type: 'array',
+            maxItems: BROWSER_UPLOAD_MAX_FILES,
+            items: { type: 'string' },
+          },
+          checkoutId: { type: 'string' },
+          chooserId: { type: 'string' },
+          drop: { type: 'boolean' },
+          accept: { type: 'boolean' },
+          fullPage: { type: 'boolean' },
+          width: { type: 'integer', minimum: 240, maximum: 3840 },
+          height: { type: 'integer', minimum: 240, maximum: 2160 },
           key: { type: 'string' },
           deltaY: { type: 'number', minimum: -4000, maximum: 4000 },
           steps: {
@@ -3046,6 +3062,16 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
             state.network = rawState.network.filter(
               (entry) =>
                 Boolean(entry.error) || (entry.status !== undefined && entry.status >= 400),
+            )
+          }
+          if (errorsOnly && Array.isArray(rawState.logs)) {
+            state.logs = rawState.logs.filter(
+              (entry) =>
+                entry.kind === 'pageerror' ||
+                entry.kind === 'console:error' ||
+                entry.kind === 'network' ||
+                entry.kind === 'http' ||
+                entry.kind === 'navigation:error',
             )
           }
           return {

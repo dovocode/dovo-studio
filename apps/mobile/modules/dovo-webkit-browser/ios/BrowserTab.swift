@@ -18,6 +18,8 @@ final class BrowserTab: NSObject, WKNavigationDelegate, WKUIDelegate {
   private(set) var lastError: String?
   private var observations: [NSKeyValueObservation] = []
   private var updateScheduled = false
+  private var scrollScheduled = false
+  private var lastScrollTime: TimeInterval = 0
   private var certificateOrigin: String?
   private(set) var certificateDocumentId: String?
   private var closed = false
@@ -48,6 +50,11 @@ final class BrowserTab: NSObject, WKNavigationDelegate, WKUIDelegate {
     observe(\.url, "url")
     observe(\.isLoading, "loading")
     observe(\.estimatedProgress, "progress")
+    observe(\.themeColor, "themeColor")
+    observe(\.underPageBackgroundColor, "themeColor")
+    observations.append(webView.scrollView.observe(\.contentOffset, options: [.new]) { [weak self] _, _ in
+      MainActor.assumeIsolated { self?.scheduleScroll() }
+    })
     observe(\.canGoBack, "history")
     observe(\.canGoForward, "history")
     observe(\.hasOnlySecureContent, "secure")
@@ -78,6 +85,41 @@ final class BrowserTab: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
   }
 
+  private var themeColor: String? {
+    let pageColor: UIColor? = webView.themeColor ?? webView.underPageBackgroundColor
+    guard let color = pageColor?.resolvedColor(with: webView.traitCollection) else { return nil }
+    var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+    guard color.getRed(&red, green: &green, blue: &blue, alpha: &alpha), alpha > 0 else { return nil }
+    let channels = [red, green, blue].map { Int((min(1, max(0, $0)) * 255).rounded()) }
+    return String(format: "#%02x%02x%02x", channels[0], channels[1], channels[2])
+  }
+
+  private func scheduleScroll() {
+    guard !closed, !scrollScheduled, engine != nil, webView.window != nil else { return }
+    scrollScheduled = true
+    let delay = max(0, lastScrollTime + 0.05 - ProcessInfo.processInfo.systemUptime)
+    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+      MainActor.assumeIsolated {
+        guard let self else { return }
+        self.scrollScheduled = false
+        guard !self.closed, self.visibleInForeground, let engine = self.engine,
+          self.webView.findInteraction?.isFindNavigatorVisible != true else { return }
+        let scroll = self.webView.scrollView
+        let inset = scroll.adjustedContentInset
+        self.lastScrollTime = ProcessInfo.processInfo.systemUptime
+        let payload: [String: Any] = [
+          "tabId": self.id,
+          "instanceId": self.instanceId,
+          "scrollY": scroll.contentOffset.y + inset.top,
+          "contentHeight": scroll.contentSize.height,
+          "viewportHeight": max(0, scroll.bounds.height - inset.top - inset.bottom),
+          "velocityY": scroll.isDragging ? -scroll.panGestureRecognizer.velocity(in: scroll).y : 0,
+        ]
+        engine.tabDidScroll(self, payload: payload)
+      }
+    }
+  }
+
   var state: [String: Any] {
     [
       "tabId": id,
@@ -89,6 +131,8 @@ final class BrowserTab: NSObject, WKNavigationDelegate, WKUIDelegate {
       "title": webView.title ?? "",
       "loadState": loadState,
       "progress": webView.estimatedProgress,
+      "themeColor": themeColor as Any,
+      "scrollEventsSupported": true,
       "canGoBack": webView.canGoBack,
       "canGoForward": webView.canGoForward,
       "secure": webView.url?.scheme?.lowercased() == "https" && webView.hasOnlySecureContent,

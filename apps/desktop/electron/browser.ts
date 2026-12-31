@@ -187,6 +187,11 @@ type Entry = {
   pageCreated?: boolean
   /** Navigation readiness, without waiting for page subresources. */
   loading?: Promise<void>
+  /** Latest milestone the current load reached, in [0, 1]. */
+  loadProgress?: number
+  /** The user stopped the current load. Electron rejects its `loadURL` as a failure. */
+  loadStopped?: boolean
+  lastActivityAt?: number
   stopFrames?: () => void
   /** Applied device metrics; ordinary layout changes must not reset Chromium's input viewport. */
   emulation?: string
@@ -202,6 +207,8 @@ type Entry = {
   sleeping?: boolean
   mediaActive?: boolean
   mediaEndedAt?: number
+  connectionsActive?: boolean
+  connectionsEndedAt?: number
   videoPictureInPicture?: boolean
   fullscreenBounds?: Electron.Rectangle
   fullscreenWindowWasFullscreen?: boolean
@@ -216,12 +223,27 @@ type Entry = {
   /** Active DOM translation state for the current document. */
   translation?: BrowserTranslationState
 }
+const LOAD_MILESTONES = { started: 0.15, committed: 0.55, ready: 0.85, settled: 1 } as const
+function reachLoadMilestone(entry: Entry, milestone: keyof typeof LOAD_MILESTONES) {
+  const progress = LOAD_MILESTONES[milestone]
+  entry.loadProgress =
+    milestone === 'started' ? progress : Math.max(entry.loadProgress ?? 0, progress)
+  entry.lastActivityAt = Date.now()
+}
+function pageLoad({ contents, loadProgress }: Entry) {
+  const loading = contents.isLoadingMainFrame()
+  return {
+    loading,
+    loadProgress: loading ? (loadProgress ?? LOAD_MILESTONES.started) : LOAD_MILESTONES.settled,
+  }
+}
 const MAX_OPENED_LINKS = 20
 const MAX_POPUPS = 2
 const MAX_EXTENSION_TAB_EVENTS = 20
 const SELECTION_TIMEOUT = 3000
 /** Short grace period after media stops so track switches and buffering do not evict the page. */
 const MEDIA_EVICTION_GRACE_MS = 15_000
+const CONNECTION_EVICTION_GRACE_MS = 15_000
 function setBoundsIfChanged(view: WebContentsView, bounds: Electron.Rectangle) {
   const previous = view.getBounds()
   if (
@@ -319,6 +341,7 @@ async function loadUntilReady(entry: Entry, url: string) {
     await Promise.race([
       ready,
       contents.loadURL(url).catch((error: unknown) => {
+        if (entry.loadStopped) return
         // The show request may already have finished at DOM readiness. Surface later
         // navigation failures through status instead of losing them with the race.
         if (domReady && !isAborted(error) && entry.url === url && !contents.isDestroyed())
@@ -804,10 +827,13 @@ export function registerBrowser(
       reply(selected)
     }
   }
-  const visibility = createBrowserVisibility((contents) => {
-    const entry = entriesByContents.get(contents)
-    return entry ? pageVisible(entry) : undefined
-  })
+  const visibility = createBrowserVisibility(
+    (contents) => {
+      const entry = entriesByContents.get(contents)
+      return entry ? pageVisible(entry) : undefined
+    },
+    { shouldWatch: (contents) => !!entriesByContents.get(contents)?.foreground },
+  )
   const reportVisibility = (entry: Entry) => visibility.report(entry.contents)
   const keepsAwake = (entry: Entry) =>
     entry.workspace &&
@@ -836,6 +862,15 @@ export function registerBrowser(
       audioContents(entry).some((contents) => media.keepAlive(contents))
     )
   }
+  const hasActiveConnections = (entry: Entry) => {
+    if (!entry.workspace || entry.contents.isDestroyed()) return false
+    const state = entry.activity?.()
+    const pip =
+      entry.documentPipContents && !entry.documentPipContents.isDestroyed()
+        ? entry.pipActivity?.()
+        : undefined
+    return !!state?.activeConnections || !!pip?.activeConnections
+  }
   const agentConnected = (entry: Entry) =>
     !!cdp?.connected(JSON.stringify([entry.windowId, entry.key]))
   const syncBackgroundThrottling = (entry: Entry) => {
@@ -857,6 +892,11 @@ export function registerBrowser(
     else if (entry.mediaActive && !entry.foreground && !entry.sleeping)
       entry.mediaEndedAt = Date.now()
     entry.mediaActive = active
+    const connected = hasActiveConnections(entry)
+    if (connected) entry.connectionsEndedAt = undefined
+    else if (entry.connectionsActive && !entry.foreground && !entry.sleeping)
+      entry.connectionsEndedAt = Date.now()
+    entry.connectionsActive = connected
     syncBackgroundThrottling(entry)
   }
   const setVisible = (entry: Entry, visible: boolean, occluded = false) => {
@@ -953,6 +993,8 @@ export function registerBrowser(
           microphone: !!(state?.microphone || pip?.microphone),
           screenSharing: !!(state?.screenSharing || pip?.screenSharing),
           agent: !!cdp?.connected(JSON.stringify([entry.windowId, entry.key])),
+          ...pageLoad(entry),
+          lastActivityAt: entry.lastActivityAt,
         },
       ]
     })
@@ -1261,6 +1303,10 @@ export function registerBrowser(
         !cdp?.connected(key) &&
         !keepsAwake(entry) &&
         (!entry.formEdited || entry.sleeping) &&
+        (!hasActiveConnections(entry) || entry.sleeping) &&
+        (entry.sleeping ||
+          entry.connectionsEndedAt === undefined ||
+          now - entry.connectionsEndedAt >= CONNECTION_EVICTION_GRACE_MS) &&
         !entry.videoPictureInPicture &&
         !entry.documentPip &&
         !hasActiveMedia(entry) &&
@@ -1638,7 +1684,12 @@ export function registerBrowser(
         void applySafeAreaInsets(created, created.safeAreaInsets)
     })
     view.webContents.on('audio-state-changed', () => syncMediaActivity(created))
+    view.webContents.on('did-start-loading', () => {
+      created.loadStopped = false
+      reachLoadMilestone(created, 'started')
+    })
     view.webContents.on('did-navigate', () => {
+      reachLoadMilestone(created, 'committed')
       created.formEdited = false
       created.rendererLost = false
       created.loadError = undefined
@@ -1696,7 +1747,9 @@ export function registerBrowser(
     view.webContents.on(
       'did-fail-load',
       (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
-        if (!isMainFrame || errorCode === -3) return
+        if (!isMainFrame) return
+        reachLoadMilestone(created, 'settled')
+        if (errorCode === -3) return
         const matchedCert =
           created.lastCertError && normalizeHost(validatedURL) === created.lastCertError.host
             ? created.lastCertError
@@ -1786,6 +1839,7 @@ export function registerBrowser(
       }
     })
     view.webContents.on('dom-ready', () => {
+      reachLoadMilestone(created, 'ready')
       // A new document's preload has no memory of its predecessor's selection state.
       reportVisibility(created)
       const contents = view.webContents
@@ -1876,6 +1930,7 @@ export function registerBrowser(
     })
     view.webContents.on('did-start-navigation', (_event, _url, inPlace, isMainFrame) => {
       if (!isMainFrame || inPlace) return
+      reachLoadMilestone(created, 'started')
       created.navigationRevision = ++navigationRevision
       created.loadError = undefined
       created.lastCertError = undefined
@@ -1897,6 +1952,7 @@ export function registerBrowser(
       void faviconLoader.load(url, icons)
     })
     created.contents.on('did-finish-load', () => {
+      reachLoadMilestone(created, 'settled')
       void faviconLoader.load(created.contents.getURL(), declaredFavicons ?? faviconCandidates)
       samplePageThemeColor(created, navigationRevision, () => navigationRevision)
       scheduleWebmailOtpScan()
@@ -1915,6 +1971,7 @@ export function registerBrowser(
       if (created.workspace) created.routeNavigation = openableUrl(url)
     })
     view.webContents.on('did-stop-loading', () => {
+      reachLoadMilestone(created, 'settled')
       created.routeNavigation = undefined
     })
     view.webContents.on('context-menu', async (_event, params) => {
@@ -2609,8 +2666,8 @@ export function registerBrowser(
         else {
           created.prepareNavigation(url)
           created.view.webContents.loadURL(url, options).catch((error: unknown) => {
-            // A newer navigation by the user aborts this one; that is not a failure.
-            if (!isAborted(error)) created.navigationError = POST_FAILED
+            // A newer navigation or a stop by the user ends this one; that is not a failure.
+            if (!isAborted(error) && !created.loadStopped) created.navigationError = POST_FAILED
           })
         }
         return { action: 'deny' }
@@ -3749,6 +3806,8 @@ export function registerBrowser(
           entry.inactiveAt ??= Date.now()
           entry.mediaActive = hasActiveMedia(entry)
           if (entry.mediaActive) entry.mediaEndedAt = undefined
+          entry.connectionsActive = hasActiveConnections(entry)
+          if (entry.connectionsActive) entry.connectionsEndedAt = undefined
         }
         prune()
       }
@@ -3829,6 +3888,7 @@ export function registerBrowser(
       if (entry) {
         entry.inactiveAt = undefined
         entry.mediaEndedAt = undefined
+        entry.connectionsEndedAt = undefined
       }
       for (const [key, other] of views) {
         if (other.windowId !== window.id || other === entry || other === retained) continue
@@ -3838,6 +3898,8 @@ export function registerBrowser(
         other.inactiveAt ??= Date.now()
         other.mediaActive = hasActiveMedia(other)
         if (other.mediaActive) other.mediaEndedAt = undefined
+        other.connectionsActive = hasActiveConnections(other)
+        if (other.connectionsActive) other.connectionsEndedAt = undefined
         if (other.taskId === command.taskId && !command.agentAccess && !workspace) {
           const hadCdp = !!other.cdp
           other.agentAccess = false
@@ -4043,6 +4105,10 @@ export function registerBrowser(
               (!entry.sleeping &&
                 entry.mediaEndedAt !== undefined &&
                 now - entry.mediaEndedAt < MEDIA_EVICTION_GRACE_MS) ||
+              (!entry.sleeping &&
+                (hasActiveConnections(entry) ||
+                  (entry.connectionsEndedAt !== undefined &&
+                    now - entry.connectionsEndedAt < CONNECTION_EVICTION_GRACE_MS))) ||
               keepsAwake(entry) ||
               (entry.formEdited && !entry.sleeping) ||
               entry.videoPictureInPicture ||
@@ -4562,6 +4628,7 @@ export function registerBrowser(
         ...(savedCredentialsCount > 0 ? { savedCredentialsCount } : {}),
         ...(entry.translation ? { translation: entry.translation } : {}),
         documentRevision: entry.documentRevision,
+        ...pageLoad(entry),
         zoomFactor: entry.contents.getZoomFactor(),
         trackedErrors: healthByPage.get(entry.contents)?.trackedErrors,
         cdp: entry.cdp,
@@ -4838,9 +4905,21 @@ export function registerBrowser(
     }
     if (command.action === 'back' && navigation.canGoBack()) navigation.goBack()
     if (command.action === 'forward' && navigation.canGoForward()) navigation.goForward()
-    if (command.action === 'reload') entry.view.webContents.reload()
-    if (command.action === 'hard-reload') entry.view.webContents.reloadIgnoringCache()
     if (command.action === 'devtools') entry.contents.openDevTools({ mode: 'bottom' })
+    if (command.action === 'reload') entry.contents.reload()
+    else if (command.action === 'hard-reload') entry.contents.reloadIgnoringCache()
+    else if (command.action === 'stop') {
+      entry.loadStopped = true
+      entry.contents.stop()
+      reachLoadMilestone(entry, 'settled')
+    } else return
+    // The toolbar switches between Reload and Stop now, not at its next status poll.
+    return {
+      url: entry.contents.getURL() || entry.url,
+      back: navigation.canGoBack(),
+      forward: navigation.canGoForward(),
+      ...pageLoad(entry),
+    }
   })
   return {
     /** Detached workspaces return all tabs; pinned-tab windows return only their original tab. */

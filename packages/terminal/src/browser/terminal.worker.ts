@@ -14,7 +14,19 @@ import {
 import { decodeTerminalStreamFrame } from '@dovo/protocol/terminal-stream'
 import { startSocketHeartbeat } from '@dovo/client-runtime/socket-heartbeat'
 import { terminalInputFrames } from '@dovo/client-runtime/terminal-input'
+import { bracketPaste } from './bracketed-paste'
+import { isGraphicsCodepoint, readableForeground } from './contrast'
+import { RenderScheduler } from './render-scheduler'
 import { createTerminalRenderer, RendererInitializationError } from './renderers'
+import {
+  joinRanges,
+  SELECTION_UNITS,
+  unitRange,
+  type SelectionGesture,
+  type SelectionGrid,
+  type SelectionRange,
+} from './selection'
+import { lastUpdateBoundary, SYNCHRONIZED_OUTPUT_MODE } from './synchronized-output'
 import type {
   TerminalRenderer,
   TerminalRenderOptions,
@@ -52,8 +64,10 @@ let width = 800,
   top = 0,
   follow = true,
   visible = true
-let renderTimer: ReturnType<typeof setTimeout> | undefined
-let selection: { start: TerminalPoint; end: TerminalPoint } | undefined
+let topBehindAltScreen: number | undefined
+const renders = new RenderScheduler(draw)
+let selection: SelectionRange | undefined
+let gesture: SelectionGesture | undefined
 let selecting = false
 let mouseButton = -1
 let focused = false
@@ -82,13 +96,13 @@ if (!colorContext) throw new Error('Terminal color measurement is unavailable')
 // Color strings are shared across the viewport instead of allocated per cell/frame.
 // Bound truecolor output as well as the normal 256-color terminal palette.
 const colors = new Map<number, string>()
-function rgb(r: number, g: number, b: number) {
-  const key = (r << 16) | (g << 8) | b
-  let value = colors.get(key)
+const packColor = (r: number, g: number, b: number) => (r << 16) | (g << 8) | b
+function cssColor(color: number) {
+  let value = colors.get(color)
   if (value === undefined) {
     if (colors.size >= 1024) colors.clear()
-    value = `rgb(${r},${g},${b})`
-    colors.set(key, value)
+    value = `rgb(${color >> 16},${(color >> 8) & 255},${color & 255})`
+    colors.set(color, value)
   }
   return value
 }
@@ -136,7 +150,7 @@ function createEngine() {
     },
   )
   applyTheme()
-  selection = undefined
+  forgetSelection()
   post({ type: 'selection', text: '' })
   top = 0
 }
@@ -187,7 +201,7 @@ function resize() {
   const rows = Math.max(1, Math.min(300, Math.floor(height / metrics.cellHeight)))
   if (terminal.cols !== cols || terminal.rows !== rows) {
     terminal.resize(cols, rows)
-    selection = undefined
+    forgetSelection()
     post({ type: 'selection', text: '' })
     if (open) send({ type: 'resize', cols, rows })
   }
@@ -198,7 +212,12 @@ function resize() {
     lastFrame = undefined
     lastViewport = undefined
   }
-  scheduleRender()
+  requestRender()
+}
+/** Resizing clears the canvas. Paint in the same task so the blank canvas is never shown. */
+function requestRender() {
+  if (lastFrame) renders.viewChanged()
+  else renders.paintNow()
 }
 async function useCanvas(next: OffscreenCanvas, preferred?: TerminalRendererKind) {
   renderer?.dispose()
@@ -227,7 +246,7 @@ async function useCanvas(next: OffscreenCanvas, preferred?: TerminalRendererKind
           renderingSuspended = false
           lastFrame = undefined
           lastViewport = undefined
-          scheduleRender()
+          renders.paintNow()
         },
         onPermanentLoss: (error) => post({ type: 'error', message: error.message }),
       },
@@ -245,14 +264,7 @@ async function useCanvas(next: OffscreenCanvas, preferred?: TerminalRendererKind
   }
   renderer.resize(Math.round(width * ratio), Math.round(height * ratio))
   post({ type: 'renderer', renderer: renderer.kind })
-  scheduleRender()
-}
-function scheduleRender() {
-  if (!visible || renderTimer || !terminal || !renderer) return
-  renderTimer = setTimeout(() => {
-    renderTimer = undefined
-    draw()
-  }, 16)
+  renders.paintNow()
 }
 function lineCells(row: number) {
   const history = terminal.getScrollbackLength()
@@ -283,34 +295,55 @@ function wrapped(row: number, history = terminal.getScrollbackLength()) {
     ? terminal.isRowWrapped(-next - 1)
     : local + 1 < terminal.rows && terminal.isRowWrapped(local + 1)
 }
-function orderedSelection() {
-  if (!selection) return undefined
-  const { start, end } = selection
-  return start.y < end.y || (start.y === end.y && start.x <= end.x)
-    ? { start, end }
-    : { start: end, end: start }
+function selectionGrid(): SelectionGrid {
+  const history = terminal.getScrollbackLength()
+  let loaded: { row: number; cells: ReturnType<typeof lineCells> } | undefined
+  return {
+    cols: terminal.cols,
+    text: (x, y) => {
+      if (loaded?.row !== y) loaded = { row: y, cells: lineCells(y) }
+      const cell = loaded.cells?.[x]
+      return cell ? cellText(cell, y, x, history) : ' '
+    },
+    wrapped: (y) => wrapped(y, history),
+  }
+}
+function forgetSelection() {
+  selection = undefined
+  gesture = undefined
 }
 function draw() {
-  if (!renderer || recovery || renderingSuspended || !visible) return
+  if (!terminal || !renderer || recovery || renderingSuspended || !visible) return
   try {
     terminal.update()
-    const history = terminal.isAlternateScreen() ? 0 : terminal.getScrollbackLength()
-    top = follow ? history : Math.min(top, history)
+    const altScreen = terminal.isAlternateScreen()
+    const history = altScreen ? 0 : terminal.getScrollbackLength()
+    if (altScreen) {
+      topBehindAltScreen ??= top
+      top = 0
+    } else {
+      top = follow ? history : Math.min(topBehindAltScreen ?? top, history)
+      topBehindAltScreen = undefined
+    }
     const viewport = terminal.getViewport()
     const defaultColors = terminal.getColors()
-    const defFgR = defaultColors.foreground.r
-    const defFgG = defaultColors.foreground.g
-    const defFgB = defaultColors.foreground.b
-    const defBgR = defaultColors.background.r
-    const defBgG = defaultColors.background.g
-    const defBgB = defaultColors.background.b
+    const defaultForeground = packColor(
+      defaultColors.foreground.r,
+      defaultColors.foreground.g,
+      defaultColors.foreground.b,
+    )
+    const defaultBackground = packColor(
+      defaultColors.background.r,
+      defaultColors.background.g,
+      defaultColors.background.b,
+    )
     const themeFg = options.theme.foreground
     const themeBg = options.theme.background
     const selBg = options.theme.selectionBackground
     const selFg = options.theme.selectionForeground ?? themeFg
     const cells: TerminalRenderCell[][] = []
     const lines: TerminalViewportLine[] = []
-    const range = orderedSelection()
+    const range = selection
     const cols = terminal.cols
     const rows = terminal.rows
     for (let y = 0; y < rows; y++) {
@@ -329,18 +362,25 @@ function draw() {
         const chars = cell ? cellText(cell, absolute, x, history) : ' '
         const span = cell?.width ?? 1
         const flags = (cell?.flags ?? 0) & ~16
-        let foreground =
-          !cell || (cell.fg_r === defFgR && cell.fg_g === defFgG && cell.fg_b === defFgB)
-            ? themeFg
-            : rgb(cell.fg_r, cell.fg_g, cell.fg_b)
-        let background =
-          !cell || (cell.bg_r === defBgR && cell.bg_g === defBgG && cell.bg_b === defBgB)
-            ? themeBg
-            : rgb(cell.bg_r, cell.bg_g, cell.bg_b)
-        if (cell && cell.flags & 16) [foreground, background] = [background, foreground]
+        const cellFg = cell ? packColor(cell.fg_r, cell.fg_g, cell.fg_b) : defaultForeground
+        const cellBg = cell ? packColor(cell.bg_r, cell.bg_g, cell.bg_b) : defaultBackground
+        const inverse = !!cell && !!(cell.flags & 16)
+        let foreground = cellFg === defaultForeground ? themeFg : cssColor(cellFg)
+        let background = cellBg === defaultBackground ? themeBg : cssColor(cellBg)
+        if (inverse) [foreground, background] = [background, foreground]
         if (rowSelected && x >= selStart && x < selEnd) {
           background = selBg
           foreground = selFg
+        } else if (
+          cell &&
+          cell.codepoint > 32 &&
+          // The theme's own text and background are the user's choice.
+          (cellFg !== defaultForeground || cellBg !== defaultBackground) &&
+          !isGraphicsCodepoint(cell.codepoint)
+        ) {
+          const text = inverse ? cellBg : cellFg
+          const readable = readableForeground(text, inverse ? cellFg : cellBg)
+          if (readable !== text) foreground = cssColor(readable)
         }
         const old = previous?.[x]
         if (
@@ -374,17 +414,22 @@ function draw() {
     const cursor = {
       x: current.x,
       y: history + current.y - top,
-      visible: focused && current.visible && follow,
-      style: current.style,
+      visible: !!current.visible && follow,
+      style: focused ? current.style : ('hollow' as const),
     }
     const frame: TerminalRenderFrame = { cols: terminal.cols, rows: terminal.rows, cells, cursor }
-    const cursorChanged =
+    const cursorMoved =
       !lastFrame ||
       cursor.x !== lastFrame.cursor.x ||
       cursor.y !== lastFrame.cursor.y ||
       cursor.visible !== lastFrame.cursor.visible ||
       cursor.style !== lastFrame.cursor.style
-    const paint = !lastFrame || cursorChanged || cells.some((row, y) => row !== lastFrame?.cells[y])
+    // A hidden cursor still positions the text input, but moving it changes no pixels.
+    const cursorShown = cursor.visible || !!lastFrame?.cursor.visible
+    const paint =
+      !lastFrame ||
+      (cursorMoved && cursorShown) ||
+      cells.some((row, y) => row !== lastFrame?.cells[y])
     if (paint) renderer.render(frame, metrics)
     terminal.markClean()
     const nextViewport: TerminalViewport = {
@@ -396,14 +441,17 @@ function draw() {
       metrics: { cellWidth: metrics.cellWidth, cellHeight: metrics.cellHeight },
       cursor,
       mouseTracking: terminal.hasMouseTracking(),
+      linesFromBottom: history - top,
+      altScreen,
     }
     if (
       !lastViewport ||
       paint ||
-      cursorChanged ||
+      cursorMoved ||
       top !== lastViewport.top ||
       history !== lastViewport.history ||
       nextViewport.mouseTracking !== lastViewport.mouseTracking ||
+      altScreen !== lastViewport.altScreen ||
       lines.some((line, y) => line !== lastViewport?.lines[y])
     ) {
       post({ type: 'viewport', viewport: nextViewport })
@@ -433,10 +481,10 @@ function draw() {
   }
 }
 function updateSelection() {
-  const range = orderedSelection()
+  const range = selection
   if (!range) {
     post({ type: 'selection', text: '' })
-    scheduleRender()
+    renders.viewChanged()
     return
   }
   let text = ''
@@ -462,7 +510,7 @@ function updateSelection() {
     }
   }
   post({ type: 'selection', text })
-  scheduleRender()
+  renders.viewChanged()
 }
 function send(value: unknown) {
   if (open) transport?.send(JSON.stringify(value))
@@ -472,7 +520,9 @@ function respond(text: string) {
   for (const frame of terminalInputFrames(text)) send(frame)
 }
 function userReport(text: string) {
-  if (inputEnabled) respond(text)
+  if (!inputEnabled) return
+  renders.input()
+  respond(text)
 }
 function input(text: string, paste = false) {
   if (!open || !inputEnabled) return
@@ -489,15 +539,16 @@ function input(text: string, paste = false) {
     return
   }
   if (paste) text = text.replace(/\r?\n/g, '\r')
-  if (paste && terminal.hasBracketedPaste()) text = `\x1b[200~${text}\x1b[201~`
+  if (paste && terminal.hasBracketedPaste()) text = bracketPaste(text)
+  renders.input()
   for (const frame of terminalInputFrames(text, paste)) send(frame)
   const scrolled = !follow
   follow = true
   if (selection !== undefined) {
-    selection = undefined
+    forgetSelection()
     updateSelection()
   } else if (scrolled) {
-    scheduleRender()
+    renders.viewChanged()
   }
 }
 function finishReplay() {
@@ -520,6 +571,28 @@ function disconnect() {
   transport?.close()
   transport = undefined
 }
+function insideSynchronizedUpdate() {
+  return terminal.getMode(SYNCHRONIZED_OUTPUT_MODE)
+}
+function parseOutput(data: Uint8Array) {
+  if (!data.length) return
+  terminal.write(data)
+  if (insideSynchronizedUpdate()) renders.output('unfinished')
+  else renders.output(lastUpdateBoundary(data)?.action === 'end' ? 'finished' : 'plain')
+}
+function writeOutput(data: Uint8Array) {
+  const boundary = lastUpdateBoundary(data)
+  const nextUpdate = boundary?.action === 'start' ? boundary.at : data.length
+  parseOutput(data.subarray(0, nextUpdate))
+  if (nextUpdate < data.length) {
+    if (!insideSynchronizedUpdate()) renders.paintIfDue()
+    parseOutput(data.subarray(nextUpdate))
+  }
+  while (terminal.hasResponse()) {
+    const response = terminal.readResponse()
+    if (response) respond(response)
+  }
+}
 function receive(data: ArrayBuffer | string, id: number) {
   if (id !== connectionId) return
   try {
@@ -529,11 +602,7 @@ function receive(data: ArrayBuffer | string, id: number) {
         createEngine()
         replaying = true
       }
-      terminal.write(data)
-      while (terminal.hasResponse()) {
-        const response = terminal.readResponse()
-        if (response) respond(response)
-      }
+      writeOutput(encoder.encode(data))
       legacyReplay = false
       finishReplay()
     } else {
@@ -551,20 +620,16 @@ function receive(data: ArrayBuffer | string, id: number) {
         follow = savedFollow
         top = savedTop
         finishReplay()
+        renders.output(insideSynchronizedUpdate() ? 'unfinished' : 'finished')
       } else if (frame.type === 'pong')
         heartbeat?.receive(
           encoder.encode(JSON.stringify({ type: 'pong', nonce: frame.nonce })).buffer,
         )
       else {
-        terminal.write(frame.data)
-        while (terminal.hasResponse()) {
-          const response = terminal.readResponse()
-          if (response) respond(response)
-        }
+        writeOutput(frame.data)
         send({ type: 'ack', bytes: frame.data.byteLength })
       }
     }
-    scheduleRender()
   } catch (cause) {
     post({ type: 'error', message: cause instanceof Error ? cause.message : String(cause) })
     disconnect()
@@ -722,13 +787,19 @@ function pointer(message: Extract<TerminalWorkerRequest, { type: 'pointer' }>) {
     if (message.phase === 'down') moveCursor(point)
     return
   }
+  const grid = selectionGrid()
   if (message.phase === 'down') {
     selecting = true
-    selection = { start: point, end: point }
-  } else if (selecting && selection) {
-    selection.end = point
-    if (message.phase === 'up') selecting = false
+    // While a program captures the mouse, Shift means "select here" instead of "extend".
+    const extending = message.shift && !terminal.hasMouseTracking()
+    if (!extending || !gesture) {
+      const unit = SELECTION_UNITS[message.clicks]
+      gesture = { unit, origin: unitRange(grid, point, unit) }
+    }
   }
+  if (!selecting || !gesture) return
+  if (message.phase === 'up') selecting = false
+  selection = joinRanges(gesture.origin, unitRange(grid, point, gesture.unit))
   updateSelection()
 }
 async function handle(message: TerminalWorkerRequest) {
@@ -766,7 +837,7 @@ async function handle(message: TerminalWorkerRequest) {
       break
     case 'visible':
       visible = message.visible
-      if (visible) scheduleRender()
+      if (visible) requestRender()
       break
     case 'connect':
       connect(message.id, message.url, message.port)
@@ -799,29 +870,11 @@ async function handle(message: TerminalWorkerRequest) {
     case 'focus':
       focused = message.focused
       if (terminal.hasFocusEvents()) respond(focused ? '\x1b[I' : '\x1b[O')
-      scheduleRender()
+      renders.viewChanged()
       break
     case 'pointer':
       pointer(message)
       break
-    case 'selectWord': {
-      const y = top + Math.max(0, Math.min(terminal.rows - 1, message.point.y)),
-        cells = lineCells(y)
-      let start = Math.max(0, Math.min(terminal.cols - 1, message.point.x)),
-        end = start + 1
-      const space = (x: number) => {
-        const cell = cells?.[x]
-        return !cell || /\s/u.test(cellText(cell, y, x))
-      }
-      if (!space(start)) {
-        while (start > 0 && !space(start - 1)) start--
-        while (end < terminal.cols && !space(end)) end++
-      }
-      selection = { start: { x: start, y }, end: { x: end, y } }
-      selecting = false
-      updateSelection()
-      break
-    }
     case 'scroll':
       if (terminal.hasMouseTracking() && !message.shift && message.point) {
         const code = (message.lines > 0 ? 65 : 64) + (message.alt ? 8 : 0) + (message.ctrl ? 16 : 0)
@@ -842,7 +895,7 @@ async function handle(message: TerminalWorkerRequest) {
             ? terminal.getScrollbackLength()
             : Math.max(0, Math.min(terminal.getScrollbackLength(), top + message.lines))
         follow = top === terminal.getScrollbackLength()
-        scheduleRender()
+        renders.viewChanged()
       }
       break
     case 'scrollToLine': {
@@ -851,7 +904,7 @@ async function handle(message: TerminalWorkerRequest) {
         const targetTop = Math.max(0, message.line - Math.floor(terminal.rows / 3))
         top = Math.max(0, Math.min(scrollback, targetTop))
         follow = top === scrollback
-        scheduleRender()
+        renders.viewChanged()
       }
       break
     }
@@ -860,10 +913,11 @@ async function handle(message: TerminalWorkerRequest) {
         start: { x: 0, y: 0 },
         end: { x: terminal.cols, y: terminal.getScrollbackLength() + terminal.rows - 1 },
       }
+      gesture = undefined
       updateSelection()
       break
     case 'clearSelection':
-      selection = undefined
+      forgetSelection()
       updateSelection()
       break
     case 'readSelection':
@@ -871,7 +925,7 @@ async function handle(message: TerminalWorkerRequest) {
       break
     case 'dispose':
       disconnect()
-      clearTimeout(renderTimer)
+      renders.dispose()
       renderer?.dispose()
       keys?.dispose()
       terminal?.free()

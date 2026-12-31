@@ -1,4 +1,11 @@
-import { Terminal as Xterm } from '@xterm/xterm'
+import {
+  terminalKeys,
+  applyModifiers,
+  toggleModifier,
+  noModifiers,
+} from '../../../../packages/terminal/src/native/terminal-keys'
+import { mobileTerminalTheme, type MobileTerminalTheme } from './terminal-theme'
+import { Terminal as Xterm, type ITheme } from '@xterm/xterm'
 import { stripTypeScriptTypes } from 'node:module'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
@@ -12,12 +19,18 @@ function fixture(parser?: Xterm) {
   const messages: Array<{ type?: string; error?: string; attempt?: number }> = []
   const sockets: Socket[] = []
   let input: (text: string) => void = () => {}
+  let onScroll = () => {}
   let resets = 0
   let fits = 0
+  const modes = { bracketedPasteMode: true }
   const buffer = { active: { viewportY: 0, baseY: 0 } }
   const writes: Array<() => void> = []
   class Element {
     textContent = ''
+    id = ''
+    appendChild(child: Element) {
+      buttons.push(child)
+    }
     disabled = false
     style = { background: '' }
     attributes: Record<string, string> = {}
@@ -36,11 +49,16 @@ function fixture(parser?: Xterm) {
   const textarea = new Element()
   const root = new Element()
   const controls = {
+    setAttribute() {},
     appendChild(element: Element) {
       buttons.push(element)
     },
   }
-  const options = { fontFamily: systemMonoFont, fontSize: 12 }
+  const variables: Record<string, string> = {}
+  const options: { fontFamily: string; fontSize: number; theme?: ITheme } = {
+    fontFamily: systemMonoFont,
+    fontSize: 12,
+  }
   const loads: Array<{ font: string; resolve: () => void; reject: (error: Error) => void }> = []
   class Socket {
     static OPEN = 1
@@ -62,6 +80,9 @@ function fixture(parser?: Xterm) {
     }
   }
   const window = {
+    setTerminalTheme: (_theme: MobileTerminalTheme) => {},
+    pasteTerminal: (_text: string, _attempt: number) => {},
+    setTerminalReadOnly: (_value: boolean) => {},
     setTerminalFont: (_family: string, _size: number) => {},
     connectTerminal: (_url: string, _attempt: number) => {},
     disconnectTerminal: (_attempt: number) => {},
@@ -74,10 +95,15 @@ function fixture(parser?: Xterm) {
   // Execute the actual WebView entry with only its browser/xterm boundary replaced.
   const source = stripTypeScriptTypes(
     readFileSync(new URL('../../terminal/client.ts', import.meta.url), 'utf8'),
-  ).replace(/^import .*\n/gm, '')
+  ).replace(/^import [^'"]+from ['"][^'"]+['"]\n/gm, '')
   runInNewContext(source, {
     window,
     startSocketHeartbeat,
+    terminalKeys,
+    applyModifiers,
+    toggleModifier,
+    noModifiers,
+    Date,
     terminalInputFrames,
     fontStack,
     nerdFontFamily,
@@ -91,9 +117,30 @@ function fixture(parser?: Xterm) {
       refresh() {}
       cols = 80
       rows = 24
+      modes = modes
       buffer = buffer
       loadAddon() {}
       open() {}
+      onScroll(listener: () => void) {
+        onScroll = listener
+      }
+      onWriteParsed() {}
+      onSelectionChange() {}
+      hasSelection() {
+        return true
+      }
+      focus() {
+        textarea.listeners.focus()
+      }
+      blur() {
+        textarea.listeners.blur()
+      }
+      getSelection() {
+        return 'selected output'
+      }
+      paste(text: string) {
+        input(modes.bracketedPasteMode ? '\x1b[200~' + text + '\x1b[201~' : text)
+      }
       onData(listener: typeof input) {
         input = listener
         parser?.onData(listener)
@@ -127,6 +174,14 @@ function fixture(parser?: Xterm) {
           new Promise<void>((resolve, reject) => loads.push({ font, resolve, reject })),
       },
       body: {},
+      head: { appendChild() {} },
+      documentElement: {
+        style: {
+          setProperty: (name: string, value: string) => {
+            variables[name] = value
+          },
+        },
+      },
       getElementById: (id: string) => (id === 'terminal' ? root : controls),
       createElement: () => new Element(),
     },
@@ -138,6 +193,8 @@ function fixture(parser?: Xterm) {
   return {
     window,
     options,
+    variables,
+    scroll: () => onScroll(),
     loads,
     fits: () => fits,
     sockets,
@@ -149,6 +206,7 @@ function fixture(parser?: Xterm) {
     },
     input: (text: string) => input(text),
     resets: () => resets,
+    modes,
     buffer: buffer.active,
     writes,
     button: (label: string) => {
@@ -236,6 +294,7 @@ it('applies accessible, cancellable one-shot modifiers to supported inputs', () 
   alt.click()
   f.button('↑').click()
   ctrl.click()
+  vi.advanceTimersByTime(400)
   ctrl.click()
   f.input('a')
   expect(
@@ -400,4 +459,120 @@ it('lets xterm answer one split live query after each reconnect without answerin
     f.window.disconnectTerminal(f.sockets.length)
     parser.dispose()
   }
+})
+
+it('changes xterm and key colors in place without resetting the grid', () => {
+  const f = fixture()
+  f.window.connectTerminal('ws://fixture/theme', 1)
+  f.opened(f.sockets[0])
+  f.replayed(f.sockets[0])
+  for (const mode of ['light', 'dark'] as const) {
+    const background = mode === 'light' ? '#ffffff' : '#000000'
+    const text = mode === 'dark' ? '#ffffff' : '#000000'
+    const colors = mobileTerminalTheme(mode, {
+      background,
+      text,
+      accent: text,
+      border: text,
+      surface: background,
+      elevated: background,
+      selection: background,
+      muted: text,
+      action: text,
+      onAccent: background,
+    })
+    f.window.setTerminalTheme(colors)
+    expect(f.options.theme).toMatchObject({
+      background,
+      foreground: text,
+      cursor: text,
+      selectionBackground: background,
+      red: colors.theme.palette[1],
+      brightWhite: colors.theme.palette[15],
+    })
+    expect(f.variables['--surface']).toBe(background)
+    expect(f.variables['--text']).toBe(text)
+  }
+  expect(f.sockets).toHaveLength(1)
+  expect(f.resets()).toBe(1)
+})
+
+it('strips embedded paste ends, preserves the real end and ignores stale and read-only paste', () => {
+  const f = fixture()
+  f.window.connectTerminal('ws://fixture/paste', 1)
+  const socket = f.sockets[0]
+  f.opened(socket)
+  f.replayed(socket)
+  f.window.pasteTerminal('old', 0)
+  f.window.pasteTerminal('a\x1b[201~b\x9b201~c', 1)
+  f.input('\x1b[200~d\x1b[20\x1b[201~1~e\x1b[201~')
+  f.window.setTerminalReadOnly(true)
+  f.window.pasteTerminal('blocked', 1)
+  expect(
+    socket.sent
+      .map((line) => JSON.parse(line))
+      .filter((frame) => frame.type === 'input')
+      .map((frame) => frame.data),
+  ).toEqual(['\x1b[200~abc\x1b[201~', '\x1b[200~de\x1b[201~'])
+})
+
+it('locks and clears modifiers, sends quick symbols, and jumps only from scrollback', () => {
+  const f = fixture()
+  f.window.connectTerminal('ws://fixture/keybar', 1)
+  const socket = f.sockets[0]
+  f.opened(socket)
+  f.replayed(socket)
+  const alt = f.button('Alt')
+  alt.click()
+  alt.click()
+  expect(alt.attributes['data-locked']).toBe('true')
+  f.button('/').click()
+  f.button('~').click()
+  alt.click()
+  f.button('^D').click()
+  expect(
+    socket.sent
+      .map((line) => JSON.parse(line))
+      .filter((frame) => frame.type === 'input')
+      .map((frame) => frame.data),
+  ).toEqual(['\x1b/', '\x1b~', '\x04'])
+  f.button('⌨').click()
+  expect(f.button('⌄').attributes['aria-label']).toBe('Hide terminal keyboard')
+  f.button('⌄').click()
+  const jump = f.button('↓ Jump to bottom')
+  expect(jump.disabled).toBe(true)
+  f.buffer.baseY = 80
+  f.scroll()
+  expect(jump.disabled).toBe(false)
+  jump.click()
+  expect(f.buffer.viewportY).toBe(80)
+  expect(jump.disabled).toBe(true)
+})
+
+it('requests clipboard actions from the host only when the corresponding control is enabled', () => {
+  const f = fixture()
+  f.window.connectTerminal('ws://fixture/clipboard', 7)
+  const socket = f.sockets[0]
+  f.opened(socket)
+  f.button('Paste').click()
+  expect(f.messages).toEqual([{ type: 'ready' }])
+  f.replayed(socket)
+  f.button('Paste').click()
+  expect(f.messages.slice(-2)).toEqual([{ type: 'haptic' }, { type: 'paste', attempt: 7 }])
+  f.window.setTerminalReadOnly(true)
+  f.button('Copy').click()
+  f.button('Paste').click()
+  expect(f.messages.at(-1)).toEqual({ type: 'copy', text: 'selected output' })
+})
+
+it('treats a literal end marker in a browser paste as clipboard text when bracketed mode is off', () => {
+  const f = fixture()
+  f.window.connectTerminal('ws://fixture/browser-paste', 1)
+  const socket = f.sockets[0]
+  f.opened(socket)
+  f.replayed(socket)
+  f.modes.bracketedPasteMode = false
+  f.root.listeners.paste()
+  f.input('\x1b[200~clipboard\x1b[201~')
+  expect(JSON.parse(socket.sent.at(-1)!)).toEqual({ type: 'input', data: '\x1b[200~clipboard' })
 })

@@ -2658,19 +2658,33 @@ export function OpenQuestions({ title = 'Open questions', children }) {
 
 export function TradeoffRow() { return null; }
 
-export function TradeoffMatrix({ title, options = [], recommended, children }) {
+export function TradeoffMatrix({ title, options = [], recommended, rows: rowsProp, children }) {
   const rows = [];
   React.Children.forEach(children, (child) => {
     if (!React.isValidElement(child)) return;
-    if (child.props && (child.props.criterion || child.props.label)) {
+    if (child.props && (child.props.criterion || child.props.label || child.props.name)) {
       rows.push({
-        criterion: child.props.criterion || child.props.label,
+        criterion: child.props.criterion || child.props.label || child.props.name,
         weight: child.props.weight,
         values: child.props.values || child.props.cells || [],
         winner: child.props.winner,
       });
     }
   });
+  if (rows.length === 0 && Array.isArray(rowsProp)) {
+    for (const entry of rowsProp) {
+      if (!entry || typeof entry !== 'object') continue;
+      const criterion = entry.criterion || entry.label || entry.name;
+      const values = entry.values || entry.cells || [];
+      if (!criterion || !Array.isArray(values) || values.length === 0) continue;
+      rows.push({
+        criterion,
+        weight: entry.weight,
+        values,
+        winner: entry.winner,
+      });
+    }
+  }
   const hasWeights = rows.some((r) => Boolean(r.weight));
   return React.createElement(
     'section',

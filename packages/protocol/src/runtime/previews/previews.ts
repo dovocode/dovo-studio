@@ -1029,6 +1029,7 @@ export const browserCommandSchema = Schema.Union([
       'navigation-history',
       'reload',
       'hard-reload',
+      'stop',
       'devtools',
       'status',
       'screenshot',
@@ -1391,6 +1392,12 @@ export type BrowserTabState = {
   screenSharing: boolean
   /** An agent CDP client is currently connected to this tab. */
   agent?: boolean
+  /** Whether the tab is currently loading its document. */
+  loading?: boolean
+  /** Estimated document load progress in [0, 1]. */
+  loadProgress?: number
+  /** Epoch milliseconds of the most recent navigation or activity update. */
+  lastActivityAt?: number
 }
 export type BrowserPreviewInput =
   | { type: 'window-blur' }
@@ -1423,6 +1430,9 @@ export type BrowserBridge = (command: BrowserCommand) => Promise<
   | {
       url: string
       title?: string
+      loading?: boolean
+      loadProgress?: number
+      hoverUrl?: string
       cdp?: string
       image?: string
       elementCapture?: BrowserElementCapture

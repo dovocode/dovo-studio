@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, mkdir, open, rm, type FileHandle } from 'node:fs/promises'
+import { mkdtemp, mkdir, open, rm, writeFile, type FileHandle } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import type { FileChooser } from 'playwright'
@@ -12,6 +12,7 @@ import {
   type RemoteBrowserUpload,
 } from '@dovo/protocol'
 import { HttpError } from '../errors.js'
+import type { AgentBrowserUploadFile } from './agent-browser.js'
 
 type File = { name: string; path: string; size: number; written: number; handle: FileHandle }
 type Offered = {
@@ -28,6 +29,8 @@ export class BrowserUploads {
   private offered?: Offered
   // Chromium reads input files lazily. Keep committed paths until their document is replaced.
   private delivered: Offered[] = []
+  private droppedDirectories: string[] = []
+  private pendingOffer?: Promise<void>
   private version = 0
   private pending = 0
   private queue: Promise<unknown> = Promise.resolve()
@@ -39,6 +42,9 @@ export class BrowserUploads {
   ) {}
   message() {
     return this.offered?.message
+  }
+  async settled() {
+    await this.pendingOffer?.catch(() => undefined)
   }
   private enqueue<T>(operation: () => Promise<T>) {
     const pending = this.queue.then(operation)
@@ -88,7 +94,14 @@ export class BrowserUploads {
     this.publish({ type: 'fileChooserClosed', id: offer.message.id })
     return this.enqueue(() => this.cleanup(offer))
   }
-  async offer(chooser: FileChooser) {
+  offer(chooser: FileChooser) {
+    const run = this.offerChooser(chooser)
+    this.pendingOffer = run
+    return run.finally(() => {
+      if (this.pendingOffer === run) this.pendingOffer = undefined
+    })
+  }
+  private async offerChooser(chooser: FileChooser) {
     const closed = this.close()
     const version = this.version
     await closed
@@ -119,22 +132,111 @@ export class BrowserUploads {
     offer.timer.unref()
     this.publish(offer.message)
   }
-  async navigation() {
+  async fulfill(
+    loadFiles: () => Promise<AgentBrowserUploadFile[]>,
+    authorize: () => void,
+    chooserId?: string,
+  ) {
+    await this.settled()
+    return this.enqueue(async () => {
+      this.checkAuthorization(authorize)
+      const offer = this.offered
+      if (!offer || !(await this.current(offer))) {
+        throw new HttpError(
+          409,
+          'No file chooser is open. Click the upload trigger first or pass a file input selector.',
+        )
+      }
+      if (chooserId && offer.message.id !== chooserId) {
+        throw new HttpError(409, 'This file picker expired. Click the upload trigger again.')
+      }
+      if (offer.owner && offer.owner !== authorize) {
+        throw new HttpError(409, 'This file picker is being answered by another viewer.')
+      }
+      offer.owner = authorize
+      try {
+        const files = await loadFiles()
+        this.checkAuthorization(authorize)
+        if (!(await this.current(offer))) {
+          throw new HttpError(409, 'This file picker expired. Click the upload trigger again.')
+        }
+        if (files.length > 1 && !offer.message.multiple) {
+          offer.owner = undefined
+          throw new HttpError(400, 'This file input accepts only one file')
+        }
+        if (files.length === 0) {
+          clearTimeout(offer.timer)
+          this.offered = undefined
+          this.version++
+          this.publish({ type: 'fileChooserClosed', id: offer.message.id })
+          await this.cleanup(offer)
+          return
+        }
+        await offer.chooser.setFiles(files, { timeout: 10_000 })
+        clearTimeout(offer.timer)
+        if (this.offered === offer) {
+          this.offered = undefined
+          this.version++
+          this.publish({ type: 'fileChooserClosed', id: offer.message.id })
+        }
+        await this.cleanup(offer)
+        await this.prune()
+      } catch (error) {
+        if (this.offered === offer && offer.owner === authorize) offer.owner = undefined
+        throw error
+      }
+    })
+  }
+  async stageDropFiles(files: readonly AgentBrowserUploadFile[]): Promise<string[]> {
+    const directory = await this.allocate()
+    const paths: string[] = []
+    try {
+      for (let index = 0; index < files.length; index++) {
+        const file = files[index]!
+        const safeName = basename(file.name.replaceAll('\\', '/')).replace(/[\p{Cc}\p{Cf}]/gu, '_')
+        const name =
+          !safeName || safeName === '.' || safeName === '..' ? 'upload.bin' : safeName.slice(0, 250)
+        const sub = join(directory, String(index))
+        await mkdir(sub, { mode: 0o700 })
+        const filePath = join(sub, name)
+        await writeFile(filePath, file.buffer, { mode: 0o600 })
+        paths.push(filePath)
+      }
+    } catch (error) {
+      await rm(directory, { recursive: true, force: true }).catch(() => undefined)
+      throw error
+    }
+    this.droppedDirectories.push(directory)
+    while (this.droppedDirectories.length > 5) {
+      const oldest = this.droppedDirectories.shift()
+      if (oldest) void rm(oldest, { recursive: true, force: true }).catch(this.report)
+    }
+    return paths
+  }
+  async navigation(mainFrame = false) {
     const offer = this.offered
     if (offer && !(await this.current(offer)) && this.offered === offer) await this.close()
-    await this.enqueue(() => this.prune())
+    await this.enqueue(async () => {
+      await this.prune()
+      if (mainFrame && this.droppedDirectories.length) {
+        const stale = this.droppedDirectories.splice(0)
+        await Promise.allSettled(stale.map((dir) => rm(dir, { recursive: true, force: true })))
+      }
+    })
   }
   release() {
     const closed = this.close()
     return this.enqueue(async () => {
       await closed
       const delivered = this.delivered.splice(0)
-      const results = await Promise.allSettled(
-        delivered.map((offer) => {
+      const dropped = this.droppedDirectories.splice(0)
+      const results = await Promise.allSettled([
+        ...delivered.map((offer) => {
           offer.retained = false
           return this.cleanup(offer)
         }),
-      )
+        ...dropped.map((dir) => rm(dir, { recursive: true, force: true })),
+      ])
       for (const result of results) if (result.status === 'rejected') throw result.reason
     })
   }

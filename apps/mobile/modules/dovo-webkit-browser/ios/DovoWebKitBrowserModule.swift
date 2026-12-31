@@ -27,7 +27,7 @@ public class DovoWebKitBrowserModule: Module {
     Name("DovoWebKitBrowser")
 
     Events(
-      "onTabCreated", "onTabUpdated", "onTabClosed", "onExternalUrlBlocked")
+      "onTabCreated", "onTabUpdated", "onTabClosed", "onExternalUrlBlocked", "onTabScrolled")
 
     OnCreate { [weak self] in
       Task { @MainActor in

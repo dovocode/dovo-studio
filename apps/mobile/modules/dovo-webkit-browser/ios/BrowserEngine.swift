@@ -260,6 +260,11 @@ final class BrowserEngine {
     emit("onTabUpdated", tab.state)
   }
 
+  func tabDidScroll(_ tab: BrowserTab, payload: [String: Any]) {
+    guard tabs.contains(where: { $0 === tab }) else { return }
+    emit("onTabScrolled", payload)
+  }
+
   func selection(_ tabId: String) async throws -> [String: Any] {
     let tab = try tab(tabId)
     let (text, truncated) = try await withCheckedThrowingContinuation { continuation in

@@ -9,6 +9,13 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useBrowserWorkspace } from './browser-workspace'
 import { BrowserCertificateSheet } from './browser-certificate-sheet'
 import { BrowserBarSurface } from './browser-bar-surface'
+import {
+  browserHostLabel,
+  useBrowserAgentActive,
+  useWebViewLoad,
+  type BrowserActivity,
+} from './browser-liveliness'
+import { BrowserLoadProgress } from './browser-load-progress'
 import { browserCopy } from './browser-copy'
 import { BrowserFindBar } from './browser-find-bar'
 import {
@@ -34,10 +41,13 @@ import { WorkspaceRowContent } from '../workspace/row-content'
 import { websiteRowValues } from '../workspace/website-row-values'
 import * as Clipboard from 'expo-clipboard'
 import { randomUUID } from 'expo-crypto'
-import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react'
 import {
   Keyboard,
   KeyboardAvoidingView,
+  type LayoutChangeEvent,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
   Platform,
   Pressable,
   Share,
@@ -60,6 +70,14 @@ import {
 } from './browser-profiles-support'
 import { BrowserGroupsSheet } from './browser-groups-sheet'
 import {
+  browserBarPresentation,
+  createBrowserScrollTracker,
+  markBrowserScrollResized,
+  offerBrowserScroll,
+  resetBrowserScroll,
+  setBrowserBarFolded,
+  type BrowserBarHoldReason,
+  type BrowserScrollSample,
   browserProfilesResultSchema,
   browserSelectionSchema,
   remoteBrowserFindResultSchema,
@@ -108,10 +126,12 @@ import { usePreviewActive } from '../tasks/preview/use-preview-active'
 import { useScreenActive } from '../runtime/state/app-active'
 import { usePowerConstrained } from '../runtime/state/power'
 import { RemoteBrowser } from '../tasks/preview/remote-browser'
+import { BrowserActivityPill } from '../tasks/preview/browser-toolbar'
 import {
   DovoWebKitBrowser,
   DovoWebKitBrowserView,
   useNativeBrowser,
+  useNativeBrowserScroll,
   type BrowserTabState,
 } from './native-browser'
 import { prepareNativeTab, closeNativeTab } from './native-session'
@@ -134,7 +154,6 @@ import {
   browserAddress,
   browserTabProjectName,
   browserTabThreadContext,
-  browserTabSite,
   recordPage,
   recentTabs,
   visitTab,
@@ -167,7 +186,7 @@ import {
 export function BrowserScreen({ unified = false }: { unified?: boolean }) {
   const uiText = useInterfaceText()
 
-  const { styles, colors, mode, highContrast } = useTheme()
+  const { styles, colors, mode, highContrast, reduceMotion } = useTheme()
   const insets = useSafeAreaInsets()
   const keyboard = useSoftwareKeyboard()
   const { width } = useWindowDimensions()
@@ -243,11 +262,13 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
   const [busy, setBusy] = useState(false)
   const locked = useRef(false)
   const [address, setAddress] = useState('')
+  const [addressEditing, setAddressEditing] = useState(false)
   const editing = useRef(false)
   const addressField = useRef<ComponentRef<typeof TextInput>>(null)
   const addressAtFocus = useRef(address)
   const onAddressEditing = (value: boolean) => {
     editing.current = value
+    setAddressEditing(value)
     if (value) addressAtFocus.current = address
     else if (address === addressAtFocus.current) {
       const tab = current.current.tabs.find((tab) => tab.id === current.current.active)
@@ -564,16 +585,42 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
       return undefined
     }
   })()
-  const certificatePage = native.status?.tabs.find(
-    (tab) => tab.tabId === active.id && tab.profileId === active.profileId,
+  const nativePageFor = (tab: BrowserTab) =>
+    native.status?.tabs.find((page) => page.tabId === tab.id && page.profileId === tab.profileId)
+  const nativePage = nativePageFor(active)
+  const webKey = `${active.id}:${active.profileId}:${websiteReload}:${active.desktopSite ? 'desktop' : 'mobile'}`
+  const webLoad = useWebViewLoad(!nativeAvailable && active.kind === 'local' ? webKey : undefined)
+  const [remoteActivity, setRemoteActivity] = useState<BrowserActivity>()
+  const agentActive = useBrowserAgentActive(
+    library === 'tabs' ? remoteActivity?.agentActiveAt : undefined,
   )
+  const localLoading = nativeAvailable ? nativePage?.loadState === 'loading' : webLoad.loading
+  const localProgress = nativeAvailable ? nativePage?.progress : webLoad.loadProgress
+  const bar = useBrowserBar(nativePage?.instanceId ?? webKey, active.url, localLoading, {
+    editing: addressEditing,
+    findOpen,
+    loadFailed: !!(localPageError || nativeOpenError || nativePage?.loadState === 'failed'),
+    drawerOpen: !!(
+      library ||
+      optionsOpen ||
+      pageActionsOpen ||
+      rowLayoutOpen ||
+      groupsOpen ||
+      threadOpen ||
+      selection ||
+      snoozingTab ||
+      customization ||
+      certificateFor
+    ),
+  })
+  useNativeBrowserScroll(focused && active.kind === 'local' ? nativePage : undefined, bar.onScroll)
   const certificateKey = JSON.stringify([
     active.kind,
     active.id,
     active.profileId,
     active.url,
-    certificatePage?.certificateDocumentId,
-    certificatePage?.loadState,
+    nativePage?.certificateDocumentId,
+    nativePage?.loadState,
   ])
   useEffect(() => setCertificateFor(''), [certificateKey])
   useEffect(() => setCustomization(null), [websiteOrigin])
@@ -675,6 +722,8 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
   useEffect(() => {
     setAddress(active.url)
     editing.current = false
+    setAddressEditing(false)
+    setRemoteActivity(undefined)
     setLocalPageError('')
     setNavigation({ back: false, forward: false })
     clearFindTimers()
@@ -1540,7 +1589,7 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
   }
   const tabMetadata = (tab: BrowserTab) =>
     [
-      browserTabSite(tab),
+      browserHostLabel(tab.url),
       browserTabProjectName(tab, runtime.overviews) ||
         (tab.profileId === 'device' || tab.profileId === 'default' ? '' : tab.profileId),
     ]
@@ -1760,12 +1809,26 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
   }
   const localNavigationBar = (
     <BrowserNavigation
+      key={active.id}
       addressRef={addressField}
-      address={address}
+      address={bar.collapsed ? active.url : address}
       onAddress={setAddress}
       onEditing={onAddressEditing}
       onNavigate={navigateLocal}
       changed={address !== active.url || !active.url}
+      loading={focused && localLoading}
+      loadProgress={localProgress}
+      onStop={() =>
+        void act(async () => {
+          if (nativeAvailable && DovoWebKitBrowser) await DovoWebKitBrowser.stopLoading(active.id)
+          else {
+            web.current?.stopLoading()
+            webLoad.finish()
+          }
+        })
+      }
+      collapsed={bar.collapsed}
+      onExpandCollapsed={bar.expand}
       back={navigation.back}
       forward={navigation.forward}
       disabled={busy || nativeOpening}
@@ -2053,6 +2116,7 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
         </View>
       )}
       <View
+        onLayout={active.kind === 'local' ? bar.onLayout : undefined}
         style={{
           flex: 1,
           paddingTop: fullBleed && !hasStatusBanner && !localWebSurface ? insets.top : 0,
@@ -2088,6 +2152,7 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
                   searchReady={profilesOwner === active.runtimeId}
                   initialUrl={active.url}
                   reloadToken={websiteReload}
+                  onActivity={setRemoteActivity}
                   onClosed={() => change((state) => closeTab(state, active.id, randomUUID()))}
                   onState={(page) => {
                     pageState(active.id, page)
@@ -2192,8 +2257,17 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
           </Text>
         ) : active.url ? (
           <WebView
-            key={`${active.id}:${websiteReload}:${active.desktopSite ? 'desktop' : 'mobile'}`}
+            key={webKey}
             ref={web}
+            {...webLoad.events}
+            onScroll={({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) =>
+              bar.onScroll({
+                scrollY: nativeEvent.contentOffset.y,
+                contentHeight: nativeEvent.contentSize.height,
+                viewportHeight: nativeEvent.layoutMeasurement.height,
+                velocityY: nativeEvent.velocity?.y,
+              })
+            }
             contentMode={desktopSiteProps.contentMode}
             userAgent={desktopSiteProps.userAgent}
             injectedJavaScript={websiteScripts.join(';\n') + ';true;'}
@@ -2539,7 +2613,7 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
       {certificateFor === certificateKey && active.kind === 'local' && websiteOrigin && (
         <BrowserCertificateSheet
           tabId={active.id}
-          documentId={certificatePage?.certificateDocumentId ?? undefined}
+          documentId={nativePage?.certificateDocumentId ?? undefined}
           origin={websiteOrigin}
           nativeAvailable={nativeAvailable}
           onClose={() => setCertificateFor('')}
@@ -3240,6 +3314,18 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
                               {group.items.map((tab, index) => {
                                 const selected = tab.id === active.id
                                 const meta = tabMetadata(tab) || uiText('Search or enter address')
+                                const page =
+                                  tab.kind === 'local' && nativeAvailable
+                                    ? nativePageFor(tab)
+                                    : undefined
+                                const remote =
+                                  tab.kind === 'remote' && selected && owner?.connected
+                                    ? remoteActivity
+                                    : undefined
+                                const loading = page
+                                  ? page.loadState === 'loading'
+                                  : selected &&
+                                    (tab.kind === 'local' ? webLoad.loading : remote?.loading)
                                 return (
                                   <View
                                     key={tab.id}
@@ -3251,6 +3337,19 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
                                       backgroundColor: selected ? colors.selection : colors.surface,
                                     }}
                                   >
+                                    {loading && (
+                                      <BrowserLoadProgress
+                                        loading
+                                        loadProgress={
+                                          page?.progress ??
+                                          remote?.loadProgress ??
+                                          webLoad.loadProgress
+                                        }
+                                        color={colors.accent}
+                                        reducedMotion={reduceMotion}
+                                        inset={12}
+                                      />
+                                    )}
                                     <Pressable
                                       accessibilityRole="button"
                                       accessibilityLabel={uiText('Open {value0}', {
@@ -3380,6 +3479,12 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
                                         </>
                                       )}
                                     </Pressable>
+                                    {remote && (
+                                      <BrowserActivityPill
+                                        agentActive={agentActive}
+                                        audible={remote.audible}
+                                      />
+                                    )}
                                     <IconButton
                                       label={`${tab.pinned ? uiText('Unpin') : uiText('Close')} ${tab.title || uiText('tab')}`}
                                       icon={tab.pinned ? 'unpin' : 'close'}
@@ -3641,6 +3746,39 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
       )}
     </KeyboardAvoidingView>
   )
+}
+
+function useBrowserBar(page: string, url: string, loading: boolean, hold: BrowserBarHoldReason) {
+  const scroll = useRef(createBrowserScrollTracker())
+  const viewport = useRef<{ width: number; height: number } | undefined>(undefined)
+  const [folded, setFolded] = useState(false)
+  const held = browserBarPresentation(true, hold) === 'expanded'
+  const reset = () => {
+    scroll.current = resetBrowserScroll()
+    setFolded(false)
+  }
+  useLayoutEffect(reset, [page, url, held])
+  useLayoutEffect(() => {
+    if (loading) reset()
+  }, [loading])
+  const onScroll = (sample: Omit<BrowserScrollSample, 'nowMs'>) => {
+    if (held) return
+    const previous = scroll.current
+    const next = offerBrowserScroll(previous, { ...sample, nowMs: Date.now() })
+    scroll.current = next
+    if (next.folded !== previous.folded) setFolded(next.folded)
+  }
+  const onLayout = ({ nativeEvent: { layout } }: LayoutChangeEvent) => {
+    const previous = viewport.current
+    viewport.current = layout
+    if (previous && (previous.height !== layout.height || previous.width !== layout.width))
+      scroll.current = markBrowserScrollResized(scroll.current, Date.now())
+  }
+  const expand = () => {
+    scroll.current = setBrowserBarFolded(scroll.current, false)
+    setFolded(false)
+  }
+  return { collapsed: folded && !held, onScroll, onLayout, expand }
 }
 
 function BrowserDraftThreadPicker({

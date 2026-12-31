@@ -34,7 +34,12 @@ import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { useTheme } from '../../ui/theme'
 import { deviceHostMessage } from '../../screens/device-host-form'
 import { usePreviewActive } from './use-preview-active'
-import { BrowserToolbar, type BrowserMode } from './browser-toolbar'
+import { BrowserActivityPill, BrowserToolbar, type BrowserMode } from './browser-toolbar'
+import {
+  browserInputForRuntime,
+  useBrowserAgentActive,
+  type BrowserActivity,
+} from '../../browser/browser-liveliness'
 import { browserAddress } from '../../browser/browser-state'
 import { useOpenAppLink } from '../../ui/content/open-link'
 import { Action } from '../../ui/controls/action'
@@ -86,6 +91,7 @@ type RemoteBrowserProps = {
   onMode?: (mode: BrowserMode, address?: string) => void
   onExpand?: () => void
   onState?: (state: Extract<RemoteBrowserMessage, { type: 'state' }>) => void
+  onActivity?: (activity: BrowserActivity | undefined) => void
   onClosed?: () => void
   onControls?: (controls: RemoteBrowserControls | null) => void
 }
@@ -96,6 +102,7 @@ const selectRemoteBrowserContent = (runtime: Runtime) => ({
   profile: runtime.profile,
   profiles: runtime.profiles,
   readEffect: runtime.readEffect,
+  browserLivelinessSupported: runtime.snapshot?.browserLivelinessSupported === true,
   localBrowserPreviewSupported: runtime.snapshot?.localBrowserPreviewSupported === true,
   desktopPhoneLayoutSupported: runtime.snapshot?.desktopPhoneLayoutSupported === true,
 })
@@ -136,13 +143,14 @@ function RemoteBrowserContent({
   onMode,
   onExpand,
   onState,
+  onActivity,
   onClosed,
   onControls,
   attachment,
 }: RemoteBrowserProps & { attachment?: ReturnType<typeof useScreenshotAttachment> }) {
   const uiText = useInterfaceText()
 
-  const { styles, mode } = useTheme()
+  const { styles, mode, colors } = useTheme()
   const appearance = useRef(mode)
   const screenshots = attachment
   const stateCallback = useRef(onState)
@@ -181,6 +189,7 @@ function RemoteBrowserContent({
     profile,
     profiles,
     readEffect,
+    browserLivelinessSupported,
     localBrowserPreviewSupported,
     desktopPhoneLayoutSupported,
   } = useSelectedRuntime(runtimeProvider, selectRemoteBrowserContent)
@@ -221,6 +230,19 @@ function RemoteBrowserContent({
   const [filePicking, setFilePicking] = useApplicationState<string | null>(null)
   const foreground = usePreviewActive()
   const active = usePreviewActive(!!filePicking)
+  const {
+    loading = false,
+    loadProgress,
+    audible,
+    agentActiveAt,
+  } = online && foreground ? (browserState ?? {}) : {}
+  const agentActive = useBrowserAgentActive(expanded ? undefined : agentActiveAt)
+  useEffect(() => {
+    onActivity?.(
+      online && foreground ? { loading, loadProgress, audible, agentActiveAt } : undefined,
+    )
+  }, [onActivity, online, foreground, loading, loadProgress, audible, agentActiveAt])
+  useEffect(() => () => onActivity?.(undefined), [onActivity])
   // Android's document picker backgrounds the app. Keep its socket, but stop capturing frames.
   useEffect(() => {
     if (ready.current && !deviceId) post({ type: 'visibility', visible: foreground })
@@ -274,10 +296,12 @@ function RemoteBrowserContent({
   useLayoutEffect(() => {
     if (filePicking && ready.current) post({ type: 'filePickingReady', id: filePicking })
   }, [filePicking])
-  const send = useRef(post)
-  send.current = post
+  const sendInput = (input: RemoteBrowserInput) =>
+    post({ type: 'input', input: browserInputForRuntime(input, browserLivelinessSupported) })
+  const send = useRef(sendInput)
+  send.current = sendInput
   useEffect(() => {
-    controlsCallback.current?.({ input: (input) => send.current({ type: 'input', input }) })
+    controlsCallback.current?.({ input: (input) => send.current(input) })
     return () => controlsCallback.current?.(null)
   }, [tabId, profileId])
   useLayoutEffect(() => {
@@ -285,7 +309,7 @@ function RemoteBrowserContent({
     if (ready.current) post({ type: 'appearance', theme: mode })
   }, [mode])
   useEffect(() => {
-    if (reloadToken) post({ type: 'reload' })
+    if (reloadToken) send.current({ type: 'reload' })
   }, [reloadToken])
   const connect = () => {
     return runClientEffect(
@@ -946,15 +970,32 @@ function RemoteBrowserContent({
         </Sheet>
       )}
       {!deviceId && !expanded && (
+        <View
+          style={{
+            height: 24,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 6,
+            paddingHorizontal: 16,
+          }}
+        >
+          <Text numberOfLines={1} style={{ color: colors.muted, flex: 1, fontSize: 12 }}>
+            {tabId
+              ? (loopbackHint ?? browserOwner)
+              : `${uiText('Thread preview')} · ${loopbackHint ?? browserOwner} · ${uiText('Default profile')}`}
+          </Text>
+          <BrowserActivityPill agentActive={agentActive} audible={audible} />
+        </View>
+      )}
+      {!deviceId && !expanded && (
         <BrowserToolbar
           addressRef={addressField}
           address={address}
           changed={address !== lastAddress.current || !lastAddress.current}
-          context={
-            tabId
-              ? loopbackHint
-              : `${uiText('Thread preview')} · ${loopbackHint ?? browserOwner} · ${uiText('Default profile')}`
-          }
+          loading={loading}
+          loadProgress={loadProgress}
+          agentActive={agentActive}
+          onStop={browserLivelinessSupported ? () => sendInput({ type: 'stop' }) : undefined}
           mode="remote"
           onMode={onMode ? (next) => onMode(next, lastAddress.current) : undefined}
           onExpand={onExpand}
@@ -1008,7 +1049,7 @@ function RemoteBrowserContent({
           }}
           onBack={() => post({ type: 'input', input: { type: 'back' } })}
           onForward={() => post({ type: 'input', input: { type: 'forward' } })}
-          onReload={() => post({ type: 'reload' })}
+          onReload={() => sendInput({ type: 'reload' })}
           onReconnect={() => post({ type: 'reconnect' })}
           onCloseSession={() => post({ type: 'close' })}
           onDiagnostics={() => post({ type: 'performance' })}

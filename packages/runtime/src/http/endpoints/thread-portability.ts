@@ -6,6 +6,7 @@ import { z } from 'zod'
 import { taskIsWorking, SCRATCH_PROJECT_ID } from '@dovo/protocol'
 import type { Services } from '../../services.js'
 import { redact } from '../../storage/activity.js'
+import { decompressText } from '../../storage/compression.js'
 import { HttpError } from '../../errors.js'
 const limit = 32 * 1024 * 1024
 const id = z.string().min(1).max(200)
@@ -102,7 +103,7 @@ export async function threadPortability(s: Services, path: string, value: unknow
   if (path === '/api/tasks/archive-export') {
     const { taskId } = z.object({ taskId: id, redactSecrets: z.boolean().optional() }).parse(value)
     const { title, messages } = s.store.task(taskId)
-    const tools = s.db
+    const tools = s.telemetryDb
       .prepare(
         "SELECT time,summary,payload FROM activity WHERE scope=? AND kind='tool' AND id NOT GLOB 'artifact:*' ORDER BY time,id",
       )
@@ -113,10 +114,15 @@ export async function threadPortability(s: Services, path: string, value: unknow
       tools: [],
     })
     let bytes = Buffer.byteLength(JSON.stringify(archive))
-    for (const row of tools as Iterable<{ time: string; summary: string; payload: string }>) {
-      bytes += Buffer.byteLength(row.payload)
+    for (const row of tools as Iterable<{
+      time: string
+      summary: string
+      payload: string | Buffer
+    }>) {
+      const payloadText = decompressText(row.payload)
+      bytes += Buffer.byteLength(payloadText)
       if (bytes > limit) throw new HttpError(413, 'Thread exceeds the 32 MiB archive limit.')
-      archive.tools.push({ ...row, payload: JSON.parse(row.payload) })
+      archive.tools.push({ time: row.time, summary: row.summary, payload: JSON.parse(payloadText) })
     }
     const raw = Buffer.from(JSON.stringify(redact(s.store.publicValue(archive))))
     if (raw.length > limit) throw new HttpError(413, 'Thread exceeds the 32 MiB archive limit.')

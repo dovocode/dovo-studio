@@ -30,7 +30,8 @@ import { ContextMenu } from '@dovo/studio-ui'
 import { copyTextToClipboard, readTextFromClipboard } from '@dovo/studio-ui/clipboard'
 
 import { useForegroundCompletion } from '../use-foreground-completion'
-import { TerminalFindBar, isTerminalFindShortcut } from './terminal-find-bar'
+import { TerminalFindBar, type TerminalFindMatch } from './terminal-find-bar'
+import { TerminalLivePill, type ViewportListener } from './terminal-live-pill'
 import { importedAppTheme, importedTerminalTheme } from './terminal-theme'
 
 const menuItem =
@@ -41,6 +42,8 @@ export function TerminalSession({
   onAddSelection,
   onOpenFile,
   focusRequest = 0,
+  findRequest = 0,
+  onFindChange,
   readOnly = false,
   inset = false,
 }: {
@@ -49,6 +52,9 @@ export function TerminalSession({
   onAddSelection?: (text: string) => void
   onOpenFile?: (file: TerminalFileLink) => Promise<void>
   focusRequest?: number
+  /** 0 hides the find bar. Each higher number opens it, or focuses it if it is open. */
+  findRequest?: number
+  onFindChange?: (open: boolean) => void
   readOnly?: boolean
   inset?: boolean
 }) {
@@ -82,7 +88,6 @@ export function TerminalSession({
   const [hasSelection, setHasSelection] = useApplicationState(false)
   const [writable, setWritable] = useApplicationState(false)
   const [actionError, setActionError] = useApplicationState('')
-  const [findOpen, setFindOpen] = useApplicationState(false)
   const unread = turn > seenTurn
   const supportsView = terminalTurnsSupported && turn > 0
   const scope = JSON.stringify([activeRuntimeId, connection?.address, connection?.token, id, turn])
@@ -170,6 +175,11 @@ export function TerminalSession({
   const optionsRef = useRef(terminalOptions)
   optionsRef.current = terminalOptions
   const terminalRef = useRef<BrowserTerminal | null>(null)
+  const viewportListener = useRef<ViewportListener | undefined>(undefined)
+  const showMatch = useCallback(
+    (match: TerminalFindMatch) => terminalRef.current?.scrollToLine(match.lineNumber),
+    [],
+  )
   useEffect(() => {
     if (!container.current || !connection) return
     let writable = false
@@ -179,6 +189,7 @@ export function TerminalSession({
     const terminal = new BrowserTerminal(optionsRef.current)
     terminalRef.current = terminal
     terminal.onError = (cause) => setError(cause.message)
+    terminal.onViewport = (viewport) => viewportListener.current?.(viewport)
     terminal.onCopy = copyTextToClipboard
     // Browser paste events retain OS permissions. Electron uses its trusted clipboard bridge.
     if (window.dovoReadText)
@@ -338,29 +349,6 @@ export function TerminalSession({
     window.addEventListener('dovo:focus-terminal', handleFocusTerminal)
     return () => window.removeEventListener('dovo:focus-terminal', handleFocusTerminal)
   }, [active])
-  useEffect(() => {
-    if (!active) {
-      setFindOpen(false)
-      return
-    }
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (!isTerminalFindShortcut(event)) return
-      const root = container.current?.parentElement
-      if (!root) return
-      if (
-        document.activeElement &&
-        !root.contains(document.activeElement) &&
-        document.activeElement !== document.body
-      ) {
-        return
-      }
-      event.preventDefault()
-      event.stopPropagation()
-      setFindOpen(true)
-    }
-    window.addEventListener('keydown', handleKeyDown, true)
-    return () => window.removeEventListener('keydown', handleKeyDown, true)
-  }, [active, setFindOpen])
   const currentMenu = () => {
     const context = menuContext.current
     return context &&
@@ -412,17 +400,25 @@ export function TerminalSession({
       <ContextMenu.Trigger asChild>
         <div className={active ? 'relative min-h-0 min-w-0 flex-1 overflow-hidden' : 'hidden'}>
           <div ref={container} className="h-full p-3" />
-          {findOpen && (
+          {active && findRequest > 0 && (
             <TerminalFindBar
               terminalId={id}
+              focusRequest={findRequest}
               request={request}
-              onActiveMatch={(match) => terminalRef.current?.scrollToLine(match.lineNumber)}
+              onActiveMatch={showMatch}
               onClose={() => {
-                setFindOpen(false)
+                onFindChange?.(false)
                 terminalRef.current?.focus()
               }}
             />
           )}
+          <TerminalLivePill
+            viewportListener={viewportListener}
+            onJump={() => {
+              terminalRef.current?.scrollToBottom()
+              terminalRef.current?.focus()
+            }}
+          />
           {onAddSelection && hasSelection && (
             <button
               type="button"
@@ -459,9 +455,11 @@ export function TerminalSession({
         >
           Paste
         </ContextMenu.Item>
-        <ContextMenu.Item className={menuItem} onSelect={() => setFindOpen(true)}>
-          Find in terminal
-        </ContextMenu.Item>
+        {onFindChange && (
+          <ContextMenu.Item className={menuItem} onSelect={() => onFindChange(true)}>
+            Find in terminal
+          </ContextMenu.Item>
+        )}
         <ContextMenu.Item
           className={menuItem}
           onSelect={() => {

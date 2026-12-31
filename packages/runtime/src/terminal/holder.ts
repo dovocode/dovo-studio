@@ -377,27 +377,32 @@ function create(id: string, spawn: import('./holder-protocol.js').HolderSpawn) {
   let sampledHooks = false
   const batch: HookBatch = { anonymous: 0, identified: new Set() }
   let oscStartedInChunk = false
-  const metadata = new TerminalMetadata((event) => {
-    if (event.type === 'children')
-      held.childActivities = updateChildActivities(held.childActivities, event)
-    if (event.type !== 'activity') return
-    if (!sampledHooks) {
-      sampledHooks = true
-      sampleHookActivity(held, false, batch)
-    }
-    const working = event.activity?.state === 'working'
-    if (working && !held.turnProgress.osc.working) oscStartedInChunk = true
-    observeActivity(
-      held,
-      'osc',
-      event.activity ?? null,
-      undefined,
-      event.turnId ?? event.activity?.turnId,
-      oscStartedInChunk && !working ? batch : undefined,
-    )
-    if (!working) oscStartedInChunk = false
-    if (held.attached) activityChanges.push(held.rootActivity)
-  })
+  const metadata = new TerminalMetadata(
+    (event) => {
+      if (event.type === 'children')
+        held.childActivities = updateChildActivities(held.childActivities, event)
+      if (event.type !== 'activity') return
+      if (!sampledHooks) {
+        sampledHooks = true
+        sampleHookActivity(held, false, batch)
+      }
+      const working = event.activity?.state === 'working'
+      if (working && !held.turnProgress.osc.working) oscStartedInChunk = true
+      observeActivity(
+        held,
+        'osc',
+        event.activity ?? null,
+        undefined,
+        event.turnId ?? event.activity?.turnId,
+        oscStartedInChunk && !working ? batch : undefined,
+      )
+      if (!working) oscStartedInChunk = false
+      if (held.attached) activityChanges.push(held.rootActivity)
+    },
+    (reply) => {
+      if (!held.exited) terminal.write(reply)
+    },
+  )
   if (blocked) terminal.pause()
   terminal.onData((data) => {
     sampleBeforeActivity(held, data)

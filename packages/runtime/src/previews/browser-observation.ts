@@ -11,6 +11,7 @@ export const browserObservationSchema = mutableStruct({
       type: Schema.optional(Schema.String),
       accept: Schema.optional(Schema.String),
       multiple: Schema.optional(Schema.Boolean),
+      fileNames: Schema.optional(Schema.Array(Schema.String)),
       hidden: Schema.optional(Schema.Boolean),
       value: Schema.optional(Schema.String),
       checked: Schema.optional(Schema.Boolean),
@@ -111,7 +112,14 @@ export function readBrowserObservation(): BrowserObservation {
       ...(element.hasAttribute('role') ? { role: element.getAttribute('role') ?? '' } : {}),
       ...(input ? { type: input.type } : {}),
       ...(input?.type === 'file'
-        ? { accept: clean(input.accept), multiple: input.multiple, ...(hidden ? { hidden } : {}) }
+        ? {
+            accept: clean(input.accept),
+            multiple: input.multiple,
+            ...(input.files?.length
+              ? { fileNames: Array.from(input.files, (file) => clean(file.name, 255)).slice(0, 10) }
+              : {}),
+            ...(hidden ? { hidden } : {}),
+          }
         : {}),
       ...(field
         ? {

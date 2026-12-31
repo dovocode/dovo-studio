@@ -2926,6 +2926,10 @@ export function route(
               command.steps,
               (step) => {
                 s.browserTakeover.assertAgentAllowed(taskId)
+                if (step.action === 'upload') {
+                  if (!run) throw new HttpError(403, 'Browser uploads require an active agent run')
+                  return uploadAgentBrowserFiles(s, taskId, step, authorize, run)
+                }
                 return s.browsers.agentCommand(taskId, step, authorize)
               },
               authorize,

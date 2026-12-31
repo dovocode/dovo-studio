@@ -925,6 +925,8 @@ export function runtimeSnapshot(
       threadLaunchNotifySupported: true,
       acpMidTurnSteerSupported: true,
       terminalCommandBlocksSupported: true,
+      terminalLivelinessSupported: true,
+      browserLivelinessSupported: true,
       acpRewindAndLifecycleSupported: true,
       browserSmartClipsSupported: true,
       chunkedDictationSupported: true,

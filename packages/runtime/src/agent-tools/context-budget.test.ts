@@ -304,10 +304,10 @@ it.each([false, true])(
       expect(deploymentCharacters).toBeLessThanOrEqual(900)
       expect(deploymentDescription).toBeLessThanOrEqual(300)
       const browserDeviceTools = [
-        ['browser', 1800, 200],
+        ['browser', 2300, 200],
         ...(full
           ? ([
-              ['studio_browsers', 2300, 400],
+              ['studio_browsers', 2800, 400],
               ['studio_diagnostics', 1500, 320],
               ['device', 1750, 260],
             ] as const)

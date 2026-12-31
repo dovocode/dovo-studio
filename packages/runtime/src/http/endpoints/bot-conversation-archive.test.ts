@@ -272,7 +272,7 @@ it('recovers old archives and matches Lean’s activity ownership and cutoff cas
     const kind = activity === 'conversation' ? 'reasoning' : activity === 'audit' ? 'task' : 'tool'
     const stamp = new Date(Date.parse(cutoff) + time - 1).toISOString()
     s.activity.add(kind, id, 'Recorded activity', {}, eventId)
-    s.db.prepare('UPDATE activity SET time=? WHERE id=?').run(stamp, eventId)
+    s.telemetryDb.prepare('UPDATE activity SET time=? WHERE id=?').run(stamp, eventId)
   }
   // All display rows are still owned by the Bot, as in a database from the older runtime.
   await f.restart()
@@ -288,7 +288,9 @@ it('recovers old archives and matches Lean’s activity ownership and cutoff cas
     // cannot move them. A newer conversation event also belongs to the still-live Bot.
     if (activity === 'artifact') continue
     const eventId = `${activity}:${time}`
-    const row = f.runtime.services.db.prepare('SELECT scope FROM activity WHERE id=?').get(eventId)
+    const row = f.runtime.services.telemetryDb
+      .prepare('SELECT scope FROM activity WHERE id=?')
+      .get(eventId)
     expect(row).toEqual({ scope: owner === 'archive' && !visible ? archive.id : id })
   }
 })

@@ -8,6 +8,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react'
+import { flushSync } from 'react-dom'
 import {
   History,
   Star,
@@ -22,9 +23,11 @@ import { Input } from '@dovo/studio-ui'
 import {
   browserSearchUrl,
   browserSearchProviders,
+  formatReadableBrowserUrl,
   isBrowserLocalFileUrl,
   type BrowserSearchEngine,
 } from '@dovo/protocol'
+import { joinWrappedAddress } from './browser-address-paste'
 import { browserAddressIntent, browserPageKey, type BrowserTab } from './shared-browser-tabs'
 import {
   browserAddressInlineCompletion,
@@ -66,6 +69,26 @@ function privateScopeUnavailableMessage(scope: BrowserAddressScope): string {
     : "History isn't available in private browsing."
 }
 
+/** Covers the resting text of the input beside it, which keeps the exact address and all input. */
+function ReadableAddress({ url, disabled }: { url: string; disabled: boolean }) {
+  const { scheme, host, path, insecureHttp } = formatReadableBrowserUrl(url)
+  return (
+    <span
+      data-readable-address
+      aria-hidden
+      className={`pointer-events-none absolute inset-0 flex items-center text-control text-ink-tertiary peer-focus:hidden forced-colors:hidden [.studio-browser-toolbar[data-compact=true]_&]:px-1 [@media(pointer:coarse)]:text-base ${disabled ? 'opacity-60' : ''}`}
+    >
+      <span className="truncate">
+        {scheme === 'http' && (
+          <span className={insecureHttp ? 'text-status-warning' : undefined}>http://</span>
+        )}
+        <span className="font-semibold text-ink-primary">{host}</span>
+        {path}
+      </span>
+    </span>
+  )
+}
+
 export function BrowserAddressInput({
   value,
   onChange,
@@ -83,8 +106,11 @@ export function BrowserAddressInput({
   label = 'Preview URL',
   suggestOnFocus = true,
   siteInfo,
+  copyUrl,
 }: {
   siteInfo?: ReactNode
+  /** Set where the field shows the open page. A web address is then easy to read and copy. */
+  copyUrl?: ReactNode
   suggestOnFocus?: boolean
   label?: string
   value: string
@@ -114,6 +140,7 @@ export function BrowserAddressInput({
   const deletedRef = useRef(false)
   const composingRef = useRef(false)
   const previousTypedRef = useRef(value)
+  const valueAtFocusRef = useRef(value)
   const activeInline =
     shared && inlineState && inlineState.completion === value ? inlineState : undefined
 
@@ -250,6 +277,12 @@ export function BrowserAddressInput({
     setActive(0)
     requestAnimationFrame(() => inputRef.current?.focus())
   }
+  const cancelEdit = () => {
+    setInlineState(undefined)
+    // On blur the owner compares the text with the text at focus, so revert it first.
+    flushSync(() => onChange(valueAtFocusRef.current))
+    inputRef.current?.blur()
+  }
   const exitScope = (remainingQuery: string) => {
     onChange(remainingQuery)
     setTyped(true)
@@ -316,6 +349,8 @@ export function BrowserAddressInput({
         ? 'Search or enter address'
         : 'Enter website address'
 
+  const readable = !!copyUrl && formatReadableBrowserUrl(value).scheme !== 'other'
+
   return (
     <div className="flex min-w-0 flex-1 items-center self-stretch">
       {isScoped ? null : siteInfo && !(open && typed) && !isScopePicker ? (
@@ -356,251 +391,263 @@ export function BrowserAddressInput({
           </button>
         </span>
       ) : null}
-      <Input
-        ref={inputRef}
-        type="text"
-        autoCapitalize="off"
-        autoCorrect="off"
-        spellCheck={false}
-        role={shared ? 'combobox' : undefined}
-        aria-autocomplete={shared ? 'list' : undefined}
-        aria-expanded={shared ? shown : undefined}
-        aria-controls={shown ? id : undefined}
-        aria-activedescendant={activeDescendant}
-        aria-label={label}
-        disabled={disabled}
-        value={displayValue}
-        onFocus={(event) => {
-          onEditing(true)
-          event.currentTarget.select()
-          setInlineState(undefined)
-          previousTypedRef.current = value
-          setTyped(isScopeActiveOrPicker)
-          setActive(isScopeActiveOrPicker ? 0 : -1)
-          setOpen(true)
-        }}
-        onBlur={() => {
-          setInlineState(undefined)
-          onEditing(false)
-          setOpen(false)
-        }}
-        onPaste={() => {
-          pastedRef.current = true
-        }}
-        onCut={() => {
-          deletedRef.current = true
-        }}
-        onCompositionStart={() => {
-          composingRef.current = true
-          setInlineState(undefined)
-        }}
-        onCompositionEnd={() => {
-          composingRef.current = false
-        }}
-        onChange={(event) => {
-          const nextRaw = event.target.value
-          const pasted = pastedRef.current
-          const deleted = deletedRef.current
-          pastedRef.current = false
-          deletedRef.current = false
-          if (isScoped) {
+      <div className="group/address relative h-full w-full min-w-0">
+        <Input
+          ref={inputRef}
+          type="text"
+          autoCapitalize="off"
+          autoCorrect="off"
+          spellCheck={false}
+          role={shared ? 'combobox' : undefined}
+          aria-autocomplete={shared ? 'list' : undefined}
+          aria-expanded={shared ? shown : undefined}
+          aria-controls={shown ? id : undefined}
+          aria-activedescendant={activeDescendant}
+          aria-label={label}
+          disabled={disabled}
+          value={displayValue}
+          onFocus={(event) => {
+            onEditing(true)
+            event.currentTarget.select()
             setInlineState(undefined)
-            const reparsed = parseBrowserAddressInput(nextRaw, profileId)
-            const nextValue = reparsed.kind === 'scoped' ? nextRaw : `@${parsed.scope} ${nextRaw}`
-            previousTypedRef.current = nextValue
-            onChange(nextValue)
-            setTyped(true)
+            previousTypedRef.current = value
+            valueAtFocusRef.current = value
+            setTyped(isScopeActiveOrPicker)
+            setActive(isScopeActiveOrPicker ? 0 : -1)
             setOpen(true)
-            setActive(0)
-            return
-          }
-          const basePrevious = activeInline ? activeInline.typed : previousTypedRef.current
-          const caretAtEnd =
-            event.target.selectionStart === nextRaw.length &&
-            event.target.selectionEnd === nextRaw.length
-          const preventInline =
-            !shared ||
-            composingRef.current ||
-            !caretAtEnd ||
-            shouldPreventInlineCompletion(basePrevious, nextRaw, { pasted, deleted })
-          const nextParsed = shared ? parseBrowserAddressInput(nextRaw, profileId) : undefined
-          const inline =
-            !preventInline && nextParsed?.kind === 'unscoped'
-              ? browserAddressInlineCompletion(nextRaw, visits, profileId, false)
-              : undefined
-          previousTypedRef.current = nextRaw
-          setInlineState(inline)
-          onChange(inline ? inline.completion : nextRaw)
-          setTyped(true)
-          setOpen(true)
-          setActive(nextParsed && nextParsed.kind !== 'unscoped' ? 0 : -1)
-        }}
-        onKeyDown={(event) => {
-          if (event.nativeEvent.isComposing || event.keyCode === 229) return
-
-          if (event.key === 'Backspace' || event.key === 'Delete') {
-            deletedRef.current = true
-            if (activeInline) {
-              // Deleting while an inline suffix is highlighted drops the suffix without re-completing.
-              setInlineState(undefined)
-              previousTypedRef.current = activeInline.typed
-            }
-          }
-
-          if (
-            activeInline &&
-            (event.key === 'ArrowRight' || event.key === 'End' || event.key === 'Tab') &&
-            !event.shiftKey &&
-            !event.altKey &&
-            !event.ctrlKey &&
-            !event.metaKey
-          ) {
-            event.preventDefault()
-            const accepted = activeInline.completion
+          }}
+          onBlur={() => {
             setInlineState(undefined)
-            previousTypedRef.current = accepted
-            const element = event.currentTarget
-            element.setSelectionRange(accepted.length, accepted.length)
-            return
-          }
-
-          if (
-            isScoped &&
-            event.key === 'Backspace' &&
-            event.currentTarget.selectionStart === 0 &&
-            event.currentTarget.selectionEnd === 0
-          ) {
+            onEditing(false)
+            setOpen(false)
+          }}
+          onPaste={(event) => {
+            pastedRef.current = true
+            const address = joinWrappedAddress(event.clipboardData?.getData('text/plain') ?? '')
+            if (address === undefined) return
             event.preventDefault()
-            exitScope(parsed.query)
-            return
-          }
-
-          if (event.key === 'Escape') {
-            if (open) {
-              event.preventDefault()
-              event.stopPropagation()
-              setOpen(false)
-              setActive(isScopeActiveOrPicker ? 0 : -1)
+            // Inserted as typing would be, so the caret, undo and onChange all work as usual.
+            document.execCommand('insertText', false, address)
+          }}
+          onCut={() => {
+            deletedRef.current = true
+          }}
+          onCompositionStart={() => {
+            composingRef.current = true
+            setInlineState(undefined)
+          }}
+          onCompositionEnd={() => {
+            composingRef.current = false
+          }}
+          onChange={(event) => {
+            const nextRaw = event.target.value
+            const pasted = pastedRef.current
+            const deleted = deletedRef.current
+            pastedRef.current = false
+            deletedRef.current = false
+            if (isScoped) {
+              setInlineState(undefined)
+              const reparsed = parseBrowserAddressInput(nextRaw, profileId)
+              const nextValue = reparsed.kind === 'scoped' ? nextRaw : `@${parsed.scope} ${nextRaw}`
+              previousTypedRef.current = nextValue
+              onChange(nextValue)
+              setTyped(true)
+              setOpen(true)
+              setActive(0)
               return
             }
-            if (isScoped) {
+            const basePrevious = activeInline ? activeInline.typed : previousTypedRef.current
+            const caretAtEnd =
+              event.target.selectionStart === nextRaw.length &&
+              event.target.selectionEnd === nextRaw.length
+            const preventInline =
+              !shared ||
+              composingRef.current ||
+              !caretAtEnd ||
+              shouldPreventInlineCompletion(basePrevious, nextRaw, { pasted, deleted })
+            const nextParsed = shared ? parseBrowserAddressInput(nextRaw, profileId) : undefined
+            const inline =
+              !preventInline && nextParsed?.kind === 'unscoped'
+                ? browserAddressInlineCompletion(nextRaw, visits, profileId, false)
+                : undefined
+            previousTypedRef.current = nextRaw
+            setInlineState(inline)
+            onChange(inline ? inline.completion : nextRaw)
+            setTyped(true)
+            setOpen(true)
+            setActive(nextParsed && nextParsed.kind !== 'unscoped' ? 0 : -1)
+          }}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return
+
+            if (event.key === 'Backspace' || event.key === 'Delete') {
+              deletedRef.current = true
+              if (activeInline) {
+                // Deleting while an inline suffix is highlighted drops the suffix without re-completing.
+                setInlineState(undefined)
+                previousTypedRef.current = activeInline.typed
+              }
+            }
+
+            if (
+              activeInline &&
+              (event.key === 'ArrowRight' || event.key === 'End' || event.key === 'Tab') &&
+              !event.shiftKey &&
+              !event.altKey &&
+              !event.ctrlKey &&
+              !event.metaKey
+            ) {
               event.preventDefault()
-              event.stopPropagation()
+              const accepted = activeInline.completion
+              setInlineState(undefined)
+              previousTypedRef.current = accepted
+              const element = event.currentTarget
+              element.setSelectionRange(accepted.length, accepted.length)
+              return
+            }
+
+            if (
+              isScoped &&
+              event.key === 'Backspace' &&
+              event.currentTarget.selectionStart === 0 &&
+              event.currentTarget.selectionEnd === 0
+            ) {
+              event.preventDefault()
               exitScope(parsed.query)
               return
             }
-          }
 
-          if (shared && isScopePicker && event.key === 'Tab' && scopeOptions.length > 0) {
-            event.preventDefault()
-            const target = scopeOptions[effectiveActive >= 0 ? effectiveActive : 0]
-            if (target) activateScope(target.scope)
-            return
-          }
-
-          if (shown && ['ArrowDown', 'ArrowUp'].includes(event.key)) {
-            event.preventDefault()
-            if (isScopePicker) {
-              if (scopeOptions.length > 0) {
-                setActive((current) => {
-                  const base = current >= 0 && current < scopeOptions.length ? current : 0
-                  return event.key === 'ArrowDown'
-                    ? (base + 1) % scopeOptions.length
-                    : (base - 1 + scopeOptions.length) % scopeOptions.length
-                })
-              }
+            if (event.key === 'Escape') {
+              event.preventDefault()
+              event.stopPropagation()
+              if (shown) {
+                setOpen(false)
+                setActive(isScopeActiveOrPicker ? 0 : -1)
+              } else if (isScoped) exitScope(parsed.query)
+              else cancelEdit()
               return
             }
-            if (isScoped) {
-              if (suggestions.length > 0) {
-                setActive((current) => {
-                  const base = current >= 0 && current < suggestions.length ? current : 0
-                  return event.key === 'ArrowDown'
-                    ? (base + 1) % suggestions.length
-                    : (base - 1 + suggestions.length) % suggestions.length
-                })
-              }
+
+            if (shared && isScopePicker && event.key === 'Tab' && scopeOptions.length > 0) {
+              event.preventDefault()
+              const target = scopeOptions[effectiveActive >= 0 ? effectiveActive : 0]
+              if (target) activateScope(target.scope)
               return
             }
-            setActive((current) =>
-              event.key === 'ArrowDown'
-                ? current >= lastUnscoped
-                  ? -1
-                  : current + 1
-                : current < 0
-                  ? lastUnscoped
-                  : current - 1,
-            )
-            return
-          }
 
-          if (event.key === 'Enter' && shared && isScopeActiveOrPicker) {
-            event.preventDefault()
-            event.stopPropagation()
-            if (isScopePicker) {
-              if (!open) {
-                setOpen(true)
-                setTyped(true)
+            if (shown && ['ArrowDown', 'ArrowUp'].includes(event.key)) {
+              event.preventDefault()
+              if (isScopePicker) {
+                if (scopeOptions.length > 0) {
+                  setActive((current) => {
+                    const base = current >= 0 && current < scopeOptions.length ? current : 0
+                    return event.key === 'ArrowDown'
+                      ? (base + 1) % scopeOptions.length
+                      : (base - 1 + scopeOptions.length) % scopeOptions.length
+                  })
+                }
                 return
               }
-              if (scopeOptions.length > 0) {
-                const target = scopeOptions[effectiveActive >= 0 ? effectiveActive : 0]
-                if (target) activateScope(target.scope)
-              } else {
-                setOpen(true)
-              }
-              return
-            }
-            if (isScoped) {
-              if (!open) {
-                setOpen(true)
-                setTyped(true)
+              if (isScoped) {
+                if (suggestions.length > 0) {
+                  setActive((current) => {
+                    const base = current >= 0 && current < suggestions.length ? current : 0
+                    return event.key === 'ArrowDown'
+                      ? (base + 1) % suggestions.length
+                      : (base - 1 + suggestions.length) % suggestions.length
+                  })
+                }
                 return
               }
-              if (
-                !parsed.unavailableInPrivate &&
-                effectiveActive >= 0 &&
-                suggestions[effectiveActive]
-              ) {
-                choose(suggestions[effectiveActive]!.tab, event.ctrlKey || event.metaKey)
-              } else {
-                setOpen(true)
-              }
+              setActive((current) =>
+                event.key === 'ArrowDown'
+                  ? current >= lastUnscoped
+                    ? -1
+                    : current + 1
+                  : current < 0
+                    ? lastUnscoped
+                    : current - 1,
+              )
               return
             }
-          }
 
-          if (
-            event.key === 'Enter' &&
-            intent &&
-            effectiveActive === -1 &&
-            (event.ctrlKey || event.metaKey)
-          ) {
-            event.preventDefault()
-            submit(intent.url, true)
-          } else if (
-            event.key === 'Enter' &&
-            shown &&
-            alternative &&
-            effectiveActive === suggestions.length
-          ) {
-            event.preventDefault()
-            searchInstead(event.ctrlKey || event.metaKey)
-          } else if (
-            event.key === 'Enter' &&
-            shown &&
-            effectiveActive >= 0 &&
-            suggestions[effectiveActive]
-          ) {
-            event.preventDefault()
-            choose(suggestions[effectiveActive]!.tab, event.ctrlKey || event.metaKey)
-          } else if (event.key === 'Enter') {
-            setOpen(false)
-          }
-        }}
-        placeholder={placeholder}
-        className="h-full min-w-0 border-0 bg-transparent bg-none text-left text-control shadow-none focus-visible:outline-none focus-visible:ring-0 [@media(pointer:coarse)]:text-base"
-      />
+            if (event.key === 'Enter' && shared && isScopeActiveOrPicker) {
+              event.preventDefault()
+              event.stopPropagation()
+              if (isScopePicker) {
+                if (!open) {
+                  setOpen(true)
+                  setTyped(true)
+                  return
+                }
+                if (scopeOptions.length > 0) {
+                  const target = scopeOptions[effectiveActive >= 0 ? effectiveActive : 0]
+                  if (target) activateScope(target.scope)
+                } else {
+                  setOpen(true)
+                }
+                return
+              }
+              if (isScoped) {
+                if (!open) {
+                  setOpen(true)
+                  setTyped(true)
+                  return
+                }
+                if (
+                  !parsed.unavailableInPrivate &&
+                  effectiveActive >= 0 &&
+                  suggestions[effectiveActive]
+                ) {
+                  choose(suggestions[effectiveActive]!.tab, event.ctrlKey || event.metaKey)
+                } else {
+                  setOpen(true)
+                }
+                return
+              }
+            }
+
+            if (
+              event.key === 'Enter' &&
+              intent &&
+              effectiveActive === -1 &&
+              (event.ctrlKey || event.metaKey)
+            ) {
+              event.preventDefault()
+              submit(intent.url, true)
+            } else if (
+              event.key === 'Enter' &&
+              shown &&
+              alternative &&
+              effectiveActive === suggestions.length
+            ) {
+              event.preventDefault()
+              searchInstead(event.ctrlKey || event.metaKey)
+            } else if (
+              event.key === 'Enter' &&
+              shown &&
+              effectiveActive >= 0 &&
+              suggestions[effectiveActive]
+            ) {
+              event.preventDefault()
+              choose(suggestions[effectiveActive]!.tab, event.ctrlKey || event.metaKey)
+            } else if (event.key === 'Enter') {
+              setOpen(false)
+            }
+          }}
+          placeholder={placeholder}
+          className={`peer h-full min-w-0 border-0 bg-transparent bg-none text-left text-control shadow-none transition-none focus-visible:outline-none focus-visible:ring-0 [@media(pointer:coarse)]:text-base ${readable ? '[&:not(:focus)]:text-transparent' : ''}`}
+        />
+        {readable && (
+          <>
+            <ReadableAddress url={value} disabled={disabled} />
+            {/* Floats over the end of the address, so it never takes width from the input. */}
+            <span className="pointer-events-none absolute inset-y-0 right-0 flex items-center opacity-0 group-hover/address:pointer-events-auto group-hover/address:opacity-100 has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:opacity-100 has-[[data-copied]]:opacity-100 peer-focus:invisible @max-[480px]/browser:hidden [@media(hover:none)]:hidden">
+              {copyUrl}
+            </span>
+          </>
+        )}
+      </div>
       {shown && (
         <div
           id={id}

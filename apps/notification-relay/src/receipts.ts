@@ -11,9 +11,13 @@ export class DeliveryReceipts {
   private readonly releaseStmt: StatementSync
   constructor(path: string) {
     this.db = new DatabaseSync(path)
-    this.db.exec(`PRAGMA busy_timeout=1000;
+    this.db.exec(`PRAGMA journal_mode=WAL;
+   PRAGMA synchronous=NORMAL;
+   PRAGMA busy_timeout=1000;
+   PRAGMA temp_store=MEMORY;
    CREATE TABLE IF NOT EXISTS deliveries (digest TEXT PRIMARY KEY, expires INTEGER NOT NULL, delivered INTEGER, invalid INTEGER);
-   CREATE INDEX IF NOT EXISTS deliveries_expiry ON deliveries(expires)`)
+   CREATE INDEX IF NOT EXISTS deliveries_expiry ON deliveries(expires);
+   PRAGMA optimize=0x10002;`)
     this.pruneStmt = this.db.prepare(
       'DELETE FROM deliveries WHERE rowid IN (SELECT rowid FROM deliveries WHERE expires<=? ORDER BY expires LIMIT 128)',
     )

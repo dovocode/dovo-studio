@@ -119,7 +119,7 @@ it('archives redacted chat, revokes just one share, and previews aged tool pruni
   expect((await post('share/links/list')).links).toHaveLength(2)
   expect(await post('share/links/revoke', { token: a.token })).toEqual({ ok: true, revoked: true })
   expect((await post('share/links/list')).links.map((l: { id: string }) => l.id)).toEqual([b.id])
-  s.db
+  s.telemetryDb
     .prepare('INSERT INTO activity VALUES(?,?,?,?,?,?)')
     .run(
       randomUUID(),

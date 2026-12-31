@@ -1664,10 +1664,13 @@ export async function studioTool(
       const interactive = [
         'click',
         'fill',
+        'type',
         'key',
         'scroll',
         'navigate',
         'evaluate',
+        'dialog',
+        'viewport',
         'back',
         'forward',
         'reload',
@@ -1691,11 +1694,11 @@ export async function studioTool(
             ]
           : ['logs', 'network']),
         ...(!policy?.readOnly ? interactive : []),
-        ...(!policy?.readOnly
-          ? ['select', 'scroll_into_view', ...(desktop ? [] : ['hover', 'drag'])]
-          : []),
-        ...(!desktop && !policy?.readOnly && policy?.taskId === taskId
-          ? ['save_download', 'upload']
+        ...(!policy?.readOnly ? ['select', 'scroll_into_view', 'hover', 'drag'] : []),
+        ...(!policy?.readOnly && policy?.taskId === taskId
+          ? desktop
+            ? ['upload']
+            : ['save_download', 'upload']
           : []),
       ]
       return {
@@ -1707,12 +1710,15 @@ export async function studioTool(
           ? ['selector', 'url']
           : ['selector', 'url', 'popup', 'dialog', 'file_chooser', 'download'],
         ...(desktop
-          ? { note: 'Use a runtime browser tab for file transfers, frame scoping and page events.' }
+          ? {
+              note: 'Desktop tabs support file input and dropzone uploads; use a runtime browser tab for dynamic file choosers, downloads, frame scoping, and page events.',
+            }
           : {}),
       }
     }
     if (command.action === 'upload' || command.action === 'save_download') {
-      if (desktop) throw new HttpError(409, 'Choose a runtime browser tab for file transfers.')
+      if (desktop && command.action === 'save_download')
+        throw new HttpError(409, 'Choose a runtime browser tab to save downloads.')
       if (policy?.taskId !== taskId)
         throw new HttpError(403, 'Use file transfers on the same computer that owns this thread.')
       if (command.action === 'upload')
@@ -1750,10 +1756,19 @@ export async function studioTool(
       const sessionId = command.id
       return runBrowserBatch(
         batch.steps,
-        (step) =>
-          desktop
+        (step) => {
+          if (step.action === 'upload') {
+            if (policy?.taskId !== taskId)
+              throw new HttpError(
+                403,
+                'Use file transfers on the same computer that owns this thread.',
+              )
+            return uploadAgentBrowserFiles(s, taskId, step, check, policy, sessionId)
+          }
+          return desktop
             ? desktopBrowserCommand(sessionId, step, check)
-            : s.browsers.agentCommand(taskId, step, check, sessionId),
+            : s.browsers.agentCommand(taskId, step, check, sessionId)
+        },
         check,
       )
     }

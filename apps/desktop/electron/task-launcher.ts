@@ -93,6 +93,33 @@ export function registerTaskLauncher(
   let activePreset: LauncherWindowPreset = 'search'
   let blurPolicy: LauncherBlurPolicy = 'keep'
   const CAPTURE_OPEN_DEADLINE_MS = 500
+  const IDLE_DESTROY_DELAY_MS = 5 * 60_000
+  let idleDestroyTimer: ReturnType<typeof setTimeout> | undefined
+  const clearIdleDestroy = () => {
+    if (idleDestroyTimer !== undefined) {
+      clearTimeout(idleDestroyTimer)
+      idleDestroyTimer = undefined
+    }
+  }
+  const scheduleIdleDestroy = () => {
+    clearIdleDestroy()
+    if (!popup || popup.isDestroyed() || popup.isVisible()) return
+    idleDestroyTimer = setTimeout(() => {
+      idleDestroyTimer = undefined
+      if (popup && !popup.isDestroyed() && !popup.isVisible()) {
+        popup.destroy()
+        popup = undefined
+        ready = false
+        pending = false
+      }
+    }, IDLE_DESTROY_DELAY_MS)
+    idleDestroyTimer.unref?.()
+  }
+  const hidePopup = () => {
+    if (!popup || popup.isDestroyed?.()) return
+    popup.hide()
+    scheduleIdleDestroy()
+  }
   const deactivateApp = () => {
     if (process.platform === 'darwin' && typeof app.hide === 'function') app.hide()
   }
@@ -139,6 +166,7 @@ export function registerTaskLauncher(
     }
   }
   const open = (next: LauncherTarget = { prompt: '' }) => {
+    clearIdleDestroy()
     const isPaletteTarget = typeof target !== 'object' || !('prompt' in target)
     if (
       next === 'dictation' &&
@@ -205,6 +233,7 @@ export function registerTaskLauncher(
         selection = undefined
         context = undefined
         palette.setSource('')
+        scheduleIdleDestroy()
       })
       popup.on('blur', () => {
         if (
@@ -214,15 +243,16 @@ export function registerTaskLauncher(
           !popup.isDestroyed?.() &&
           popup.isVisible()
         ) {
-          popup.hide()
+          hidePopup()
         }
       })
       popup.on('close', (event) => {
         if (quitting) return
         event.preventDefault()
-        if (popup && !popup.isDestroyed?.()) popup.hide()
+        hidePopup()
       })
       popup.on('closed', () => {
+        clearIdleDestroy()
         popup = undefined
         ready = false
         pending = false
@@ -236,6 +266,7 @@ export function registerTaskLauncher(
     applyWindowPreset(initialPreset, wasActivePopup)
     const display = () => {
       if (current !== ticket || !popup || popup.isDestroyed?.()) return
+      clearIdleDestroy()
       popup.show()
       popup.focus()
       if (ready) popup.webContents.send('task-launcher:open')
@@ -284,7 +315,7 @@ export function registerTaskLauncher(
   ipcMain.handle('task-launcher:open-settings', async (event, rawTarget: unknown) => {
     authorizePopup(event)
     const target = rawTarget === undefined ? {} : decode(settingsWindowTargetSchema, rawTarget)
-    popup?.hide()
+    hidePopup()
     if (settingsWindow) {
       await settingsWindow.open(target)
       return
@@ -331,7 +362,7 @@ export function registerTaskLauncher(
       const targetDovo = previousDovoWindow
       const targetWindow = input.action === 'paste' ? await windowId : undefined
       if (current === ticket) {
-        popup?.hide()
+        hidePopup()
         if (input.action === 'paste') {
           pasteResult = await pasteToActiveApplication({
             windowId: targetWindow,
@@ -406,7 +437,7 @@ export function registerTaskLauncher(
     if (!owner || owner.isDestroyed()) throw new Error('Reopen Studio first.')
     owner.send('task-launcher:run', id)
     const main = BrowserWindow.fromWebContents(owner)
-    popup?.hide()
+    hidePopup()
     if (main?.isMinimized()) main.restore()
     main?.show()
     main?.focus()
@@ -422,7 +453,7 @@ export function registerTaskLauncher(
     if (current !== ticket) return
     if (!id) throw new Error('Choose a window first. This desktop may not support window controls.')
     await manageWindow(id, action)
-    if (current === ticket) popup?.hide()
+    if (current === ticket) hidePopup()
   })
   let layouts: LauncherLayouts | undefined
   ipcMain.handle('task-launcher:layouts', (event, input: unknown) => {
@@ -509,7 +540,7 @@ export function registerTaskLauncher(
     const captured = selection
     selection = undefined
     await replaceSelection(captured.id, expected, text)
-    if (current === ticket) popup?.hide()
+    if (current === ticket) hidePopup()
   })
   ipcMain.handle('task-launcher:paste-text', async (event, value: unknown) => {
     authorizePopup(event)
@@ -519,7 +550,7 @@ export function registerTaskLauncher(
     const targetDovo = previousDovoWindow
     const targetWindow = await windowId
     if (current === ticket) {
-      popup?.hide()
+      hidePopup()
       const delivered = await pasteToActiveApplication({
         windowId: targetWindow,
         dovoWindow: targetDovo,
@@ -532,6 +563,7 @@ export function registerTaskLauncher(
         popup &&
         !popup.isDestroyed()
       ) {
+        clearIdleDestroy()
         popup.show()
       }
       return (
@@ -554,7 +586,7 @@ export function registerTaskLauncher(
   ipcMain.handle('task-launcher:dismiss', (event) => {
     authorizePopup(event)
     ticket++
-    popup?.hide()
+    hidePopup()
   })
   ipcMain.handle('task-launcher:open', (event) => {
     authorizeMain(event)
@@ -597,6 +629,7 @@ export function registerTaskLauncher(
       quitting = ready
     },
     dispose: () => {
+      clearIdleDestroy()
       if (shortcut) globalShortcut.unregister(shortcut)
       palette.dispose()
       if (popup && !popup.isDestroyed()) popup.destroy()

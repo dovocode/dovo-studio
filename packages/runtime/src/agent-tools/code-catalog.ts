@@ -965,7 +965,7 @@ const DEFERRED_TOOL_GROUPS: ReadonlyArray<{
 const DEFERRED_TOOL_HINTS: Readonly<Record<string, string>> = {
   studio_threads: 'command:{action:list/read/create/queue_add/steer/fork/handoff_prepare/detach}',
   studio_automations: 'command:{action:create/list/validate/run/draft/explain}',
-  studio_browsers: 'command:{action:list/snapshot/batch}',
+  studio_browsers: 'command:{action:list/snapshot/upload/dialog/logs/batch}',
   studio_ui: 'command:{action:list/snapshot/theme-read}',
   studio_diagnostics: 'command:{action:health/activity}',
   studio_extensions: 'list/install',

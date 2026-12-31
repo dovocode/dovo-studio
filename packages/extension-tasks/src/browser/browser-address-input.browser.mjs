@@ -313,3 +313,62 @@ await test('Chrome-like @tabs, @bookmarks, @history scopes, typo ranking, Enter 
     await browser.close()
   }
 })
+
+await test('a wrapped URL pastes on one line, and Escape restores the address', async () => {
+  const script = await buildAddressFixture()
+  const browser = await chromium.launch()
+  try {
+    const page = await browser.newPage()
+    await page.addScriptTag({ content: script })
+    const input = page.getByRole('combobox')
+    const listbox = page.getByRole('listbox', { name: 'Address suggestions' })
+    const focused = () => input.evaluate((el) => el === document.activeElement)
+    const paste = (text) =>
+      input.evaluate((el, text) => {
+        const clipboardData = new DataTransfer()
+        clipboardData.setData('text/plain', text)
+        return el.dispatchEvent(
+          new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }),
+        )
+      }, text)
+
+    // The pasted address replaces the selection, reaches onChange, and can be undone.
+    const wrapped = 'http://192.168.1.20:3000/reports\r\n  /weekly?page=2\n'
+    const joined = 'http://192.168.1.20:3000/reports/weekly?page=2'
+    const opened = 'http://localhost:3000/settings'
+    await page.evaluate((url) => window.setAddress(url), opened)
+    await input.focus()
+    await input.selectText()
+    assert.equal(await paste(wrapped), false)
+    assert.equal(await input.inputValue(), joined)
+    assert.equal(await page.evaluate(() => window.getAddress()), joined)
+    await input.press('ControlOrMeta+z')
+    assert.equal(await input.inputValue(), opened)
+
+    // Words keep their spaces, because the browser handles that paste itself.
+    assert.equal(await paste('how to centre\na div'), true)
+
+    // The first Escape only closes the suggestions. The next one restores the address and leaves.
+    await input.fill('git')
+    await listbox.waitFor()
+    await input.press('Escape')
+    await listbox.waitFor({ state: 'hidden' })
+    assert.equal(await focused(), true)
+    await input.press('Escape')
+    assert.equal(await input.inputValue(), opened)
+    assert.equal(await page.evaluate(() => window.getAddress()), opened)
+    assert.equal(await focused(), false)
+
+    // Escape that cancels an input method's composition keeps the draft and the focus.
+    await input.fill('http://localhost:3000/draft')
+    await input.press('Escape')
+    await input.focus()
+    await input.fill('zzzz')
+    await input.dispatchEvent('compositionstart')
+    await input.dispatchEvent('keydown', { key: 'Escape', isComposing: true })
+    assert.equal(await input.inputValue(), 'zzzz')
+    assert.equal(await focused(), true)
+  } finally {
+    await browser.close()
+  }
+})

@@ -411,16 +411,94 @@ export function createRuntimeServer(
     typed.set(terminalId, { characters, timer })
   }
   const localPreviews = new Map<string, number>()
-  const authenticated = new Map<WebSocket, string>()
-  const tunneled = new WeakMap<WebSocket, PeerOrigin>()
+  type AuthenticatedSocket = {
+    token: string
+    isOwner: boolean
+    isRun: boolean
+    deviceId?: string
+    peer?: PeerOrigin
+  }
+  const authenticated = new Map<WebSocket, AuthenticatedSocket>()
   const responsive = new WeakSet<WebSocket>()
+  let revocations: ReturnType<typeof setInterval> | undefined
+  let liveness: ReturnType<typeof setInterval> | undefined
+  const needsRevocationPoll = (entry: AuthenticatedSocket) =>
+    !entry.isOwner || entry.isRun || !!entry.peer
+  const checkRevocations = () => {
+    for (const [socket, entry] of authenticated) {
+      if (!needsRevocationPoll(entry)) continue
+      try {
+        authenticateRuntimeOperation(services, entry.token)
+        if (entry.peer?.active === false) throw new Error('Internet connection closed')
+      } catch {
+        socket.close(1008, 'Device revoked')
+      }
+    }
+  }
+  const syncSocketTimers = () => {
+    let pollNeeded = false
+    for (const entry of authenticated.values()) {
+      if (needsRevocationPoll(entry)) {
+        pollNeeded = true
+        break
+      }
+    }
+    if (pollNeeded && !revocations) {
+      revocations = setInterval(checkRevocations, 1000)
+      revocations.unref()
+    } else if (!pollNeeded && revocations) {
+      clearInterval(revocations)
+      revocations = undefined
+    }
+    if (authenticated.size > 0 && !liveness) {
+      // A phone that sleeps or leaves the network leaves a half-open socket that keeps a
+      // terminal attached or a browser capture running. Reap sockets that miss a pong.
+      liveness = setInterval(() => {
+        for (const socket of authenticated.keys()) {
+          if (!responsive.delete(socket)) {
+            socket.terminate()
+            continue
+          }
+          try {
+            socket.ping()
+          } catch {
+            socket.terminate()
+          }
+        }
+      }, 30_000)
+      liveness.unref()
+    } else if (authenticated.size === 0 && liveness) {
+      clearInterval(liveness)
+      liveness = undefined
+    }
+  }
+  const stopDeviceRevoked = services.devices.subscribeRevoked((deviceId) => {
+    for (const [socket, entry] of authenticated) {
+      if (entry.deviceId === deviceId) socket.close(1008, 'Device revoked')
+    }
+  })
+  const forget = (client: WebSocket) => {
+    if (authenticated.delete(client)) syncSocketTimers()
+  }
   const remember = (client: WebSocket, token: string, peer?: PeerOrigin) => {
-    authenticated.set(client, token)
-    if (peer) tunneled.set(client, peer)
+    const isRun = isRunToken(token)
+    let isOwner = false
+    let deviceId: string | undefined
+    if (!isRun) {
+      try {
+        const device = services.devices.authenticate(token)
+        isOwner = device.owner
+        deviceId = device.id
+      } catch {
+        // Defer handling to revocation check if credential vanished mid-upgrade.
+      }
+    }
+    authenticated.set(client, { token, isOwner, isRun, deviceId, peer })
     responsive.add(client)
+    syncSocketTimers()
     client.on('pong', () => responsive.add(client))
-    client.on('close', () => authenticated.delete(client))
-    client.on('error', () => authenticated.delete(client))
+    client.on('close', () => forget(client))
+    client.on('error', () => forget(client))
   }
   server.on('upgrade', (request, socket, head) => {
     if (stopping) {
@@ -907,13 +985,13 @@ export function createRuntimeServer(
           stream?.stop()
           detach()
           leave()
-          authenticated.delete(client)
+          forget(client)
         })
         client.on('close', () => {
           stream?.stop()
           detach()
           leave()
-          authenticated.delete(client)
+          forget(client)
         })
       })
     } catch {
@@ -921,39 +999,20 @@ export function createRuntimeServer(
       socket.destroy()
     }
   })
-  const revocations = setInterval(() => {
-    for (const [socket, token] of authenticated) {
-      try {
-        authenticateRuntimeOperation(services, token)
-        if (tunneled.get(socket)?.active === false) throw new Error('Internet connection closed')
-      } catch {
-        socket.close(1008, 'Device revoked')
-      }
-    }
-  }, 1000)
-  revocations.unref()
-  // A phone that sleeps or leaves the network leaves a half-open socket that keeps a
-  // terminal attached or a browser capture running. Reap sockets that miss a pong.
-  const liveness = setInterval(() => {
-    for (const socket of authenticated.keys()) {
-      if (!responsive.delete(socket)) {
-        socket.terminate()
-        continue
-      }
-      try {
-        socket.ping()
-      } catch {
-        socket.terminate()
-      }
-    }
-  }, 30_000)
-  liveness.unref()
   const closeSockets = () => {
-    clearInterval(revocations)
-    clearInterval(liveness)
+    stopDeviceRevoked()
+    if (revocations) {
+      clearInterval(revocations)
+      revocations = undefined
+    }
+    if (liveness) {
+      clearInterval(liveness)
+      liveness = undefined
+    }
     for (const { timer } of typed.values()) clearTimeout(timer)
     typed.clear()
     for (const socket of authenticated.keys()) socket.terminate()
+    authenticated.clear()
     sockets.close()
     forwardSockets.close()
     syncSockets.close()

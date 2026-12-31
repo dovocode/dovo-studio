@@ -312,12 +312,14 @@ it('fails closed on missing task rows, invalid manifests and newer formats', () 
   try {
     new WorkspaceStore(db).update((current) => ({ ...current, tasks: [task, second] }))
     const document = value(db, 'workspace')
-    const rows = db.prepare('SELECT * FROM workspace_tasks').all()
+    const rows = db.prepare('SELECT task_id, value, messages, turns FROM workspace_tasks').all()
     db.prepare("DELETE FROM workspace_tasks WHERE task_id = 'second'").run()
     expect(() => new WorkspaceStore(db)).toThrow('Task second is missing')
     expect(value(db, 'workspace')).toBe(document)
     db.prepare('DELETE FROM workspace_tasks').run()
-    const insert = db.prepare('INSERT INTO workspace_tasks VALUES (?, ?, ?, ?)')
+    const insert = db.prepare(
+      'INSERT INTO workspace_tasks (task_id, value, messages, turns) VALUES (?, ?, ?, ?)',
+    )
     for (const row of rows)
       insert.run(...Object.values(decode(Schema.Record(Schema.String, Schema.Unknown), row)))
     db.prepare("UPDATE workspace_tasks SET messages = 3 WHERE task_id = 'second'").run()
@@ -415,18 +417,17 @@ it('recovers an orphan from an already migrated v2 backup without overwriting it
     db.prepare("DELETE FROM workspace_tasks WHERE task_id = 'second'").run()
     db.prepare("DELETE FROM documents WHERE id = 'workspace-v2-recovery-checked'").run()
     expect(store.get().tasks.map((entry) => entry.id)).toEqual(['thread'])
-    db.prepare('INSERT INTO workspace_tasks VALUES (?, ?, ?, ?)').run('second', '{}', 0, 0)
+    db.prepare(
+      'INSERT INTO workspace_tasks (task_id, value, messages, turns) VALUES (?, ?, ?, ?)',
+    ).run('second', '{}', 0, 0)
     expect(() => new WorkspaceStore(db)).toThrow(/conflicting recovery records/)
     expect(db.prepare("SELECT value FROM workspace_tasks WHERE task_id = 'second'").get()).toEqual({
       value: '{}',
     })
     db.prepare("DELETE FROM workspace_tasks WHERE task_id = 'second'").run()
-    db.prepare('INSERT INTO workspace_tasks VALUES (?, ?, ?, ?)').run(
-      'unknown',
-      '{unreadable',
-      0,
-      0,
-    )
+    db.prepare(
+      'INSERT INTO workspace_tasks (task_id, value, messages, turns) VALUES (?, ?, ?, ?)',
+    ).run('unknown', '{unreadable', 0, 0)
     db.exec(
       "CREATE TRIGGER reject_recovery BEFORE INSERT ON workspace_tasks WHEN NEW.task_id = 'second' BEGIN SELECT RAISE(ABORT, 'injected recovery failure'); END",
     )

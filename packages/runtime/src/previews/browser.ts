@@ -147,6 +147,8 @@ type Session = {
   queue: Promise<void>
   queued: number
   loading: boolean
+  loadProgress: number
+  audible?: boolean
   streaming: boolean
   streamFps?: number
   captureActiveUntil?: number
@@ -156,6 +158,7 @@ type Session = {
   frame?: BrowserFrame
   liveFrame?: Uint8Array
   dialog?: Dialog
+  pendingDialogAction?: { accept: boolean; text?: string }
   authChallenge?: {
     id: string
     requestId: string
@@ -167,6 +170,7 @@ type Session = {
   downloadErrors?: Array<{ message: string; at: string }>
   agentEvents?: BrowserAgentEvent[]
   agentEventCursor?: number
+  agentPointerSequence?: number
   network?: BrowserNetworkEntry[]
   /** Epoch milliseconds of the last agent command; mirrored into recent state updates. */
   agentActiveAt?: number
@@ -1016,6 +1020,7 @@ export class RemoteBrowsers {
         queue: Promise.resolve(),
         queued: 0,
         loading: false,
+        loadProgress: 0,
         streaming: false,
         stream: Promise.resolve(),
       }
@@ -1035,13 +1040,37 @@ export class RemoteBrowsers {
       )
       let faviconDocument = ''
       const frameIds = new Set<string>()
+      let mainFrameId = ''
       session.cdp.on('Page.frameAttached', ({ frameId }) => frameIds.add(frameId))
       session.cdp.on('Page.frameDetached', ({ frameId }) => frameIds.delete(frameId))
+      session.cdp.on('Page.frameStartedLoading', ({ frameId }) => {
+        if (mainFrameId && frameId !== mainFrameId) return
+        session.loading = true
+        session.loadProgress = Math.max(
+          0.15,
+          session.loadProgress < 1 ? session.loadProgress : 0.15,
+        )
+        this.scheduleState(session)
+      })
+      session.cdp.on('Page.frameStoppedLoading', ({ frameId }) => {
+        if (mainFrameId && frameId !== mainFrameId) return
+        session.loading = false
+        session.loadProgress = 1
+        this.scheduleState(session)
+      })
+      session.cdp.on('Page.domContentEventFired', () => {
+        if (session.loading) {
+          session.loadProgress = Math.max(session.loadProgress, 0.85)
+          this.scheduleState(session)
+        }
+      })
       session.cdp.on('Page.frameNavigated', ({ frame }) => {
         frameIds.add(frame.id)
+        if (!frame.parentId) mainFrameId = frame.id
         if (frame.parentId || frame.loaderId === session.certificateDocumentId) return
         session.certificateDocumentId = frame.loaderId
         session.certificate = undefined
+        session.loadProgress = Math.max(session.loadProgress, 0.55)
         faviconLoader.reset()
         faviconDocument = ''
         session.favicon = undefined
@@ -1049,6 +1078,7 @@ export class RemoteBrowsers {
       })
       await session.cdp.send('Page.enable')
       const { frameTree } = await session.cdp.send('Page.getFrameTree')
+      mainFrameId = frameTree.frame.id
       const addFrame = (tree: typeof frameTree) => {
         frameIds.add(tree.frame.id)
         tree.childFrames?.forEach(addFrame)
@@ -1300,6 +1330,19 @@ export class RemoteBrowsers {
         recordNetwork(request, undefined, request.failure()?.errorText),
       )
       page.on('dialog', (dialog) => {
+        const pendingAction = session.pendingDialogAction
+        if (pendingAction) {
+          session.pendingDialogAction = undefined
+          const outcome = pendingAction.accept ? 'accepted' : 'dismissed'
+          this.recordAgentEvent(session, {
+            kind: 'dialog',
+            message: `${dialog.type()}: ${dialog.message().slice(0, 800)} (${outcome})`,
+          })
+          void (pendingAction.accept ? dialog.accept(pendingAction.text) : dialog.dismiss()).catch(
+            (error) => this.report(session, error),
+          )
+          return
+        }
         session.dialog = dialog
         this.emit(session, dialogMessage(dialog))
         if (!session.listeners.size) {
@@ -1393,7 +1436,9 @@ export class RemoteBrowsers {
           .catch(() => {})
       }
       page.on('framenavigated', (frame) => {
-        void session.uploads.navigation().catch((error) => this.report(session, error))
+        void session.uploads
+          .navigation(frame === page.mainFrame())
+          .catch((error) => this.report(session, error))
         if (frame === page.mainFrame()) {
           session.themeColor = undefined
           if (hasNonZeroSafeAreaInsets(session.safeAreaInsets))
@@ -1407,12 +1452,15 @@ export class RemoteBrowsers {
       page.on('domcontentloaded', () => {
         this.scheduleSharpFrame(session)
         session.loading = false
+        session.loadProgress = 1
         sampleThemeColor()
         this.scheduleState(session)
         void this.sampleSessionRegions(session)
       })
       page.on('load', () => {
         this.scheduleSharpFrame(session)
+        session.loading = false
+        session.loadProgress = 1
         sampleThemeColor()
         this.scheduleState(session)
         void this.sampleSessionRegions(session)
@@ -1595,7 +1643,24 @@ export class RemoteBrowsers {
               )) ||
             (active instanceof HTMLTextAreaElement && !active.disabled && !active.readOnly) ||
             (active instanceof HTMLElement && active.isContentEditable)
-          return { title: document.title, editable, inIframe }
+          const playingSet = Reflect.get(window, Symbol.for('dovo.browser.playingMedia'))
+          const candidates = new Set<HTMLMediaElement>()
+          for (const el of document.querySelectorAll('audio,video')) {
+            if (el instanceof HTMLMediaElement) candidates.add(el)
+          }
+          if (playingSet instanceof Set) {
+            for (const el of playingSet) {
+              if (el instanceof HTMLMediaElement) candidates.add(el)
+            }
+          }
+          let audible = false
+          for (const el of candidates) {
+            if (!el.paused && !el.ended && !el.muted && el.volume > 0) {
+              audible = true
+              break
+            }
+          }
+          return { title: document.title, editable, inIframe, audible }
         })
         if (documentId !== session.certificateDocumentId || url !== session.page.url()) {
           this.scheduleState(session)
@@ -1619,12 +1684,14 @@ export class RemoteBrowsers {
           },
           forward: history.currentIndex < history.entries.length - 1,
           loading: session.loading,
+          loadProgress: session.loading ? session.loadProgress : 1,
           touch: true,
           primaryModifier: process.platform === 'darwin' ? 'Meta' : 'Control',
           ...(session.agentActiveAt && Date.now() - session.agentActiveAt < 60000
             ? { agentActiveAt: session.agentActiveAt }
             : {}),
           ...(session.zoomFactor !== undefined ? { zoomFactor: session.zoomFactor } : {}),
+          audible: session.muted ? false : info.audible,
           ...(session.muted !== undefined ? { muted: session.muted } : {}),
           ...(session.colorScheme ? { colorScheme: session.colorScheme } : {}),
           ...(session.userAgent !== undefined ? { userAgent: session.userAgent } : {}),
@@ -1647,6 +1714,7 @@ export class RemoteBrowsers {
         this.emit(session, {
           ...session.state,
           loading: session.loading,
+          loadProgress: session.loading ? session.loadProgress : 1,
         })
         return true
       } finally {
@@ -2201,10 +2269,12 @@ export class RemoteBrowsers {
         const url = input.type === 'navigate' ? previewUrl(input.url) : undefined
         void session.uploads.close().catch((error) => this.report(session, error))
         session.loading = true
+        session.loadProgress = 0.15
         session.state = {
           ...session.state,
           url: url ?? session.state.url,
           loading: true,
+          loadProgress: 0.15,
         }
         this.emit(session, session.state)
         const started = Date.now()
@@ -2285,6 +2355,17 @@ export class RemoteBrowsers {
         } finally {
           this.scheduleState(session)
         }
+      } else if (input.type === 'stop') {
+        session.loading = false
+        session.loadProgress = 1
+        await session.cdp.send('Page.stopLoading').catch(() => {})
+        session.state = {
+          ...session.state,
+          loading: false,
+          loadProgress: 1,
+        }
+        this.emit(session, session.state)
+        this.scheduleState(session)
       } else if (input.type === 'navigate-history') {
         const history = decode(
           browserNavigationHistorySchema,
@@ -2683,6 +2764,37 @@ export class RemoteBrowsers {
     if (!resourceId) await this.open(resource, taskId, profile, undefined, true)
     const session = await this.sessions.get(resource)
     if (!session) throw new HttpError(404, 'Agent browser session expired. Retry the command.')
+    // Answer an already-open JS dialog immediately without waiting behind a blocked page queue.
+    if (command.action === 'dialog' && session.dialog) {
+      const dialog = session.dialog
+      session.dialog = undefined
+      const outcome = command.accept ? 'accepted' : 'dismissed'
+      const detail = `${dialog.type()}: ${dialog.message().slice(0, 800)} (${outcome})`
+      await (command.accept ? dialog.accept(command.text) : dialog.dismiss())
+      this.recordAgentEvent(session, { kind: 'dialog', message: detail })
+      await this.syncStream(session)
+      this.scheduleState(session)
+      this.scheduleSharpFrame(session)
+      authorize()
+      const openChooser = session.uploads.message()
+      return {
+        ok: true as const,
+        url: session.page.url(),
+        title: await session.page.title().catch(() => ''),
+        ...(session.agentEvents?.length ? { events: session.agentEvents.slice(-5) } : {}),
+        eventCursor: session.agentEventCursor ?? 0,
+        downloads: session.downloads?.messages() ?? [],
+        ...(openChooser
+          ? {
+              fileChooser: {
+                id: openChooser.id,
+                multiple: openChooser.multiple,
+                accept: openChooser.accept,
+              },
+            }
+          : {}),
+      }
+    }
     if (session.queued >= 100)
       throw new HttpError(429, 'Agent browser is busy. Wait for the page to respond.')
     session.queued++
@@ -2692,7 +2804,26 @@ export class RemoteBrowsers {
       this.scheduleState(session)
       const page = session.page
       let scriptResult: unknown
+      let dialogArmed: { accept: boolean; hasText?: boolean } | undefined
       let match: { matched: boolean; event?: BrowserAgentEvent } | undefined
+      const emitAgentPointer = async (
+        locator: ReturnType<typeof browserLocator>,
+        phase: 'move' | 'click',
+        action: string,
+      ) => {
+        if (!session.listeners.size) return
+        try {
+          const box = await locator.boundingBox({ timeout: 500 })
+          if (!box) return
+          const x = Math.max(0, Math.min(1920, Math.round(box.x + box.width / 2)))
+          const y = Math.max(0, Math.min(1920, Math.round(box.y + box.height / 2)))
+          const sequence = (session.agentPointerSequence ?? 0) + 1
+          session.agentPointerSequence = sequence
+          this.emit(session, { type: 'agentPointer', phase, x, y, sequence, action })
+        } catch {
+          // Pointer telemetry is best-effort and must never fail an agent command.
+        }
+      }
       switch (command.action) {
         case 'evaluate':
           scriptResult = await browserScript(session.cdp, command.script)
@@ -2725,28 +2856,103 @@ export class RemoteBrowsers {
           else await page.reload({ waitUntil: 'domcontentloaded' })
           session.failedNavigation = undefined
           break
-        case 'click':
-          await browserLocator(page, command.selector, command.frame).click()
+        case 'click': {
+          const locator = browserLocator(page, command.selector, command.frame)
+          await emitAgentPointer(locator, 'move', 'click')
+          await emitAgentPointer(locator, 'click', 'click')
+          await locator.click()
+          await session.uploads.settled()
           break
-        case 'fill':
-          await browserLocator(page, command.selector, command.frame).fill(command.text)
+        }
+        case 'fill': {
+          const locator = browserLocator(page, command.selector, command.frame)
+          await emitAgentPointer(locator, 'click', 'fill')
+          await locator.fill(command.text)
           break
-        case 'hover':
-          await browserLocator(page, command.selector, command.frame).hover()
+        }
+        case 'type': {
+          if (command.selector) {
+            const locator = browserLocator(page, command.selector, command.frame)
+            await emitAgentPointer(locator, 'click', 'fill')
+            await locator.evaluate((el) => {
+              const alreadyFocused =
+                document.activeElement === el || el.contains(document.activeElement)
+              if (el instanceof HTMLElement) el.focus({ preventScroll: true })
+              if (!alreadyFocused) {
+                if (
+                  (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) &&
+                  typeof el.setSelectionRange === 'function'
+                ) {
+                  try {
+                    const end = el.value.length
+                    el.setSelectionRange(end, end)
+                  } catch {
+                    // Input types like email/number do not support setSelectionRange.
+                  }
+                } else if (el instanceof HTMLElement && el.isContentEditable) {
+                  const range = document.createRange()
+                  range.selectNodeContents(el)
+                  range.collapse(false)
+                  const sel = window.getSelection()
+                  sel?.removeAllRanges()
+                  sel?.addRange(range)
+                }
+              }
+            })
+            await locator.pressSequentially(command.text)
+          } else {
+            await page.keyboard.type(command.text)
+          }
           break
-        case 'scroll_into_view':
-          await browserLocator(page, command.selector, command.frame).scrollIntoViewIfNeeded()
+        }
+        case 'dialog': {
+          session.pendingDialogAction = {
+            accept: command.accept,
+            ...(command.text !== undefined ? { text: command.text } : {}),
+          }
+          dialogArmed = {
+            accept: command.accept,
+            ...(command.text !== undefined ? { hasText: true } : {}),
+          }
           break
-        case 'select':
-          await browserLocator(page, command.selector, command.frame).selectOption({
-            value: command.option,
-          })
+        }
+        case 'viewport': {
+          await page.setViewportSize({ width: command.width, height: command.height })
+          if (session.listeners.size) await this.syncStream(session, true)
           break
-        case 'drag':
-          await browserLocator(page, command.selector, command.frame).dragTo(
-            browserLocator(page, command.target, command.frame),
+        }
+        case 'hover': {
+          const locator = browserLocator(page, command.selector, command.frame)
+          await emitAgentPointer(locator, 'move', 'hover')
+          await locator.hover()
+          break
+        }
+        case 'scroll_into_view': {
+          const locator = browserLocator(page, command.selector, command.frame)
+          await locator.scrollIntoViewIfNeeded()
+          await emitAgentPointer(locator, 'move', 'scroll')
+          break
+        }
+        case 'select': {
+          const locator = browserLocator(page, command.selector, command.frame)
+          await emitAgentPointer(locator, 'click', 'select')
+          const hasValue = await locator.evaluate((element, option) => {
+            if (!(element instanceof HTMLSelectElement)) return false
+            return Array.from(element.options).some((entry) => entry.value === option)
+          }, command.option)
+          await locator.selectOption(
+            hasValue ? { value: command.option } : { label: command.option },
           )
           break
+        }
+        case 'drag': {
+          const sourceLocator = browserLocator(page, command.selector, command.frame)
+          const targetLocator = browserLocator(page, command.target, command.frame)
+          await emitAgentPointer(sourceLocator, 'move', 'drag')
+          await emitAgentPointer(targetLocator, 'click', 'drop')
+          await sourceLocator.dragTo(targetLocator)
+          break
+        }
         case 'wait': {
           const condition = command.condition
           const until = performance.now() + (command.timeoutMs ?? 10000)
@@ -2776,6 +2982,45 @@ export class RemoteBrowsers {
           break
         }
         case 'upload': {
+          if (!command.selector) {
+            await session.uploads.fulfill(command.loadFiles, authorize, command.chooserId)
+            break
+          }
+          if (command.drop) {
+            const locator = browserLocator(page, command.selector, command.frame)
+            await locator.scrollIntoViewIfNeeded({ timeout: 10000 })
+            const box = await locator.boundingBox({ timeout: 10000 })
+            if (!box || box.width <= 0 || box.height <= 0)
+              throw new HttpError(400, 'Drop target is not visible.')
+            const files = await command.loadFiles()
+            if (!files.length) throw new HttpError(400, 'Choose at least one file to drop.')
+            authorize()
+            const stagedPaths = await session.uploads.stageDropFiles(files)
+            const x = Math.round(box.x + box.width / 2)
+            const y = Math.round(box.y + box.height / 2)
+            await emitAgentPointer(locator, 'move', 'drag')
+            await emitAgentPointer(locator, 'click', 'drop')
+            const dragData = { items: [], files: stagedPaths, dragOperationsMask: 1 }
+            await session.cdp.send('Input.dispatchDragEvent', {
+              type: 'dragEnter',
+              x,
+              y,
+              data: dragData,
+            })
+            await session.cdp.send('Input.dispatchDragEvent', {
+              type: 'dragOver',
+              x,
+              y,
+              data: dragData,
+            })
+            await session.cdp.send('Input.dispatchDragEvent', {
+              type: 'drop',
+              x,
+              y,
+              data: dragData,
+            })
+            break
+          }
           const target = await browserLocator(page, command.selector, command.frame).elementHandle({
             timeout: 10000,
           })
@@ -2805,6 +3050,7 @@ export class RemoteBrowsers {
           decode(remoteBrowserInputSchema, { type: 'key', key: command.key })
           if (command.selector) await browserLocator(page, command.selector).press(command.key)
           else await page.keyboard.press(command.key)
+          await session.uploads.settled()
           break
         case 'scroll':
           if (command.selector)
@@ -2817,22 +3063,48 @@ export class RemoteBrowsers {
         case 'snapshot':
         case 'elements':
         case 'screenshot':
+        case 'logs':
         case 'network':
           break
       }
       if (!session.listeners.size) this.scheduleClose(resource, session)
       authorize()
+      const title = await page.title()
+      const timezone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone)
+      await session.uploads.settled()
+      const openChooser = session.uploads.message()
+      const openDialog = session.dialog
       const details = {
         ok: true as const,
         url: page.url(),
-        title: await page.title(),
-        timezone: await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone),
+        title,
+        timezone,
         ...(session.downloadErrors?.length ? { downloadErrors: session.downloadErrors } : {}),
         ...(session.agentEvents?.length ? { events: session.agentEvents.slice(-5) } : {}),
         eventCursor: session.agentEventCursor ?? 0,
         downloads: session.downloads?.messages() ?? [],
+        ...(openChooser
+          ? {
+              fileChooser: {
+                id: openChooser.id,
+                multiple: openChooser.multiple,
+                accept: openChooser.accept,
+              },
+            }
+          : {}),
+        ...(openDialog
+          ? {
+              dialog: {
+                kind: openDialog.type(),
+                message: openDialog.message().slice(0, 1000),
+                defaultValue: openDialog.defaultValue().slice(0, 1000),
+              },
+            }
+          : {}),
       }
+      if (command.action === 'dialog') return { ...details, dialogArmed }
       if (command.action === 'evaluate') return { ...details, result: scriptResult }
+      if (command.action === 'logs') return { ...details, logs: session.logs.slice(-50) }
       if (command.action === 'network')
         return { ...details, network: session.network?.slice(-25) ?? [] }
       if (command.action === 'elements')
@@ -2843,11 +3115,22 @@ export class RemoteBrowsers {
             await browserScript(session.cdp, `(${readBrowserObservation.toString()})()`),
           ),
         }
-      if (command.action === 'screenshot')
+      if (command.action === 'screenshot') {
+        const image = command.selector
+          ? await browserLocator(page, command.selector, command.frame).screenshot({
+              type: 'png',
+              timeout: 10000,
+            })
+          : await page.screenshot({
+              type: 'png',
+              fullPage: command.fullPage ?? false,
+              timeout: 10000,
+            })
         return {
           ...details,
-          image: (await page.screenshot({ type: 'png', timeout: 10000 })).toString('base64'),
+          image: image.toString('base64'),
         }
+      }
       return {
         ...details,
         ...match,

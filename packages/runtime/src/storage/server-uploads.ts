@@ -177,7 +177,9 @@ export class ServerUploads {
       ),
     )
     const deletedDocs = this.db
-      .prepare("SELECT id FROM documents WHERE id LIKE 'workspace-deleted:tasks:%'")
+      .prepare(
+        "SELECT id FROM documents WHERE id >= 'workspace-deleted:tasks:' AND id < 'workspace-deleted:tasks;'",
+      )
       .all() as Array<{ id?: string }>
     const deletedDirs = new Set(
       deletedDocs

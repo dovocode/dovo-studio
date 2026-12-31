@@ -179,4 +179,41 @@ describe('offline-sqlite-mirror', () => {
     expect(executed[0]).toBe('PRAGMA journal_mode = WAL;')
     expect(executed.length).toBe(OFFLINE_MIRROR_SCHEMA_SQL.length)
   })
+
+  it('wraps multi-statement SQLite mirror upserts and runtime clears in serialized transactions', async () => {
+    const log: string[] = []
+    const driver = createExpoSqliteDriver({
+      async execAsync(source) {
+        log.push(`exec:${source}`)
+      },
+      async runAsync(source) {
+        log.push(`run:${source.trim().split(/\s+/)[0]}`)
+        return {}
+      },
+      async getAllAsync() {
+        return []
+      },
+      async getFirstAsync() {
+        return null
+      },
+    })
+    const mirror = createSqlOfflineMirror(driver)
+    await mirror.upsertThread({
+      runtimeId: 'rt-1',
+      taskId: 'task-1',
+      title: 'Atomic write',
+      status: 'done',
+      summary: 'Keeps table and FTS consistent',
+      messages: [],
+      updatedAt: '2026-12-30T00:00:00.000Z',
+      cachedAt: '2026-12-30T00:00:00.000Z',
+    })
+    expect(log).toEqual([
+      'exec:BEGIN IMMEDIATE;',
+      'run:INSERT',
+      'run:DELETE',
+      'run:INSERT',
+      'exec:COMMIT;',
+    ])
+  })
 })

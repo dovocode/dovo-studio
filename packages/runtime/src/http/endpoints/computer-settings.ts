@@ -2,6 +2,7 @@ import { z } from 'zod'
 import type { Services } from '../../services.js'
 import { HttpError } from '../../errors.js'
 import { storageMaintenance } from '../../storage/storage-cleanup.js'
+import { decompressText } from '../../storage/compression.js'
 import { desktopControl } from './desktop-controls.js'
 import { threadPortability } from './thread-portability.js'
 import { PrivateDesktopManager } from '../../computer-use/private-desktop.js'
@@ -57,12 +58,35 @@ export async function computerSettings(s: Services, path: string, value: unknown
     }
     if (path === '/api/locked-use/audit') {
       const { limit } = z.object({ limit: z.int().min(1).max(500).default(50) }).parse(value)
+      const rows = s.telemetryDb
+        .prepare(
+          "SELECT id,summary AS action,time AS timestamp,payload FROM activity WHERE scope='locked-use' ORDER BY time DESC,rowid DESC LIMIT ?",
+        )
+        .all(limit) as Array<{
+        id: string
+        action: string
+        timestamp: string
+        payload: string | Buffer
+      }>
       return {
-        events: s.db
-          .prepare(
-            "SELECT id,summary AS action,json_extract(payload,'$.actor') AS actor,time AS timestamp,json_extract(payload,'$.detail') AS detail FROM activity WHERE scope='locked-use' ORDER BY time DESC,rowid DESC LIMIT ?",
-          )
-          .all(limit),
+        events: rows.map((row) => {
+          let actor: unknown = null
+          let detail: unknown = null
+          try {
+            const parsed = JSON.parse(decompressText(row.payload)) as Record<string, unknown>
+            actor = parsed.actor ?? null
+            detail = parsed.detail ?? null
+          } catch {
+            // Preserve null actor/detail for malformed payloads.
+          }
+          return {
+            id: row.id,
+            action: row.action,
+            actor,
+            timestamp: row.timestamp,
+            detail,
+          }
+        }),
       }
     }
     if (path === '/api/locked-use/self-test') {

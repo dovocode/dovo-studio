@@ -202,8 +202,16 @@ export class PeerConnections {
     }
     this.internet.start()
     this.reap()
-    this.timer = setInterval(() => this.reap(), 1000)
-    this.timer.unref()
+    this.syncReapTimer()
+  }
+  private syncReapTimer() {
+    if (this.rooms.size > 0 && !this.timer) {
+      this.timer = setInterval(() => this.reap(), 1000)
+      this.timer.unref()
+    } else if (this.rooms.size === 0 && this.timer) {
+      clearInterval(this.timer)
+      this.timer = undefined
+    }
   }
   /** Resolves a connection accepted by the dedicated tunnel listener. Unknown connections, such
    * as another local process dialing that port, have no provenance and must be refused. */
@@ -369,6 +377,7 @@ export class PeerConnections {
       },
     }
     this.rooms.set(peerRoom(config), room)
+    this.syncReapTimer()
     this.open(room)
     return room
   }
@@ -944,10 +953,14 @@ export class PeerConnections {
     room.socket?.terminate()
     for (const close of [...room.peers.values()]) close()
     if (this.rooms.get(id) === room) this.rooms.delete(id)
+    this.syncReapTimer()
   }
   async dispose() {
     this.internet.stop()
-    if (this.timer) clearInterval(this.timer)
+    if (this.timer) {
+      clearInterval(this.timer)
+      this.timer = undefined
+    }
     for (const [id, room] of this.rooms) this.remove(id, room)
     // Closing signaling above releases pending enable() calls. Their account cleanup and
     // aborted inbox callbacks must finish while the database is still available.

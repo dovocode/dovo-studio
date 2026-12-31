@@ -1,6 +1,10 @@
 import { expect, it } from 'vite-plus/test'
 import type { TerminalInfo } from '@dovo/protocol'
-import { terminalStatus } from './terminal-status'
+import {
+  isTerminalRecentlyActive,
+  TERMINAL_RECENT_OUTPUT_WINDOW_MS,
+  terminalStatus,
+} from './terminal-status'
 
 const shell: TerminalInfo = {
   id: 'shell',
@@ -161,4 +165,13 @@ it('only direct child terminals from this computer can move their parent into Ne
   ])
     expect(terminalStatus(parent, true, [unrelated]).section).toBe('working')
   expect(terminalStatus(parent, false, [child]).label).toBe('Offline')
+})
+
+it('treats output as recent for 2.5 seconds', () => {
+  const now = Date.parse('2026-01-01T00:00:10.000Z')
+  const ago = (ms: number) => new Date(now - ms).toISOString()
+  expect(TERMINAL_RECENT_OUTPUT_WINDOW_MS).toBe(2500)
+  expect(isTerminalRecentlyActive(ago(2500), now)).toBe(true)
+  expect(isTerminalRecentlyActive(ago(2501), now)).toBe(false)
+  expect(isTerminalRecentlyActive(undefined, now)).toBe(false)
 })

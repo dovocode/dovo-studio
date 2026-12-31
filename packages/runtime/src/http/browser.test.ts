@@ -863,7 +863,11 @@ it.each([true, false])(
         cdp: {
           send: async () => ({ result: { value: { elements: [], elementsTruncated: false } } }),
         },
-        uploads: { release: vi.fn<() => Promise<void>>().mockResolvedValue() },
+        uploads: {
+          release: vi.fn<() => Promise<void>>().mockResolvedValue(),
+          settled: vi.fn<() => Promise<void>>().mockResolvedValue(),
+          message: vi.fn<() => undefined>(() => undefined),
+        },
       }
       sessions.set('thread', Promise.resolve(session))
       Object.defineProperty(browsers, 'scheduleSharpFrame', { value: () => {} })

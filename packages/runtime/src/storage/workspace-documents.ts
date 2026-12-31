@@ -10,6 +10,7 @@ import {
   taskSchema,
 } from '@dovo/protocol'
 import type { TaskSummary, WorkspaceSummary } from '@dovo/protocol'
+import { compressText, decompressText, storedTextSchema } from './compression.js'
 const filesSchema = taskSchema.fields.files
 
 export function isInactiveTask(task: Pick<TaskSummary, 'archived' | 'archivedAt'>) {
@@ -37,6 +38,7 @@ export function compactTaskFiles(
   }))
 }
 const valueSchema = Schema.UndefinedOr(mutableStruct({ value: Schema.String }))
+const storedTaskFilesSchema = Schema.UndefinedOr(mutableStruct({ value: storedTextSchema }))
 const countSchema = Schema.Number.pipe(
   Schema.check(Schema.isInt()),
   Schema.check(Schema.isGreaterThanOrEqualTo(0)),
@@ -181,18 +183,75 @@ export class WorkspaceDocuments {
     this.version1Pending = true
   }
   constructor(private readonly db: Database.Database) {
-    db.exec(`CREATE TABLE IF NOT EXISTS workspace_tasks (
-      task_id TEXT PRIMARY KEY, value TEXT NOT NULL,
-      messages INTEGER NOT NULL, turns INTEGER NOT NULL);
-      CREATE TABLE IF NOT EXISTS workspace_task_histories (
-      task_id TEXT PRIMARY KEY, value TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS workspace_task_files (
-      task_id TEXT PRIMARY KEY, value TEXT NOT NULL)`)
+    if (!db.readonly) {
+      db.exec(`CREATE TABLE IF NOT EXISTS workspace_tasks (
+        task_id TEXT PRIMARY KEY, value TEXT NOT NULL,
+        messages INTEGER NOT NULL, turns INTEGER NOT NULL,
+        status TEXT, archived INTEGER NOT NULL DEFAULT 0,
+        archived_at TEXT, repository_id TEXT, updated_at TEXT);
+        CREATE TABLE IF NOT EXISTS workspace_task_histories (
+        task_id TEXT PRIMARY KEY, value TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS workspace_task_files (
+        task_id TEXT PRIMARY KEY, value TEXT NOT NULL)`)
+      const cols = new Set(
+        (db.prepare('PRAGMA table_info(workspace_tasks)').all() as Array<{ name: string }>).map(
+          (col) => col.name,
+        ),
+      )
+      if (!cols.has('status')) db.exec('ALTER TABLE workspace_tasks ADD COLUMN status TEXT')
+      if (!cols.has('archived'))
+        db.exec('ALTER TABLE workspace_tasks ADD COLUMN archived INTEGER NOT NULL DEFAULT 0')
+      if (!cols.has('archived_at'))
+        db.exec('ALTER TABLE workspace_tasks ADD COLUMN archived_at TEXT')
+      if (!cols.has('repository_id'))
+        db.exec('ALTER TABLE workspace_tasks ADD COLUMN repository_id TEXT')
+      if (!cols.has('updated_at')) db.exec('ALTER TABLE workspace_tasks ADD COLUMN updated_at TEXT')
+      this.backfillTaskColumns()
+      db.exec(`
+        CREATE INDEX IF NOT EXISTS workspace_tasks_status ON workspace_tasks(status);
+        CREATE INDEX IF NOT EXISTS workspace_tasks_archived_at
+          ON workspace_tasks(archived_at) WHERE archived_at IS NOT NULL;
+        CREATE INDEX IF NOT EXISTS workspace_tasks_repo ON workspace_tasks(repository_id);
+      `)
+    }
     for (const row of db.prepare('SELECT task_id FROM workspace_task_files').all() as Array<{
       task_id?: unknown
     }>) {
       if (typeof row.task_id === 'string') this.tasksWithExternalFiles.add(row.task_id)
     }
+  }
+  private backfillTaskColumns() {
+    if (!this.db.prepare('SELECT 1 FROM workspace_tasks WHERE status IS NULL LIMIT 1').get()) return
+    const rows = this.db
+      .prepare('SELECT task_id, value FROM workspace_tasks WHERE status IS NULL')
+      .all() as Array<{ task_id: string; value: string }>
+    if (!rows.length) return
+    const update = this.db.prepare(
+      'UPDATE workspace_tasks SET status=?, archived=?, archived_at=?, repository_id=?, updated_at=? WHERE task_id=?',
+    )
+    this.db.transaction(() => {
+      for (const row of rows) {
+        let parsed: Record<string, unknown> | undefined
+        try {
+          const val = JSON.parse(row.value)
+          if (val && typeof val === 'object') parsed = val as Record<string, unknown>
+        } catch {
+          parsed = undefined
+        }
+        update.run(
+          typeof parsed?.status === 'string' ? parsed.status : '',
+          parsed?.archived === true || typeof parsed?.archivedAt === 'string' ? 1 : 0,
+          typeof parsed?.archivedAt === 'string' ? parsed.archivedAt : null,
+          typeof parsed?.repositoryId === 'string' ? parsed.repositoryId : null,
+          typeof parsed?.updatedAt === 'string'
+            ? parsed.updatedAt
+            : typeof parsed?.createdAt === 'string'
+              ? parsed.createdAt
+              : null,
+          row.task_id,
+        )
+      }
+    })()
   }
   private deleteTaskFilesCache(taskId: string) {
     const existing = this.taskFilesCache.get(taskId)
@@ -224,11 +283,12 @@ export class WorkspaceDocuments {
     const stmt = (this.readTaskFilesStmt ??= this.db.prepare(
       'SELECT value FROM workspace_task_files WHERE task_id = ?',
     ))
-    const row = decode(valueSchema, stmt.get(taskId))
+    const row = decode(storedTaskFilesSchema, stmt.get(taskId))
     if (!row) return undefined
-    const parsed = decodeResult(filesSchema, JSON.parse(row.value))
+    const json = decompressText(row.value)
+    const parsed = decodeResult(filesSchema, JSON.parse(json))
     if (!parsed.success) return undefined
-    this.rememberTaskFiles(taskId, parsed.data, Buffer.byteLength(row.value))
+    this.rememberTaskFiles(taskId, parsed.data, Buffer.byteLength(json))
     return parsed.data
   }
   preserveUnreadableTasks(stored: StoredWorkspace | undefined, tasks: readonly { id: string }[]) {
@@ -440,7 +500,7 @@ export class WorkspaceDocuments {
       const compactTask = this.db.prepare('UPDATE workspace_tasks SET value = ? WHERE task_id = ?')
       this.db.transaction(() => {
         for (const item of migratedFiles) {
-          saveFiles.run(item.id, item.fullFiles)
+          saveFiles.run(item.id, compressText(item.fullFiles, 512))
           compactTask.run(item.compactRow, item.id)
         }
       })()
@@ -484,20 +544,27 @@ export class WorkspaceDocuments {
           'DELETE FROM workspace_task_histories WHERE task_id NOT IN (SELECT value FROM json_each(?))',
         )
         .run(preserved)
+      const keepExternalFiles = new Set(this.unreadableTaskIds)
+      for (const task of next.tasks) {
+        if (isInactiveTask(task) && task.files.length > 0 && !hasInlineTaskFileBodies(task.files)) {
+          keepExternalFiles.add(task.id)
+        }
+      }
       this.db
         .prepare(
           'DELETE FROM workspace_task_files WHERE task_id NOT IN (SELECT value FROM json_each(?))',
         )
-        .run(preserved)
-      const keep = new Set(this.unreadableTaskIds)
+        .run(JSON.stringify([...keepExternalFiles]))
       for (const id of this.tasksWithExternalFiles)
-        if (!keep.has(id)) this.tasksWithExternalFiles.delete(id)
+        if (!keepExternalFiles.has(id)) this.tasksWithExternalFiles.delete(id)
       for (const id of [...this.taskFilesCache.keys()])
-        if (!keep.has(id)) this.deleteTaskFilesCache(id)
+        if (!keepExternalFiles.has(id)) this.deleteTaskFilesCache(id)
     }
     for (const [id, row] of this.recoveredTasks)
       this.db
-        .prepare('INSERT INTO workspace_tasks VALUES (?, ?, ?, ?) ON CONFLICT(task_id) DO NOTHING')
+        .prepare(
+          'INSERT INTO workspace_tasks (task_id, value, messages, turns) VALUES (?, ?, ?, ?) ON CONFLICT(task_id) DO NOTHING',
+        )
         .run(id, row.value, row.messages, row.turns)
     // Saved with the migration that moves the version 1 document into its backup.
     if (this.version1Pending)
@@ -509,9 +576,17 @@ export class WorkspaceDocuments {
         .prepare("INSERT OR IGNORE INTO documents VALUES ('workspace-v2-recovery-checked', 'done')")
         .run()
     const upsert = (this.upsertTaskStmt ??= this.db
-      .prepare(`INSERT INTO workspace_tasks VALUES (?, ?, ?, ?)
-      ON CONFLICT(task_id) DO UPDATE SET value = excluded.value, messages = excluded.messages,
-      turns = excluded.turns`))
+      .prepare(`INSERT INTO workspace_tasks (task_id, value, messages, turns, status, archived, archived_at, repository_id, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(task_id) DO UPDATE SET
+        value = excluded.value,
+        messages = excluded.messages,
+        turns = excluded.turns,
+        status = excluded.status,
+        archived = excluded.archived,
+        archived_at = excluded.archived_at,
+        repository_id = excluded.repository_id,
+        updated_at = excluded.updated_at`))
     const upsertHistory = (this.upsertHistoryStmt ??= this.db
       .prepare(`INSERT INTO workspace_task_histories VALUES (?, ?)
       ON CONFLICT(task_id) DO UPDATE SET value = excluded.value`))
@@ -535,7 +610,7 @@ export class WorkspaceDocuments {
       if (inactive) {
         if (hasBodies) {
           const serialized = JSON.stringify(task.files)
-          upsertTaskFiles.run(task.id, serialized)
+          upsertTaskFiles.run(task.id, compressText(serialized, 512))
           this.tasksWithExternalFiles.add(task.id)
           this.rememberTaskFiles(task.id, task.files, Buffer.byteLength(serialized))
         } else if (task.files.length === 0 && this.tasksWithExternalFiles.delete(task.id)) {
@@ -559,6 +634,11 @@ export class WorkspaceDocuments {
         `${value.metadata.slice(0, -1)},"files":${value.files}}`,
         task.history.messages,
         task.history.turns ?? 0,
+        task.status,
+        inactive ? 1 : 0,
+        task.archivedAt ?? null,
+        task.repositoryId ?? null,
+        task.updatedAt ?? task.createdAt ?? null,
       )
     }
     if (!full && !sameTaskOrder) {

@@ -4,9 +4,10 @@
 import { requireOptionalNativeModule } from 'expo'
 import type { TerminalTheme, TerminalViewProps, TerminalViewRef } from 'expo-libghostty'
 import type { ComponentType } from 'react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   AppState,
+  Keyboard,
   Linking,
   Platform,
   Pressable,
@@ -16,8 +17,11 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native'
-import { createRuntimeClient, extractTerminalUrls, type RuntimeConnection } from '@dovo/protocol'
+import { createRuntimeClient, type RuntimeConnection } from '@dovo/protocol'
 import { isPermanentTerminalError, startReconnecting } from '@dovo/client-runtime'
+import { TerminalKeyBar, type TerminalChrome } from './key-bar'
+import { applyModifiers, isUserKey, noModifiers, toggleModifier } from './terminal-keys'
+import { terminalUrlScanner } from './terminal-urls'
 import {
   fontFallbackNotice,
   nativeFontFamilySupported,
@@ -34,12 +38,6 @@ import {
   type TerminalStreamProtocol,
 } from './terminal-stream'
 
-/** Props added by patches/expo-libghostty@0.8.1.patch (repo root). */
-type GhosttyViewProps = TerminalViewProps & {
-  fontFamily?: string
-  onFontFallback?: (event: { nativeEvent: { fontFamily: string; message: string } }) => void
-}
-
 type ExpoViewConfigs = {
   expo?: {
     getViewConfig?(moduleName: string): { validAttributes?: Record<string, unknown> } | null
@@ -47,7 +45,7 @@ type ExpoViewConfigs = {
 }
 
 const nativeModule = requireOptionalNativeModule<{ clipboardActions?: boolean }>('ExpoLibghostty')
-const GhosttyView: ComponentType<GhosttyViewProps> | null = nativeModule
+const GhosttyView: ComponentType<TerminalViewProps> | null = nativeModule
   ? // Loaded lazily: requiring the package registers a native view that may not exist.
     (require('expo-libghostty') as typeof import('expo-libghostty')).TerminalView
   : null
@@ -63,8 +61,11 @@ const fontFamilySupported =
   !!GhosttyView &&
   nativeFontFamilySupported((globalThis as ExpoViewConfigs).expo?.getViewConfig?.('ExpoLibghostty'))
 
-/** Matches the web/WebView terminal. iOS applies the theme app-wide, keep its identity stable. */
-export const defaultTerminalTheme: TerminalTheme = { background: '#101113', foreground: '#ededee' }
+/** Legacy fallback for hosts that do not supply a theme. */
+export const defaultTerminalTheme = {
+  background: '#101113',
+  foreground: '#ededee',
+} satisfies TerminalTheme
 
 export type NativeTerminalStatus = {
   /**
@@ -72,11 +73,7 @@ export type NativeTerminalStatus = {
    * empty once the terminal accepts input.
    */
   status: string
-  /**
-   * Whether keystrokes reach the shell. False until the reconnect replay has been consumed:
-   * emulator answers to replayed queries and typed keys share one native input callback, so all
-   * input is dropped until then. Retained output still supports selection and Copy.
-   */
+  /** True when keys can reach the shell without waiting for history replay. */
   inputReady: boolean
   /** Connection or render error; reconnect attempts continue while it is shown. */
   error: string
@@ -99,10 +96,15 @@ export type NativeTerminalSessionProps = {
    * function identity reconnects, which is how hosts react to connection/auth changes.
    */
   openSocket: (signal: AbortSignal) => Promise<string>
-  /** Integer 8–32; other values use 12. iOS remounts and replays on change. */
+  /** Integer 8 to 32; other values use 12. iOS remounts and replays on change. */
   fontSize?: number
   font?: NativeTerminalFont
   theme?: TerminalTheme
+  chrome?: TerminalChrome
+  onHaptic?: () => void
+  offline?: boolean
+  exited?: boolean
+  onReconnect?: () => Promise<void>
   onStatusChange?: (status: NativeTerminalStatus) => void
   style?: StyleProp<ViewStyle>
   /** Test id of the tappable surface (tapping raises the keyboard). */
@@ -122,12 +124,17 @@ export function terminalSocketUrl(connection: RuntimeConnection, ticket: { ticke
 export function NativeTerminalSession({
   id,
   visible = true,
-  readOnly = false,
+  readOnly: requestedReadOnly = false,
   reconnectToken,
   openSocket,
   fontSize: requestedFontSize = 12,
   font = 'system',
   theme = defaultTerminalTheme,
+  chrome,
+  onHaptic,
+  offline = false,
+  exited = false,
+  onReconnect,
   onStatusChange,
   style,
   testID = 'Terminal surface',
@@ -135,6 +142,7 @@ export function NativeTerminalSession({
 }: NativeTerminalSessionProps) {
   if (!GhosttyView) throw new Error('The native Ghostty terminal is not available in this build.')
   const TerminalView = GhosttyView
+  const readOnly = requestedReadOnly || exited
   const platform = Platform.OS === 'ios' ? 'ios' : 'android'
   const fontSize =
     Number.isInteger(requestedFontSize) && requestedFontSize >= 8 && requestedFontSize <= 32
@@ -147,27 +155,78 @@ export function NativeTerminalSession({
   const viewKey = platform === 'ios' ? `font-${fontSize}` : 'terminal'
   const [status, setStatus] = useState('Loading terminal…')
   const [error, setError] = useState('')
+  const surface = theme.background ?? defaultTerminalTheme.background
+  const text = theme.foreground ?? defaultTerminalTheme.foreground
+  const colors = chrome ?? {
+    surface,
+    elevated: surface,
+    text,
+    muted: text,
+    accent: theme.cursorColor ?? text,
+    border: text,
+    selection: theme.selectionBackground ?? surface,
+    action: text,
+    onAccent: surface,
+  }
+  const [retry, setRetry] = useState(0)
+  const [socketOpen, setSocketOpen] = useState(false)
   const [streamReady, setInputReady] = useState(false)
-  const inputReady = streamReady && !readOnly && visible
+  const writable = socketOpen && !readOnly && !offline && visible
+  const inputReady = streamReady && writable
   const [fontFallback, setFontFallback] = useState({ family: '', message: '' })
   const [backgrounded, setBackgrounded] = useState(AppState.currentState === 'background')
   const [readyKey, setReadyKey] = useState('')
   const [keyboardVisible, setKeyboardVisible] = useState(false)
-  const [clipboardNotice, setClipboardNotice] = useState('')
-  const [showKeyBar, setShowKeyBar] = useState(true)
-  const [ctrlSticky, setCtrlSticky] = useState(false)
-  const [altSticky, setAltSticky] = useState(false)
+  const [message, setMessage] = useState('')
+  const [keys, setKeys] = useState(noModifiers)
+  const modifiers = useRef(noModifiers)
+  const changeKeys = (next: typeof keys) => {
+    modifiers.current = next
+    setKeys(next)
+  }
   const [recentUrls, setRecentUrls] = useState<string[]>([])
+  const [scanner] = useState(() =>
+    terminalUrlScanner((urls) =>
+      setRecentUrls((previous) => [...new Set([...urls, ...previous])].slice(0, 4)),
+    ),
+  )
   const ready = readyKey === viewKey
   const terminal = useRef<TerminalViewRef>(null)
   const size = useRef<{ key: string; value: TerminalGridSize } | null>(null)
   const stream = useRef<TerminalStream | null>(null)
+  const [dismissedNotice, setDismissedNotice] = useState('')
   const notice = !fontFamilySupported
     ? unsupportedFontNotice(platform, font)
     : fontFamily && fontFallback.family === fontFamily
       ? fontFallbackNotice(fontFallback.message)
       : ''
 
+  const sendKey = (data: string) => {
+    if (readOnly || !visible || offline || !stream.current?.open) return
+    const next = applyModifiers(data, modifiers.current)
+    if (next.keys !== modifiers.current) changeKeys(next.keys)
+    stream.current.input(next.data, 'user')
+  }
+  useLayoutEffect(() => {
+    if (!writable) {
+      changeKeys(noModifiers)
+      stream.current?.discardPendingInput()
+    }
+  }, [writable])
+  useEffect(() => {
+    if (platform !== 'android') return
+    const show = Keyboard.addListener('keyboardDidShow', () => setKeyboardVisible(true))
+    const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboardVisible(false))
+    return () => {
+      show.remove()
+      hide.remove()
+    }
+  }, [platform])
+  useEffect(() => {
+    if (!message) return
+    const timeout = setTimeout(() => setMessage(''), 3500)
+    return () => clearTimeout(timeout)
+  }, [message])
   const statusListener = useRef(onStatusChange)
   statusListener.current = onStatusChange
   useEffect(() => {
@@ -183,7 +242,7 @@ export function NativeTerminalSession({
   }, [])
 
   useEffect(() => {
-    if (!ready || backgrounded || !visible) return
+    if (!ready || backgrounded || !visible || offline) return
     const reconnect = startReconnecting(
       async (signal, connected) => {
         setStatus('Connecting terminal…')
@@ -192,6 +251,8 @@ export function NativeTerminalSession({
         await new Promise<void>((resolve, reject) => {
           const cleanup = () => {
             setInputReady(false)
+            setSocketOpen(false)
+            scanner.reset()
             clearTimeout(timeout)
             signal.removeEventListener('abort', abort)
             if (stream.current === opened) stream.current = null
@@ -209,9 +270,11 @@ export function NativeTerminalSession({
             url,
             size: () => (size.current?.key === viewKey ? size.current.value : undefined),
             protocol,
-            // Socket open only means the replay is coming; input is still unavailable.
+            batchOutput: true,
+            onInputOverflow: () => setMessage('Input buffer full. Wait for replay to finish.'),
             onOpen: () => {
               clearTimeout(timeout)
+              setSocketOpen(true)
               setStatus('Replaying terminal history…')
             },
             onReady: () => {
@@ -225,26 +288,7 @@ export function NativeTerminalSession({
             write: (output) => {
               const view = terminal.current
               if (!view) return Promise.reject(new Error('The terminal view is not ready.'))
-              try {
-                const decoded =
-                  typeof output === 'string'
-                    ? output
-                    : new TextDecoder('utf-8', { fatal: false }).decode(output)
-                const found = extractTerminalUrls(decoded.replace(/\x1b\[[0-9;]*[a-zA-Z]/g, ''))
-                if (found.length) {
-                  setRecentUrls((prev) => {
-                    const next = [...prev]
-                    for (const hit of found) {
-                      const existing = next.indexOf(hit.url)
-                      if (existing !== -1) next.splice(existing, 1)
-                      next.unshift(hit.url)
-                    }
-                    return next.slice(0, 4)
-                  })
-                }
-              } catch {
-                // URL scanning must never block terminal rendering.
-              }
+              scanner.append(output)
               return typeof output === 'string'
                 ? view.writeText(output)
                 : view.write(bytesToBase64(output))
@@ -272,102 +316,34 @@ export function NativeTerminalSession({
     return () => {
       void reconnect.stop()
     }
-  }, [ready, backgrounded, visible, openSocket, id, viewKey, protocol, reconnectToken])
+  }, [
+    ready,
+    backgrounded,
+    visible,
+    offline,
+    openSocket,
+    id,
+    viewKey,
+    protocol,
+    reconnectToken,
+    retry,
+    scanner,
+  ])
 
+  const connectionStatus = offline
+    ? 'Computer offline. Showing retained terminal output.'
+    : error || status || (exited ? 'Process exited' : '')
+  const feedback = (cause: unknown) =>
+    setMessage(cause instanceof Error ? cause.message : String(cause))
   return (
     <View
       testID={testID}
       style={[
-        { flex: 1, minHeight: 0, backgroundColor: theme.background ?? '#101113' },
+        { flex: 1, minHeight: 0, backgroundColor: surface },
         style,
-        // Retained output supports selection and Copy while reconnecting. Paste, keyboard
-        // controls and forwarded input remain gated by the stream's input readiness.
         { pointerEvents: ready ? 'auto' : 'none' },
       ]}
     >
-      {nativeModule?.clipboardActions && (
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Copy terminal selection"
-            disabled={!ready}
-            onPress={() => {
-              setClipboardNotice('')
-              void terminal.current
-                ?.copySelection()
-                .then((copied) =>
-                  setClipboardNotice(
-                    copied
-                      ? 'Copied'
-                      : 'Long press terminal output to select text, then choose Copy.',
-                  ),
-                )
-                .catch((cause: unknown) =>
-                  setClipboardNotice(
-                    `Could not copy: ${cause instanceof Error ? cause.message : String(cause)}`,
-                  ),
-                )
-            }}
-            style={{ minHeight: 44, paddingHorizontal: 12, justifyContent: 'center' }}
-          >
-            <Text style={{ color: theme.foreground ?? '#ededee' }}>Copy</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Paste into terminal"
-            disabled={!inputReady}
-            onPress={() => {
-              setClipboardNotice('')
-              void terminal.current
-                ?.pasteFromClipboard()
-                .catch((cause: unknown) =>
-                  setClipboardNotice(
-                    `Could not paste: ${cause instanceof Error ? cause.message : String(cause)}`,
-                  ),
-                )
-            }}
-            style={{ minHeight: 44, paddingHorizontal: 12, justifyContent: 'center' }}
-          >
-            <Text style={{ color: theme.foreground ?? '#ededee' }}>Paste</Text>
-          </Pressable>
-        </View>
-      )}
-      {!!clipboardNotice && (
-        <Text
-          accessibilityLiveRegion="polite"
-          style={{ color: theme.foreground ?? '#ededee', paddingHorizontal: 12 }}
-        >
-          {clipboardNotice}
-        </Text>
-      )}
-      {platform === 'ios' && (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={keyboardVisible ? 'Hide terminal keyboard' : 'Show terminal keyboard'}
-          disabled={!inputReady}
-          onPress={() => {
-            const view = terminal.current
-            if (!view || !inputReady) return
-            void (keyboardVisible ? view.blur() : view.focus()).catch((cause: unknown) =>
-              setError(
-                cause instanceof Error
-                  ? cause.message
-                  : 'Could not change terminal keyboard visibility.',
-              ),
-            )
-          }}
-          style={{
-            alignSelf: 'flex-end',
-            minHeight: 40,
-            paddingHorizontal: 12,
-            justifyContent: 'center',
-          }}
-        >
-          <Text style={{ color: theme.foreground ?? '#ededee', opacity: inputReady ? 1 : 0.5 }}>
-            {keyboardVisible ? 'Hide keyboard' : 'Show keyboard'}
-          </Text>
-        </Pressable>
-      )}
       <TerminalView
         key={viewKey}
         ref={terminal}
@@ -388,23 +364,10 @@ export function NativeTerminalSession({
           setFontFallback({ family: nativeEvent.fontFamily, message: nativeEvent.message })
         }
         onInput={({ nativeEvent }) => {
-          // The stream must still receive its replay barrier reply in read-only mode.
           const current = stream.current
-          if (!visible || !current) return
-          if (readOnly && current.inputReady) return
-          let payload = nativeEvent.text
-          if (current.inputReady && payload.length === 1 && (ctrlSticky || altSticky)) {
-            if (ctrlSticky) {
-              const code = payload.toUpperCase().charCodeAt(0)
-              if (code >= 64 && code <= 95) payload = String.fromCharCode(code - 64)
-              setCtrlSticky(false)
-            }
-            if (altSticky) {
-              payload = `\x1b${payload}`
-              setAltSticky(false)
-            }
-          }
-          current.input(payload)
+          if (!visible || !current || offline) return
+          if (!readOnly && isUserKey(nativeEvent.text)) sendKey(nativeEvent.text)
+          else if (!readOnly || !current.inputReady) current.input(nativeEvent.text)
         }}
         onResize={({ nativeEvent }) => {
           const value = terminalGridSize(nativeEvent.cols, nativeEvent.rows)
@@ -415,151 +378,143 @@ export function NativeTerminalSession({
         }}
       />
       {recentUrls.length > 0 && (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={{
-            flexGrow: 0,
-            borderTopWidth: 0.5,
-            borderColor: 'rgba(255,255,255,0.14)',
-          }}
-          contentContainerStyle={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 6,
-            paddingHorizontal: 8,
-            paddingVertical: 4,
-          }}
-        >
-          {recentUrls.map((url) => (
-            <Pressable
-              key={url}
-              accessibilityRole="link"
-              accessibilityLabel={`Open ${url}`}
-              onPress={() => void Linking.openURL(url).catch(() => {})}
-              style={{
-                minHeight: 32,
-                paddingHorizontal: 10,
-                borderRadius: 6,
-                justifyContent: 'center',
-                backgroundColor: 'rgba(56,189,248,0.16)',
-              }}
-            >
-              <Text numberOfLines={1} style={{ color: '#7dd3fc', fontSize: 12, maxWidth: 240 }}>
-                {url}
-              </Text>
-            </Pressable>
-          ))}
-        </ScrollView>
-      )}
-      {!readOnly && (
         <View
-          style={{
-            borderTopWidth: 0.5,
-            borderColor: 'rgba(255,255,255,0.14)',
-            paddingVertical: 4,
-            paddingHorizontal: 6,
-          }}
+          style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: colors.surface }}
         >
-          {showKeyBar ? (
-            <ScrollView
-              horizontal
-              keyboardShouldPersistTaps="always"
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
-            >
-              {[
-                { label: 'Esc', seq: '\x1b' },
-                { label: 'Tab', seq: '\t' },
-                { label: 'Ctrl', toggle: 'ctrl' as const },
-                { label: 'Alt', toggle: 'alt' as const },
-                { label: '↑', seq: '\x1b[A' },
-                { label: '↓', seq: '\x1b[B' },
-                { label: '←', seq: '\x1b[D' },
-                { label: '→', seq: '\x1b[C' },
-                { label: '^C', seq: '\x03' },
-                { label: '^D', seq: '\x04' },
-              ].map((item) => {
-                const activeToggle =
-                  (item.toggle === 'ctrl' && ctrlSticky) || (item.toggle === 'alt' && altSticky)
-                return (
-                  <Pressable
-                    key={item.label}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Terminal key ${item.label}`}
-                    accessibilityState={item.toggle ? { selected: activeToggle } : undefined}
-                    disabled={!inputReady}
-                    onPress={() => {
-                      if (!inputReady) return
-                      if (item.toggle === 'ctrl') {
-                        setCtrlSticky((v) => !v)
-                        return
-                      }
-                      if (item.toggle === 'alt') {
-                        setAltSticky((v) => !v)
-                        return
-                      }
-                      if (item.seq) stream.current?.input(item.seq)
-                    }}
-                    style={{
-                      minHeight: 36,
-                      minWidth: 38,
-                      paddingHorizontal: 10,
-                      borderRadius: 6,
-                      justifyContent: 'center',
-                      alignItems: 'center',
-                      backgroundColor: activeToggle
-                        ? 'rgba(56,189,248,0.35)'
-                        : 'rgba(255,255,255,0.1)',
-                      opacity: inputReady ? 1 : 0.45,
-                    }}
-                  >
-                    <Text
-                      style={{
-                        color: theme.foreground ?? '#ededee',
-                        fontSize: 12,
-                        fontWeight: activeToggle ? '700' : '500',
-                      }}
-                    >
-                      {item.label}
-                    </Text>
-                  </Pressable>
-                )
-              })}
+          <ScrollView
+            horizontal
+            keyboardShouldPersistTaps="always"
+            showsHorizontalScrollIndicator={false}
+            style={{ flex: 1 }}
+            contentContainerStyle={{ alignItems: 'center', gap: 6, paddingHorizontal: 6 }}
+          >
+            {recentUrls.map((url) => (
               <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Hide terminal key bar"
-                onPress={() => setShowKeyBar(false)}
+                key={url}
+                accessibilityRole="link"
+                accessibilityLabel={`Open ${url}`}
+                onPress={() => void Linking.openURL(url).catch(feedback)}
                 style={{
-                  minHeight: 36,
-                  paddingHorizontal: 8,
+                  minHeight: 32,
+                  paddingHorizontal: 12,
+                  borderRadius: 16,
                   justifyContent: 'center',
+                  backgroundColor: colors.selection,
                 }}
               >
-                <Text style={{ color: theme.foreground ?? '#ededee', opacity: 0.7, fontSize: 12 }}>
-                  Hide
+                <Text
+                  numberOfLines={1}
+                  style={{ color: colors.accent, fontSize: 12, maxWidth: 220 }}
+                >
+                  {url}
                 </Text>
               </Pressable>
-            </ScrollView>
-          ) : (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Show terminal key bar"
-              onPress={() => setShowKeyBar(true)}
-              style={{
-                alignSelf: 'flex-start',
-                minHeight: 32,
-                paddingHorizontal: 8,
-                justifyContent: 'center',
-              }}
-            >
-              <Text style={{ color: theme.foreground ?? '#ededee', opacity: 0.75, fontSize: 12 }}>
-                Keys (Esc / Tab / Ctrl / Arrows)
-              </Text>
-            </Pressable>
-          )}
+            ))}
+          </ScrollView>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Dismiss terminal links"
+            onPress={() => setRecentUrls([])}
+            style={{ width: 40, height: 40, justifyContent: 'center', alignItems: 'center' }}
+          >
+            <Text style={{ color: colors.muted, fontSize: 18 }}>×</Text>
+          </Pressable>
         </View>
       )}
+      <TerminalKeyBar
+        colors={colors}
+        keys={keys}
+        writable={writable}
+        inputReady={inputReady}
+        ready={ready}
+        readOnly={readOnly}
+        keyboardVisible={keyboardVisible}
+        clipboard={!!nativeModule?.clipboardActions}
+        onHaptic={onHaptic}
+        onModifier={(key) => changeKeys(toggleModifier(modifiers.current, key, Date.now()))}
+        onKey={sendKey}
+        onCopy={() => {
+          void terminal.current
+            ?.copySelection()
+            .then((copied) =>
+              setMessage(
+                copied ? 'Copied' : 'Long press terminal output to select text, then choose Copy.',
+              ),
+            )
+            .catch(feedback)
+        }}
+        onPaste={() => {
+          void terminal.current?.pasteFromClipboard().catch(feedback)
+        }}
+        onKeyboard={() => {
+          const view = terminal.current
+          if (view) void (keyboardVisible ? view.blur() : view.focus()).catch(feedback)
+        }}
+      />
+      <View
+        pointerEvents="box-none"
+        style={{
+          position: 'absolute',
+          left: 6,
+          right: keyboardVisible ? 54 : 6,
+          top: 6,
+          gap: 4,
+          alignItems: 'center',
+        }}
+      >
+        {!!connectionStatus && (
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              borderRadius: 20,
+              backgroundColor: colors.surface,
+              borderWidth: 1,
+              borderColor: colors.border,
+              paddingHorizontal: 12,
+            }}
+          >
+            <Text
+              numberOfLines={2}
+              accessibilityLiveRegion="polite"
+              style={{ color: colors.text, flexShrink: 1, fontSize: 12, paddingVertical: 7 }}
+            >
+              {connectionStatus}
+            </Text>
+            {!exited && (!offline || onReconnect) && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Reconnect"
+                onPress={() => {
+                  if (onReconnect) void onReconnect().catch(feedback)
+                  else setRetry((value) => value + 1)
+                }}
+                style={{ minHeight: 38, justifyContent: 'center', paddingLeft: 10 }}
+              >
+                <Text style={{ fontWeight: '600', color: colors.accent, fontSize: 13 }}>
+                  Reconnect
+                </Text>
+              </Pressable>
+            )}
+          </View>
+        )}
+        {!!(message || (notice && notice !== dismissedNotice)) && (
+          <Text
+            accessibilityLiveRegion="polite"
+            onPress={() => (message ? setMessage('') : setDismissedNotice(notice))}
+            style={{
+              color: colors.text,
+              backgroundColor: colors.surface,
+              borderRadius: 12,
+              overflow: 'hidden',
+              padding: 8,
+              fontSize: 12,
+            }}
+          >
+            {message || notice}
+          </Text>
+        )}
+      </View>
     </View>
   )
 }

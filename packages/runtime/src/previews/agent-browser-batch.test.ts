@@ -3,14 +3,23 @@ import { HttpError } from '../errors.js'
 import { browserBatchNeedsWrite, runBrowserBatch } from './agent-browser-batch.js'
 
 it('identifies read-only vs write browser batches accurately', () => {
-  expect(browserBatchNeedsWrite([{ action: 'snapshot' }, { action: 'elements' }], false)).toBe(
-    false,
-  )
+  expect(
+    browserBatchNeedsWrite(
+      [{ action: 'snapshot' }, { action: 'elements' }, { action: 'logs' }],
+      false,
+    ),
+  ).toBe(false)
   expect(browserBatchNeedsWrite([{ action: 'close' }], true)).toBe(false)
   expect(browserBatchNeedsWrite([{ action: 'close' }], false)).toBe(true)
   expect(
     browserBatchNeedsWrite([{ action: 'snapshot' }, { action: 'click', selector: 'button' }], true),
   ).toBe(true)
+  expect(
+    browserBatchNeedsWrite([{ action: 'upload', selector: '#file', paths: ['a.txt'] }], true),
+  ).toBe(true)
+  expect(browserBatchNeedsWrite([{ action: 'dialog', accept: true }], true)).toBe(true)
+  expect(browserBatchNeedsWrite([{ action: 'type', text: 'abc' }], true)).toBe(true)
+  expect(browserBatchNeedsWrite([{ action: 'viewport', width: 800, height: 600 }], true)).toBe(true)
 })
 
 it('runs sequential browser steps, re-authorizes each step, and preserves partial progress on error', async () => {

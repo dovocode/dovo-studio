@@ -22,10 +22,14 @@ import type { WorkspaceStore } from './workspace.js'
 import type { Activity } from './activity.js'
 import { HttpError } from '../errors.js'
 import { createHash, randomUUID } from 'node:crypto'
+import { compressFramedBlob, decompressFramedBlob } from './compression.js'
+import { openBlobStoreForDatabase, type FileBlobStore } from './blob-store.js'
+const EMPTY_BLOB = Buffer.alloc(0)
 const rowSchema = mutableStruct({
   task: Schema.String,
   metadata: Schema.String,
   data: Schema.instanceOf(Buffer),
+  blob_hash: Schema.optional(Schema.NullOr(Schema.String)),
 })
 const metadataRowSchema = mutableStruct({
   task: Schema.String,
@@ -46,14 +50,45 @@ export function attachmentFileName(raw: string) {
 }
 export class Attachments {
   private root: string
+  private readonly blobStore: FileBlobStore | undefined
+  private readonly hasBlobStore: boolean
+  private readonly readStmt: Database.Statement
+  private readonly readTaskStmt: Database.Statement
+  private readonly readMetaStmt: Database.Statement
+  private readonly insertStmt: Database.Statement
+  private readonly hasBlobStmt?: Database.Statement
+  private readonly insertBlobStmt?: Database.Statement
+  private readonly upsertBlobRefStmt?: Database.Statement
+  private readonly deleteBlobRefStmt?: Database.Statement
+  private readonly pruneBlobRefsStmt?: Database.Statement
+  private readonly pruneBlobsStmt?: Database.Statement
+  private readonly existsStmt: Database.Statement
+  private readonly listIdsTasksStmt: Database.Statement
+  private readonly deleteStmt: Database.Statement
   constructor(
     private db: Database.Database,
     private store: WorkspaceStore,
     private activity: Activity,
   ) {
-    db.exec(
-      'CREATE TABLE IF NOT EXISTS attachments (id TEXT PRIMARY KEY, task TEXT NOT NULL, metadata TEXT NOT NULL, data BLOB NOT NULL)',
-    )
+    this.blobStore = openBlobStoreForDatabase(db)
+    if (!db.readonly) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS attachments (id TEXT PRIMARY KEY, task TEXT NOT NULL, metadata TEXT NOT NULL, data BLOB NOT NULL);
+        CREATE INDEX IF NOT EXISTS attachments_task_id ON attachments(id, task);
+        CREATE TABLE IF NOT EXISTS attachment_blobs (hash TEXT PRIMARY KEY, data BLOB NOT NULL);
+        CREATE TABLE IF NOT EXISTS attachment_blob_refs (attachment_id TEXT PRIMARY KEY, blob_hash TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS attachment_blob_refs_hash ON attachment_blob_refs(blob_hash);
+      `)
+      this.hasBlobStore = true
+    } else {
+      this.hasBlobStore =
+        !!db
+          .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='attachment_blobs'")
+          .get() &&
+        !!db
+          .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='attachment_blob_refs'")
+          .get()
+    }
     db.exec(
       'CREATE TABLE IF NOT EXISTS queued_attachment_uploads (id TEXT PRIMARY KEY, task TEXT NOT NULL, created_at INTEGER NOT NULL)',
     )
@@ -90,15 +125,103 @@ export class Attachments {
       db.exec(
         'ALTER TABLE attachment_upload_receipts ADD COLUMN handled INTEGER NOT NULL DEFAULT 0',
       )
+    this.readStmt = this.hasBlobStore
+      ? db.prepare(
+          `SELECT a.task, a.metadata, COALESCE(b.data, a.data) AS data, r.blob_hash
+           FROM attachments AS a
+           LEFT JOIN attachment_blob_refs AS r ON r.attachment_id = a.id
+           LEFT JOIN attachment_blobs AS b ON b.hash = r.blob_hash
+           WHERE a.id = ?`,
+        )
+      : db.prepare('SELECT task,metadata,data FROM attachments WHERE id=?')
+    this.readTaskStmt = db.prepare('SELECT task FROM attachments WHERE id=?')
+    this.readMetaStmt = db.prepare('SELECT task,metadata FROM attachments WHERE id=?')
+    this.insertStmt = db.prepare('INSERT INTO attachments VALUES(?,?,?,?)')
+    if (this.hasBlobStore && !db.readonly) {
+      this.hasBlobStmt = db.prepare('SELECT 1 FROM attachment_blobs WHERE hash = ?')
+      this.insertBlobStmt = db.prepare(
+        'INSERT OR IGNORE INTO attachment_blobs (hash, data) VALUES (?, ?)',
+      )
+      this.upsertBlobRefStmt = db.prepare(
+        'INSERT INTO attachment_blob_refs (attachment_id, blob_hash) VALUES (?, ?) ON CONFLICT(attachment_id) DO UPDATE SET blob_hash = excluded.blob_hash',
+      )
+      this.deleteBlobRefStmt = db.prepare(
+        'DELETE FROM attachment_blob_refs WHERE attachment_id = ?',
+      )
+      this.pruneBlobRefsStmt = db.prepare(
+        'DELETE FROM attachment_blob_refs WHERE attachment_id NOT IN (SELECT id FROM attachments)',
+      )
+      this.pruneBlobsStmt = db.prepare(
+        'DELETE FROM attachment_blobs WHERE hash NOT IN (SELECT blob_hash FROM attachment_blob_refs)',
+      )
+    }
+    this.existsStmt = db.prepare('SELECT 1 FROM attachments WHERE id=?')
+    this.listIdsTasksStmt = db.prepare('SELECT id, task FROM attachments')
+    this.deleteStmt = db.prepare('DELETE FROM attachments WHERE id=?')
     this.root =
       db.name === ':memory:'
         ? mkdtempSync(join(tmpdir(), 'dovo-attachments-'))
         : join(dirname(resolve(db.name)), 'attachments')
   }
-  read(taskId: string, id: string) {
-    const value = this.db.prepare('SELECT task,metadata,data FROM attachments WHERE id=?').get(id)
-    if (!value) throw new HttpError(404, 'Attachment not found')
+  private decodeRow(value: unknown) {
     const row = decode(rowSchema, value)
+    let data: Buffer
+    if (row.blob_hash) {
+      if (row.data.length > 0) {
+        data = decompressFramedBlob(row.data)
+      } else {
+        const external = this.blobStore?.get(row.blob_hash)
+        if (!external) {
+          throw new HttpError(
+            500,
+            'Attachment blob is missing from storage. Restore the runtime database from a backup.',
+          )
+        }
+        data = decompressFramedBlob(external)
+      }
+    } else {
+      data = row.data
+    }
+    return {
+      task: row.task,
+      metadata: row.metadata,
+      data,
+      blobHash: row.blob_hash ?? null,
+    }
+  }
+  private insertAttachment(
+    id: string,
+    taskId: string,
+    metadata: string,
+    data: Buffer,
+    existingBlobHash?: string | null,
+  ) {
+    if (
+      !this.hasBlobStore ||
+      !this.insertBlobStmt ||
+      !this.hasBlobStmt ||
+      !this.upsertBlobRefStmt
+    ) {
+      this.insertStmt.run(id, taskId, metadata, data)
+      return
+    }
+    const hash = existingBlobHash ?? createHash('sha256').update(data).digest('base64url')
+    if (!existingBlobHash && !this.hasBlobStmt.get(hash)) {
+      const encoded = compressFramedBlob(data).encoded
+      if (this.blobStore) {
+        this.blobStore.put(hash, encoded)
+        this.insertBlobStmt.run(hash, EMPTY_BLOB)
+      } else {
+        this.insertBlobStmt.run(hash, encoded)
+      }
+    }
+    this.insertStmt.run(id, taskId, metadata, EMPTY_BLOB)
+    this.upsertBlobRefStmt.run(id, hash)
+  }
+  read(taskId: string, id: string) {
+    const value = this.readStmt.get(id)
+    if (!value) throw new HttpError(404, 'Attachment not found')
+    const row = this.decodeRow(value)
     if (row.task !== taskId) throw new HttpError(400, 'Attachment belongs to another task')
     return {
       attachment: decode(attachmentSchema, JSON.parse(row.metadata)),
@@ -115,9 +238,9 @@ export class Attachments {
     if (slash <= 0 || rel.indexOf('/', slash + 1) !== -1) return undefined
     const id = rel.slice(0, slash)
     const fileName = rel.slice(slash + 1)
-    const value = this.db.prepare('SELECT task,metadata,data FROM attachments WHERE id=?').get(id)
+    const value = this.readStmt.get(id)
     if (!value) return undefined
-    const row = decode(rowSchema, value)
+    const row = this.decodeRow(value)
     if (row.task !== taskId) return undefined
     const attachment = decode(attachmentSchema, JSON.parse(row.metadata))
     if (attachment.name !== fileName) return undefined
@@ -130,7 +253,7 @@ export class Attachments {
       this.store.taskSummary(taskId)
       const missing: string[] = []
       for (const id of ids) {
-        const row = this.db.prepare('SELECT task FROM attachments WHERE id=?').get(id)
+        const row = this.readTaskStmt.get(id)
         if (!row) {
           missing.push(id)
           continue
@@ -145,9 +268,8 @@ export class Attachments {
     })
   }
   metadata(taskId: string, ids: string[]): Attachment[] {
-    const query = this.db.prepare('SELECT task,metadata FROM attachments WHERE id=?')
     return ids.map((id) => {
-      const value = query.get(id)
+      const value = this.readMetaStmt.get(id)
       if (!value) throw new HttpError(404, 'Attachment not found')
       const row = decode(metadataRowSchema, value)
       if (row.task !== taskId) throw new HttpError(400, 'Attachment belongs to another task')
@@ -163,19 +285,24 @@ export class Attachments {
       id: randomUUID(),
       name: attachmentFileName(file.name),
     })
-    this.db
-      .prepare('INSERT INTO attachments VALUES(?,?,?,?)')
-      .run(attachment.id, taskId, JSON.stringify(attachment), data)
+    this.insertAttachment(attachment.id, taskId, JSON.stringify(attachment), data)
     return attachment
   }
   /** A fork owns independent attachment records, including inherited conversation files. */
   copy(sourceId: string, taskId: string, ids: string[]): Attachment[] {
     return ids.map((id) => {
-      const source = this.read(sourceId, id)
-      const attachment = { ...source.attachment, id: randomUUID() }
-      this.db
-        .prepare('INSERT INTO attachments VALUES(?,?,?,?)')
-        .run(attachment.id, taskId, JSON.stringify(attachment), Buffer.from(source.data, 'base64'))
+      const value = this.readStmt.get(id)
+      if (!value) throw new HttpError(404, 'Attachment not found')
+      const row = this.decodeRow(value)
+      if (row.task !== sourceId) throw new HttpError(400, 'Attachment belongs to another task')
+      const attachment = { ...decode(attachmentSchema, JSON.parse(row.metadata)), id: randomUUID() }
+      this.insertAttachment(
+        attachment.id,
+        taskId,
+        JSON.stringify(attachment),
+        row.data,
+        row.blobHash,
+      )
       return attachment
     })
   }
@@ -184,19 +311,23 @@ export class Attachments {
    * owns it. A file whose thread was deleted is left out and its message stays. Pass stored
    * history only: this does not check that the caller may read the owning thread. */
   copyHistory<M extends { attachments?: Attachment[] }>(taskId: string, messages: readonly M[]) {
-    const query = this.db.prepare('SELECT task,metadata,data FROM attachments WHERE id=?')
-    const insert = this.db.prepare('INSERT INTO attachments VALUES(?,?,?,?)')
     return messages.map((message): M => {
       if (!message.attachments?.length) return message
       const attachments = message.attachments.flatMap((file) => {
-        const value = query.get(file.id)
+        const value = this.readStmt.get(file.id)
         if (!value) return []
-        const row = decode(rowSchema, value)
+        const row = this.decodeRow(value)
         const attachment = {
           ...decode(attachmentSchema, JSON.parse(row.metadata)),
           id: randomUUID(),
         }
-        insert.run(attachment.id, taskId, JSON.stringify(attachment), row.data)
+        this.insertAttachment(
+          attachment.id,
+          taskId,
+          JSON.stringify(attachment),
+          row.data,
+          row.blobHash,
+        )
         return [attachment]
       })
       return { ...message, attachments }
@@ -611,9 +742,7 @@ export class Attachments {
         (current.draftAttachments?.length ?? 0) >= MAX_ATTACHMENTS
       )
         throw new HttpError(409, 'Attach up to 5 files per message')
-      this.db
-        .prepare('INSERT INTO attachments VALUES(?,?,?,?)')
-        .run(input.id, input.taskId, JSON.stringify(attachment), data)
+      this.insertAttachment(input.id, input.taskId, JSON.stringify(attachment), data)
       if (input.queuedMessageId || input.detached) {
         this.db
           .prepare('INSERT INTO queued_attachment_uploads VALUES(?,?,?)')
@@ -801,14 +930,17 @@ export class Attachments {
       )
         removeCancellation.run(cancelled.id)
     }
-    const rows = this.db
-      .prepare('SELECT id, task FROM attachments')
+    const rows = this.listIdsTasksStmt
       .all()
       .map((row) => decode(mutableStruct({ id: Schema.String, task: Schema.String }), row))
-    const remove = this.db.prepare('DELETE FROM attachments WHERE id=?')
     this.db.transaction(() => {
       for (const row of rows)
-        if (!retained.has(row.id) && !unreadable.has(row.task)) remove.run(row.id)
+        if (!retained.has(row.id) && !unreadable.has(row.task)) {
+          this.deleteStmt.run(row.id)
+          this.deleteBlobRefStmt?.run(row.id)
+        }
+      this.pruneBlobRefsStmt?.run()
+      this.pruneBlobsStmt?.run()
     })()
     let entries: string[]
     try {
@@ -819,8 +951,7 @@ export class Attachments {
     }
     for (const id of entries) {
       // Check again after asynchronous directory I/O; a new upload may have just committed.
-      if (!this.db.prepare('SELECT 1 FROM attachments WHERE id=?').get(id))
-        await rm(join(this.root, id), { recursive: true, force: true })
+      if (!this.existsStmt.get(id)) await rm(join(this.root, id), { recursive: true, force: true })
     }
   }
   async dispose() {

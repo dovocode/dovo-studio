@@ -7,6 +7,7 @@ import {
 } from '@dovo/protocol'
 import { expect, it, vi } from 'vite-plus/test'
 import { taskHarnessSchema, type Task, type Workspace, type WorkspacePatch } from '@dovo/protocol'
+import { decompressText } from './compression'
 import { openDatabase } from './database'
 import { WorkspaceStore } from './workspace'
 const completeTasks = (store: WorkspaceStore) =>
@@ -1633,8 +1634,9 @@ it('offloads settled and archived task file bodies out of workspace_tasks and re
     expect(rawRow.value).not.toContain('const after = 2')
     const offloaded = db
       .prepare('SELECT value FROM workspace_task_files WHERE task_id = ?')
-      .get(task.id) as { value: string } | undefined
-    expect(offloaded?.value).toContain('const after = 2')
+      .get(task.id) as { value: string | Buffer } | undefined
+    expect(offloaded).toBeDefined()
+    expect(decompressText(offloaded!.value)).toContain('const after = 2')
 
     // On-demand detail reads and reopening hydrate the exact original files losslessly.
     const settledSummary = store.taskSummary(task.id)

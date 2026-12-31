@@ -122,7 +122,7 @@ export const remoteBrowserInputSchema = Schema.Union([
     url: maxValue(minValue(Schema.String, 1), 4096),
   }),
   mutableStruct({
-    type: Schema.Literals(['back', 'forward', 'reload', 'status']),
+    type: Schema.Literals(['back', 'forward', 'reload', 'stop', 'status']),
   }),
   mutableStruct({
     type: Schema.Literal('visibility'),
@@ -395,6 +395,16 @@ export const remoteBrowserInteractionSchema = mutableStruct({
   href: maxValue(Schema.String, 4096),
   editable: Schema.Boolean,
 })
+export const remoteBrowserAgentPointerSchema = mutableStruct({
+  type: Schema.Literal('agentPointer'),
+  phase: Schema.Literals(['move', 'click']),
+  ...point,
+  sequence: Schema.Number.pipe(
+    Schema.check(Schema.isInt()),
+    Schema.check(Schema.isGreaterThanOrEqualTo(0)),
+  ),
+  action: Schema.optional(maxValue(Schema.String, 64)),
+})
 export const remoteBrowserMessageSchema = Schema.Union([
   mutableStruct({
     type: Schema.Literal('viewerControl'),
@@ -433,6 +443,7 @@ export const remoteBrowserMessageSchema = Schema.Union([
     error: Schema.optional(maxValue(Schema.String, 2000)),
   }),
   remoteBrowserInteractionSchema,
+  remoteBrowserAgentPointerSchema,
   mutableStruct({
     type: Schema.Literal('streamStats'),
     transportMs: maxValue(minValue(Schema.Number.pipe(Schema.check(Schema.isFinite())), 0), 60000),
@@ -461,6 +472,9 @@ export const remoteBrowserMessageSchema = Schema.Union([
     navigationHistory: Schema.optional(browserNavigationHistorySchema),
     forward: Schema.Boolean,
     loading: Schema.Boolean,
+    loadProgress: Schema.optional(
+      maxValue(minValue(Schema.Number.pipe(Schema.check(Schema.isFinite())), 0), 1),
+    ),
     editable: Schema.Boolean,
     touch: Schema.optional(Schema.Boolean),
     primaryModifier: Schema.optional(Schema.Literals(['Control', 'Meta'])),
@@ -470,6 +484,7 @@ export const remoteBrowserMessageSchema = Schema.Union([
       maxValue(minValue(Schema.Number.pipe(Schema.check(Schema.isFinite())), 0.25), 3),
     ),
     phoneLayout: Schema.optional(Schema.Boolean),
+    audible: Schema.optional(Schema.Boolean),
     muted: Schema.optional(Schema.Boolean),
     colorScheme: Schema.optional(Schema.Literals(['no-preference', 'light', 'dark'])),
     userAgent: Schema.optional(maxValue(Schema.String, 512)),

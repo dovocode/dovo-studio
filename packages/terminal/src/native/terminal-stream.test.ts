@@ -67,6 +67,7 @@ function fixture({
   size = { cols: 80, rows: 24 } as { cols: number; rows: number } | null,
   protocol = 'binary-v1' as TerminalStreamProtocol,
   manual = false,
+  batchOutput = false,
 } = {}) {
   let socket!: Socket
   const events: string[] = []
@@ -78,6 +79,8 @@ function fixture({
   const stream = openTerminalStream({
     url: 'ws://computer.local:51464/ws/terminal?ticket=t',
     protocol,
+    batchOutput,
+    onInputOverflow: () => events.push('overflow'),
     size: () => size ?? undefined,
     onOpen: () => events.push('open'),
     onReady: () => events.push('ready'),
@@ -126,8 +129,8 @@ it('requests binary stream v1 on the unchanged runtime URL, including HTTP LAN/V
   expect(binaryStreamUrl('ws://host/t?ticket=a#x')).toBe('ws://host/t?ticket=a&stream=binary-v1#x')
 })
 
-it('encodes base64 like Buffer for every padding case and a full server frame', () => {
-  for (const length of [0, 1, 2, 3, 4, 5, 16 * 1024]) {
+it('encodes base64 like Buffer for every padding case and a full output batch', () => {
+  for (const length of [0, 1, 2, 3, 4, 5, 16 * 1024, 64 * 1024]) {
     const bytes = Uint8Array.from({ length }, (_, index) => (index * 37 + 11) & 255)
     expect(bytesToBase64(bytes)).toBe(Buffer.from(bytes).toString('base64'))
   }
@@ -539,4 +542,153 @@ it('keeps historical cursor reports off the wire on each reopen but delivers the
     expect(socket.of('input')).toEqual([{ type: 'input', data: '\x1b[1;8R' }])
     stream.close()
   }
+})
+
+it('flushes user keys in order only after the actual barrier and drops historical replies', async () => {
+  const { socket, stream } = fixture()
+  socket.open()
+  stream.input('a', 'user')
+  socket.frame({ type: 'replayStart' })
+  socket.data(terminalStatusQuery)
+  stream.input('b', 'user')
+  socket.frame({ type: 'replayEnd' })
+  await settle()
+  stream.input('\x1b[?62c')
+  stream.input(terminalStatusReport)
+  stream.input('\x1b[A', 'user')
+  expect(socket.of('input')).toEqual([])
+  stream.input(terminalStatusReport)
+  stream.input('c', 'user')
+  await vi.advanceTimersByTimeAsync(1500)
+  expect(socket.of('input').map((frame) => frame.data)).toEqual(['a', 'b', '\x1b[A', 'c'])
+})
+
+it('bounds replay keys by UTF-8 bytes and rejects entire overflowing inputs', async () => {
+  const { socket, stream, events } = fixture()
+  socket.open()
+  socket.onmessage?.({ data: 'history' })
+  const prefix = '😀'.repeat(16383)
+  stream.input(prefix, 'user')
+  stream.input('ééé', 'user')
+  stream.input('tail', 'user')
+  stream.input('!', 'user')
+  expect(events).toEqual(['open', 'overflow', 'overflow'])
+  expect(socket.of('input')).toEqual([])
+  await vi.advanceTimersByTimeAsync(1500)
+  expect(
+    socket
+      .of('input')
+      .map((frame) => frame.data)
+      .join(''),
+  ).toBe(prefix + 'tail')
+})
+
+it('discards replay input and pending output on close', async () => {
+  const { socket, stream, written } = fixture({ batchOutput: true })
+  socket.open()
+  socket.frame({ type: 'replayStart' })
+  socket.frame({ type: 'replayEnd' })
+  await settle()
+  socket.data('pending')
+  stream.input('queued', 'user')
+  stream.close()
+  await vi.advanceTimersByTimeAsync(1500)
+  expect(socket.of('input')).toEqual([])
+  expect(written).toEqual([terminalResetSequence, terminalStatusQuery])
+})
+
+it('batches native writes without crossing replay boundaries or acknowledging early', async () => {
+  const { socket, pending, written } = fixture({ batchOutput: true, manual: true })
+  socket.open()
+  socket.frame({ type: 'replayStart' })
+  socket.data('first')
+  socket.data('second')
+  socket.frame({ type: 'replayEnd' })
+  socket.data('é')
+  socket.data('😀')
+  await settle()
+  pending[0]!.resolve()
+  await settle()
+  expect(socket.of('ack')).toEqual([])
+  pending[1]!.resolve()
+  await settle()
+  expect(socket.of('ack')).toEqual([{ type: 'ack', bytes: 11 }])
+  pending[2]!.resolve()
+  await vi.advanceTimersByTimeAsync(16)
+  pending[3]!.resolve()
+  await settle()
+  expect(written).toEqual([terminalResetSequence, 'firstsecond', terminalStatusQuery, 'é😀'])
+  expect(socket.of('ack').at(-1)).toEqual({ type: 'ack', bytes: 6 })
+})
+
+it('coalesces a log burst but flushes on input and immediately echoes for 200ms', async () => {
+  const connection = fixture({ batchOutput: true })
+  await openReady(connection)
+  const { socket, stream, written } = connection
+  written.length = 0
+  for (let i = 0; i < 100; i++) socket.data('line\n')
+  await vi.advanceTimersByTimeAsync(15)
+  expect(written).toEqual([])
+  await vi.advanceTimersByTimeAsync(1)
+  expect(written).toEqual(['line\n'.repeat(100)])
+  socket.data('pending')
+  stream.input('x', 'user')
+  socket.data('x')
+  await settle()
+  expect(written.slice(1)).toEqual(['pending', 'x'])
+  await vi.advanceTimersByTimeAsync(199)
+  socket.data('echo')
+  await settle()
+  expect(written.at(-1)).toBe('echo')
+  await vi.advanceTimersByTimeAsync(1)
+  socket.data('logs')
+  await settle()
+  expect(written.at(-1)).toBe('echo')
+  await vi.advanceTimersByTimeAsync(16)
+  expect(written.at(-1)).toBe('logs')
+})
+
+it('drops waiting keys when the host turns read-only during replay', async () => {
+  const { socket, stream } = fixture()
+  socket.open()
+  socket.frame({ type: 'replayStart' })
+  stream.input('queued', 'user')
+  socket.frame({ type: 'replayEnd' })
+  stream.discardPendingInput()
+  await settle()
+  stream.input(terminalStatusReport)
+  expect(stream.inputReady).toBe(true)
+  expect(socket.of('input')).toEqual([])
+})
+
+it('does not declare readiness or retry keys after a failed replay flush', async () => {
+  const { socket, stream, events, failures } = fixture()
+  socket.open()
+  socket.frame({ type: 'replayStart' })
+  stream.input('a', 'user')
+  stream.input('b', 'user')
+  socket.frame({ type: 'replayEnd' })
+  await settle()
+  socket.send = () => {
+    throw new Error('Socket lost')
+  }
+  stream.input(terminalStatusReport)
+  await vi.advanceTimersByTimeAsync(1500)
+  expect(stream.open).toBe(false)
+  expect(events).toEqual(['open'])
+  expect(failures.map((error) => error.message)).toEqual(['Socket lost'])
+})
+
+it('counts batched output against the credit window before the next timer', async () => {
+  const { socket, failures, written } = fixture({ batchOutput: true })
+  socket.open()
+  const chunk = 'x'.repeat(16 * 1024)
+  for (let i = 0; i < 16; i++) socket.data(chunk)
+  socket.data('x')
+  await vi.advanceTimersByTimeAsync(16)
+  expect(failures.map((error) => error.message)).toEqual([
+    'The runtime exceeded the terminal flow-control window.',
+  ])
+  expect(written).toEqual([])
+  expect(socket.of('ack')).toEqual([])
 })

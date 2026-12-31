@@ -12,6 +12,13 @@ import Database from 'better-sqlite3'
 import { mkdir, open, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { restoreRuntimeBackup } from './backups.js'
+import {
+  collectReferencedBlobHashes,
+  openBlobStoreAt,
+  resolveCompanionBlobStore,
+  type FileBlobStore,
+} from './blob-store.js'
+import { verifyCheckpointBlobs } from './checkpoint-blobs.js'
 import { join } from 'node:path'
 import { backupRuntimeDatabase } from './backup.js'
 
@@ -88,7 +95,16 @@ export async function exportRuntimeRecovery(databasePath: string, output: string
       }
       report.push({ table, records, invalidJson })
     }
-    const issues = inspectHistory(db)
+    const sourceBlobStore = resolveCompanionBlobStore(databasePath)
+    let exportBlobStore: FileBlobStore | undefined
+    if (sourceBlobStore) {
+      const referenced = collectReferencedBlobHashes(db)
+      if (referenced.size > 0) {
+        exportBlobStore = openBlobStoreAt(join(output, 'blobs'))
+        for (const hash of referenced) sourceBlobStore.copyTo(hash, exportBlobStore)
+      }
+    }
+    const issues = inspectHistory(db, exportBlobStore ?? sourceBlobStore)
     const file = await open(join(output, 'report.json'), 'wx', 0o600)
     try {
       await file.write(
@@ -107,7 +123,7 @@ export async function exportRuntimeRecovery(databasePath: string, output: string
   }
 }
 
-function inspectHistory(db: Database.Database) {
+function inspectHistory(db: Database.Database, blobStore?: FileBlobStore) {
   const issues: string[] = []
   const workspace = db.prepare('SELECT value FROM documents WHERE id=?').get('workspace')
   if (workspace) {
@@ -145,6 +161,7 @@ function inspectHistory(db: Database.Database) {
     }
   }
 
+  issues.push(...verifyCheckpointBlobs(db, blobStore))
   return issues
 }
 
@@ -154,9 +171,10 @@ export async function rehearseRuntimeRestore(source: string) {
   try {
     const path = join(directory, 'runtime.sqlite')
     await restoreRuntimeBackup(path, source)
+    const blobStore = resolveCompanionBlobStore(source)
     const db = new Database(path, { readonly: true, fileMustExist: true })
     try {
-      const issues = inspectHistory(db)
+      const issues = inspectHistory(db, blobStore)
       if (!db.prepare("SELECT 1 FROM documents WHERE id='workspace'").get())
         issues.push('Missing workspace document.')
       const hasHistory = db

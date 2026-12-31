@@ -1,16 +1,15 @@
 import { expect, it } from 'vite-plus/test'
-import type { TerminalActivity, TerminalInfo } from '@dovo/protocol'
-import { TerminalMetadata, updateChildActivities } from './metadata.js'
+import type { TerminalInfo } from '@dovo/protocol'
+import { TerminalMetadata, updateChildActivities, type MetadataEvent } from './metadata.js'
 
 function observer() {
-  const events: Array<{
-    type: 'title' | 'activity' | 'children'
-    id?: string
-    title?: string
-    activity?: TerminalActivity
-  }> = []
-  const parser = new TerminalMetadata((event) => events.push(event))
-  return { parser, events }
+  const events: MetadataEvent[] = []
+  const queries: string[] = []
+  const parser = new TerminalMetadata(
+    (event) => events.push(event),
+    (reply) => queries.push(reply),
+  )
+  return { parser, events, queries }
 }
 const report = (body: string) => `\x1b]7501;${body}\x1b\\`
 const base64 = (text: string) => Buffer.from(text).toString('base64')
@@ -48,7 +47,7 @@ it('replaces reports, skips malformed pairs, uses the last key and ignores unsup
   parser.write(report('state=working:app=build:progress=20'))
   parser.write(report('oops:unknown=yes:state=working:state=blocked:kind=future:progress=101'))
   parser.write(report(' state = idle : progress=40:kind=permission '))
-  expect(events.map((event) => event.activity)).toEqual([
+  expect(events.map((event) => (event.type === 'activity' ? event.activity : undefined))).toEqual([
     { state: 'working', app: 'build', progress: 20 },
     { state: 'blocked' },
     { state: 'idle' },
@@ -85,7 +84,7 @@ it('clears transient reports at prompts and exit, retains done/error, and honors
     parser.write(report(`state=${state}`))
     parser.write('\x1b]133;A;aid=prompt\x07')
     parser.endProcess()
-    expect(events.filter(({ type }) => type === 'activity').at(-1)?.activity).toEqual(
+    expect(events.filter((event) => event.type === 'activity').at(-1)?.activity).toEqual(
       ['done', 'error'].includes(state) ? { state } : undefined,
     )
     parser.write(report('state=clear'))
@@ -186,4 +185,59 @@ it('rejects malformed turn IDs without changing the current activity', () => {
   const turnId = 'a'.repeat(128)
   parser.write(report(`state=done:turnId=${turnId}`))
   expect(events).toEqual([{ type: 'activity', activity: { state: 'done', turnId } }])
+})
+
+it('answers OSC 7501 capability queries with matching terminator without emitting activity events', () => {
+  const { parser, events, queries } = observer()
+  parser.write('\x1b]7501;?\x07\x1b]7501;?\x1b\\')
+  expect(events).toEqual([])
+  expect(queries).toEqual([
+    '\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x07',
+    '\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x1b\\',
+  ])
+})
+
+it('parses OSC 9;4 progress, deduplicates repeats, and clears on 0, prompt, command end, and RIS', () => {
+  const { parser, events } = observer()
+  parser.write('\x1b]9;4;1;42\x07\x1b]9;4;1;42\x1b\\\x1b]9;4;3\x07\x1b]9;4;4;80\x07\x1b]9;4;0\x07')
+  parser.write('\x1b]9;4;2;95\x07\x1b]133;D;2\x07')
+  parser.write('\x1b]9;4;1;10\x07\x1bc')
+  expect(events).toEqual([
+    { type: 'progress', progress: { state: 'normal', value: 42 } },
+    { type: 'progress', progress: { state: 'indeterminate' } },
+    { type: 'progress', progress: { state: 'paused', value: 80 } },
+    { type: 'progress', progress: undefined },
+    { type: 'progress', progress: { state: 'error', value: 95 } },
+    { type: 'progress', progress: undefined },
+    { type: 'command', running: false, exitCode: 2 },
+    { type: 'progress', progress: { state: 'normal', value: 10 } },
+    { type: 'progress', progress: undefined },
+    { type: 'children' },
+    { type: 'activity', activity: undefined },
+  ])
+})
+
+it('parses safe OSC 7 working directories and rejects remote hosts or invalid encodings', () => {
+  const { parser, events } = observer()
+  parser.write('\x1b]7;file://example.com/etc/passwd\x07')
+  parser.write('\x1b]7;file:///bad%ZZpath\x07')
+  parser.write('\x1b]7;file:///bad%00path\x07')
+  parser.write('\x1b]7;file://localhost/tmp/my%20project\x07')
+  parser.write('\x1b]7;file:///tmp/my%20project\x1b\\')
+  parser.write('\x1b]7;file:///tmp/caf%C3%A9\x07')
+  expect(events).toEqual([
+    { type: 'cwd', cwd: '/tmp/my project' },
+    { type: 'cwd', cwd: '/tmp/café' },
+  ])
+})
+
+it('tracks OSC 133;C command start and OSC 133;D exit codes, plus coalesced standalone BELs', () => {
+  const { parser, events } = observer()
+  parser.write('\x1b]133;C\x07output\x07\x07more\x1b]2;NotABell\x07\x1b]133;D;0\x07')
+  expect(events).toEqual([
+    { type: 'command', running: true },
+    { type: 'bell' },
+    { type: 'title', title: 'NotABell' },
+    { type: 'command', running: false, exitCode: 0 },
+  ])
 })

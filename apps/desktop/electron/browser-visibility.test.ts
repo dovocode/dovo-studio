@@ -19,7 +19,7 @@ it('parks with no pages, detects native occlusion, and releases its watchdog whe
   const page = {
     id: 1,
     isDestroyed: () => false,
-    send: vi.fn(),
+    send: vi.fn<(channel: string, visible: boolean) => void>(),
     mainFrame: { framesInSubtree: [] },
   }
   try {
@@ -46,4 +46,39 @@ it('parks with no pages, detects native occlusion, and releases its watchdog whe
     visibility.dispose()
   }
   expect(vi.getTimerCount()).toBe(0)
+})
+
+it('parks the 250ms occlusion watchdog when no tracked page is watchable and re-arms on foreground', () => {
+  vi.useFakeTimers()
+  let visible = true
+  let foreground = true
+  const lookup = vi.fn<(contents: Electron.WebContents) => boolean | undefined>(() => visible)
+  const visibility = createBrowserVisibility(lookup, { shouldWatch: () => foreground })
+  const page = {
+    id: 2,
+    isDestroyed: () => false,
+    send: vi.fn<(channel: string, visible: boolean) => void>(),
+    mainFrame: { framesInSubtree: [] },
+  }
+  try {
+    const initial = { sender: page, returnValue: undefined }
+    ipcMain.emit('browser:visibility-state', initial)
+    expect(initial.returnValue).toBe(true)
+    expect(vi.getTimerCount()).toBe(1)
+
+    // Backgrounding the tab reports false immediately and stops the 250ms watchdog.
+    foreground = false
+    visible = false
+    visibility.report(page as never)
+    expect(page.send).toHaveBeenCalledExactlyOnceWith('browser:visibility', false)
+    expect(vi.getTimerCount()).toBe(0)
+
+    // Foregrounding re-arms the 250ms watchdog so native occlusion stays detected.
+    foreground = true
+    visible = true
+    visibility.report(page as never)
+    expect(vi.getTimerCount()).toBe(1)
+  } finally {
+    visibility.dispose()
+  }
 })

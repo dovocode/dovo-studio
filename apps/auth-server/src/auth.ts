@@ -32,7 +32,9 @@ export async function createAuth(options: {
     throw new Error('Configure GitHub credentials and a Connect client ID')
   const origin = new URL(options.origin).origin
   const db = new DatabaseSync(options.path)
-  db.exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;')
+  db.exec(
+    'PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000; PRAGMA temp_store=MEMORY; PRAGMA optimize=0x10002;',
+  )
   let stmtGithubAccount: ReturnType<DatabaseSync['prepare']> | undefined
   let stmtHealthCheck: ReturnType<DatabaseSync['prepare']> | undefined
   let stmtOauthClient: ReturnType<DatabaseSync['prepare']> | undefined

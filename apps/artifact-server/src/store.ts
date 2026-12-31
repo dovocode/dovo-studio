@@ -35,7 +35,8 @@ export class ArtifactStore {
     readonly totalBytes = 5 * 1024 * 1024 * 1024,
   ) {
     this.db = new DatabaseSync(path)
-    this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;
+    this.db
+      .exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000; PRAGMA temp_store=MEMORY; PRAGMA foreign_keys=ON;
       CREATE TABLE IF NOT EXISTS publications(id TEXT PRIMARY KEY,owner TEXT NOT NULL,source TEXT NOT NULL,
       revision INTEGER NOT NULL,metadata TEXT NOT NULL,body TEXT NOT NULL,bytes INTEGER NOT NULL,
       UNIQUE(owner,source,revision));
@@ -44,9 +45,12 @@ export class ArtifactStore {
       CREATE TABLE IF NOT EXISTS links(id TEXT PRIMARY KEY,publication TEXT NOT NULL REFERENCES publications(id) ON DELETE CASCADE,
       token TEXT NOT NULL UNIQUE,expires INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS publication_owner ON publications(owner);
+      CREATE INDEX IF NOT EXISTS links_publication ON links(publication, expires);
+      CREATE INDEX IF NOT EXISTS links_expires ON links(expires);
       CREATE TABLE IF NOT EXISTS feeds(publication TEXT PRIMARY KEY REFERENCES publications(id) ON DELETE CASCADE,
       generation TEXT NOT NULL,writer TEXT NOT NULL,expires INTEGER NOT NULL,seconds INTEGER NOT NULL,
-      data TEXT NOT NULL,bytes INTEGER NOT NULL,updated INTEGER NOT NULL);`)
+      data TEXT NOT NULL,bytes INTEGER NOT NULL,updated INTEGER NOT NULL);
+      PRAGMA optimize=0x10002;`)
   }
   /** Encrypted copies share the same disk budget as legacy documents and live feeds. */
   encryptedBytes(owner?: string) {

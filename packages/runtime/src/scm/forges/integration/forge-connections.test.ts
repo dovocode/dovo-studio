@@ -247,8 +247,8 @@ it('rotates persisted and client cache identities before startup snapshots, incl
     const publicData = JSON.stringify({
       connections: second.forges.list(),
       workspace: second.store.get(),
-      activity: second.db.prepare('SELECT payload FROM activity').all(),
-      cache: second.db.prepare('SELECT value FROM pull_cache').all(),
+      activity: second.telemetryDb.prepare('SELECT payload FROM activity').all(),
+      cache: second.telemetryDb.prepare('SELECT value FROM pull_cache').all(),
     })
     for (const privateValue of [
       'first-private-account',

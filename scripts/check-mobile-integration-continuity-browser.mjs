@@ -17,6 +17,7 @@ export const Choice=({label,value,onChange,items,disabled})=><select aria-label=
 export const Sheet=({children,footer,title,onClose,ref})=>{useImperativeHandle(ref,()=>({dismiss:after=>{window.dismissals++;onClose?.();after?.()}}));return <section aria-label={title}>{children}{footer}</section>};
 export const useSheetNavigation=()=>callback=>{window.dismissals++;callback()};
 export const SafeModal=({visible,children})=>visible?<div>{children}</div>:null;
+export const HeaderBackButton=({label='Back',onPress})=><button onClick={onPress}>{label}</button>;
 export const ScreenHeader=({title,leading})=><header>{title}{leading}</header>;
 export const useTheme=()=>({colors:{background:'#141419',surface:'#1c1c23',elevated:'#25252e',muted:'#aaaab7',border:'#393943',text:'#e9e9ef',accent:'#ad9cfa',error:'#ff7e97'},styles:{screen:{flex:1,backgroundColor:'#141419'},content:{padding:16},text:{color:'#e9e9ef',fontSize:16,lineHeight:22},muted:{color:'#aaaab7',fontSize:13,lineHeight:18},title:{color:'#e9e9ef',fontWeight:'700'},error:{color:'#ff7e97'},row:{flexDirection:'row',alignItems:'center',gap:6,flexWrap:'wrap'},card:{backgroundColor:'#1c1c23',borderRadius:12,padding:12,borderWidth:1,borderColor:'#393943',gap:8}},mode:'dark'});
 export const Switch=({value,onValueChange,label})=><button onClick={()=>onValueChange(!value)}>{label}</button>;

@@ -426,3 +426,35 @@ it('re-shows the dictation popup when direct paste falls back to copied-only', a
   expect(popup.visible).toBe(true)
   bridge.dispose()
 })
+
+it('reclaims the hidden launcher renderer after 5 minutes idle and recreates it on next open', () => {
+  vi.useFakeTimers()
+  try {
+    const { invoke, bridge } = fixture()
+    invoke('open')
+    const first = f.windows[0]!
+    expect(first.visible).toBe(true)
+    invoke('dismiss', undefined, first.webContents)
+    expect(first.visible).toBe(false)
+
+    // Reopening within 5 minutes reuses the warm window and cancels idle teardown.
+    vi.advanceTimersByTime(4 * 60_000)
+    expect(first.destroyed).toBe(false)
+    invoke('open')
+    expect(f.windows).toHaveLength(1)
+    expect(first.visible).toBe(true)
+
+    // Dismissing and remaining hidden past 5 minutes destroys the popup to free RAM.
+    invoke('dismiss', undefined, first.webContents)
+    vi.advanceTimersByTime(5 * 60_000)
+    expect(first.destroyed).toBe(true)
+
+    // Next open cleanly creates a fresh popup window.
+    invoke('open')
+    expect(f.windows).toHaveLength(2)
+    expect(f.windows[1]?.visible).toBe(true)
+    bridge.dispose()
+  } finally {
+    vi.useRealTimers()
+  }
+})

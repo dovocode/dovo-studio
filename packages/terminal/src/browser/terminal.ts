@@ -1,3 +1,4 @@
+import { ClickCounter, WheelLines } from './gestures'
 import type {
   BrowserTerminalOptions,
   TerminalPoint,
@@ -5,6 +6,9 @@ import type {
   TerminalWorkerEvent,
   TerminalWorkerRequest,
 } from './types'
+
+const SCROLLBAR_VISIBLE_MS = 1200
+const MINIMUM_THUMB_PX = 28
 
 /** Main-thread DOM/input adapter. Terminal parsing and rendering live in the worker. */
 export class BrowserTerminal {
@@ -23,6 +27,10 @@ export class BrowserTerminal {
   private disposed = false
   private composing = false
   private dragging = false
+  private wheel = new WheelLines()
+  private clicks = new ClickCounter()
+  private height = 0
+  private scrollbarTimer: ReturnType<typeof setTimeout> | undefined
   private connection = 0
   private listeners = new Set<() => void>()
   private connectionListener:
@@ -73,6 +81,7 @@ export class BrowserTerminal {
     this.scrollbar.type = 'range'
     this.scrollbar.className = 'dovo-terminal-scrollbar'
     this.scrollbar.setAttribute('aria-label', 'Terminal scrollback')
+    this.scrollbar.setAttribute('aria-orientation', 'vertical')
     this.scrollbar.min = '0'
     this.scrollbar.max = '0'
     this.scrollbar.step = '1'
@@ -131,11 +140,17 @@ export class BrowserTerminal {
       if (context) context.drawImage(event.bitmap, 0, 0)
       event.bitmap.close()
     } else if (event.type === 'viewport') {
+      const previous = this.viewport
       this.viewport = event.viewport
+      // Output changes only one of these. Moving through scrollback changes both.
+      if (
+        previous &&
+        previous.top !== event.viewport.top &&
+        previous.linesFromBottom !== event.viewport.linesFromBottom
+      )
+        this.showScrollbar()
       this.element.dataset.mouseTracking = String(event.viewport.mouseTracking)
-      this.scrollbar.max = String(event.viewport.history)
-      this.scrollbar.value = String(event.viewport.top)
-      this.scrollbar.hidden = !event.viewport.history
+      this.updateScrollbar(event.viewport)
       const text = event.viewport.lines.map((line) => line.text.trimEnd()).join('\n')
       if (this.accessible.textContent !== text) this.accessible.textContent = text
       const x = event.viewport.cursor.x * event.viewport.metrics.cellWidth,
@@ -144,6 +159,20 @@ export class BrowserTerminal {
       this.textarea.style.top = `${Math.min(y, this.element.clientHeight - 10)}px`
       this.onViewport(event.viewport)
     }
+  }
+  private updateScrollbar({ history, rows, top }: TerminalViewport) {
+    this.scrollbar.max = String(history)
+    this.scrollbar.value = String(top)
+    this.scrollbar.hidden = !history
+    const thumb = Math.max(MINIMUM_THUMB_PX, (this.height * rows) / (rows + history))
+    this.scrollbar.style.setProperty('--dovo-terminal-thumb', `${Math.round(thumb)}px`)
+  }
+  private showScrollbar() {
+    this.element.dataset.scrolling = ''
+    clearTimeout(this.scrollbarTimer)
+    this.scrollbarTimer = setTimeout(() => {
+      delete this.element.dataset.scrolling
+    }, SCROLLBAR_VISIBLE_MS)
   }
   open(container: HTMLElement) {
     this.observer?.disconnect()
@@ -154,9 +183,10 @@ export class BrowserTerminal {
   }
   fit() {
     const bounds = this.element.getBoundingClientRect()
-    const width = Math.floor((bounds.width - 12) * this.ratio) / this.ratio,
+    const width = Math.floor(bounds.width * this.ratio) / this.ratio,
       height = Math.floor(bounds.height * this.ratio) / this.ratio
     if (width > 0 && height > 0) {
+      this.height = height
       // Match the CSS presentation size to whole device pixels too; otherwise
       // Chromium rescales an already-rasterized canvas in fractional layouts.
       this.canvas.style.width = `${width}px`
@@ -326,8 +356,8 @@ export class BrowserTerminal {
     this.textarea.addEventListener('focus', () => this.post({ type: 'focus', focused: true }))
     this.textarea.addEventListener('blur', () => this.post({ type: 'focus', focused: false }))
     this.element.addEventListener('pointerdown', (event) => {
-      if (event.target === this.scrollbar || (event.button !== 0 && !this.viewport?.mouseTracking))
-        return
+      const programReceivesMouse = this.viewport?.mouseTracking && !event.shiftKey
+      if (event.target === this.scrollbar || (event.button !== 0 && !programReceivesMouse)) return
       event.preventDefault()
       this.focus()
       if (
@@ -335,14 +365,19 @@ export class BrowserTerminal {
         this.viewport &&
         (!this.viewport.mouseTracking || event.shiftKey)
       ) {
+        this.clicks.reset()
         this.onActivate(this.point(event), this.viewport)
         return
       }
+      const movesCursor = event.altKey && !event.shiftKey
+      const selects = !programReceivesMouse && !movesCursor
+      if (!selects) this.clicks.reset()
       this.dragging = true
       this.element.setPointerCapture(event.pointerId)
       this.post({
         type: 'pointer',
         phase: 'down',
+        clicks: selects ? this.clicks.press(event) : 1,
         point: this.point(event),
         button: event.button,
         shift: event.shiftKey,
@@ -378,10 +413,6 @@ export class BrowserTerminal {
       if (this.element.hasPointerCapture(event.pointerId))
         this.element.releasePointerCapture(event.pointerId)
     }
-    this.element.addEventListener('dblclick', (event) => {
-      if (!this.viewport?.mouseTracking || event.shiftKey)
-        this.post({ type: 'selectWord', point: this.point(event) })
-    })
     this.element.addEventListener('contextmenu', (event) => {
       if (this.viewport?.mouseTracking && !event.shiftKey) {
         event.preventDefault()
@@ -395,16 +426,14 @@ export class BrowserTerminal {
       'wheel',
       (event) => {
         event.preventDefault()
-        const cellHeight = this.viewport?.metrics.cellHeight ?? 16
-        const delta =
-          event.deltaMode === 1
-            ? event.deltaY
-            : event.deltaMode === 2
-              ? event.deltaY * (this.viewport?.rows ?? 20)
-              : event.deltaY / cellHeight
+        const lines = this.wheel.take(event, {
+          cellHeight: this.viewport?.metrics.cellHeight ?? 16,
+          rows: this.viewport?.rows ?? 20,
+        })
+        if (!lines) return
         this.post({
           type: 'scroll',
-          lines: Math.sign(delta) * Math.max(1, Math.round(Math.abs(delta))),
+          lines,
           point: this.point(event),
           shift: event.shiftKey,
           alt: event.altKey,
@@ -456,6 +485,7 @@ export class BrowserTerminal {
     if (this.disposed) return
     this.post({ type: 'dispose' })
     this.disposed = true
+    clearTimeout(this.scrollbarTimer)
     this.observer?.disconnect()
     window.removeEventListener('resize', this.watchDensity)
     this.densityQuery?.removeEventListener('change', this.watchDensity)

@@ -193,3 +193,44 @@ it.each(['working', 'blocked', 'idle', 'done', 'error'])(
     }
   },
 )
+
+it('replies to OSC 7501 capability probes and tracks OSC 7, 9;4, 133, and BEL liveliness', async () => {
+  const terminals = new Terminals()
+  try {
+    const script = [
+      'process.stdin.setRawMode?.(true);',
+      "let seen = '';",
+      "process.stdin.on('data', (chunk) => {",
+      "  seen += chunk.toString('utf8');",
+      "  if (seen.includes('7501;?:states=')) {",
+      "    process.stdout.write('\\x1b]7;file:///tmp/dovo-live\\x07\\x1b]133;C\\x07\\x1b]9;4;1;72\\x07\\x07');",
+      '  }',
+      '});',
+      "process.stdout.write('\\x1b]7501;?\\x07');",
+      'setTimeout(() => {}, 30000);',
+    ].join('\n')
+    const info = terminals.createCommand(
+      'studio:terminals',
+      process.cwd(),
+      { command: process.execPath, args: ['-e', script], env: {} },
+      'Liveliness',
+    )
+    const current = () => terminals.get(info.id).info
+    await waitForRuntime(() => {
+      expect(current().cwd).toBe('/tmp/dovo-live')
+      expect(current().progress).toEqual({ state: 'normal', value: 72 })
+      expect(current().commandRunning).toBe(true)
+      expect(current().bellAt).toBeTruthy()
+      expect(current().lastOutputAt).toBeTruthy()
+    })
+    expect(terminalStatus(current(), true)).toMatchObject({
+      label: 'Working 72%',
+      tone: 'working',
+      section: 'working',
+      progress: 72,
+      cwd: '/tmp/dovo-live',
+    })
+  } finally {
+    await terminals.dispose()
+  }
+})

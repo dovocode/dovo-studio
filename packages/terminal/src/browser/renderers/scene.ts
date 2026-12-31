@@ -1,4 +1,5 @@
 import type {
+  TerminalCursorStyle,
   TerminalRenderCell,
   TerminalRenderFrame,
   TerminalRenderOptions,
@@ -29,6 +30,22 @@ export function drawCell(
   }
 }
 
+/** A one pixel box inside the given edges, which must already sit on device pixels. */
+function drawOutline(
+  ctx: OffscreenCanvasRenderingContext2D,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  dpr: number,
+): void {
+  const line = Math.max(1, Math.round(dpr)) / dpr
+  ctx.fillRect(x, y, width, line)
+  ctx.fillRect(x, y + height - line, width, line)
+  ctx.fillRect(x, y + line, line, height - line * 2)
+  ctx.fillRect(x + width - line, y + line, line, height - line * 2)
+}
+
 export function drawCursor(
   ctx: OffscreenCanvasRenderingContext2D,
   frame: TerminalRenderFrame,
@@ -47,8 +64,16 @@ export function drawCursor(
   const x = cursor.x * options.cellWidth
   const y = cursor.y * options.cellHeight
   ctx.fillStyle = options.cursor
-  if (cursor.style === 'block') {
-    const cell = frame.cells[cursor.y]?.[cursor.x]
+  const cell = frame.cells[cursor.y]?.[cursor.x]
+  if (cursor.style === 'hollow') {
+    const dpr = options.devicePixelRatio
+    const snap = (value: number) => Math.round(value * dpr) / dpr
+    const left = snap(x)
+    const top = snap(y)
+    const right = snap(x + options.cellWidth * Math.max(1, cell?.width ?? 1))
+    const bottom = snap(y + options.cellHeight)
+    drawOutline(ctx, left, top, right - left, bottom - top, dpr)
+  } else if (cursor.style === 'block') {
     if (!blockFilled)
       ctx.fillRect(x, y, options.cellWidth * Math.max(1, cell?.width ?? 1), options.cellHeight)
     if (cell)
@@ -163,6 +188,17 @@ function opaqueColor(color: string): boolean {
 
 function blankCell(cell: TerminalRenderCell): boolean {
   return !!(cell.flags & 32) || (!(cell.flags & 12) && (cell.text === '' || cell.text === ' '))
+}
+
+function cursorTileKey(
+  style: TerminalCursorStyle,
+  span: number,
+  cell: TerminalRenderCell | undefined,
+  color: string,
+): string {
+  // The outline leaves the cell alone. The other styles bake the cell into their tile.
+  if (style === 'hollow' || !cell) return `u\0${style}\0${span}\0${color}`
+  return `u\0${style}\0${cell.text.length}:${cell.text}\0${cell.width}\0${cell.foreground}\0${cell.background}\0${cell.flags}\0${color}`
 }
 
 class AtlasFull extends Error {}
@@ -473,15 +509,20 @@ export class GlyphAtlas {
       frame.cursor.y < frame.rows
     ) {
       const cell = frame.cells[frame.cursor.y]?.[frame.cursor.x]
-      const span = frame.cursor.style === 'block' ? Math.max(1, cell?.width ?? 1) : 1
+      const { style } = frame.cursor
+      const span = style === 'block' || style === 'hollow' ? Math.max(1, cell?.width ?? 1) : 1
       const cursorWidth = Math.max(1, Math.ceil(cw * span * dpr - 1e-6))
-      const cursorKey = cell
-        ? `u\0${frame.cursor.style}\0${cell.text.length}:${cell.text}\0${cell.width}\0${cell.foreground}\0${cell.background}\0${cell.flags}\0${options.cursor}`
-        : `u\0${frame.cursor.style}\0\0${options.cursor}`
+      const cursorKey = cursorTileKey(style, span, cell, options.cursor)
       const t =
         cache.get(cursorKey) ??
         this.tile(cursorKey, cursorWidth, pixelHeight, dpr, (c) => {
-          if (frame.cursor.style === 'block') {
+          if (style === 'hollow') {
+            // Draw to the tile's own edges. A fractional cell origin would blur the outline.
+            c.fillStyle = options.cursor
+            drawOutline(c, 0, 0, cursorWidth / dpr, pixelHeight / dpr, dpr)
+            return
+          }
+          if (style === 'block') {
             c.save()
             c.scale(1 / dpr, 1 / dpr)
             c.fillStyle = options.cursor
@@ -489,7 +530,7 @@ export class GlyphAtlas {
             c.restore()
           }
           c.translate(-frame.cursor.x * cw, -frame.cursor.y * ch)
-          drawCursor(c, frame, options, frame.cursor.style === 'block')
+          drawCursor(c, frame, options, style === 'block')
         })
       quad(
         t,
@@ -497,7 +538,7 @@ export class GlyphAtlas {
         frame.cursor.y * ch,
         cw * span,
         ch,
-        frame.cursor.style === 'block' && opaqueColor(options.cursor),
+        style === 'block' && opaqueColor(options.cursor),
       )
     }
     return {

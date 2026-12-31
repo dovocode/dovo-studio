@@ -1,14 +1,14 @@
 import { HttpError } from '../errors.js'
 import {
   readBrowserActions,
-  type AgentBrowserCommand,
+  type AgentBrowserBatchStep,
   type agentBrowserResultSchema,
 } from './agent-browser.js'
 
 type BrowserResult = typeof agentBrowserResultSchema.Type
 
 export function browserBatchNeedsWrite(
-  steps: readonly AgentBrowserCommand[],
+  steps: readonly AgentBrowserBatchStep[],
   allowClose = true,
 ): boolean {
   return steps.some(
@@ -24,8 +24,8 @@ export function browserBatchNeedsWrite(
  * the last live observation plus the failing step index so agents do not repeat earlier steps.
  */
 export async function runBrowserBatch(
-  steps: readonly AgentBrowserCommand[],
-  runStep: (step: AgentBrowserCommand) => Promise<BrowserResult>,
+  steps: readonly AgentBrowserBatchStep[],
+  runStep: (step: AgentBrowserBatchStep) => Promise<BrowserResult>,
   authorize: () => void,
 ): Promise<BrowserResult> {
   const results: Array<{

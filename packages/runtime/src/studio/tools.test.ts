@@ -2469,3 +2469,79 @@ it('checks paired preset access before forwarding a send', async () => {
   )
   expect(target.s.store.task(child.id).messages).toHaveLength(0)
 })
+
+it('advertises desktop upload/parity capabilities, rejects desktop save_download, and enforces read-only guards for new browser actions', async () => {
+  const { mkdtempSync, rmSync, writeFileSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { WebSocketServer } = await import('ws')
+
+  const directory = mkdtempSync(join(tmpdir(), 'dovo-studio-desktop-caps-'))
+  cleanups.push(async () => rmSync(directory, { recursive: true, force: true }))
+  const sockets = new WebSocketServer({ host: '127.0.0.1', port: 0 })
+  cleanups.push(async () => {
+    sockets.close()
+  })
+  await new Promise<void>((resolve) => sockets.once('listening', resolve))
+  const address = sockets.address()
+  if (!address || typeof address === 'string') throw new Error('Missing mock CDP address')
+  const previous = {
+    distribution: process.env.DOVO_RELEASE_DISTRIBUTION,
+    database: process.env.DOVO_DATABASE_PATH,
+  }
+  process.env.DOVO_RELEASE_DISTRIBUTION = 'desktop'
+  process.env.DOVO_DATABASE_PATH = join(directory, 'runtime.sqlite')
+  cleanups.push(async () => {
+    if (previous.distribution === undefined) delete process.env.DOVO_RELEASE_DISTRIBUTION
+    else process.env.DOVO_RELEASE_DISTRIBUTION = previous.distribution
+    if (previous.database === undefined) delete process.env.DOVO_DATABASE_PATH
+    else process.env.DOVO_DATABASE_PATH = previous.database
+  })
+  writeFileSync(
+    join(directory, 'desktop-browser-host.json'),
+    JSON.stringify({
+      pid: process.pid,
+      targets: [
+        {
+          taskId: 'studio:browser',
+          tabId: 'caps-tab',
+          profileId: 'work',
+          consoleDeltaSupported: true,
+          endpoint: `ws://127.0.0.1:${address.port}/${'f'.repeat(64)}/devtools/page/1`,
+        },
+      ],
+    }),
+  )
+
+  const writer = await setup()
+  const capsRes = await writer.post('browsers', {
+    action: 'capabilities',
+    id: 'desktop:caps-tab',
+  })
+  expect(capsRes.status).toBe(200)
+  const caps = (await capsRes.json()) as { actions: string[] }
+  expect(caps.actions).toEqual(
+    expect.arrayContaining(['upload', 'hover', 'drag', 'dialog', 'type', 'viewport', 'logs']),
+  )
+  expect(caps.actions).not.toContain('save_download')
+
+  const saveDenied = await writer.post('browsers', {
+    action: 'save_download',
+    id: 'desktop:caps-tab',
+    downloadId: randomUUID(),
+  })
+  expect(saveDenied.status).toBe(409)
+
+  // Read-only caller can read logs but cannot upload, answer dialogs, type, or resize viewport.
+  const reader = await setup(undefined, true)
+  vi.spyOn(reader.s.browsers, 'studioLogs').mockResolvedValue({ entries: [] })
+  expect((await reader.post('browsers', { action: 'logs', id: 'existing' })).status).toBe(200)
+  for (const mutation of [
+    { action: 'upload', id: 'existing', selector: '#f', paths: ['hello.txt'] },
+    { action: 'dialog', id: 'existing', accept: true },
+    { action: 'type', id: 'existing', text: 'abc' },
+    { action: 'viewport', id: 'existing', width: 800, height: 600 },
+  ]) {
+    expect((await reader.post('browsers', mutation)).status).toBe(403)
+  }
+})

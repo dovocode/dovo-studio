@@ -147,6 +147,8 @@ export function BrowserTabRow({
   const badge = state?.badge ?? browserTabBadge(title)
   const category = browserTabCategory(tab)
   const keepsAwake = category === 'active' && tab.kind === 'web' && browserTabKeepsAwake(tab)
+  const pageLoaded = tab.kind === 'web' && !!state
+  const loading = state?.loading === true
   const lifecycle = [
     tab.kind === 'remote' && !ownerConnected && 'Offline',
     category === 'settled' && 'Settled',
@@ -158,7 +160,7 @@ export function BrowserTabRow({
     .join(' · ')
   const live = keepsAwake
     ? 'Kept awake'
-    : state
+    : pageLoaded
       ? 'Page loaded'
       : tab.kind === 'remote' && ownerConnected
         ? 'Computer online'
@@ -208,8 +210,21 @@ export function BrowserTabRow({
         pinnedTile ? 'items-start' : cn('relative items-center', !workspaceType && 'size-6'),
       )}
     >
-      <span className="studio-browser-tab-favicon relative inline-flex items-center justify-center">
+      <span
+        className={cn(
+          'studio-browser-tab-favicon relative inline-flex items-center justify-center',
+          '[&>:is(img,svg)]:transition-transform motion-reduce:[&>:is(img,svg)]:transition-none',
+          loading && '[&>:is(img,svg)]:scale-[0.65]',
+        )}
+      >
         <BrowserFavicon tab={tab} />
+        {loading && (
+          <span
+            data-browser-tab-loading
+            aria-hidden
+            className="pointer-events-none absolute inset-0 m-auto size-full max-h-6 max-w-6 rounded-full border-[1.5px] border-primary/25 border-t-primary motion-safe:animate-spin"
+          />
+        )}
         {workspaceType && <WorkspaceTypeBadge kind="browser" />}
         {badge !== undefined && (
           <span
@@ -326,12 +341,12 @@ export function BrowserTabRow({
               <span
                 className="studio-browser-pin-status"
                 data-awake={
-                  !!state || keepsAwake || (tab.kind === 'remote' && ownerConnected) || undefined
+                  pageLoaded || keepsAwake || (tab.kind === 'remote' && ownerConnected) || undefined
                 }
                 aria-label={
                   keepsAwake
                     ? 'Kept awake'
-                    : state
+                    : pageLoaded
                       ? 'Page loaded'
                       : tab.kind === 'remote' && ownerConnected
                         ? 'Computer online'

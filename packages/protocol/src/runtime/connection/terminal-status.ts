@@ -15,13 +15,39 @@ export function terminalRecoveryDescription(
 
 export type TerminalStatusTone = 'muted' | 'working' | 'warning' | 'success' | 'error'
 
-type TerminalStatus = {
+export type TerminalStatus = {
   label: string
   tone: TerminalStatusTone
   section: 'active' | 'working' | 'needs-input'
   detail?: string
   childAttention?: string
   childDetails?: string[]
+  /** 0-100 determinate progress reported by OSC 7501 or OSC 9;4. */
+  progress?: number
+  /** Indeterminate busy progress reported by OSC 9;4;3. */
+  indeterminateProgress?: boolean
+  /** Live working directory (OSC 7) or fallback launch directory. */
+  cwd?: string
+  /** Latest standalone BEL timestamp for visual attention cues. */
+  bellAt?: string
+  /** Throttled timestamp of the latest live PTY output. */
+  lastOutputAt?: string
+  /** True when the latest shell command exited nonzero after returning to the prompt. */
+  lastCommandFailed?: boolean
+  /** Exit code of the latest completed shell command when reported via OSC 133;D. */
+  lastCommandExitCode?: number
+}
+
+export const TERMINAL_RECENT_OUTPUT_WINDOW_MS = 2500
+
+export function isTerminalRecentlyActive(
+  lastOutputAt: string | undefined,
+  now = Date.now(),
+  windowMs = TERMINAL_RECENT_OUTPUT_WINDOW_MS,
+) {
+  if (!lastOutputAt) return false
+  const at = Date.parse(lastOutputAt)
+  return Number.isFinite(at) && now - at >= 0 && now - at <= windowMs
 }
 
 export function terminalParentChoices(
@@ -120,9 +146,25 @@ function childReason(identity: string, activity: NonNullable<TerminalInfo['activ
   return activity.message ? `${summary} · ${activity.message}` : summary
 }
 
-/** Explicit tool activity takes precedence over the PTY's foreground command. */
+/** Explicit tool activity takes precedence over OSC 9;4 progress, shell integration, and foreground command. */
 function rootStatus(session: TerminalInfo, connected: boolean): TerminalStatus {
   const detail = session.activity?.message ?? session.integrationError
+  const cwd = session.cwd ?? session.directory
+  const liveMeta = {
+    ...(cwd ? { cwd } : {}),
+    ...(session.bellAt ? { bellAt: session.bellAt } : {}),
+    ...(session.lastOutputAt ? { lastOutputAt: session.lastOutputAt } : {}),
+    ...(session.lastCommandExitCode !== undefined
+      ? { lastCommandExitCode: session.lastCommandExitCode }
+      : {}),
+  }
+  const lastCommandFailed =
+    session.lastCommandExitCode != null &&
+    session.lastCommandExitCode !== 0 &&
+    !session.commandRunning &&
+    session.foregroundProcess?.idle !== false
+      ? true
+      : undefined
   if (!connected) return { label: 'Offline', tone: 'muted', section: 'active', detail }
   if (session.dormant && !session.exited)
     return {
@@ -130,6 +172,7 @@ function rootStatus(session: TerminalInfo, connected: boolean): TerminalStatus {
       tone: session.recoveryError ? 'warning' : 'muted',
       section: 'active',
       detail: session.recoveryError,
+      ...(cwd ? { cwd } : {}),
     }
   if (session.exited)
     return {
@@ -137,18 +180,27 @@ function rootStatus(session: TerminalInfo, connected: boolean): TerminalStatus {
       tone: session.exitCode ? 'error' : 'muted',
       section: 'active',
       detail,
+      ...(cwd ? { cwd } : {}),
     }
   switch (session.activity?.state) {
-    case 'working':
+    case 'working': {
+      const progress =
+        session.activity.progress ??
+        (session.progress?.state === 'normal' ? session.progress.value : undefined)
+      const indeterminateProgress =
+        progress == null && session.progress?.state === 'indeterminate' ? true : undefined
       return {
-        label:
-          session.activity.progress == null ? 'Working' : `Working ${session.activity.progress}%`,
+        label: progress == null ? 'Working' : `Working ${progress}%`,
         tone: 'working',
         section: 'working',
         detail,
+        ...(progress !== undefined ? { progress } : {}),
+        ...(indeterminateProgress ? { indeterminateProgress } : {}),
+        ...liveMeta,
       }
+    }
     case 'blocked':
-      return { label: 'Needs input', tone: 'warning', section: 'needs-input', detail }
+      return { label: 'Needs input', tone: 'warning', section: 'needs-input', detail, ...liveMeta }
     case 'idle':
     case 'done': {
       const done =
@@ -156,21 +208,104 @@ function rootStatus(session: TerminalInfo, connected: boolean): TerminalStatus {
           ? session.turn > session.seenTurn
           : session.activity.state === 'done'
       return done
-        ? { label: 'Done', tone: 'success', section: 'active', detail }
-        : { label: 'Idle', tone: 'muted', section: 'active', detail }
+        ? { label: 'Done', tone: 'success', section: 'active', detail, ...liveMeta }
+        : {
+            label: 'Idle',
+            tone: 'muted',
+            section: 'active',
+            detail,
+            ...(lastCommandFailed ? { lastCommandFailed } : {}),
+            ...liveMeta,
+          }
     }
     case 'error':
-      return { label: 'Failed', tone: 'error', section: 'needs-input', detail }
-    default:
+      return { label: 'Failed', tone: 'error', section: 'needs-input', detail, ...liveMeta }
+    default: {
+      if (session.progress) {
+        const processDetail =
+          detail ??
+          (session.foregroundProcess && !session.foregroundProcess.idle
+            ? session.foregroundProcess.name
+            : undefined)
+        switch (session.progress.state) {
+          case 'normal':
+            return {
+              label:
+                session.progress.value == null ? 'Working' : `Working ${session.progress.value}%`,
+              tone: 'working',
+              section: 'working',
+              detail: processDetail,
+              ...(session.progress.value !== undefined ? { progress: session.progress.value } : {}),
+              ...liveMeta,
+            }
+          case 'indeterminate':
+            return {
+              label: 'Working',
+              tone: 'working',
+              section: 'working',
+              detail: processDetail,
+              indeterminateProgress: true,
+              ...liveMeta,
+            }
+          case 'paused':
+            return {
+              label:
+                session.progress.value == null ? 'Paused' : `Paused ${session.progress.value}%`,
+              tone: 'warning',
+              section: 'needs-input',
+              detail: processDetail,
+              ...(session.progress.value !== undefined ? { progress: session.progress.value } : {}),
+              ...liveMeta,
+            }
+          case 'error':
+            return {
+              label: 'Failed',
+              tone: 'error',
+              section: 'needs-input',
+              detail: processDetail,
+              ...(session.progress.value !== undefined ? { progress: session.progress.value } : {}),
+              ...liveMeta,
+            }
+        }
+      }
+      if (session.commandRunning) {
+        return {
+          label: 'Running',
+          tone: 'working',
+          section: 'working',
+          detail:
+            detail ??
+            (session.foregroundProcess && !session.foregroundProcess.idle
+              ? session.foregroundProcess.name
+              : undefined),
+          ...liveMeta,
+        }
+      }
       if (session.foregroundProcess)
         return session.foregroundProcess.idle
-          ? { label: 'Idle', tone: 'muted', section: 'active', detail }
+          ? {
+              label: 'Idle',
+              tone: 'muted',
+              section: 'active',
+              detail,
+              ...(lastCommandFailed ? { lastCommandFailed } : {}),
+              ...liveMeta,
+            }
           : {
               label: 'Running',
               tone: 'working',
               section: 'working',
               detail: detail ?? session.foregroundProcess.name,
+              ...liveMeta,
             }
-      return { label: 'Live session', tone: 'muted', section: 'active', detail }
+      return {
+        label: 'Live session',
+        tone: 'muted',
+        section: 'active',
+        detail,
+        ...(lastCommandFailed ? { lastCommandFailed } : {}),
+        ...liveMeta,
+      }
+    }
   }
 }

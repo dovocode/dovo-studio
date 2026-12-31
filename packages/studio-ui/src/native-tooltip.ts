@@ -14,6 +14,33 @@ let users = 0
 const dismiss = new Set<() => void>()
 let stopMirror: (() => void) | undefined
 let prepared: Promise<HTMLElement | undefined> | undefined
+let idleCloseTimer: ReturnType<typeof setTimeout> | undefined
+const TOOLTIP_IDLE_CLOSE_MS = 30_000
+
+function clearIdleClose() {
+  if (idleCloseTimer !== undefined) {
+    clearTimeout(idleCloseTimer)
+    idleCloseTimer = undefined
+  }
+}
+
+function teardownPopup() {
+  clearIdleClose()
+  stopMirror?.()
+  stopMirror = undefined
+  if (popup && !popup.closed) popup.close()
+  popup = null
+  prepared = undefined
+}
+
+function scheduleIdleClose() {
+  clearIdleClose()
+  if (users > 0 || !popup) return
+  idleCloseTimer = setTimeout(() => {
+    idleCloseTimer = undefined
+    if (users === 0) teardownPopup()
+  }, TOOLTIP_IDLE_CLOSE_MS)
+}
 
 /** Desktop enables this only for trusted Studio windows. Web clients keep DOM portals. */
 export function configureNativeTooltips(
@@ -21,6 +48,7 @@ export function configureNativeTooltips(
   onDismiss?: (listener: () => void) => () => void,
 ) {
   notify = visible
+  if (!visible) teardownPopup()
   onDismiss?.(() => {
     for (const close of dismiss) close()
   })
@@ -112,6 +140,7 @@ export function useNativeTooltipContainer(open: boolean, close: () => void) {
   }, [open])
   useLayoutEffect(() => {
     if (!open || !notify) return
+    clearIdleClose()
     if (!popup || popup.closed) {
       stopMirror?.()
       popup = window.open('about:blank', 'dovo-native-tooltip')
@@ -195,6 +224,7 @@ export function useNativeTooltipContainer(open: boolean, close: () => void) {
       users--
       report()
       setContainer(undefined)
+      if (users === 0) scheduleIdleClose()
     }
   }, [enabled, open])
   return { enabled, container: open ? container : undefined }

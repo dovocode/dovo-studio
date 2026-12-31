@@ -39,6 +39,8 @@ export type BrowserTerminalOptions = {
   renderer?: TerminalRendererKind
 }
 export type TerminalPoint = { x: number; y: number }
+/** Presses in quick succession on one spot. The fourth press starts over at 1. */
+export type ClickCount = 1 | 2 | 3
 export type TerminalViewportLine = { text: string; widths: number[]; wrapped: boolean }
 export type TerminalViewport = {
   cols: number
@@ -49,6 +51,10 @@ export type TerminalViewport = {
   metrics: Pick<TerminalRenderOptions, 'cellWidth' | 'cellHeight'>
   cursor: TerminalPoint
   mouseTracking: boolean
+  /** Scrollback lines below the visible rows. 0 while the terminal follows live output. */
+  linesFromBottom?: number
+  /** A full-screen program is active, so there is no scrollback to move through. */
+  altScreen?: boolean
 }
 export type TerminalWorkerRequest =
   | {
@@ -76,15 +82,14 @@ export type TerminalWorkerRequest =
       repeat: boolean
     }
   | { type: 'focus'; focused: boolean }
-  | {
+  | ({
       type: 'pointer'
-      phase: 'down' | 'move' | 'up'
       point: TerminalPoint
       button: number
       shift: boolean
       alt: boolean
       ctrl: boolean
-    }
+    } & ({ phase: 'down'; clicks: ClickCount } | { phase: 'move' | 'up' }))
   | {
       type: 'scroll'
       lines: number
@@ -94,7 +99,6 @@ export type TerminalWorkerRequest =
       ctrl?: boolean
     }
   | { type: 'scrollToLine'; line: number }
-  | { type: 'selectWord'; point: TerminalPoint }
   | { type: 'selectAll' }
   | { type: 'clearSelection' }
   | { type: 'readSelection' }

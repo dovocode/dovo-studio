@@ -268,6 +268,48 @@ it('draws a block cursor across the full width of a wide cell', () => {
   expect(fills[0]).toEqual([0, 0, 8, 4])
 })
 
+it('outlines a hollow cursor across the full width of a wide cell and leaves its text alone', () => {
+  const context = new OffscreenCanvas(1, 1).getContext('2d')
+  if (!context) throw new Error('missing context')
+  const text = vi.spyOn(context, 'fillText')
+  const value = frame([cell('你', 2), cell('', 0)])
+  value.cursor = { x: 0, y: 0, visible: true, style: 'hollow' }
+  drawCursor(context, value, options)
+  expect(fills).toEqual([
+    [0, 0, 8, 1],
+    [0, 3, 8, 1],
+    [0, 1, 1, 2],
+    [7, 1, 1, 2],
+  ])
+  expect(text).not.toHaveBeenCalled()
+})
+
+it('keeps a hollow cursor on whole device pixels at fractional cell sizes', () => {
+  const context = new OffscreenCanvas(1, 1).getContext('2d')
+  if (!context) throw new Error('missing context')
+  const dpr = 1.25
+  const value = frame([cell('a'), cell('b')])
+  value.cursor = { x: 1, y: 0, visible: true, style: 'hollow' }
+  drawCursor(context, value, { ...options, cellWidth: 7.2246, devicePixelRatio: dpr })
+  for (const edge of fills.flat()) expect((edge * dpr) % 1).toBeCloseTo(0)
+})
+
+it('shares one blended outline tile between cells in the GPU atlas', () => {
+  const atlas = new GlyphAtlas(64, 2)
+  const value = frame([cell('a'), cell('b')])
+  value.cursor = { x: 0, y: 0, visible: true, style: 'hollow' }
+  const scene = atlas.scene(value, options, 8, 4)
+  // The outline draws last and blends, so the character inside stays visible.
+  expect(scene.batches.map(({ count, opaque }) => ({ count, opaque }))).toEqual([
+    { count: 12, opaque: true },
+    { count: 6, opaque: false },
+  ])
+  const [page] = atlas.pages
+  page.dirty = undefined
+  atlas.scene({ ...value, cursor: { ...value.cursor, x: 1 } }, options, 8, 4)
+  expect(page.dirty).toBeUndefined()
+})
+
 it.each(['', '你'])('redraws decorations over a block cursor on %j', (text) => {
   const context = new OffscreenCanvas(1, 1).getContext('2d')
   if (!context) throw new Error('missing context')

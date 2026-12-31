@@ -2,6 +2,8 @@ import { Bot, Camera, Mic, ScreenShare, Volume2, VolumeX } from 'lucide-react'
 import { cn, IconButton } from '@dovo/studio-ui'
 import type { BrowserTabState } from '@dovo/protocol'
 
+const livePulse = 'motion-safe:animate-pulse'
+
 /** Show only current media signals in browser and unified sidebars. */
 export function BrowserTabActivity({
   state,
@@ -14,15 +16,16 @@ export function BrowserTabActivity({
   pinned?: boolean
   onMute?: () => void
 }) {
+  const iconSize = pinned ? 'size-2' : 'size-3'
   const agentBadge = state?.agent ? (
     <span
       role="img"
       data-browser-activity="agent"
       aria-label={`An agent is connected to ${title}`}
       title="An agent is connected to this tab"
-      className="shrink-0"
+      className="shrink-0 text-primary"
     >
-      <Bot className={pinned ? 'size-2' : 'size-3'} />
+      <Bot className={cn(iconSize, livePulse)} />
     </span>
   ) : null
   const activityShown = !!(
@@ -58,9 +61,9 @@ export function BrowserTabActivity({
                     onClick={onMute}
                   >
                     {state.muted ? (
-                      <VolumeX className={pinned ? 'size-2' : 'size-3'} />
+                      <VolumeX className={iconSize} />
                     ) : (
-                      <Volume2 className={pinned ? 'size-2' : 'size-3'} />
+                      <Volume2 className={cn(iconSize, livePulse)} />
                     )}
                   </IconButton>
                 ) : (
@@ -70,9 +73,9 @@ export function BrowserTabActivity({
                     aria-label={`${state.muted ? 'Audio muted' : 'Audio playing'} in ${title}`}
                   >
                     {state.muted ? (
-                      <VolumeX className={pinned ? 'size-2' : 'size-3'} />
+                      <VolumeX className={iconSize} />
                     ) : (
-                      <Volume2 className={pinned ? 'size-2' : 'size-3'} />
+                      <Volume2 className={cn(iconSize, livePulse)} />
                     )}
                   </span>
                 ))}
@@ -83,7 +86,7 @@ export function BrowserTabActivity({
                   aria-label={`Microphone on in ${title}`}
                   title="Microphone on"
                 >
-                  <Mic className={pinned ? 'size-2' : 'size-3'} />
+                  <Mic className={cn(iconSize, livePulse)} />
                 </span>
               )}
               {state.screenSharing && (
@@ -93,7 +96,7 @@ export function BrowserTabActivity({
                   aria-label={`Screen sharing in ${title}`}
                   title="Screen sharing"
                 >
-                  <ScreenShare className={pinned ? 'size-2' : 'size-3'} />
+                  <ScreenShare className={cn(iconSize, livePulse)} />
                 </span>
               )}
               {state.camera && (
@@ -103,7 +106,7 @@ export function BrowserTabActivity({
                   aria-label={`Camera on in ${title}`}
                   title="Camera on"
                 >
-                  <Camera className={pinned ? 'size-2' : 'size-3'} />
+                  <Camera className={cn(iconSize, livePulse)} />
                 </span>
               )}
               {agentBadge}

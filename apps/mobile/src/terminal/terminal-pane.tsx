@@ -1,8 +1,8 @@
-import { InterfaceText } from '@dovo/studio-core/interface-language'
-import { useInterfaceText } from '@dovo/studio-core/interface-language'
+import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Sheet } from '../ui/layout/sheet'
 import { Choice } from '../ui/controls/choice'
 import {
+  MAX_TERMINAL_PANES,
   mutableArray,
   mutableStruct,
   runtimeComputerName,
@@ -29,6 +29,8 @@ import { Action } from '../ui/controls/action'
 import { IconButton } from '../ui/controls/icon-button'
 import { useTheme } from '../ui/theme'
 import { useAction } from '../ui/controls/use-action'
+import { mobileTerminalStatus, useTerminalClock } from './terminal-liveliness'
+import { TerminalProgress, TerminalTabs } from './terminal-tabs'
 import { TerminalSession } from './terminal-session'
 import { TerminalRename } from './terminal-rename'
 import { terminalCopyPreview, type TerminalCopyScopeAssessment } from './terminal-copy-guard'
@@ -45,6 +47,7 @@ const terminalExportResponseSchema = mutableStruct({ export: terminalBufferExpor
 const selectMobileTerminalPane = (runtime: Runtime) => ({
   allTerminals: runtime.snapshot?.terminals,
   terminalTurnsSupported: runtime.snapshot?.terminalTurnsSupported,
+  liveliness: runtime.snapshot?.terminalLivelinessSupported === true,
   terminalExportBufferSupported: runtime.snapshot?.terminalExportBufferSupported === true,
   terminalExportRangeSupported: runtime.snapshot?.terminalExportRangeSupported === true,
   repositories: runtime.snapshot?.workspace?.repositories,
@@ -72,6 +75,7 @@ export function TerminalPane({
   const {
       allTerminals,
       terminalTurnsSupported,
+      liveliness,
       terminalExportBufferSupported,
       terminalExportRangeSupported,
       repositories,
@@ -81,8 +85,10 @@ export function TerminalPane({
       connection,
     } = useSelectedRuntime(runtimeProvider, selectMobileTerminalPane),
     { busy, error, act } = useAction()
+  const [more, setMore] = useApplicationState(false)
   const [searchOpen, setSearchOpen] = useApplicationState(false)
   const [searchQuery, setSearchQuery] = useApplicationState('')
+  const searchRevision = useRef(0)
   const [searchMatches, setSearchMatches] = useApplicationState<
     Array<{ line: number; preview: string }>
   >([])
@@ -156,7 +162,16 @@ export function TerminalPane({
   useEffect(() => {
     setPendingCopyExport(null)
     setExportNote('')
+    setMore(false)
+    searchRevision.current++
+    setSearchMatches([])
+    setSearchMatchesOpen(false)
   }, [scope, visible, active?.id])
+  useEffect(() => {
+    if (!exportNote) return
+    const timeout = setTimeout(() => setExportNote(''), 3500)
+    return () => clearTimeout(timeout)
+  }, [exportNote])
   const view = terminalViewChange(active, terminalTurnsSupported)
   const renameTarget = terminals.find((terminal) => terminal.id === renaming)
   const groups = terminalGroups(
@@ -164,11 +179,20 @@ export function TerminalPane({
     terminals.map((terminal) => terminal.id),
   )
   const group = groups.find((group) => group.sessions.includes(active?.id ?? ''))
+  const byId = new Map(terminals.map((terminal) => [terminal.id, terminal]))
+  const ordered = groups.flatMap((tab) => tab.sessions.map((id) => byId.get(id)!))
+  const now = useTerminalClock(ordered, visible && connected && liveliness)
+  const tabs = ordered.map((terminal) => ({
+    terminal,
+    status: mobileTerminalStatus(terminal, terminals, connected, liveliness, now),
+  }))
+  const status = tabs.find((tab) => tab.terminal === active)?.status
   const askClose = (ids: string[]) => {
     if (!connected || !visible || busy || pendingClose.current) return
+    setMore(false)
     const target: CloseTarget = {
       ids: [...ids],
-      labels: ids.map((id) => terminals.find((terminal) => terminal.id === id)?.title ?? id),
+      labels: ids.map((id) => byId.get(id)?.title ?? id),
       generation: owner.current.generation,
       callEffect,
       next: ids.includes(active?.id ?? '')
@@ -199,6 +223,7 @@ export function TerminalPane({
     (task.execution !== 'worktree' || !!task.existingWorktreePath || !canChangeTaskCheckout(task))
   const openShell = (split?: TerminalGroup['layout']) => {
     if (pendingClose.current) return
+    setMore(false)
     act(() =>
       mobileWorkflow(function* () {
         const terminal = yield* callEffect(
@@ -225,6 +250,74 @@ export function TerminalPane({
       }),
     )
   }, [connected, shellReady, task.id, terminals, selected])
+  const copyBuffer = () => {
+    if (!active) return
+    setMore(false)
+    act(() =>
+      mobileWorkflow(function* () {
+        setExportNote('')
+        const generation = owner.current.generation
+        const result = yield* callEffect(
+          '/api/terminals/export-buffer',
+          {
+            terminalId: active.id,
+            ...(!terminalExportRangeSupported && { maxLines: 2000 }),
+          },
+          terminalExportResponseSchema,
+        )
+        if (
+          generation !== owner.current.generation ||
+          result.export.terminalId !== active.id ||
+          selectedTerminal.current !== active.id
+        )
+          return
+        const { assessment, partialText, fullLogText } = terminalCopyPreview(
+          result.export,
+          terminalExportRangeSupported,
+        )
+        if (assessment.requiresAdvanceWarning) {
+          setPendingCopyExport({
+            terminalId: active.id,
+            text: partialText,
+            assessment,
+            fullLogText,
+            showFull: false,
+          })
+          return
+        }
+        yield* nativeEffect(() => copyText(result.export.text))
+        setExportNote(
+          uiText('{value0} lines copied ({value1})', {
+            value0: result.export.lines,
+            value1: assessment.rangeLabel,
+          }),
+        )
+      }),
+    )
+  }
+  const search = () => {
+    if (!active || busy || !connected || !searchQuery.trim()) return
+    const revision = ++searchRevision.current
+    act(() =>
+      mobileWorkflow(function* () {
+        const result = yield* callEffect(
+          '/api/terminals/search',
+          { terminalId: active.id, query: searchQuery.trim() },
+          terminalSearchResponseSchema,
+        )
+        if (revision !== searchRevision.current || selectedTerminal.current !== active.id) return
+        setSearchMatches(result.matches)
+        setSearchMatchIndex(0)
+      }),
+    )
+  }
+  const splitDisabled =
+    !connected || busy || !shellReady || (group?.sessions.length ?? 0) >= MAX_TERMINAL_PANES
+  const toggleSearch = () => {
+    setMore(false)
+    setSearchOpen((value) => !value)
+    setSearchMatchesOpen(false)
+  }
   return (
     <View style={styles.screen}>
       {renameTarget && visible && connected && (
@@ -251,202 +344,223 @@ export function TerminalPane({
           <Action label={uiText('Close terminal')} onPress={confirmClose} />
         </Sheet>
       )}
-      {!!task.linkedCheckouts?.length && (
-        <Choice
-          label={uiText('New terminal checkout')}
-          value={checkoutId}
-          items={[
-            { id: '', name: uiText('Primary checkout') },
-            ...task.linkedCheckouts.map((link) => ({
-              id: link.id,
-              name: `${repositories?.find((repo) => repo.id === link.repositoryId)?.name ?? link.repositoryId} · ${link.branch ?? link.execution}`,
-            })),
-          ]}
-          onChange={setCheckoutId}
-        />
-      )}
       <View
-        style={[
-          styles.content,
-          {
-            paddingVertical: 6,
-            gap: 6,
-          },
-        ]}
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          minHeight: 48,
+          backgroundColor: colors.background,
+        }}
       >
-        <View style={styles.row}>
-          <Action
-            label={uiText('New terminal')}
-            disabled={!connected || busy || !shellReady}
-            onPress={() => openShell()}
-          />
-          {active && view && (
-            <Action
-              secondary
-              label={view.seen ? uiText('Mark read') : uiText('Mark unread')}
-              disabled={!connected || busy}
-              onPress={() =>
-                act(() =>
-                  callEffect('/api/terminals/update', { id: active.id, view }, responses.terminal),
-                )
-              }
+        <TerminalTabs tabs={tabs} selected={active?.id} visible={visible} onSelect={onSelect} />
+        <IconButton
+          icon="add"
+          label={uiText('New terminal')}
+          disabled={!connected || busy || !shellReady}
+          onPress={() => openShell()}
+        />
+        <IconButton
+          icon="more"
+          label={uiText('More')}
+          selected={more}
+          disabled={!active && !task.linkedCheckouts?.length}
+          onPress={() => setMore((value) => !value)}
+        />
+      </View>
+      {status && <TerminalProgress status={status} visible={visible} />}
+      <View
+        style={{
+          display: more ? 'flex' : 'none',
+          maxHeight: '45%',
+          backgroundColor: colors.surface,
+          borderBottomWidth: 1,
+          borderColor: colors.border,
+        }}
+        accessibilityElementsHidden={!more}
+        importantForAccessibility={more ? 'auto' : 'no-hide-descendants'}
+      >
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ paddingHorizontal: 12, paddingVertical: 6, gap: 4 }}
+        >
+          {!!task.linkedCheckouts?.length && (
+            <Choice
+              label={uiText('New terminal checkout')}
+              value={checkoutId}
+              items={[
+                { id: '', name: uiText('Primary checkout') },
+                ...task.linkedCheckouts.map((link) => ({
+                  id: link.id,
+                  name: `${repositories?.find((repo) => repo.id === link.repositoryId)?.name ?? link.repositoryId} · ${link.branch ?? link.execution}`,
+                })),
+              ]}
+              onChange={setCheckoutId}
             />
           )}
-          {active && !active.exited && (
-            <Action
-              secondary
-              label={uiText('Reconnect terminal')}
-              disabled={!connected}
-              onPress={() =>
-                setReconnectTokens((tokens) => ({
-                  ...tokens,
-                  [active.id]: (tokens[active.id] ?? 0) + 1,
-                }))
-              }
-            />
-          )}
-        </View>
-        {!!terminals.length && (
-          <ScrollView
-            horizontal
-            style={{ flexGrow: 0 }}
-            persistentScrollbar={false}
-            contentContainerStyle={{ alignItems: 'center', gap: 4 }}
-          >
-            {groups.map((tab, index) => {
-              const terminal = terminals.find((terminal) => terminal.id === tab.sessions[0])!
-              return (
-                <View key={tab.id} style={{ flexDirection: 'row', alignItems: 'center' }}>
+
+          {active && group && (
+            <>
+              <Text numberOfLines={1} style={[styles.muted, { fontSize: 12 }]}>
+                {[
+                  computerName,
+                  active.checkoutBranch ??
+                    (active.checkoutId
+                      ? task.linkedCheckouts?.find((link) => link.id === active.checkoutId)?.branch
+                      : task.checkoutBranch),
+                  status?.label,
+                  status?.cwd,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </Text>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  flexWrap: 'wrap',
+                  columnGap: 20,
+                  alignItems: 'center',
+                }}
+              >
+                <Action
+                  compact
+                  secondary
+                  label={uiText('Split left/right')}
+                  disabled={splitDisabled}
+                  onPress={() => openShell('columns')}
+                />
+                <Action
+                  compact
+                  secondary
+                  label={uiText('Split top/bottom')}
+                  disabled={splitDisabled}
+                  onPress={() => openShell('rows')}
+                />
+                <Action
+                  compact
+                  secondary
+                  label={searchOpen ? uiText('Hide') : uiText('Search')}
+                  disabled={!searchOpen && (!connected || busy)}
+                  onPress={toggleSearch}
+                />
+                {terminalExportBufferSupported && (
                   <Action
+                    compact
                     secondary
-                    label={
-                      tab.sessions.length > 1
-                        ? uiText('{value0} · {value1} panes', {
-                            value0: terminal.title,
-                            value1: tab.sessions.length,
-                          })
-                        : `${terminal.title}${terminal.exited ? uiText(' · exited') : ''}`
-                    }
-                    onPress={() => onSelect(terminal.id)}
-                  />
-                  <IconButton
-                    icon="edit"
-                    label={uiText('Rename {value0}', { value0: terminal.title })}
+                    label={uiText('Copy')}
                     disabled={!connected || busy}
-                    onPress={() => setRenaming(terminal.id)}
+                    onPress={copyBuffer}
                   />
-                  <IconButton
-                    icon="close"
-                    label={uiText('Close terminal tab {value0}', { value0: index + 1 })}
+                )}
+                {!active.exited && (
+                  <Action
+                    compact
+                    secondary
+                    label={uiText('Reconnect terminal')}
+                    disabled={!connected}
+                    onPress={() => {
+                      setMore(false)
+                      setReconnectTokens((tokens) => ({
+                        ...tokens,
+                        [active.id]: (tokens[active.id] ?? 0) + 1,
+                      }))
+                    }}
+                  />
+                )}
+                {view && (
+                  <Action
+                    compact
+                    secondary
+                    label={view.seen ? uiText('Mark read') : uiText('Mark unread')}
                     disabled={!connected || busy}
-                    onPress={() => askClose(tab.sessions)}
+                    onPress={() => {
+                      setMore(false)
+                      act(() =>
+                        callEffect(
+                          '/api/terminals/update',
+                          { id: active.id, view },
+                          responses.terminal,
+                        ),
+                      )
+                    }}
                   />
-                </View>
-              )
-            })}
-          </ScrollView>
-        )}
-        {active && (
-          <View style={styles.row}>
-            <Action
-              secondary
-              label={uiText('Split left/right')}
-              disabled={!connected || busy || !shellReady}
-              onPress={() => openShell('columns')}
-            />
-            <Action
-              secondary
-              label={uiText('Split top/bottom')}
-              disabled={!connected || busy || !shellReady}
-              onPress={() => openShell('rows')}
-            />
-            <Action
-              secondary
-              label={searchOpen ? uiText('Hide') : uiText('Search')}
-              disabled={!connected || busy}
-              onPress={() => setSearchOpen((open) => !open)}
-            />
-            {terminalExportBufferSupported && (
-              <Action
-                secondary
-                label={uiText('Copy')}
-                disabled={!connected || busy}
-                onPress={() =>
-                  act(() =>
-                    mobileWorkflow(function* () {
-                      setExportNote('')
-                      const generation = owner.current.generation
-                      const result = yield* callEffect(
-                        '/api/terminals/export-buffer',
-                        {
-                          terminalId: active.id,
-                          ...(!terminalExportRangeSupported && { maxLines: 2000 }),
-                        },
-                        terminalExportResponseSchema,
-                      )
-                      if (
-                        generation !== owner.current.generation ||
-                        result.export.terminalId !== active.id ||
-                        selectedTerminal.current !== active.id
-                      )
-                        return
-                      const { assessment, partialText, fullLogText } = terminalCopyPreview(
-                        result.export,
-                        terminalExportRangeSupported,
-                      )
-                      if (assessment.requiresAdvanceWarning) {
-                        setPendingCopyExport({
-                          terminalId: active.id,
-                          text: partialText,
-                          assessment,
-                          fullLogText,
-                          showFull: false,
-                        })
-                        return
-                      }
-                      yield* nativeEffect(() => copyText(result.export.text))
-                      setExportNote(
-                        uiText('{value0} lines copied ({value1})', {
-                          value0: result.export.lines,
-                          value1: assessment.rangeLabel,
-                        }),
-                      )
-                    }),
-                  )
-                }
-              />
-            )}
-          </View>
-        )}
+                )}
+                {group.sessions.length === 1 && (
+                  <Action
+                    compact
+                    secondary
+                    label={uiText('Rename {value0}', { value0: active.title })}
+                    disabled={!connected || busy}
+                    onPress={() => {
+                      setMore(false)
+                      setRenaming(active.id)
+                    }}
+                  />
+                )}
+                <Action
+                  compact
+                  secondary
+                  destructive
+                  label={uiText('Close terminal tab {value0}', {
+                    value0: groups.indexOf(group) + 1,
+                  })}
+                  disabled={!connected || busy}
+                  onPress={() => askClose(group.sessions)}
+                />
+              </View>
+              {group.sessions.length > 1 &&
+                ordered
+                  .filter((t) => group.sessions.includes(t.id))
+                  .map((terminal) => (
+                    <View key={terminal.id} style={{ flexDirection: 'row', alignItems: 'center' }}>
+                      <Text numberOfLines={1} style={{ flex: 1 }}>
+                        {terminal.title}
+                      </Text>
+                      <IconButton
+                        icon="edit"
+                        label={uiText('Rename {value0} pane', { value0: terminal.title })}
+                        disabled={!connected || busy}
+                        onPress={() => {
+                          setMore(false)
+                          setRenaming(terminal.id)
+                        }}
+                      />
+                      <IconButton
+                        icon="close"
+                        label={uiText('Close {value0}', { value0: terminal.title })}
+                        disabled={!connected || busy}
+                        onPress={() => askClose([terminal.id])}
+                      />
+                    </View>
+                  ))}
+            </>
+          )}
+        </ScrollView>
+      </View>
+      <View style={{ paddingHorizontal: 8 }}>
         {active && searchOpen && (
-          <View style={{ gap: 6 }}>
-            <View style={styles.row}>
+          <View style={{ gap: 4 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
               <View style={{ flex: 1 }}>
                 <SearchField
                   label={uiText('Search')}
                   value={searchQuery}
                   placeholder={uiText('Search')}
-                  onChangeText={setSearchQuery}
+                  autoFocus
+                  onSubmitEditing={search}
+                  onChangeText={(value) => {
+                    searchRevision.current++
+                    setSearchQuery(value)
+                    setSearchMatches([])
+                  }}
                 />
               </View>
-              <Action
-                secondary
+              <IconButton
+                icon="search"
                 label={uiText('Search')}
                 disabled={!connected || busy || !searchQuery.trim()}
-                onPress={() =>
-                  act(() =>
-                    mobileWorkflow(function* () {
-                      const result = yield* callEffect(
-                        '/api/terminals/search',
-                        { terminalId: active.id, query: searchQuery.trim() },
-                        terminalSearchResponseSchema,
-                      )
-                      setSearchMatches(result.matches)
-                      setSearchMatchIndex(0)
-                    }),
-                  )
-                }
+                onPress={search}
               />
+              <IconButton icon="close" label={uiText('Hide')} onPress={toggleSearch} />
             </View>
             {activeSearchHit && (
               <View style={{ gap: 6 }}>
@@ -514,7 +628,7 @@ export function TerminalPane({
         <View
           style={{ flex: 1, minHeight: 0, flexDirection: layout === 'columns' ? 'row' : 'column' }}
         >
-          {terminals
+          {ordered
             .filter((terminal) => group?.sessions.includes(terminal.id))
             .map((terminal) => (
               <View
@@ -524,63 +638,19 @@ export function TerminalPane({
                   minWidth: 0,
                   minHeight: 0,
                   borderWidth: (group?.sessions.length ?? 0) > 1 ? 1 : 0,
-                  borderColor: colors.border,
+                  borderColor: terminal.id === active.id ? colors.accent : colors.border,
                 }}
               >
-                {group && group.sessions.length > 1 && (
-                  <View
-                    style={{
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      paddingLeft: 8,
-                    }}
-                  >
-                    <Text numberOfLines={1} style={[styles.muted, { flex: 1, fontSize: 12 }]}>
-                      {terminal.title}
-                    </Text>
-                    <IconButton
-                      icon="edit"
-                      label={uiText('Rename {value0} pane', { value0: terminal.title })}
-                      disabled={!connected || busy}
-                      onPress={() => setRenaming(terminal.id)}
-                    />
-                    <IconButton
-                      icon="close"
-                      label={uiText('Close {value0}', { value0: terminal.title })}
-                      disabled={!connected || busy}
-                      onPress={() => askClose([terminal.id])}
-                    />
-                  </View>
-                )}
-                <Text
-                  style={[styles.muted, { paddingHorizontal: 8, paddingVertical: 4, fontSize: 12 }]}
-                >
-                  {[
-                    computerName,
-                    terminal.checkoutBranch ??
-                      (terminal.checkoutId
-                        ? task.linkedCheckouts?.find((link) => link.id === terminal.checkoutId)
-                            ?.branch
-                        : task.checkoutBranch),
-                    terminal.exited
-                      ? terminal.exitCode == null
-                        ? uiText('Process exited')
-                        : uiText('Process exited ({value0})', { value0: terminal.exitCode })
-                      : !connected
-                        ? uiText('Computer offline · Input unavailable')
-                        : undefined,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </Text>
                 <TerminalSession
                   key={`${scope}:${terminal.id}`}
                   id={terminal.id}
                   readOnly={!!terminal.exited}
+                  exited={terminal.exited}
                   reconnectToken={reconnectTokens[terminal.id]}
                   visible={visible}
-                  covered={!!renameTarget || !!closing || !!pendingCopyExport}
+                  covered={
+                    more || searchMatchesOpen || !!renameTarget || !!closing || !!pendingCopyExport
+                  }
                 />
               </View>
             ))}

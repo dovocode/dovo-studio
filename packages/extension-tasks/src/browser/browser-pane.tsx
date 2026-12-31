@@ -11,6 +11,11 @@ import { BrowserLayout, BrowserOwner, BrowserTabGroup } from './browser-layout'
 import { ActivePortForwards, BrowserPortForward } from './port-forward'
 import { BrowserStarter } from './browser-starter'
 import { BrowserAddressInput } from './browser-address-input'
+import { BrowserAgentIndicator } from './browser-agent-indicator'
+import { BrowserCopyUrlButton } from './browser-copy-url-button'
+import { BrowserLoadProgress } from './browser-load-progress'
+import { BrowserReloadButton } from './browser-reload-button'
+import { remoteTabState, useRemotePages } from './browser-remote-pages'
 import { WebMcpToolsBadge } from '../chat/competitive-workspace-ui'
 import type { WebMcpTool } from '@dovo/protocol'
 import { Schema } from 'effect'
@@ -379,7 +384,10 @@ function BrowserToolbar({
     <form
       {...props}
       ref={form}
-      className={cn('studio-browser-toolbar flex min-w-0 shrink-0 items-center', className)}
+      className={cn(
+        'studio-browser-toolbar relative flex min-w-0 shrink-0 items-center',
+        className,
+      )}
       data-compact={compact}
       style={compact ? { paddingInline: 2, columnGap: 2 } : undefined}
     >
@@ -1014,7 +1022,23 @@ function BrowserContent({
   const [remoteOnline, setRemoteOnline] = useApplicationState(false)
   const [endedTab, setEndedTab] = useState<string>()
   const [streamDetails, setStreamDetails] = useApplicationState('')
-  const [remoteLoading, setRemoteLoading] = useApplicationState(false)
+  const remotePages = useRemotePages()
+  const [nativeLoad, setNativeLoad] = useState<{
+    key: string
+    loading: boolean
+    loadProgress?: number
+  }>()
+  const nativeLoading = useRef(false)
+  const recordNativeLoad = useCallback(
+    (
+      key: string,
+      { loading = false, loadProgress }: { loading?: boolean; loadProgress?: number },
+    ) => {
+      nativeLoading.current = loading
+      setNativeLoad({ key, loading, loadProgress })
+    },
+    [],
+  )
   useEffect(() => {
     savedTabs.set(scope, { tabs, active: activeTab, closed })
   }, [scope, tabs, activeTab, closed])
@@ -1717,6 +1741,19 @@ function BrowserContent({
       if (mount.current) setBusy(false)
     }
   }
+  const reloadNativePage = (key: string, { hard = false } = {}) =>
+    act(async () => {
+      const page = await browser?.({ action: hard ? 'hard-reload' : 'reload', key })
+      if (page) recordNativeLoad(key, page)
+    })
+  const stopNativePage = async () => {
+    const page = await browser?.({ action: 'stop', key: browserKey })
+    if (!page || activeTabRef.current !== activeTab) return
+    recordNativeLoad(browserKey, page)
+    // Stopping before the new page arrives leaves the previous one open. Without this, entering
+    // the stopped address again would reload that previous page.
+    setUrl(page.url === 'about:blank' ? '' : page.url)
+  }
   const openDevTools = useCommittedCallback(() => {
     if (browser) void act(() => browser({ action: 'devtools', key: browserKey }))
   })
@@ -1991,13 +2028,7 @@ function BrowserContent({
       else if (nativePageLost) retryLoad()
       else if (target === url) {
         if (failedLoad) retryLoad()
-        else if (browser)
-          void act(() =>
-            browser({
-              action: 'reload',
-              key: browserKey,
-            }),
-          )
+        else if (browser) void reloadNativePage(browserKey)
         else setReload((n) => n + 1)
       }
       setTabs((previous) =>
@@ -2046,7 +2077,9 @@ function BrowserContent({
     }).pipe(
       Effect.tap((state) =>
         Effect.sync(() => {
-          if (!alive || !state) return
+          if (!alive) return
+          recordNativeLoad(browserKey, state ?? {})
+          if (!state) return
           if (state.zoomFactor !== undefined) setZoomFactor(state.zoomFactor)
           setPageRevision(state.documentRevision ?? 0)
           setNativeLoadError(state.loadError ?? null)
@@ -2340,7 +2373,8 @@ function BrowserContent({
       Effect.asVoid,
     )
     const polling = startPolling(poll, {
-      interval: 1000,
+      // While a page loads, follow it closely enough that Stop does not outlive the load.
+      interval: () => (nativeLoading.current ? 250 : 1000),
       onError: (error) => {
         if (alive) setError(error.message)
       },
@@ -2369,6 +2403,7 @@ function BrowserContent({
     browserPageOnly,
     adoptRecoveredPage,
     onBrowserWorkspaceFocus,
+    recordNativeLoad,
   ])
   const size = previewPresets.find((p) => p.id === preset) ?? previewPresets[0]
   useEffect(() => {
@@ -3148,10 +3183,7 @@ function BrowserContent({
       if (key === 'r') {
         if (mode === 'remote') remote.current?.input({ type: 'reload' })
         else if (failedLoad) retryLoad()
-        else if (browser && url)
-          void act(() =>
-            browser({ action: event.shiftKey ? 'hard-reload' : 'reload', key: browserKey }),
-          )
+        else if (browser && url) void reloadNativePage(browserKey, { hard: event.shiftKey })
       }
     }
     window.addEventListener('keydown', shortcuts)
@@ -3283,7 +3315,9 @@ function BrowserContent({
       density={tabDensity}
       singleLine={target ? target.singleLine : tab.pinned && labeledPins}
       state={
-        tab.kind === 'web' ? tabStates.find((state) => state.key === nativeKey(tab.id)) : undefined
+        tab.kind === 'web'
+          ? tabStates.find((state) => state.key === nativeKey(tab.id))
+          : remoteTabState(tab, remotePages.pages[tab.id])
       }
       {...(shared ? tabStudio(tab) : {})}
       onMute={
@@ -3724,7 +3758,7 @@ function BrowserContent({
                     className="h-8 justify-start gap-2 rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l2/60 px-2.5 text-xs font-medium text-ink-primary hover:border-border-default hover:bg-control-hover"
                     onClick={() => {
                       if (failedLoad) retryLoad()
-                      else void act(() => browser({ action: 'hard-reload', key: browserKey }))
+                      else void reloadNativePage(browserKey, { hard: true })
                     }}
                   >
                     <RotateCw size={14} className="shrink-0 text-ink-secondary" />
@@ -4513,6 +4547,13 @@ function BrowserContent({
     tabProfiles,
     websiteProfile,
     remoteOnline,
+    page:
+      mode === 'web'
+        ? {
+            ...(nativeLoad?.key === browserKey ? nativeLoad : undefined),
+            agent: tabStates.find((state) => state.key === browserKey)?.agent,
+          }
+        : remoteTabState(selectedTab, remotePages.pages[activeTab]),
   }
   const browserOwner =
     mode === 'remote'
@@ -4771,8 +4812,11 @@ function BrowserContent({
         )}
       </>
     )
+    const page = opener ? undefined : navigationState.page
+    const canStopRemotePage = (shared ? selectedRuntime?.snapshot : snapshot)
+      ?.browserLivelinessSupported
     const reloadControl = (
-      <IconButton
+      <BrowserReloadButton
         label={
           mode !== 'remote' || remoteOnline
             ? uiText('Reload')
@@ -4780,21 +4824,25 @@ function BrowserContent({
               ? uiText('Open URL in a new session')
               : uiText('Reconnect')
         }
-        type="button"
-        className="shrink-0"
-        aria-busy={mode === 'remote' && remoteLoading}
+        loading={page?.loading === true}
         disabled={busy || (mode !== 'remote' && !url)}
-        onClick={() => {
+        hardReload={mode === 'web' && !!browser}
+        onReload={(options) => {
           if (mode === 'remote') {
             if (remoteOnline) remote.current?.input({ type: 'reload' })
             else remote.current?.reconnect()
           } else if (!opener && failedLoad) retryLoad()
-          else if (browser) void act(() => browser({ action: 'reload', key: browserKey }))
+          else if (browser) void reloadNativePage(browserKey, options)
           else setReload((value) => value + 1)
         }}
-      >
-        <RotateCw size={15} />
-      </IconButton>
+        onStop={
+          mode === 'web'
+            ? () => void stopNativePage().catch((cause) => setError(String(cause)))
+            : canStopRemotePage
+              ? () => remote.current?.input({ type: 'stop' })
+              : undefined
+        }
+      />
     )
     return (
       <BrowserToolbar
@@ -4845,6 +4893,7 @@ function BrowserContent({
                   else navigate(tab.url)
                 }}
                 onEditing={onAddressEditing}
+                copyUrl={<BrowserCopyUrlButton url={input} onError={setError} />}
               />
               {!compact && (
                 <IconButton
@@ -4901,6 +4950,7 @@ function BrowserContent({
                 {reloadControl}
               </>
             )}
+            {!compact && page?.agent && <BrowserAgentIndicator />}
             {!compact && webMcpTools.length > 0 && (
               <WebMcpToolsBadge
                 supported={Boolean(snapshot?.browserWebMcpSupported)}
@@ -4935,6 +4985,11 @@ function BrowserContent({
                 />
               </span>
             )}
+            <BrowserLoadProgress
+              key={browserKey}
+              loading={page?.loading === true}
+              progress={page?.loadProgress}
+            />
           </>
         )}
       </BrowserToolbar>
@@ -6150,6 +6205,7 @@ function BrowserContent({
                 }}
                 onPerformance={setStreamDetails}
                 onConnection={(online, ended) => {
+                  if (!online) remotePages.forget(tab.id)
                   if (activeTab === tab.id) {
                     setRemoteOnline(online)
                     setEndedTab(ended ? tab.id : undefined)
@@ -6170,6 +6226,7 @@ function BrowserContent({
                 reloadToken={activeTab === tab.id ? turnReload : undefined}
                 onClosed={() => closeTab(tab)}
                 onState={(state) => {
+                  remotePages.record(tab.id, state)
                   const additions = (state.createdTabs ?? []).filter((child) => {
                     const key = JSON.stringify([tab.runtimeId, child.id])
                     if (adoptedRemoteTabs.current.has(key)) return false
@@ -6215,7 +6272,6 @@ function BrowserContent({
                   }
                   if (activeTab === tab.id && !additions.length) {
                     setHistory({ ...state, cdp: undefined })
-                    setRemoteLoading(state.loading)
                     setUrl(state.url === 'about:blank' ? '' : state.url)
                     updatePageAddress(tab.id, state.url)
                   }

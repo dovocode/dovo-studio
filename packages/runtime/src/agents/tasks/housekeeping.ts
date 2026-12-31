@@ -9,6 +9,8 @@ import {
   type TaskSummary,
 } from '@dovo/protocol'
 import type { Services } from '../../services.js'
+import { compactRuntimeDatabase } from '../../storage/database-compaction.js'
+import { getTelemetryDatabase } from '../../storage/telemetry-db.js'
 import { removeThreadSandboxes } from './thread-deletion.js'
 import { listWorktreesEffect, removeWorktreeEffect } from '../../scm/git/worktrees.js'
 
@@ -229,7 +231,12 @@ export class Housekeeping {
       | 'git'
       | 'agents'
     > &
-      Partial<Pick<Services, 'pullRequestWatch' | 'pipelineWatch' | 'serverUploads'>>,
+      Partial<
+        Pick<
+          Services,
+          'telemetryDb' | 'databaseSpace' | 'pullRequestWatch' | 'pipelineWatch' | 'serverUploads'
+        >
+      >,
   ) {}
   start() {
     // Each step is independent: a failed archive pass must not skip pruning or cleanup.
@@ -247,6 +254,7 @@ export class Housekeeping {
           step('prune activity history', () => this.pruneActivity()),
           step('prune expired artifacts', () => this.s.artifacts.prune()),
           step('prune unreferenced attachments', () => this.s.attachments.prune()),
+          step('compact storage blobs', () => this.compactStorage()),
           step('prune uploaded server files', () => this.s.serverUploads?.prune()),
           step('prune deleted thread review guides', () => this.s.reviewMarks.pruneGuides()),
           step('create and retain verified backups', () => this.s.backups.automatic()),
@@ -460,15 +468,114 @@ export class Housekeeping {
       if (overBudget < 2000) break
       await new Promise((resolve) => setTimeout(resolve, 25))
     }
-    if ((removed > 0 || compacted > 0) && this.s.db && !this.s.db.readonly) {
+    const telemetryDb =
+      this.s.telemetryDb ?? (this.s.db ? getTelemetryDatabase(this.s.db) : undefined)
+    if (telemetryDb && !telemetryDb.readonly) {
       try {
-        this.s.db.pragma('incremental_vacuum(512)')
-        this.s.db.pragma('wal_checkpoint(PASSIVE)')
+        telemetryDb.pragma('optimize')
+        if (removed > 0 || compacted > 0) {
+          telemetryDb.pragma('incremental_vacuum(512)')
+          try {
+            telemetryDb.pragma('wal_checkpoint(TRUNCATE)')
+          } catch {
+            telemetryDb.pragma('wal_checkpoint(PASSIVE)')
+          }
+        }
       } catch {
-        // Best-effort incremental reclamation; explicit space recovery remains available.
+        // Best-effort incremental reclamation and planner maintenance.
+      }
+    }
+    if (this.s.db && this.s.db !== telemetryDb && !this.s.db.readonly) {
+      try {
+        this.s.db.pragma('optimize')
+      } catch {
+        // Best-effort planner maintenance on core DB.
       }
     }
     return removed
+  }
+  /** Progressively migrates legacy uncompressed rows into compact blob storage and upgrades
+   * legacy `auto_vacuum = 0` databases to `INCREMENTAL` once idle with enough disk headroom. */
+  compactStorage() {
+    if (!this.s.db || this.s.db.readonly || this.s.db.memory || this.s.databaseSpace?.active)
+      return undefined
+    const telemetryDb = this.s.telemetryDb ?? getTelemetryDatabase(this.s.db)
+    const result = compactRuntimeDatabase(this.s.db, {
+      telemetryDb,
+      maxTurns: 100,
+      maxTurnMetadataRows: 300,
+      maxTaskFileRows: 25,
+      maxArtifactRows: 20,
+      maxActivityRows: 500,
+      maxAttachmentRows: 25,
+      maxBlobMigrationRows: 100,
+      maxReplicationRows: 500,
+      pruneBlobs: true,
+      pruneBlobFiles: true,
+      vacuum: false,
+    })
+    const didWork =
+      result.migratedTelemetryTables.length > 0 ||
+      result.migratedTurns > 0 ||
+      result.externalizedCheckpointBlobs > 0 ||
+      result.externalizedAttachmentBlobs > 0 ||
+      result.externalizedArtifacts > 0 ||
+      result.compressedTurnMetadata > 0 ||
+      result.compressedTaskFiles > 0 ||
+      result.compressedArtifacts > 0 ||
+      result.compressedActivity > 0 ||
+      result.deduplicatedAttachments > 0 ||
+      result.compressedReplicationVersions > 0 ||
+      result.compressedReplicationRegisters > 0 ||
+      result.deduplicatedReplicationStateLog > 0 ||
+      result.removedCheckpointRefs > 0 ||
+      result.removedCheckpointBlobs > 0 ||
+      result.removedAttachmentBlobs > 0 ||
+      result.removedBlobFiles > 0
+    const pageSize = Number(this.s.db.pragma('page_size', { simple: true }))
+    const pageCount = Number(this.s.db.pragma('page_count', { simple: true }))
+    const freeCount = Number(this.s.db.pragma('freelist_count', { simple: true }))
+    const autoVacuum = Number(this.s.db.pragma('auto_vacuum', { simple: true }))
+    const idle = !this.s.store.get().tasks.some(taskIsWorking)
+    const significantFreelist =
+      freeCount * pageSize >= 16 * 1024 * 1024 ||
+      (pageCount > 0 && freeCount / pageCount >= 0.2 && freeCount >= 256)
+    if (autoVacuum !== 2 && result.done && idle && significantFreelist) {
+      return compactRuntimeDatabase(this.s.db, {
+        telemetryDb,
+        maxTurns: 0,
+        maxTurnMetadataRows: 0,
+        maxTaskFileRows: 0,
+        maxArtifactRows: 0,
+        maxActivityRows: 0,
+        maxAttachmentRows: 0,
+        maxBlobMigrationRows: 0,
+        maxReplicationRows: 0,
+        pruneBlobs: false,
+        pruneBlobFiles: false,
+        vacuum: true,
+        upgradeAutoVacuum: true,
+        vacuumFreeSpaceMultiplier: 1.5,
+        vacuumMinExtraFreeBytes: 256 * 1024 * 1024,
+      })
+    }
+    if (
+      autoVacuum === 2 &&
+      freeCount > 0 &&
+      (didWork || freeCount * pageSize >= 16 * 1024 * 1024)
+    ) {
+      try {
+        this.s.db.pragma('incremental_vacuum(2048)')
+        try {
+          this.s.db.pragma('wal_checkpoint(TRUNCATE)')
+        } catch {
+          this.s.db.pragma('wal_checkpoint(PASSIVE)')
+        }
+      } catch {
+        // Best-effort incremental reclamation.
+      }
+    }
+    return result
   }
   /** Keep the host awake (macOS caffeinate, Linux systemd-inhibit, Windows SetThreadExecutionState)
    * while at least one task is running or an active PR/CI pipeline watch is waiting on checks.

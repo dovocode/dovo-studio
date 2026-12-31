@@ -65,6 +65,8 @@ type View = {
   sequence: number
   signature: string
   checked: number
+  authVersion: number
+  authCheckedAt: number
   history: Array<{ sequence: number; wire: string }>
   bytes: number
   pending?: Promise<void>
@@ -128,6 +130,7 @@ class RuntimeSync {
   private lastWake = 0
   private stopCommitted?: () => void
   private stopActivity?: () => void
+  private stopRevoked?: () => void
   private wake() {
     if (this.controller.signal.aborted || this.wakeup) return
     // Leading-edge flush after idle (>20ms) for sub-millisecond first-token/update delivery,
@@ -223,6 +226,7 @@ class RuntimeSync {
     this.controller.abort()
     this.stopCommitted?.()
     this.stopActivity?.()
+    this.stopRevoked?.()
     clearTimeout(this.wakeup)
     clearTimeout(this.timer)
     const pending: Promise<void>[] = []
@@ -301,6 +305,8 @@ class RuntimeSync {
         sequence: 0,
         signature: '',
         checked: 0,
+        authVersion: this.services.devices.version(),
+        authCheckedAt: Date.now(),
         history: [],
         bytes: 0,
       }
@@ -737,6 +743,8 @@ class RuntimeSync {
         this.stopCommitted = undefined
         this.stopActivity?.()
         this.stopActivity = undefined
+        this.stopRevoked?.()
+        this.stopRevoked = undefined
         clearTimeout(this.timer)
         this.timer = undefined
         clearTimeout(this.wakeup)
@@ -750,6 +758,13 @@ class RuntimeSync {
       this.stopCommitted = this.services.store.onCommitted(() => this.wake())
       this.stopActivity = this.services.activity.onRecorded((kind, scope) => {
         if (kind === 'approval' || kind === 'question' || scope === 'secure-input') this.wake()
+      })
+      this.stopRevoked = this.services.devices.subscribeRevoked((deviceId) => {
+        for (const view of this.views.values()) {
+          if (view.device.owner || view.device.id !== deviceId) continue
+          for (const client of view.clients)
+            client.socket.close(1008, 'Device authentication required')
+        }
       })
       this.scheduleTick()
     }
@@ -1123,22 +1138,50 @@ class RuntimeSync {
     )
     this.timer.unref()
   }
+  private verifyViewAuth(view: View, now: number) {
+    // Owner tokens are immutable for the lifetime of the runtime and verified at view creation.
+    if (view.device.owner) return true
+    const version = this.services.devices.version()
+    if (version === view.authVersion && now - view.authCheckedAt < 15_000) return true
+    try {
+      this.services.devices.authenticate(view.token)
+      view.authVersion = version
+      view.authCheckedAt = now
+      return true
+    } catch {
+      for (const client of view.clients) client.socket.close(1008, 'Device authentication required')
+      return false
+    }
+  }
+  private hasPendingClientWork(view: View) {
+    for (const client of view.clients) {
+      if (!client.ready || !this.writable(client)) continue
+      if (client.sequence !== view.sequence) return true
+      for (const scope of client.scopes.keys()) {
+        const cached = this.activityScopes.get(scope)
+        if (!cached) continue
+        if (
+          !client.activityVersions.has(scope) ||
+          client.activityVersions.get(scope) !== cached.watch.revision()
+        )
+          return true
+      }
+    }
+    return false
+  }
   private tick() {
     if (this.controller.signal.aborted) return
+    const now = Date.now()
     const signatures = this.signatures()
     for (const view of this.views.values()) {
       if (!view.clients.size) continue
-      try {
-        this.services.devices.authenticate(view.token)
-      } catch {
-        for (const client of view.clients)
-          client.socket.close(1008, 'Device authentication required')
-        continue
-      }
+      if (!this.verifyViewAuth(view, now)) continue
       // Deliver heartbeats and build-progress frames independently of refresh completion
       // and the 64 KB data backpressure gate so slow builds or draining frames do not
       // trigger client disconnect/baseline storms.
       this.keepAlive(view)
+      const needsRefresh = signatures.signature !== view.signature || now - view.checked >= 15000
+      if (!needsRefresh && !this.hasPendingClientWork(view)) continue
       if (view.publishing) {
         view.publishAgain = true
         continue
@@ -1247,12 +1290,6 @@ class RuntimeSync {
     }
   }
   private async publish(view: View, signatures: { signature: string; stateSignature: string }) {
-    try {
-      this.services.devices.authenticate(view.token)
-    } catch {
-      for (const client of view.clients) client.socket.close(1008, 'Device authentication required')
-      return
-    }
     // Coalesce state changes while every reader is backed up. The next writable
     // tick builds one delta from the last published state to the latest workspace.
     if (![...view.clients].some((client) => client.ready && this.writable(client))) return

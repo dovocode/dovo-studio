@@ -8,6 +8,7 @@ export function installBrowserTabActivity(
   report: (state: { camera: boolean; microphone: boolean; screenSharing: boolean }) => void,
   badge: (value: number | 'unread' | null) => void,
   media: (playing: boolean) => void,
+  connections?: (active: boolean) => void,
 ) {
   if (window === window.top && window.isSecureContext) {
     const set = navigator.setAppBadge?.bind(navigator)
@@ -38,6 +39,193 @@ export function installBrowserTabActivity(
     return descriptor && Reflect.get(descriptor, 'get')
   }
   const then = Reflect.get(Promise.prototype, 'then')
+  // Event-driven active socket/stream tracking (zero polling timers) so background tabs
+  // with live WebSocket, SSE, WebRTC, or WebTransport connections are never evicted/reloaded.
+  if (typeof connections === 'function') {
+    const activeConnections = new Set<object>()
+    let previousConnections = false
+    const emitConnections = () => {
+      const active = activeConnections.size > 0
+      if (active !== previousConnections) {
+        previousConnections = active
+        connections(active)
+      }
+    }
+    const trackConnection = (handle: object) => {
+      activeConnections.add(handle)
+      emitConnections()
+    }
+    const untrackConnection = (handle: object) => {
+      if (activeConnections.delete(handle)) emitConnections()
+    }
+    const addListener =
+      typeof EventTarget !== 'undefined'
+        ? Reflect.get(EventTarget.prototype, 'addEventListener')
+        : undefined
+    if (typeof WebSocket === 'function' && typeof addListener === 'function') {
+      const NativeWebSocket = WebSocket
+      const wsReadyState = getter(NativeWebSocket.prototype, 'readyState')
+      const WrappedWebSocket = new Proxy(NativeWebSocket, {
+        construct(target, args, newTarget) {
+          const ws = Reflect.construct(target, args, newTarget) as WebSocket
+          const closed = wsReadyState ? apply(wsReadyState, ws, []) === 3 : false
+          if (!closed) {
+            trackConnection(ws)
+            apply(addListener, ws, ['close', () => untrackConnection(ws), { once: true }])
+          }
+          return ws
+        },
+      })
+      try {
+        Object.defineProperty(window, 'WebSocket', {
+          configurable: true,
+          writable: true,
+          value: WrappedWebSocket,
+        })
+      } catch {
+        // Respect non-configurable overrides if present.
+      }
+    }
+    if (typeof EventSource === 'function' && typeof addListener === 'function') {
+      const NativeEventSource = EventSource
+      const esReadyState = getter(NativeEventSource.prototype, 'readyState')
+      const esClose = Reflect.get(NativeEventSource.prototype, 'close')
+      if (typeof esClose === 'function') {
+        Object.defineProperty(NativeEventSource.prototype, 'close', {
+          configurable: true,
+          writable: true,
+          value: function (this: EventSource, ...args: unknown[]) {
+            untrackConnection(this)
+            return apply(esClose, this, args)
+          },
+        })
+      }
+      const WrappedEventSource = new Proxy(NativeEventSource, {
+        construct(target, args, newTarget) {
+          const es = Reflect.construct(target, args, newTarget) as EventSource
+          const closed = esReadyState ? apply(esReadyState, es, []) === 2 : false
+          if (!closed) {
+            trackConnection(es)
+            apply(addListener, es, [
+              'error',
+              () => {
+                if (!esReadyState || apply(esReadyState, es, []) === 2) untrackConnection(es)
+              },
+            ])
+          }
+          return es
+        },
+      })
+      try {
+        Object.defineProperty(window, 'EventSource', {
+          configurable: true,
+          writable: true,
+          value: WrappedEventSource,
+        })
+      } catch {
+        // Respect non-configurable overrides if present.
+      }
+    }
+    if (typeof RTCPeerConnection === 'function' && typeof addListener === 'function') {
+      const NativeRTC = RTCPeerConnection
+      const rtcConn = getter(NativeRTC.prototype, 'connectionState')
+      const rtcIce = getter(NativeRTC.prototype, 'iceConnectionState')
+      const rtcSig = getter(NativeRTC.prototype, 'signalingState')
+      const rtcClose = Reflect.get(NativeRTC.prototype, 'close')
+      const syncRtc = (pc: RTCPeerConnection) => {
+        try {
+          const sig = rtcSig ? String(apply(rtcSig, pc, [])) : ''
+          const conn = rtcConn ? String(apply(rtcConn, pc, [])) : ''
+          const ice = rtcIce ? String(apply(rtcIce, pc, [])) : ''
+          const isClosed =
+            sig === 'closed' || conn === 'closed' || conn === 'failed' || ice === 'closed'
+          const isLive =
+            !isClosed &&
+            (conn === 'connecting' ||
+              conn === 'connected' ||
+              ice === 'checking' ||
+              ice === 'connected' ||
+              ice === 'completed')
+          if (isLive) trackConnection(pc)
+          else untrackConnection(pc)
+        } catch {
+          untrackConnection(pc)
+        }
+      }
+      if (typeof rtcClose === 'function') {
+        Object.defineProperty(NativeRTC.prototype, 'close', {
+          configurable: true,
+          writable: true,
+          value: function (this: RTCPeerConnection, ...args: unknown[]) {
+            untrackConnection(this)
+            return apply(rtcClose, this, args)
+          },
+        })
+      }
+      const WrappedRTC = new Proxy(NativeRTC, {
+        construct(target, args, newTarget) {
+          const pc = Reflect.construct(target, args, newTarget) as RTCPeerConnection
+          const onChange = () => syncRtc(pc)
+          apply(addListener, pc, ['connectionstatechange', onChange])
+          apply(addListener, pc, ['iceconnectionstatechange', onChange])
+          apply(addListener, pc, ['signalingstatechange', onChange])
+          return pc
+        },
+      })
+      try {
+        Object.defineProperty(window, 'RTCPeerConnection', {
+          configurable: true,
+          writable: true,
+          value: WrappedRTC,
+        })
+      } catch {
+        // Respect non-configurable overrides if present.
+      }
+    }
+    const NativeWebTransport = Reflect.get(window, 'WebTransport') as
+      | (new (...args: unknown[]) => { closed?: Promise<unknown>; close?: () => void })
+      | undefined
+    if (typeof NativeWebTransport === 'function' && NativeWebTransport.prototype) {
+      const wtClose = Reflect.get(NativeWebTransport.prototype, 'close')
+      if (typeof wtClose === 'function') {
+        Object.defineProperty(NativeWebTransport.prototype, 'close', {
+          configurable: true,
+          writable: true,
+          value: function (this: object, ...args: unknown[]) {
+            untrackConnection(this)
+            return apply(wtClose, this, args)
+          },
+        })
+      }
+      const WrappedWebTransport = new Proxy(NativeWebTransport, {
+        construct(target, args, newTarget) {
+          const wt = Reflect.construct(target, args, newTarget) as { closed?: Promise<unknown> }
+          trackConnection(wt)
+          const closedPromise = wt.closed
+          if (closedPromise && typeof closedPromise.then === 'function') {
+            void apply(then, closedPromise, [
+              () => untrackConnection(wt),
+              () => untrackConnection(wt),
+            ])
+          }
+          return wt
+        },
+      })
+      try {
+        Object.defineProperty(window, 'WebTransport', {
+          configurable: true,
+          writable: true,
+          value: WrappedWebTransport,
+        })
+      } catch {
+        // Respect non-configurable overrides if present.
+      }
+    }
+    window.addEventListener('pagehide', () => {
+      activeConnections.clear()
+      emitConnections()
+    })
+  }
   // Track HTML media playback in both HTTPS and plain HTTP (LAN/VPN) pages,
   // including muted videos, Shadow DOM players, and detached Audio() instances.
   if (typeof HTMLMediaElement !== 'undefined') {
@@ -221,6 +409,7 @@ contextBridge.executeInMainWorld({
     state => ipcRenderer.send('browser:tab-devices', state),
     value => ipcRenderer.send('browser:tab-badge', value),
     playing => ipcRenderer.send('browser:tab-media', playing),
+    active => ipcRenderer.send('browser:tab-connections', active),
   ],
 })
 `
@@ -229,6 +418,7 @@ contextBridge.executeInMainWorld({
 export function createBrowserTabActivity(contents: Electron.WebContents, onChange?: () => void) {
   const frames = new Map<Electron.WebFrameMain, Devices>()
   const mediaFrames = new Map<Electron.WebFrameMain, boolean>()
+  const connectionFrames = new Map<Electron.WebFrameMain, boolean>()
   let badge: number | 'unread' | undefined
   let nativeMediaPlaying = false
   const notify = () => onChange?.()
@@ -283,6 +473,20 @@ export function createBrowserTabActivity(contents: Electron.WebContents, onChang
     else mediaFrames.delete(frame)
     notify()
   })
+  contents.ipc.on('browser:tab-connections', (event, value: unknown) => {
+    const frame = event.senderFrame
+    if (
+      !frame ||
+      (frame !== contents.mainFrame && !contents.mainFrame.framesInSubtree.includes(frame)) ||
+      typeof value !== 'boolean'
+    )
+      return
+    const previous = connectionFrames.get(frame) === true
+    if (previous === value) return
+    if (value) connectionFrames.set(frame, true)
+    else connectionFrames.delete(frame)
+    notify()
+  })
   contents.on('media-started-playing', () => {
     if (nativeMediaPlaying) return
     nativeMediaPlaying = true
@@ -294,9 +498,11 @@ export function createBrowserTabActivity(contents: Electron.WebContents, onChang
     notify()
   })
   const reset = () => {
-    const hadActivity = frames.size > 0 || mediaFrames.size > 0 || nativeMediaPlaying
+    const hadActivity =
+      frames.size > 0 || mediaFrames.size > 0 || connectionFrames.size > 0 || nativeMediaPlaying
     frames.clear()
     mediaFrames.clear()
+    connectionFrames.clear()
     badge = undefined
     nativeMediaPlaying = false
     if (hadActivity) notify()
@@ -322,6 +528,19 @@ export function createBrowserTabActivity(contents: Electron.WebContents, onChang
       }
       mediaPlaying ||= playing
     }
-    return { ...state, mediaPlaying, badge: badge ?? browserTabBadge(contents.getTitle()) }
+    let activeConnections = false
+    for (const [frame, connected] of connectionFrames) {
+      if (frame.detached) {
+        connectionFrames.delete(frame)
+        continue
+      }
+      activeConnections ||= connected
+    }
+    return {
+      ...state,
+      mediaPlaying,
+      activeConnections,
+      badge: badge ?? browserTabBadge(contents.getTitle()),
+    }
   }
 }

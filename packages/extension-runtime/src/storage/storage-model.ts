@@ -4,6 +4,10 @@ import { Schema } from 'effect'
 export const storageBreakdownSchema = mutableStruct({
   dbBytes: Schema.Number,
   walBytes: Schema.Number,
+  telemetryDbBytes: Schema.optional(Schema.Number),
+  telemetryWalBytes: Schema.optional(Schema.Number),
+  blobsBytes: Schema.optional(Schema.Number),
+  blobsFiles: Schema.optional(Schema.Number),
   totalBytes: Schema.Number,
   tables: mutableArray(mutableStruct({ name: Schema.String, bytes: Schema.Number })),
   prunableToolPayloadBytes: Schema.Number,
@@ -24,14 +28,26 @@ export type StorageCleanup = Schema.Schema.Type<typeof storageCleanupSchema>
 /** The first match wins, so narrow prefixes come before wide ones. */
 const categories: readonly { label: string; prefixes: readonly string[] }[] = [
   { label: 'Search index', prefixes: ['conversation_search', 'thread_search', 'search_'] },
-  { label: 'Tool output and activity', prefixes: ['activity'] },
+  { label: 'Tool output and activity', prefixes: ['activity', 'remote_mcp_events'] },
+  { label: 'Blobs store', prefixes: ['blobs_store'] },
   {
     label: 'Threads and messages',
-    prefixes: ['conversation_', 'workspace_', 'thread_', 'task_', 'history_', 'documents'],
+    prefixes: [
+      'conversation_',
+      'checkpoint_',
+      'workspace_',
+      'thread_',
+      'task_',
+      'history_',
+      'documents',
+    ],
   },
   { label: 'Attachments', prefixes: ['attachment', 'queued_attachment', 'abandoned_attachment'] },
   { label: 'Artifacts and plans', prefixes: ['artifact', 'brief', 'dashboard'] },
-  { label: 'Pull requests and forges', prefixes: ['pull_', 'review_', 'forge_', 'diff_line'] },
+  {
+    label: 'Pull requests and forges',
+    prefixes: ['pull_', 'peer_pull_', 'shared_retrieval', 'review_', 'forge_', 'diff_line'],
+  },
   { label: 'Bots', prefixes: ['bot_'] },
   { label: 'Browser', prefixes: ['browser_'] },
   { label: 'Usage history', prefixes: ['usage_'] },

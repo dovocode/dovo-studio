@@ -3,6 +3,12 @@ import { router } from 'expo-router'
 import { useOpenAppLink } from '../../ui/content/open-link'
 import { nativeEffect, mobileWorkflow } from '../../runtime/state/native-effect'
 import { runClientEffect } from '@dovo/client-runtime'
+import {
+  useBrowserAgentActive,
+  useWebViewLoad,
+  type BrowserActivity,
+} from '../../browser/browser-liveliness'
+import { BrowserLoadProgress } from '../../browser/browser-load-progress'
 import { useApplicationState } from '../../runtime/state/application-state'
 import { type ComponentRef, useEffect, useLayoutEffect, useRef } from 'react'
 import { captureRef } from 'react-native-view-shot'
@@ -41,7 +47,7 @@ import { AppScrollView as ScrollView } from '../../ui/layout/scroll'
 import { useAction } from '../../ui/controls/use-action'
 import { useScreenshotAttachment } from './screenshot-attachment'
 import { RemoteBrowser } from './remote-browser'
-import { BrowserToolbar, type BrowserMode } from './browser-toolbar'
+import { BrowserActivityPill, BrowserToolbar, type BrowserMode } from './browser-toolbar'
 import { PhysicalControls } from './physical-controls'
 import { DeviceActions, type DeviceForward } from './device-actions'
 import { MobileQuickUnlockSheet } from '../list/mobile-quick-unlock-sheet'
@@ -119,6 +125,11 @@ function PreviewPane({
   const [mode, setMode] = useApplicationState<'remote' | 'web' | 'devices'>(
     openLink ? 'remote' : initialMode,
   )
+  const [remoteActivity, setRemoteActivity] = useApplicationState<BrowserActivity | undefined>(
+    undefined,
+  )
+  const expandedActivity = expanded && mode === 'remote' ? remoteActivity : undefined
+  const agentActive = useBrowserAgentActive(expandedActivity?.agentActiveAt)
   useEffect(() => {
     if (!openLink) return
     setAccepted({ scope: linkScope, link: openLink })
@@ -188,6 +199,7 @@ function PreviewPane({
             expanded={expanded}
             reloadToken={reloadToken}
             initialUrl={acceptedLink?.url ?? savedAddress(scope)}
+            onActivity={expanded ? setRemoteActivity : undefined}
             onMode={switchBrowser}
             onExpand={() => onExpand(true)}
           />
@@ -204,7 +216,18 @@ function PreviewPane({
           />
         )}
         {initialMode !== 'devices' && expanded && (
-          <View style={{ position: 'absolute', bottom: 8, right: 8 }}>
+          <View
+            pointerEvents="box-none"
+            style={{
+              position: 'absolute',
+              bottom: 8,
+              right: 8,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 8,
+            }}
+          >
+            <BrowserActivityPill agentActive={agentActive} audible={expandedActivity?.audible} />
             <IconButton
               label={uiText('Show browser controls')}
               icon="collapse"
@@ -247,7 +270,7 @@ function BrowserContent({
 }) {
   const uiText = useInterfaceText()
 
-  const { colors, styles } = useTheme()
+  const { colors, styles, reduceMotion } = useTheme()
   const { height: windowHeight } = useWindowDimensions()
 
   const screenshots = useScreenshotAttachment(taskId)
@@ -289,6 +312,7 @@ function BrowserContent({
     [loadError, setLoadError] = useApplicationState('')
   const [previewGeneration, setPreviewGeneration] = useApplicationState(0)
   const web = useRef<WebView>(null)
+  const webLoad = useWebViewLoad(active && mode === 'web' ? String(previewGeneration) : undefined)
   const addressField = useRef<ComponentRef<typeof TextInput>>(null)
   useEffect(() => {
     if (reloadToken && mode === 'web' && url) web.current?.reload()
@@ -468,11 +492,19 @@ function BrowserContent({
   const previewControls =
     mode === 'web' ? (
       <View style={{ display: expanded ? 'none' : 'flex' }}>
+        <Text numberOfLines={1} style={{ color: colors.muted, paddingHorizontal: 16 }}>
+          {`${uiText('Thread preview')} · ${uiText('This device')}`}
+        </Text>
         <BrowserToolbar
           addressRef={addressField}
           address={input}
           changed={input !== (history.url || url) || !url}
-          context={`${uiText('Thread preview')} · ${uiText('This device')}`}
+          loading={!expanded && webLoad.loading}
+          loadProgress={webLoad.loadProgress}
+          onStop={() => {
+            web.current?.stopLoading()
+            webLoad.finish()
+          }}
           onAddress={setInput}
           onEditing={(value) => {
             editingAddress.current = value
@@ -664,6 +696,7 @@ function BrowserContent({
                     <WebView
                       key={previewGeneration}
                       ref={web}
+                      {...webLoad.events}
                       source={{
                         uri: url,
                       }}
@@ -698,6 +731,15 @@ function BrowserContent({
                         }
                       }}
                     />
+                    {expanded && (
+                      <BrowserLoadProgress
+                        loading={webLoad.loading}
+                        loadProgress={webLoad.loadProgress}
+                        color={colors.accent}
+                        reducedMotion={reduceMotion}
+                        inset={0}
+                      />
+                    )}
                   </View>
                 ) : null}
               </View>

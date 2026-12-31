@@ -612,6 +612,15 @@ export function Simulator() {
     expect(html).toContain('"images/after.webp":"data:image/webp;base64,BBBB"')
     expect(html.indexOf('resolveAsset')).toBeLessThan(html.indexOf('<div id="root"></div>'))
   })
+
+  it('renders TradeoffMatrix when rows are supplied via the rows prop', async () => {
+    const html = await compileMdxArtifact({
+      source: `<TradeoffMatrix title="Storage" options={['Single', '3-tier']} recommended="3-tier" rows={[{ criterion: 'Backups', values: ['Slow', 'Fast'], winner: '3-tier' }]} />`,
+    })
+    expect(html).toContain('Storage')
+    expect(html).toContain('Backups')
+    expect(html).toContain('3-tier')
+  })
 })
 
 it('resolves bare CSS assets relative to the importing MDX stylesheet and retains fragments', async () => {

@@ -184,6 +184,8 @@ type Session = {
   activityProcess?: string
   metadataActivityAt?: number
   hookActivityAt?: number
+  outputPulseAt?: number
+  bellAtMs?: number
   holderTurn?: number
   turnProgress: TerminalTurnProgress
   trackedInputs?: number
@@ -591,6 +593,11 @@ export class Terminals {
     if (!keepLastReport) delete info.activity
     if (!restored?.held) delete info.childActivities
     delete info.foregroundProcess
+    delete info.progress
+    delete info.commandRunning
+    delete info.lastCommandExitCode
+    delete info.bellAt
+    delete info.lastOutputAt
     delete info.integrationError
     let screenPressure: ((paused: boolean) => void) | undefined
     let currentInfo = info
@@ -658,12 +665,13 @@ export class Terminals {
     }
     return session.info
   }
-  private persist(session: Session, notifyParent = true) {
+  private persist(session: Session, notifyParent = true, saveRecovery = true) {
     // Every status source ends here: PTY reports, hook and foreground polls, start and exit.
     notifyObservers(session, 'change')
     this.outputObserver?.onActivity?.(session.info.id, session.info)
     if (notifyParent) this.publishChild(session)
     if (
+      !saveRecovery ||
       !session.recovery ||
       !this.recovery ||
       this.disposing ||
@@ -814,6 +822,9 @@ export class Terminals {
         }
         if (info.foregroundProcess && session.childActivityProcess !== foregroundProcess.name)
           delete info.childActivities
+        if (info.foregroundProcess && info.foregroundProcess.name !== foregroundProcess.name)
+          delete info.progress
+        if (foregroundProcess.idle && info.commandRunning) delete info.commandRunning
         info.foregroundProcess = foregroundProcess
       }
       if (!holderActivity?.merged && this.recovery && info.taskId === STUDIO_TERMINAL_SCOPE) {
@@ -1070,6 +1081,11 @@ export class Terminals {
       recoveryError: undefined,
       activity: undefined,
       foregroundProcess: undefined,
+      progress: undefined,
+      commandRunning: undefined,
+      lastCommandExitCode: undefined,
+      bellAt: undefined,
+      lastOutputAt: undefined,
       integrationError: undefined,
     }
     delete session.info.childActivities
@@ -1220,7 +1236,13 @@ export class Terminals {
     session.process = undefined
     session.pressures.clear()
     terminal.resume()
-    session.info = { ...session.info, activity: undefined, foregroundProcess: undefined }
+    session.info = {
+      ...session.info,
+      activity: undefined,
+      foregroundProcess: undefined,
+      progress: undefined,
+      commandRunning: undefined,
+    }
     if (
       error.kind !== 'missing' &&
       (terminal.established || !terminal.spawn || terminal.creationUncertain)
@@ -1302,6 +1324,11 @@ export class Terminals {
       recoveryError: undefined,
       activity: undefined,
       foregroundProcess: undefined,
+      progress: undefined,
+      commandRunning: undefined,
+      lastCommandExitCode: undefined,
+      bellAt: undefined,
+      lastOutputAt: undefined,
       integrationError: undefined,
     }
     const terminal = holder.open(session.info.id)
@@ -1327,78 +1354,114 @@ export class Terminals {
     this.readStatus(session)
     this.persist(session)
     let replaying = false
-    const metadata = new TerminalMetadata((event) => {
-      const info = { ...session.info }
-      const previousTurnProgress = session.turnProgress
-      if (event.type === 'title') {
-        if (event.title === undefined) delete info.terminalTitle
-        else info.terminalTitle = event.title
-      } else if (event.type === 'children') {
-        if (terminal instanceof HeldTerminal && terminal.replayingChildSnapshot) return
-        if (!event.id && !info.childActivities) return
-        this.sleepChecks.delete(session)
-        const children = updateChildActivities(info.childActivities, event)
-        if (children) info.childActivities = children
-        else delete info.childActivities
-        if (event.activity) {
+    const metadata = new TerminalMetadata(
+      (event) => {
+        const info = { ...session.info }
+        const previousTurnProgress = session.turnProgress
+        let durable = true
+        if (event.type === 'title') {
+          if (event.title === undefined) delete info.terminalTitle
+          else info.terminalTitle = event.title
+        } else if (event.type === 'cwd') {
+          durable = false
+          info.cwd = event.cwd
+        } else if (event.type === 'progress') {
+          durable = false
+          if (event.progress === undefined) delete info.progress
+          else info.progress = event.progress
+        } else if (event.type === 'command') {
+          durable = false
+          if (event.running) {
+            info.commandRunning = true
+            delete info.lastCommandExitCode
+          } else {
+            delete info.commandRunning
+            if (event.exitCode !== undefined) info.lastCommandExitCode = event.exitCode
+          }
+        } else if (event.type === 'bell') {
+          if (replaying) return
+          const now = Date.now()
+          if (now - (session.bellAtMs ?? 0) < 1000) return
+          session.bellAtMs = now
+          durable = false
+          info.bellAt = new Date(now).toISOString()
+        } else if (event.type === 'children') {
+          if (terminal instanceof HeldTerminal && terminal.replayingChildSnapshot) return
+          if (!event.id && !info.childActivities) return
+          this.sleepChecks.delete(session)
+          const children = updateChildActivities(info.childActivities, event)
+          if (children) info.childActivities = children
+          else delete info.childActivities
+          if (event.activity) {
+            try {
+              session.childActivityProcess = this.foreground(session)?.name
+            } catch (error) {
+              info.integrationError = `Could not read terminal status: ${error instanceof Error ? error.message : String(error)}`
+            }
+          }
+        } else {
+          if (terminal instanceof HeldTerminal && terminal.rootActivity) return
+          session.metadataActivityAt = Date.now()
+          if (
+            !replaying &&
+            !this.updateTurn(
+              session,
+              info,
+              'osc',
+              event.activity?.state,
+              undefined,
+              true,
+              event.turnId ?? event.activity?.turnId,
+            )
+          ) {
+            if (
+              info.turn !== session.info.turn ||
+              !isDeepStrictEqual(previousTurnProgress, session.turnProgress)
+            ) {
+              session.info = info
+              this.persist(session)
+            }
+            return
+          }
           try {
-            session.childActivityProcess = this.foreground(session)?.name
+            const foreground = this.foreground(session)
+            session.activityProcess = foreground?.name
+            if (foreground) {
+              if (
+                info.foregroundProcess &&
+                info.foregroundProcess.name !== foreground.name &&
+                session.childActivityProcess !== foreground.name
+              )
+                delete info.childActivities
+              info.foregroundProcess = foreground
+            }
           } catch (error) {
             info.integrationError = `Could not read terminal status: ${error instanceof Error ? error.message : String(error)}`
           }
+          if (event.activity === undefined) delete info.activity
+          else info.activity = event.activity
         }
-      } else {
-        if (terminal instanceof HeldTerminal && terminal.rootActivity) return
-        session.metadataActivityAt = Date.now()
+        info.title = info.customTitle ?? info.terminalTitle ?? session.initialTitle
+        // Runtime snapshot sync includes list() in its 200 ms change signature.
+        if (
+          !isDeepStrictEqual(previousTurnProgress, session.turnProgress) ||
+          !isDeepStrictEqual(info, session.info)
+        ) {
+          session.info = info
+          this.persist(session, durable, durable)
+        }
+      },
+      (reply) => {
         if (
           !replaying &&
-          !this.updateTurn(
-            session,
-            info,
-            'osc',
-            event.activity?.state,
-            undefined,
-            true,
-            event.turnId ?? event.activity?.turnId,
-          )
+          !(terminal instanceof HeldTerminal) &&
+          session.process === terminal &&
+          !session.info.exited
         ) {
-          if (
-            info.turn !== session.info.turn ||
-            !isDeepStrictEqual(previousTurnProgress, session.turnProgress)
-          ) {
-            session.info = info
-            this.persist(session)
-          }
-          return
+          terminal.write(reply)
         }
-        try {
-          const foreground = this.foreground(session)
-          session.activityProcess = foreground?.name
-          if (foreground) {
-            if (
-              info.foregroundProcess &&
-              info.foregroundProcess.name !== foreground.name &&
-              session.childActivityProcess !== foreground.name
-            )
-              delete info.childActivities
-            info.foregroundProcess = foreground
-          }
-        } catch (error) {
-          info.integrationError = `Could not read terminal status: ${error instanceof Error ? error.message : String(error)}`
-        }
-        if (event.activity === undefined) delete info.activity
-        else info.activity = event.activity
-      }
-      info.title = info.customTitle ?? info.terminalTitle ?? session.initialTitle
-      // Runtime snapshot sync includes list() in its 200 ms change signature.
-      if (
-        !isDeepStrictEqual(previousTurnProgress, session.turnProgress) ||
-        !isDeepStrictEqual(info, session.info)
-      ) {
-        session.info = info
-        this.persist(session)
-      }
-    })
+      },
+    )
     let resolveExit!: () => void
     const exited = new Promise<void>((resolve) => {
       resolveExit = resolve
@@ -1490,6 +1553,14 @@ export class Terminals {
       this.outputObserver?.onData(id, data)
       session.screen.write(data)
       metadata.write(data)
+      if (data.length && !session.info.exited) {
+        const now = Date.now()
+        if (now - (session.outputPulseAt ?? 0) >= 1500) {
+          session.outputPulseAt = now
+          session.info = { ...session.info, lastOutputAt: new Date(now).toISOString() }
+          this.persist(session, false, false)
+        }
+      }
       notify(session.listeners, data)
     })
     terminal.onExit(({ exitCode }) => {
@@ -1526,6 +1597,8 @@ export class Terminals {
           ? session.info.activity
           : undefined,
         foregroundProcess: undefined,
+        progress: undefined,
+        commandRunning: undefined,
         exited: true,
         exitCode,
       }

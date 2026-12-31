@@ -53,7 +53,7 @@ export const useWorkspaceRowLayout=()=>undefined;
 const profiles=[{id:'lan',name:'LAN computer',connection:{address:'http://lan.fixture',token:'paired'}}];
 const scope=createContext('lan');
 export const RuntimeScope=({runtimeId,children})=><scope.Provider value={runtimeId}>{children}</scope.Provider>;
-const overviews=[{profile:profiles[0],connected:true,snapshot:{workspace:{tasks:[]}}}];
+const overviews=[{profile:profiles[0],connected:true,snapshot:{browserLivelinessSupported:window.fixtureLiveliness,workspace:{tasks:[]}}}];
 const readRuntime=async(owner,path,body)=>{window.calls.push({owner:owner.id,path,body});if(path.endsWith('profiles/read'))return {profiles:[{id:'default',name:'Default'}]};return {ok:true,ticket:'fixture-ticket',tabId:body.tabId,profileId:body.profileId}};
 export const useRuntime=()=>{const id=useContext(scope);const overview=overviews.find(entry=>entry.profile.id===id);return {activeId:id,profile:overview?.profile,connected:overview?.connected??false,snapshot:overview?.snapshot,connection:overview?.profile.connection,profiles,overviews,readRuntime,refreshRuntime:async()=>{},readEffect:(path,body)=>Effect.tryPromise(()=>readRuntime(profiles[0],path,body))}};
 export const useRuntimeSelector=select=>select(useRuntime());
@@ -65,9 +65,11 @@ export const WorkspaceRowContent=()=>null;
 export const websiteRowValues=()=>({});
 export const DateTimePicker=()=>null;
 export const usePreviewActive=()=>true;
-export const WebView=forwardRef(({source,contentMode,userAgent,onMessage,onLoad,onNavigationStateChange},ref)=>{
+export const WebView=forwardRef(({source,contentMode,userAgent,onMessage,onLoad,onNavigationStateChange,onScroll,onLoadStart,onLoadProgress},ref)=>{
   const frame=useRef();
-  useImperativeHandle(ref,()=>({reload:()=>window.calls.push({reload:true}),goBack:()=>{},goForward:()=>{},injectJavaScript:code=>frame.current.contentWindow.eval(code)}));
+  window.scrollPage=y=>onScroll({nativeEvent:{contentOffset:{y},contentSize:{height:2000},layoutMeasurement:{height:600}}});
+  window.loadPage=progress=>progress===0?onLoadStart():onLoadProgress({nativeEvent:{progress}});
+  useImperativeHandle(ref,()=>({stopLoading:()=>window.calls.push({stop:true}),reload:()=>window.calls.push({reload:true}),goBack:()=>{},goForward:()=>{},injectJavaScript:code=>frame.current.contentWindow.eval(code)}));
   return <iframe title={source.html?'Remote page':'Device page'} ref={frame} data-url={source.uri||''} data-content-mode={contentMode||''} data-user-agent={userAgent||''} onLoad={()=>{
     const w=frame.current.contentWindow;
     w.ReactNativeWebView={postMessage:data=>onMessage({nativeEvent:{data}})};
@@ -76,7 +78,9 @@ export const WebView=forwardRef(({source,contentMode,userAgent,onMessage,onLoad,
       onLoad?.();
     } else {
       const emit=m=>w.ReactNativeWebView.postMessage(JSON.stringify({channel:'dovo-browser',...m}));
+      window.remoteLoad=()=>emit({type:'state',url:'http://localhost:4000/remote',title:'Remote Fixture',back:false,forward:false,loading:true,loadProgress:0.4,agentActiveAt:Date.now(),audible:true,editable:false});
       w.addEventListener('message',e=>{
+        if(e.data?.type==='input')window.calls.push({remoteInput:e.data.input.type});
         if(e.data?.type==='connect'){
           emit({type:'connection',online:true});
           emit({type:'state',sessionId:'00000000-0000-4000-8000-000000000001',url:'http://localhost:4000/remote',title:'Remote Fixture',back:false,forward:false,loading:false,editable:false});
@@ -104,6 +108,8 @@ export const deviceHostMessage=message=>message;
 export const useScreenshotAttachment=()=>{};
 const nativeListeners=new Map(),nativeTabs=new Map(),nativeProfiles=new Set(['device']);let nativeEnabled=false;let nativeInstance=0;
 const emit=(name,event)=>{for(const f of nativeListeners.get(name)||[])f(event)};
+window.nativeLoad=tabId=>emit('onTabUpdated',{...nativeTabs.get(tabId),loadState:'loading',progress:0.3,scrollEventsSupported:true});
+window.nativeScroll=(tabId,y,stale)=>emit('onTabScrolled',{tabId,instanceId:stale?'old':nativeTabs.get(tabId).instanceId,scrollY:y,contentHeight:2000,viewportHeight:600,velocityY:0});
 const nativeStatus=()=>({enabled:nativeEnabled,browsingAvailable:true,websiteTabCaptureAvailable:false,websiteTabCaptureUnavailableReason:'No public arbitrary-tab capture API.',systemVersion:'mock',maxTabs:100,profiles:[...nativeProfiles].map(profileId=>({profileId,dataStoreIdentifier:profileId})),tabs:[...nativeTabs.values()]});
 const nativeModule={
   addListener:(name,f)=>{const listeners=nativeListeners.get(name)||new Set();nativeListeners.set(name,listeners);listeners.add(f);return {remove:()=>listeners.delete(f)}},
@@ -117,6 +123,7 @@ const nativeModule={
   closeTab:async tabId=>{const tab=nativeTabs.get(tabId);nativeTabs.delete(tabId);if(tab)emit('onTabClosed',{...tab,reason:'api'})},
   navigate:async(tabId,url)=>{const tab={...nativeTabs.get(tabId),url,title:'Native Page'};nativeTabs.set(tabId,tab);emit('onTabUpdated',tab)},
   reload:async()=>{},goBack:async()=>{},goForward:async()=>{},getSelection:async()=>({text:'',truncated:false}),
+  stopLoading:async tabId=>{window.calls.push({stopTab:tabId});emit('onTabUpdated',nativeTabs.get(tabId))},
 };
 if(window.fixturePageTools){
  nativeModule.showFindNavigator=async tabId=>window.calls.push({findTab:tabId})
@@ -216,6 +223,136 @@ afterAll(async () => {
 })
 
 describe('mobile browser parity DOM and screen verification', () => {
+  type BrowserFixture = {
+    loadPage: (progress: number) => void
+    scrollPage: (offset: number) => void
+    nativeLoad: (tab: string) => void
+    nativeScroll: (tab: string, offset: number, stale?: boolean) => void
+    remoteLoad: () => void
+    calls: Array<{ stop?: boolean; stopTab?: string; remoteInput?: string }>
+  }
+  async function openBrowser(options: { fixtureNative?: boolean; fixtureLiveliness?: boolean }) {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
+    await page.route('http://mobile.parity/**', (route) =>
+      route.fulfill({ contentType: 'text/html', body: '<div id="app"></div>' }),
+    )
+    await page.goto('http://mobile.parity/')
+    await page.clock.install()
+    await page.evaluate((settings) => {
+      Object.assign(window, settings)
+    }, options)
+    await page.addScriptTag({ content: bundleText })
+    return page
+  }
+
+  it('folds a scrolling WebView, keeps drafts expanded and stops a load once', async () => {
+    const page = await openBrowser({})
+    try {
+      const field = page.getByLabel('Search or enter address', { exact: true })
+      const pill = page.getByRole('button', { name: 'Show browser controls' })
+      const scroll = (offset: number) =>
+        page.evaluate((y) => (window as unknown as BrowserFixture).scrollPage(y), offset)
+      await field.fill('http://100.64.0.2:3000/docs')
+      await field.press('Enter')
+      await page.locator('iframe').waitFor()
+      await page.evaluate(() => {
+        const fixture = window as unknown as BrowserFixture
+        fixture.loadPage(0)
+        fixture.loadPage(0.35)
+      })
+      await page.getByTestId('Browser load progress').waitFor()
+      await scroll(0)
+      await scroll(55)
+      await pill.waitFor()
+      expect(await pill.textContent()).toBe('http://100.64.0.2:3000')
+      await pill.click()
+      await page.getByRole('button', { name: 'Stop loading' }).click()
+      await page.evaluate(() => (window as unknown as BrowserFixture).loadPage(0.9))
+      await page.getByRole('button', { name: 'Reload', exact: true }).waitFor()
+      await page.getByTestId('Browser load progress').waitFor({ state: 'detached' })
+      expect(
+        await page.evaluate(() =>
+          (window as unknown as BrowserFixture).calls.filter((call) => call.stop),
+        ),
+      ).toHaveLength(1)
+      await field.fill('unsubmitted')
+      await scroll(140)
+      expect(await field.inputValue()).toBe('unsubmitted')
+      await field.blur()
+      await scroll(150)
+      await scroll(200)
+      await pill.waitFor()
+      expect(await pill.textContent()).toBe('http://100.64.0.2:3000')
+      await scroll(0)
+      expect(await field.inputValue()).toBe('unsubmitted')
+    } finally {
+      await page.close()
+    }
+  }, 15000)
+
+  it('accepts scroll only from the current native instance and targets Stop at that tab', async () => {
+    const page = await openBrowser({ fixtureNative: true })
+    try {
+      const id = await page.locator('[data-native-tab]').getAttribute('data-native-tab')
+      if (!id) throw new Error('Expected a native tab')
+      await page.getByLabel('Search or enter address').fill('http://studio.lan/docs')
+      await page.getByRole('button', { name: 'Go', exact: true }).click()
+      await page.evaluate((id) => (window as unknown as BrowserFixture).nativeLoad(id), id)
+      const stop = page.getByRole('button', { name: 'Stop loading' })
+      await stop.waitFor()
+      await page.evaluate((id) => {
+        const fixture = window as unknown as BrowserFixture
+        fixture.nativeScroll(id, 0)
+        fixture.nativeScroll(id, 120, true)
+      }, id)
+      expect(await stop.isVisible()).toBe(true)
+      await page.evaluate((id) => (window as unknown as BrowserFixture).nativeScroll(id, 40), id)
+      await page.getByRole('button', { name: 'Show browser controls' }).click()
+      await stop.click()
+      await page.getByRole('button', { name: 'Reload', exact: true }).waitFor()
+      expect(
+        await page.evaluate(() =>
+          (window as unknown as BrowserFixture).calls.filter((call) => call.stopTab),
+        ),
+      ).toEqual([{ stopTab: id }])
+    } finally {
+      await page.close()
+    }
+  }, 15000)
+
+  it.each([undefined, true])(
+    'gates remote Stop and expires tab activity with support %s',
+    async (supported) => {
+      const page = await openBrowser({ fixtureLiveliness: supported })
+      try {
+        await page.getByRole('button', { name: 'Tabs (1)', exact: true }).click()
+        await page.getByLabel('Computer for new tab').selectOption('lan')
+        await page.getByRole('button', { name: 'New tab', exact: true }).click()
+        await page.getByRole('button', { name: 'Reload', exact: true }).waitFor()
+        await page.evaluate(() => (window as unknown as BrowserFixture).remoteLoad())
+        await page.getByText('Agent browsing', { exact: true }).waitFor()
+        await page
+          .getByRole('button', { name: supported ? 'Stop loading' : 'Reload', exact: true })
+          .click()
+        expect(
+          await page.evaluate(() =>
+            (window as unknown as BrowserFixture).calls.flatMap((call) => call.remoteInput ?? []),
+          ),
+        ).toEqual([supported ? 'stop' : 'reload'])
+        await page.getByRole('button', { name: 'Tabs (2)', exact: true }).click()
+        const tabs = page.getByRole('dialog', { name: 'Browser tabs' })
+        await tabs.getByTestId('Browser load progress').waitFor()
+        await tabs.getByText('Agent browsing').waitFor()
+        await page.clock.fastForward(5100)
+        await tabs.getByText('Playing audio').waitFor()
+        expect(await page.getByText('Agent browsing').count()).toBe(0)
+      } finally {
+        await page.close()
+      }
+    },
+    15000,
+  )
+
   it('runs find-in-page accurately with CSS.highlights and <mark> fallback, ignores hidden nodes, handles Unicode and metacharacters, and restores DOM on clear', async () => {
     const page = await browser.newPage()
     try {

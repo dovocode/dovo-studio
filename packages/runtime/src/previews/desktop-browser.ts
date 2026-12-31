@@ -1,3 +1,7 @@
+import { rmSync } from 'node:fs'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { basename, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { WebSocket } from 'ws'
 import {
@@ -13,15 +17,103 @@ import {
 } from '@dovo/protocol'
 import { Schema } from 'effect'
 import { HttpError } from '../errors.js'
-import type { AgentBrowserCommand } from './agent-browser.js'
+import type {
+  AgentBrowserCommand,
+  AgentBrowserUpload,
+  AgentBrowserUploadFile,
+} from './agent-browser.js'
 import { browserScript, browserScriptResult } from './browser-script.js'
 import { staleBrowserRef, nextBrowserSnapshotId } from './browser-targets.js'
 import { browserObservationSchema, readBrowserObservation } from './browser-observation.js'
 import { readDesktopBrowserTargets, type DesktopBrowserTarget } from './desktop-browser-host.js'
 
 export const DESKTOP_BROWSER_PREFIX = 'desktop:'
+const DESKTOP_UPLOAD_RETENTION_MS = 15 * 60_000
 const snapshots = new Map<string, { document: number; url: string; refs: Map<string, number> }>()
 const commands = new Map<string, Promise<void>>()
+const stagedUploads = new Map<
+  string,
+  Array<{ directory: string; timer: ReturnType<typeof setTimeout> }>
+>()
+let exitCleanupRegistered = false
+
+function registerExitCleanup() {
+  if (exitCleanupRegistered) return
+  exitCleanupRegistered = true
+  process.once('exit', () => {
+    for (const entries of stagedUploads.values()) {
+      for (const entry of entries) {
+        clearTimeout(entry.timer)
+        try {
+          rmSync(entry.directory, { recursive: true, force: true })
+        } catch {
+          // Best-effort cleanup on exit.
+        }
+      }
+    }
+    stagedUploads.clear()
+  })
+}
+
+function clearDesktopUploads(endpoint: string) {
+  const entries = stagedUploads.get(endpoint)
+  if (!entries?.length) return
+  stagedUploads.delete(endpoint)
+  for (const entry of entries) {
+    clearTimeout(entry.timer)
+    void rm(entry.directory, { recursive: true, force: true }).catch(() => undefined)
+  }
+}
+
+async function stageDesktopUploadFiles(
+  endpoint: string,
+  files: readonly AgentBrowserUploadFile[],
+): Promise<string[]> {
+  if (!files.length) return []
+  registerExitCleanup()
+  const directory = await mkdtemp(join(tmpdir(), 'dovo-desktop-upload-'))
+  const paths: string[] = []
+  try {
+    for (let index = 0; index < files.length; index++) {
+      const file = files[index]!
+      const safeName = basename(file.name.replaceAll('\\', '/')).replace(/[\p{Cc}\p{Cf}]/gu, '_')
+      const name =
+        !safeName || safeName === '.' || safeName === '..' ? 'upload.bin' : safeName.slice(0, 250)
+      const sub = join(directory, String(index))
+      await mkdir(sub, { mode: 0o700 })
+      const filePath = join(sub, name)
+      await writeFile(filePath, file.buffer, { mode: 0o600 })
+      paths.push(filePath)
+    }
+  } catch (error) {
+    await rm(directory, { recursive: true, force: true }).catch(() => undefined)
+    throw error
+  }
+  const bucket = stagedUploads.get(endpoint) ?? []
+  const record = {
+    directory,
+    timer: setTimeout(() => {
+      const list = stagedUploads.get(endpoint)
+      if (list) {
+        const idx = list.indexOf(record)
+        if (idx >= 0) list.splice(idx, 1)
+        if (!list.length) stagedUploads.delete(endpoint)
+      }
+      void rm(directory, { recursive: true, force: true }).catch(() => undefined)
+    }, DESKTOP_UPLOAD_RETENTION_MS),
+  }
+  record.timer.unref()
+  bucket.push(record)
+  while (bucket.length > 5) {
+    const oldest = bucket.shift()
+    if (oldest) {
+      clearTimeout(oldest.timer)
+      void rm(oldest.directory, { recursive: true, force: true }).catch(() => undefined)
+    }
+  }
+  stagedUploads.set(endpoint, bucket)
+  return paths
+}
 
 export function desktopWorkspaceTargets(): DesktopBrowserTarget[] {
   const targets = readDesktopBrowserTargets().filter(
@@ -32,6 +124,8 @@ export function desktopWorkspaceTargets(): DesktopBrowserTarget[] {
   )
   const endpoints = new Set(targets.map((target) => target.endpoint))
   for (const endpoint of snapshots.keys()) if (!endpoints.has(endpoint)) snapshots.delete(endpoint)
+  for (const endpoint of stagedUploads.keys())
+    if (!endpoints.has(endpoint)) clearDesktopUploads(endpoint)
   return targets
 }
 
@@ -330,23 +424,38 @@ export function desktopKeyInput(value: string) {
 type ElementCommand =
   | { action: 'click' }
   | { action: 'focus' }
+  | { action: 'focus_end' }
   | { action: 'visible' }
+  | { action: 'rect' }
   | { action: 'scroll_into_view' }
   | { action: 'select'; option: string }
   | { action: 'fill'; text: string }
   | { action: 'scroll'; deltaY: number }
+
+const rectSchema = mutableStruct({
+  x: Schema.Number,
+  y: Schema.Number,
+  pageX: Schema.Number,
+  pageY: Schema.Number,
+  width: Schema.Number,
+  height: Schema.Number,
+})
 
 function elementAction(command: ElementCommand) {
   if (command.action === 'click')
     return `el.scrollIntoView({ block: 'center' }); el.click(); return true`
   if (command.action === 'focus')
     return `el.focus({ preventScroll: true }); if (document.activeElement !== el && !el.contains(document.activeElement)) throw new Error('Element cannot receive keyboard input'); return true`
+  if (command.action === 'focus_end')
+    return `const alreadyFocused = document.activeElement === el || el.contains(document.activeElement); el.focus({ preventScroll: true }); if (document.activeElement !== el && !el.contains(document.activeElement)) throw new Error('Element cannot receive keyboard input'); if (!alreadyFocused) { if ((el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) && typeof el.setSelectionRange === 'function') { try { const end = el.value.length; el.setSelectionRange(end, end); } catch {} } else if (el.isContentEditable) { const range = document.createRange(); range.selectNodeContents(el); range.collapse(false); const sel = window.getSelection(); sel?.removeAllRanges(); sel?.addRange(range); } } return true`
   if (command.action === 'visible')
     return `const size = el.getBoundingClientRect(); return size.width > 0 && size.height > 0 && getComputedStyle(el).visibility === 'visible'`
+  if (command.action === 'rect')
+    return `el.scrollIntoView({ block: 'center', inline: 'center' }); const size = el.getBoundingClientRect(); if (size.width <= 0 || size.height <= 0) throw new Error('Element is not visible'); return { x: size.x, y: size.y, pageX: size.x + window.scrollX, pageY: size.y + window.scrollY, width: size.width, height: size.height }`
   if (command.action === 'scroll_into_view')
     return `el.scrollIntoView({ block: 'center' }); return true`
   if (command.action === 'select')
-    return `if (!(el instanceof HTMLSelectElement) || el.matches(':disabled') || ![...el.options].some(option => option.value === ${JSON.stringify(command.option)} && !option.matches(':disabled'))) throw new Error('Choose an enabled select option'); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(el, ${JSON.stringify(command.option)}); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); return true`
+    return `if (!(el instanceof HTMLSelectElement) || el.matches(':disabled')) throw new Error('Choose an enabled select option'); const desired = ${JSON.stringify(command.option)}; const options = [...el.options]; const match = options.find(option => option.value === desired && !option.matches(':disabled')) ?? (!options.some(option => option.value === desired) ? options.find(option => (option.label === desired || (option.textContent ?? '').trim() === desired) && !option.matches(':disabled')) : undefined); if (!match) throw new Error('Choose an enabled select option'); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(el, match.value); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); return true`
   if (command.action === 'scroll')
     return `el.scrollBy(0, ${JSON.stringify(command.deltaY)}); return true`
   return `{
@@ -358,16 +467,81 @@ function elementAction(command: ElementCommand) {
 }
 
 /** Locate exactly one element; never fall back to the user's focused page or control. */
-function finderExpression(selector: string, command: ElementCommand) {
+function selectorMatchesExpression(selector: string) {
   if (/^(role|xpath|id|data-testid)=/.test(selector))
     throw new HttpError(
       400,
       'Desktop browser tabs support CSS selectors and text= lookups. Use a CSS selector, or evaluate a script for role-based lookup.',
     )
-  const matches = selector.startsWith('text=')
+  return selector.startsWith('text=')
     ? `[...document.querySelectorAll('body *')].filter((el) => el.children.length === 0 || ['BUTTON','A','LABEL','LI','SPAN'].includes(el.tagName)).filter((el) => (el.textContent ?? '').trim() === ${JSON.stringify(selector.slice(5).replace(/^"|"$/g, ''))})`
     : `[...document.querySelectorAll(${JSON.stringify(selector)})]`
+}
+
+function finderExpression(selector: string, command: ElementCommand) {
+  const matches = selectorMatchesExpression(selector)
   return `(() => { const matches = ${matches}; ${command.action === 'visible' ? 'if (!matches.length) return false;' : ''} if (matches.length !== 1) throw new Error('Expected one element; found ' + matches.length + '. Take a fresh snapshot and use its ref.'); const el = matches[0]; ${elementAction(command)} })()`
+}
+
+async function resolveElementObject(
+  cdp: PageCdp,
+  endpoint: string,
+  selector: string,
+  authorize: () => void,
+) {
+  if (selector.startsWith('ref=')) {
+    const snapshot = snapshots.get(endpoint)
+    const backendNodeId = snapshot?.refs.get(selector.slice(4))
+    if (!snapshot || backendNodeId === undefined) throw staleBrowserRef()
+    let resolved: { object: { objectId?: string } }
+    try {
+      resolved = decode(
+        mutableStruct({ object: mutableStruct({ objectId: Schema.optional(Schema.String) }) }),
+        await cdp.send('DOM.resolveNode', { backendNodeId }),
+      )
+    } catch (error) {
+      if (error instanceof HttpError && /no node with given id/i.test(error.message)) {
+        throw staleBrowserRef()
+      }
+      throw error
+    }
+    const objectId = resolved.object.objectId
+    if (!objectId) throw staleBrowserRef()
+    return { objectId, backendNodeId, snapshot }
+  }
+  authorize()
+  const matches = selectorMatchesExpression(selector)
+  const raw = await cdp.send('Runtime.evaluate', {
+    expression: `(() => { const matches = ${matches}; if (matches.length !== 1) throw new Error('Expected one element; found ' + matches.length + '. Take a fresh snapshot and use its ref.'); return matches[0] })()`,
+    returnByValue: false,
+    timeout: 10000,
+  })
+  const parsed = decode(
+    mutableStruct({
+      result: mutableStruct({ objectId: Schema.optional(Schema.String) }),
+      exceptionDetails: Schema.optional(
+        mutableStruct({
+          text: Schema.optional(Schema.String),
+          exception: Schema.optional(
+            mutableStruct({ description: Schema.optional(Schema.String) }),
+          ),
+        }),
+      ),
+    }),
+    raw,
+  )
+  if (parsed.exceptionDetails) {
+    throw new HttpError(
+      400,
+      (
+        parsed.exceptionDetails.exception?.description ??
+        parsed.exceptionDetails.text ??
+        'Element lookup failed'
+      ).split('\n')[0]!,
+    )
+  }
+  if (!parsed.result.objectId) throw new HttpError(400, 'Expected one element; found 0.')
+  return { objectId: parsed.result.objectId, backendNodeId: undefined, snapshot: undefined }
 }
 
 const withTimeout = async <T>(pending: Promise<T>, ms: number): Promise<T | undefined> => {
@@ -497,10 +671,19 @@ export async function desktopBrowserFocusedFrameOrigin(
   }
 }
 
+/** Run one agent browser upload command against a live desktop Browser-workspace tab. */
+export async function desktopBrowserUpload(
+  id: string,
+  command: AgentBrowserUpload,
+  authorize: () => void,
+) {
+  return desktopBrowserCommand(id, command, authorize)
+}
+
 /** Run one agent browser command against a live desktop Browser-workspace tab. */
 export async function desktopBrowserCommand(
   id: string,
-  command: AgentBrowserCommand | { action: 'certificate' },
+  command: AgentBrowserCommand | AgentBrowserUpload | { action: 'certificate' },
   authorize: () => void,
 ) {
   authorize()
@@ -528,7 +711,7 @@ export async function desktopBrowserCommand(
 
 async function runDesktopBrowserCommand(
   id: string,
-  command: AgentBrowserCommand | { action: 'certificate' },
+  command: AgentBrowserCommand | AgentBrowserUpload | { action: 'certificate' },
   authorize: () => void,
   endpoint: string,
   expectedEpoch?: number,
@@ -562,7 +745,7 @@ async function runDesktopBrowserCommand(
     if (
       ('frame' in command && command.frame) ||
       (command.action === 'snapshot' && command.selector) ||
-      ['hover', 'drag', 'network'].includes(command.action)
+      command.action === 'network'
     )
       throw new HttpError(409, 'Choose a runtime browser tab for this action.')
     const isNav = ['navigate', 'back', 'forward', 'reload'].includes(command.action)
@@ -579,7 +762,10 @@ async function runDesktopBrowserCommand(
         }
       }
     }
-    if (isNav || command.action === 'close') snapshots.delete(target.endpoint)
+    if (isNav || command.action === 'close') {
+      snapshots.delete(target.endpoint)
+      clearDesktopUploads(target.endpoint)
+    }
     const loaded = () => withTimeout(cdp.onceEvent('Page.loadEventFired'), 10000)
     let scriptResult: unknown
     let matched: boolean | undefined
@@ -643,6 +829,192 @@ async function runDesktopBrowserCommand(
         await actOnElement(cdp, target.endpoint, command.selector, command, authorize)
         break
       }
+      case 'type': {
+        if (command.selector)
+          await actOnElement(
+            cdp,
+            target.endpoint,
+            command.selector,
+            { action: 'focus_end' },
+            authorize,
+          )
+        await cdp.send('Input.insertText', { text: command.text })
+        break
+      }
+      case 'hover': {
+        const box = decode(
+          rectSchema,
+          await actOnElement(cdp, target.endpoint, command.selector, { action: 'rect' }, authorize),
+        )
+        await cdp.send('Input.dispatchMouseEvent', {
+          type: 'mouseMoved',
+          x: Math.round(box.x + box.width / 2),
+          y: Math.round(box.y + box.height / 2),
+          button: 'none',
+          buttons: 0,
+        })
+        break
+      }
+      case 'drag': {
+        const source = decode(
+          rectSchema,
+          await actOnElement(cdp, target.endpoint, command.selector, { action: 'rect' }, authorize),
+        )
+        const dest = decode(
+          rectSchema,
+          await actOnElement(cdp, target.endpoint, command.target, { action: 'rect' }, authorize),
+        )
+        const sx = Math.round(source.x + source.width / 2)
+        const sy = Math.round(source.y + source.height / 2)
+        const dx = Math.round(dest.x + dest.width / 2)
+        const dy = Math.round(dest.y + dest.height / 2)
+        await cdp.send('Input.dispatchMouseEvent', {
+          type: 'mouseMoved',
+          x: sx,
+          y: sy,
+          button: 'none',
+          buttons: 0,
+        })
+        await cdp.send('Input.dispatchMouseEvent', {
+          type: 'mousePressed',
+          x: sx,
+          y: sy,
+          button: 'left',
+          buttons: 1,
+          clickCount: 1,
+        })
+        await cdp.send('Input.dispatchMouseEvent', {
+          type: 'mouseMoved',
+          x: dx,
+          y: dy,
+          button: 'left',
+          buttons: 1,
+        })
+        await cdp.send('Input.dispatchMouseEvent', {
+          type: 'mouseReleased',
+          x: dx,
+          y: dy,
+          button: 'left',
+          buttons: 0,
+          clickCount: 1,
+        })
+        break
+      }
+      case 'dialog': {
+        await cdp.send('Page.handleJavaScriptDialog', {
+          accept: command.accept,
+          ...(command.text !== undefined ? { promptText: command.text } : {}),
+        })
+        break
+      }
+      case 'viewport': {
+        await cdp.send('Emulation.setDeviceMetricsOverride', {
+          width: command.width,
+          height: command.height,
+          deviceScaleFactor: 0,
+          mobile: false,
+        })
+        break
+      }
+      case 'upload': {
+        if (!command.selector) {
+          throw new HttpError(
+            409,
+            'Specify a file input selector or drop:true on a desktop tab, or use a runtime browser tab for dynamic file choosers.',
+          )
+        }
+        if (command.drop) {
+          const box = decode(
+            rectSchema,
+            await actOnElement(
+              cdp,
+              target.endpoint,
+              command.selector,
+              { action: 'rect' },
+              authorize,
+            ),
+          )
+          const files = await command.loadFiles()
+          if (!files.length) throw new HttpError(400, 'Choose at least one file to drop.')
+          authorize()
+          const stagedPaths = await stageDesktopUploadFiles(target.endpoint, files)
+          const x = Math.round(box.x + box.width / 2)
+          const y = Math.round(box.y + box.height / 2)
+          const dragData = { items: [], files: stagedPaths, dragOperationsMask: 1 }
+          await cdp.send('Input.dispatchDragEvent', {
+            type: 'dragEnter',
+            x,
+            y,
+            data: dragData,
+          })
+          await cdp.send('Input.dispatchDragEvent', {
+            type: 'dragOver',
+            x,
+            y,
+            data: dragData,
+          })
+          await cdp.send('Input.dispatchDragEvent', {
+            type: 'drop',
+            x,
+            y,
+            data: dragData,
+          })
+          break
+        }
+        const resolved = await resolveElementObject(
+          cdp,
+          target.endpoint,
+          command.selector,
+          authorize,
+        )
+        try {
+          authorize()
+          const staleCheck = resolved.snapshot
+            ? `if (!el.isConnected || el.ownerDocument !== document || performance.timeOrigin !== ${resolved.snapshot.document} || location.href !== ${JSON.stringify(resolved.snapshot.url)}) throw new Error('This element reference is stale. Take a fresh snapshot.');`
+            : `if (!el.isConnected || el.ownerDocument !== document) throw new Error('The file input changed. Take a fresh snapshot.');`
+          const info = browserScriptResult(
+            await cdp.send('Runtime.callFunctionOn', {
+              objectId: resolved.objectId,
+              functionDeclaration: `function() { const el = this; ${staleCheck} if (!(el instanceof HTMLInputElement) || el.type !== 'file' || el.matches(':disabled') || el.webkitdirectory) return null; return { multiple: el.multiple } }`,
+              returnByValue: true,
+            }),
+          ) as { multiple: boolean } | null
+          if (!info) throw new HttpError(400, 'Choose an enabled file input')
+          const files = await command.loadFiles()
+          if (files.length > 1 && !info.multiple)
+            throw new HttpError(400, 'This file input accepts only one file')
+          const stillConnected = browserScriptResult(
+            await cdp.send('Runtime.callFunctionOn', {
+              objectId: resolved.objectId,
+              functionDeclaration: `function() { return this.isConnected && this.ownerDocument === document }`,
+              returnByValue: true,
+            }),
+          )
+          if (!stillConnected)
+            throw new HttpError(409, 'The file input changed. Take a fresh snapshot.')
+          authorize()
+          if (files.length === 0) {
+            browserScriptResult(
+              await cdp.send('Runtime.callFunctionOn', {
+                objectId: resolved.objectId,
+                functionDeclaration: `function() { this.value = ''; this.dispatchEvent(new Event('input', { bubbles: true })); this.dispatchEvent(new Event('change', { bubbles: true })); return true }`,
+                returnByValue: true,
+              }),
+            )
+          } else {
+            const stagedPaths = await stageDesktopUploadFiles(target.endpoint, files)
+            await cdp.send('DOM.setFileInputFiles', {
+              files: stagedPaths,
+              ...(resolved.backendNodeId !== undefined
+                ? { backendNodeId: resolved.backendNodeId }
+                : { objectId: resolved.objectId }),
+            })
+          }
+        } finally {
+          await cdp.send('Runtime.releaseObject', { objectId: resolved.objectId }).catch(() => {})
+        }
+        break
+      }
       case 'key': {
         decode(remoteBrowserInputSchema, { type: 'key', key: command.key })
         const input = desktopKeyInput(command.key)
@@ -663,6 +1035,7 @@ async function runDesktopBrowserCommand(
       case 'snapshot':
       case 'elements':
       case 'screenshot':
+      case 'logs':
         break
     }
     authorize()
@@ -680,6 +1053,18 @@ async function runDesktopBrowserCommand(
       ...(matched !== undefined ? { matched } : {}),
     }
     if (command.action === 'evaluate') return { ...details, result: scriptResult }
+    if (command.action === 'logs') {
+      if (!target.consoleDeltaSupported) return { ...details, logs: [] }
+      const delta = decode(browserConsoleDeltaSchema, await cdp.send('Dovo.consoleDelta', {}))
+      return {
+        ...details,
+        logs: delta.entries.slice(-50).map((entry) => ({
+          time: new Date(entry.timestamp).toISOString(),
+          kind: `console:${entry.level}`,
+          message: entry.text,
+        })),
+      }
+    }
     if (command.action === 'elements')
       return {
         ...details,
@@ -689,9 +1074,20 @@ async function runDesktopBrowserCommand(
         ),
       }
     if (command.action === 'screenshot') {
+      let clip: { x: number; y: number; width: number; height: number; scale: number } | undefined
+      if (command.selector) {
+        const box = decode(
+          rectSchema,
+          await actOnElement(cdp, target.endpoint, command.selector, { action: 'rect' }, authorize),
+        )
+        clip = { x: box.pageX, y: box.pageY, width: box.width, height: box.height, scale: 1 }
+      }
       const screenshot = decode(
         screenshotSchema,
-        await cdp.send('Page.captureScreenshot', { format: 'png' }),
+        await cdp.send('Page.captureScreenshot', {
+          format: 'png',
+          ...(clip ? { clip } : command.fullPage ? { captureBeyondViewport: true } : {}),
+        }),
       )
       return { ...details, image: screenshot.data }
     }

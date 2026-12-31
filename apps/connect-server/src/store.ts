@@ -87,6 +87,8 @@ export class AccountStore {
     // loop, so a longer wait would also hold up health checks and signaling.
     this.db.exec(`PRAGMA busy_timeout=250;
       PRAGMA journal_mode=WAL;
+      PRAGMA synchronous=NORMAL;
+      PRAGMA temp_store=MEMORY;
       PRAGMA foreign_keys=ON;
       CREATE TABLE IF NOT EXISTS logins(id TEXT PRIMARY KEY,value TEXT NOT NULL,expires INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,name TEXT NOT NULL);
@@ -126,6 +128,7 @@ export class AccountStore {
       this.db.exec('ALTER TABLE deleted_accounts ADD COLUMN verified INTEGER NOT NULL DEFAULT 0')
     this.ensureOptionalMaintenanceIndexes()
     this.migratePendingDeletions()
+    this.db.exec('PRAGMA optimize=0x10002;')
     this.people = new PeopleStore(this)
   }
   private tableExists(name: string) {

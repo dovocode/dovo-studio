@@ -88,6 +88,7 @@ import { TitleGeneration } from './agents/tasks/title-generation.js'
 import { Attachments } from './storage/attachments.js'
 import { ServerUploads } from './storage/server-uploads.js'
 import { Activity } from './storage/activity.js'
+import { migrateLegacyTelemetryTables, openTelemetryDatabase } from './storage/telemetry-db.js'
 import { AgentThreadStore } from './storage/agent-thread.js'
 import { PullCache } from './scm/pulls/pull-cache.js'
 import { PipelineWatch } from './scm/tasks/pipeline-watch.js'
@@ -230,7 +231,9 @@ export function createServices(
   const deviceSyncKey: unknown = JSON.parse(rawSyncKey)
   if (typeof deviceSyncKey !== 'string' || !/^[a-f0-9]{64}$/.test(deviceSyncKey))
     throw new Error('Invalid persisted device sync key')
-  const activity = new Activity(db)
+  const telemetryDb = openTelemetryDatabase(db)
+  migrateLegacyTelemetryTables(db, telemetryDb)
+  const activity = new Activity(telemetryDb)
   const agentThread = new AgentThreadStore(db)
   const threadServers = new ThreadServers(runtimeId)
   const commands = new Commands(db)
@@ -469,7 +472,7 @@ export function createServices(
   questions.setSecretReferences(agents.secretReferences)
   const reviewMarks = new ReviewMarks(db)
   const pullCache = new PullCache(
-    db,
+    telemetryDb,
     pulls,
     store,
     (cwd, refresh) => pulls.identity(cwd, refresh),
@@ -1067,7 +1070,7 @@ export function createServices(
     () => preferences.get().enableStudioPeerRegistration,
   )
   const retrieval = new SharedRetrieval(
-    db,
+    telemetryDb,
     () => ({
       id: runtimeId,
       role: preferences.get().runtimeIcon,
@@ -1567,7 +1570,7 @@ export function createServices(
           .map((t) => 'bot-image:' + t.id),
       )
       const rows = db
-        .prepare("SELECT id,value FROM documents WHERE id LIKE 'bot-image:%'")
+        .prepare("SELECT id,value FROM documents WHERE id >= 'bot-image:' AND id < 'bot-image;'")
         .all() as { id: string; value: string }[]
       return new Set([
         image,
@@ -1731,8 +1734,11 @@ export function createServices(
       retrievalPeers,
       preferences,
     ),
-    threadArchive: new LegacyThreadArchive(new ThreadReplicationJournal(db, runtimeId)),
+    threadArchive: new LegacyThreadArchive(
+      new ThreadReplicationJournal(db, runtimeId, telemetryDb),
+    ),
     db,
+    telemetryDb,
     titles,
     modelSelection,
     botAvatars,
@@ -2225,6 +2231,7 @@ export interface Services {
   commands: Commands
   checkouts: TaskCheckout
   db: Database.Database
+  telemetryDb: Database.Database
   store: WorkspaceStore
   devices: Devices
   pairing: Pairing

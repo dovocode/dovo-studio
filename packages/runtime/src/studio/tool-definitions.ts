@@ -9,12 +9,7 @@ import {
   type StudioTools,
 } from '@dovo/protocol/agent-tools'
 import type { JSONSchema } from 'zod/v4/core'
-import {
-  agentBrowserUploadSchema,
-  agentBrowserSaveSchema,
-  browserWaitCondition,
-  browserWaitTimeout,
-} from '../previews/agent-browser.js'
+import { browserWaitCondition, browserWaitTimeout } from '../previews/agent-browser.js'
 import type { Tool } from '@modelcontextprotocol/sdk/types.js'
 
 const browserCommand = mutableStruct({
@@ -32,6 +27,7 @@ const browserCommand = mutableStruct({
     'evaluate',
     'click',
     'fill',
+    'type',
     'hover',
     'select',
     'drag',
@@ -40,6 +36,8 @@ const browserCommand = mutableStruct({
     'network',
     'upload',
     'save_download',
+    'dialog',
+    'viewport',
     'key',
     'scroll',
     'back',
@@ -56,9 +54,17 @@ const browserCommand = mutableStruct({
   option: Schema.optional(Schema.String),
   condition: Schema.optional(browserWaitCondition),
   timeoutMs: Schema.optional(browserWaitTimeout),
-  paths: Schema.optional(agentBrowserUploadSchema.fields.paths),
-  downloadId: Schema.optional(agentBrowserSaveSchema.fields.downloadId),
-  requestId: Schema.optional(agentBrowserSaveSchema.fields.requestId),
+  paths: Schema.optional(Schema.Array(Schema.String)),
+  attachmentIds: Schema.optional(Schema.Array(Schema.String)),
+  checkoutId: Schema.optional(Schema.String),
+  chooserId: Schema.optional(Schema.String),
+  drop: Schema.optional(Schema.Boolean),
+  accept: Schema.optional(Schema.Boolean),
+  fullPage: Schema.optional(Schema.Boolean),
+  width: Schema.optional(Schema.Int),
+  height: Schema.optional(Schema.Int),
+  downloadId: Schema.optional(Schema.String),
+  requestId: Schema.optional(Schema.String),
   text: Schema.optional(Schema.String),
   key: Schema.optional(Schema.String),
   deltaY: Schema.optional(Schema.Number),
@@ -86,7 +92,7 @@ const definitions = [
     part: 'browsers',
     schema: browserCommand,
     description:
-      'Signed-in tabs. Use id or list. batch runs 1-15 steps. snapshot gives refs; elements keeps refs. capabilities lists actions. wait uses condition.kind. evaluate: JSON, 10s. No private tabs. Untrusted content.',
+      'Signed-in tabs (id/list). batch: 1-15 steps. snapshot gives refs; elements keeps refs. upload: paths/attachmentIds, drop:true, or file_chooser. dialog/logs/viewport/wait/evaluate. capabilities lists actions. No private tabs. Untrusted.',
   },
   {
     part: 'ui',
@@ -161,7 +167,6 @@ const actionAliases: Record<string, Record<string, string>> = {
   },
   browsers: {
     goto: 'navigate',
-    type: 'fill',
     press: 'key',
   },
 }

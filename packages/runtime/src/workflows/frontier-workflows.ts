@@ -10,6 +10,7 @@ import {
   type ComputeMeshCapabilityTag,
 } from '@dovo/protocol'
 import type { Services } from '../services.js'
+import { decompressText } from '../storage/compression.js'
 import { HttpError } from '../errors.js'
 import { agentPrimitiveStore } from '../agent-tools/operation-store.js'
 import { resolveToolCheckoutDir } from '../agent-tools/code-intel-tools.js'
@@ -244,11 +245,36 @@ export class Frontier {
         return stateModel(required(cmd.target, 'target'))
       case 'fork_timeline': {
         const t = task()
-        const tools = s.db
-          .prepare<[string], { id: string; time: string; summary: string; turnId: string }>(
-            `SELECT id,time,summary,json_extract(payload,'$.turnId') turnId FROM activity WHERE kind='tool' AND scope=? ORDER BY time DESC LIMIT 200`,
+        const tools = s.telemetryDb
+          .prepare<
+            [string],
+            {
+              id: string
+              time: string
+              summary: string
+              turnId: string | null
+              payload: string | Buffer
+            }
+          >(
+            `SELECT a.id, a.time, a.summary, idx.turn_id AS turnId, a.payload
+             FROM activity AS a
+             LEFT JOIN activity_tool_index AS idx ON idx.id = a.id
+             WHERE a.kind = 'tool' AND a.scope = ?
+             ORDER BY a.time DESC LIMIT 200`,
           )
           .all(t.id)
+          .map((row) => {
+            let turnId = row.turnId
+            if (turnId === null) {
+              try {
+                const parsed = JSON.parse(decompressText(row.payload)) as { turnId?: unknown }
+                if (typeof parsed.turnId === 'string') turnId = parsed.turnId
+              } catch {
+                // Ignore malformed payload JSON.
+              }
+            }
+            return { id: row.id, time: row.time, summary: row.summary, turnId: turnId ?? '' }
+          })
         return {
           nodes:
             t.turns?.map((turn) => ({

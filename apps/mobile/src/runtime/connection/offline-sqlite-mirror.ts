@@ -26,6 +26,9 @@ export type ExpoSqliteAsyncLike = {
 export const OFFLINE_MIRROR_SCHEMA_SQL: readonly string[] = [
   'PRAGMA journal_mode = WAL;',
   'PRAGMA synchronous = NORMAL;',
+  'PRAGMA busy_timeout = 5000;',
+  'PRAGMA temp_store = MEMORY;',
+  'PRAGMA cache_size = -16000;',
   'PRAGMA foreign_keys = ON;',
   `CREATE TABLE IF NOT EXISTS mirror_threads (
     runtime_id TEXT NOT NULL,
@@ -38,6 +41,8 @@ export const OFFLINE_MIRROR_SCHEMA_SQL: readonly string[] = [
     cached_at TEXT NOT NULL,
     PRIMARY KEY (runtime_id, task_id)
   );`,
+  'CREATE INDEX IF NOT EXISTS idx_mirror_threads_runtime_updated ON mirror_threads (runtime_id, updated_at DESC);',
+  'CREATE INDEX IF NOT EXISTS idx_mirror_threads_updated ON mirror_threads (updated_at DESC);',
   `CREATE TABLE IF NOT EXISTS mirror_diffs (
     runtime_id TEXT NOT NULL,
     task_id TEXT NOT NULL,
@@ -59,6 +64,7 @@ export const OFFLINE_MIRROR_SCHEMA_SQL: readonly string[] = [
     verified_at TEXT NOT NULL,
     PRIMARY KEY (runtime_id, task_id, receipt_id)
   );`,
+  'CREATE INDEX IF NOT EXISTS idx_mirror_proof_receipts_lookup ON mirror_proof_receipts (runtime_id, task_id, verified_at DESC);',
   `CREATE TABLE IF NOT EXISTS mirror_outbox (
     request_id TEXT PRIMARY KEY,
     runtime_id TEXT NOT NULL,
@@ -72,13 +78,14 @@ export const OFFLINE_MIRROR_SCHEMA_SQL: readonly string[] = [
   );`,
   'CREATE INDEX IF NOT EXISTS idx_mirror_outbox_pending ON mirror_outbox (status, created_at);',
   `CREATE VIRTUAL TABLE IF NOT EXISTS mirror_search_fts USING fts5(
-    entity_kind,
-    runtime_id,
-    task_id,
+    entity_kind UNINDEXED,
+    runtime_id UNINDEXED,
+    task_id UNINDEXED,
     title,
     body,
     tokenize='unicode61'
   );`,
+  'PRAGMA optimize = 0x10002;',
 ]
 
 export type CachedMirrorMessage = {
@@ -284,6 +291,32 @@ function parseOutboxRow(row: Record<string, unknown>): OfflineOutboxEntry {
 
 /** SQLite WAL + FTS5 implementation backed by any async SQLite driver (such as expo-sqlite). */
 export function createSqlOfflineMirror(driver: SqliteMirrorDriver): OfflineMirrorStore {
+  let txChain: Promise<void> = Promise.resolve()
+  const withTransaction = async <T>(fn: () => Promise<T>): Promise<T> => {
+    const previous = txChain
+    let release!: () => void
+    txChain = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await previous
+    try {
+      await driver.exec('BEGIN IMMEDIATE;')
+      try {
+        const result = await fn()
+        await driver.exec('COMMIT;')
+        return result
+      } catch (error) {
+        try {
+          await driver.exec('ROLLBACK;')
+        } catch {
+          // Ignore rollback failure when the transaction is already closed.
+        }
+        throw error
+      }
+    } finally {
+      release()
+    }
+  }
   return {
     backend: 'sqlite-wal',
 
@@ -294,37 +327,39 @@ export function createSqlOfflineMirror(driver: SqliteMirrorDriver): OfflineMirro
     },
 
     async upsertThread(thread) {
-      await driver.run(
-        `INSERT INTO mirror_threads
-          (runtime_id, task_id, title, status, summary, messages_json, updated_at, cached_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(runtime_id, task_id) DO UPDATE SET
-          title = excluded.title,
-          status = excluded.status,
-          summary = excluded.summary,
-          messages_json = excluded.messages_json,
-          updated_at = excluded.updated_at,
-          cached_at = excluded.cached_at`,
-        [
-          thread.runtimeId,
-          thread.taskId,
-          thread.title,
-          thread.status,
-          thread.summary,
-          JSON.stringify(thread.messages),
-          thread.updatedAt,
-          thread.cachedAt,
-        ],
-      )
-      await driver.run(
-        `DELETE FROM mirror_search_fts WHERE entity_kind = 'thread' AND runtime_id = ? AND task_id = ?`,
-        [thread.runtimeId, thread.taskId],
-      )
-      const body = [thread.summary, ...thread.messages.map((m) => m.text)].join('\n')
-      await driver.run(
-        `INSERT INTO mirror_search_fts (entity_kind, runtime_id, task_id, title, body) VALUES (?, ?, ?, ?, ?)`,
-        ['thread', thread.runtimeId, thread.taskId, thread.title, body],
-      )
+      await withTransaction(async () => {
+        await driver.run(
+          `INSERT INTO mirror_threads
+            (runtime_id, task_id, title, status, summary, messages_json, updated_at, cached_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(runtime_id, task_id) DO UPDATE SET
+            title = excluded.title,
+            status = excluded.status,
+            summary = excluded.summary,
+            messages_json = excluded.messages_json,
+            updated_at = excluded.updated_at,
+            cached_at = excluded.cached_at`,
+          [
+            thread.runtimeId,
+            thread.taskId,
+            thread.title,
+            thread.status,
+            thread.summary,
+            JSON.stringify(thread.messages),
+            thread.updatedAt,
+            thread.cachedAt,
+          ],
+        )
+        await driver.run(
+          `DELETE FROM mirror_search_fts WHERE entity_kind = 'thread' AND runtime_id = ? AND task_id = ?`,
+          [thread.runtimeId, thread.taskId],
+        )
+        const body = [thread.summary, ...thread.messages.map((m) => m.text)].join('\n')
+        await driver.run(
+          `INSERT INTO mirror_search_fts (entity_kind, runtime_id, task_id, title, body) VALUES (?, ?, ?, ?, ?)`,
+          ['thread', thread.runtimeId, thread.taskId, thread.title, body],
+        )
+      })
     },
 
     async getThread(runtimeId, taskId) {
@@ -365,35 +400,37 @@ export function createSqlOfflineMirror(driver: SqliteMirrorDriver): OfflineMirro
     },
 
     async upsertDiff(diff) {
-      await driver.run(
-        `INSERT INTO mirror_diffs
-          (runtime_id, task_id, file_path, status, patch, additions, deletions, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(runtime_id, task_id, file_path) DO UPDATE SET
-          status = excluded.status,
-          patch = excluded.patch,
-          additions = excluded.additions,
-          deletions = excluded.deletions,
-          updated_at = excluded.updated_at`,
-        [
-          diff.runtimeId,
-          diff.taskId,
-          diff.filePath,
-          diff.status,
-          diff.patch,
-          diff.additions,
-          diff.deletions,
-          diff.updatedAt,
-        ],
-      )
-      await driver.run(
-        `DELETE FROM mirror_search_fts WHERE entity_kind = 'diff' AND runtime_id = ? AND task_id = ? AND title = ?`,
-        [diff.runtimeId, diff.taskId, diff.filePath],
-      )
-      await driver.run(
-        `INSERT INTO mirror_search_fts (entity_kind, runtime_id, task_id, title, body) VALUES (?, ?, ?, ?, ?)`,
-        ['diff', diff.runtimeId, diff.taskId, diff.filePath, diff.patch],
-      )
+      await withTransaction(async () => {
+        await driver.run(
+          `INSERT INTO mirror_diffs
+            (runtime_id, task_id, file_path, status, patch, additions, deletions, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(runtime_id, task_id, file_path) DO UPDATE SET
+            status = excluded.status,
+            patch = excluded.patch,
+            additions = excluded.additions,
+            deletions = excluded.deletions,
+            updated_at = excluded.updated_at`,
+          [
+            diff.runtimeId,
+            diff.taskId,
+            diff.filePath,
+            diff.status,
+            diff.patch,
+            diff.additions,
+            diff.deletions,
+            diff.updatedAt,
+          ],
+        )
+        await driver.run(
+          `DELETE FROM mirror_search_fts WHERE entity_kind = 'diff' AND runtime_id = ? AND task_id = ? AND title = ?`,
+          [diff.runtimeId, diff.taskId, diff.filePath],
+        )
+        await driver.run(
+          `INSERT INTO mirror_search_fts (entity_kind, runtime_id, task_id, title, body) VALUES (?, ?, ?, ?, ?)`,
+          ['diff', diff.runtimeId, diff.taskId, diff.filePath, diff.patch],
+        )
+      })
     },
 
     async listDiffs(runtimeId, taskId) {
@@ -414,33 +451,35 @@ export function createSqlOfflineMirror(driver: SqliteMirrorDriver): OfflineMirro
     },
 
     async upsertProofReceipt(receipt) {
-      await driver.run(
-        `INSERT INTO mirror_proof_receipts
-          (runtime_id, task_id, receipt_id, status, summary, payload_json, verified_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(runtime_id, task_id, receipt_id) DO UPDATE SET
-          status = excluded.status,
-          summary = excluded.summary,
-          payload_json = excluded.payload_json,
-          verified_at = excluded.verified_at`,
-        [
-          receipt.runtimeId,
-          receipt.taskId,
-          receipt.receiptId,
-          receipt.status,
-          receipt.summary,
-          JSON.stringify(receipt.payload),
-          receipt.verifiedAt,
-        ],
-      )
-      await driver.run(
-        `DELETE FROM mirror_search_fts WHERE entity_kind = 'proof_receipt' AND runtime_id = ? AND task_id = ? AND title = ?`,
-        [receipt.runtimeId, receipt.taskId, receipt.receiptId],
-      )
-      await driver.run(
-        `INSERT INTO mirror_search_fts (entity_kind, runtime_id, task_id, title, body) VALUES (?, ?, ?, ?, ?)`,
-        ['proof_receipt', receipt.runtimeId, receipt.taskId, receipt.receiptId, receipt.summary],
-      )
+      await withTransaction(async () => {
+        await driver.run(
+          `INSERT INTO mirror_proof_receipts
+            (runtime_id, task_id, receipt_id, status, summary, payload_json, verified_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(runtime_id, task_id, receipt_id) DO UPDATE SET
+            status = excluded.status,
+            summary = excluded.summary,
+            payload_json = excluded.payload_json,
+            verified_at = excluded.verified_at`,
+          [
+            receipt.runtimeId,
+            receipt.taskId,
+            receipt.receiptId,
+            receipt.status,
+            receipt.summary,
+            JSON.stringify(receipt.payload),
+            receipt.verifiedAt,
+          ],
+        )
+        await driver.run(
+          `DELETE FROM mirror_search_fts WHERE entity_kind = 'proof_receipt' AND runtime_id = ? AND task_id = ? AND title = ?`,
+          [receipt.runtimeId, receipt.taskId, receipt.receiptId],
+        )
+        await driver.run(
+          `INSERT INTO mirror_search_fts (entity_kind, runtime_id, task_id, title, body) VALUES (?, ?, ?, ?, ?)`,
+          ['proof_receipt', receipt.runtimeId, receipt.taskId, receipt.receiptId, receipt.summary],
+        )
+      })
     },
 
     async listProofReceipts(runtimeId, taskId) {
@@ -584,10 +623,12 @@ export function createSqlOfflineMirror(driver: SqliteMirrorDriver): OfflineMirro
     },
 
     async clearRuntime(runtimeId) {
-      await driver.run(`DELETE FROM mirror_threads WHERE runtime_id = ?`, [runtimeId])
-      await driver.run(`DELETE FROM mirror_diffs WHERE runtime_id = ?`, [runtimeId])
-      await driver.run(`DELETE FROM mirror_proof_receipts WHERE runtime_id = ?`, [runtimeId])
-      await driver.run(`DELETE FROM mirror_search_fts WHERE runtime_id = ?`, [runtimeId])
+      await withTransaction(async () => {
+        await driver.run(`DELETE FROM mirror_threads WHERE runtime_id = ?`, [runtimeId])
+        await driver.run(`DELETE FROM mirror_diffs WHERE runtime_id = ?`, [runtimeId])
+        await driver.run(`DELETE FROM mirror_proof_receipts WHERE runtime_id = ?`, [runtimeId])
+        await driver.run(`DELETE FROM mirror_search_fts WHERE runtime_id = ?`, [runtimeId])
+      })
     },
 
     async getStats() {

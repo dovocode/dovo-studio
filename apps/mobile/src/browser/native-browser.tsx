@@ -1,9 +1,18 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import {
   DovoWebKitBrowser,
   DovoWebKitBrowserView,
   type BrowserStatus,
   type BrowserTabState,
+  type DovoWebKitBrowserEvents,
 } from '../../modules/dovo-webkit-browser'
 
 export { DovoWebKitBrowser, DovoWebKitBrowserView }
@@ -154,3 +163,18 @@ export function NativeBrowserProvider({
   )
 }
 export const useNativeBrowser = () => useContext(NativeBrowserContext)
+
+export function useNativeBrowserScroll(
+  page: BrowserTabState | undefined,
+  onScroll: NonNullable<DovoWebKitBrowserEvents['onTabScrolled']>,
+) {
+  const receive = useEffectEvent(onScroll)
+  const { tabId, instanceId, scrollEventsSupported } = page ?? {}
+  useEffect(() => {
+    if (!scrollEventsSupported || !DovoWebKitBrowser) return
+    const subscription = DovoWebKitBrowser.addListener('onTabScrolled', (sample) => {
+      if (sample.tabId === tabId && sample.instanceId === instanceId) receive(sample)
+    })
+    return () => subscription.remove()
+  }, [tabId, instanceId, scrollEventsSupported])
+}

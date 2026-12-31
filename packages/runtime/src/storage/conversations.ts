@@ -18,12 +18,14 @@ import {
   type TaskTurn,
 } from '@dovo/protocol'
 import { deferCheckpoint } from '../http/support/checkpoint-previews.js'
+import { CheckpointBlobs } from './checkpoint-blobs.js'
+import { compressText, decompressText, storedTextSchema } from './compression.js'
 const valuesSchema = mutableArray(mutableStruct({ value: Schema.String }))
 const turnRefSchema = mutableArray(
   mutableStruct({ item_id: Schema.String, ordinal: Schema.Number }),
 )
 const turnValueSchema = mutableArray(
-  mutableStruct({ item_id: Schema.String, value: Schema.String }),
+  mutableStruct({ item_id: Schema.String, value: storedTextSchema }),
 )
 const rawTurnValueSchema = mutableArray(
   mutableStruct({ item_id: Schema.String, ordinal: Schema.Number, value: Schema.String }),
@@ -120,6 +122,7 @@ function turnStatsRow(turn: TaskTurn) {
 }
 
 export class Conversations {
+  private readonly checkpointBlobs: CheckpointBlobs
   private readonly pageCache = new Map<string, CachedPage>()
   private readonly deferredTurnCache = new Map<string, TaskTurn>()
   private writeStmt?: Database.Statement
@@ -245,14 +248,15 @@ export class Conversations {
         'INSERT OR IGNORE INTO conversation_search_pending VALUES (?, ?)',
       ))
       deferredIndex.run(taskId, message.id, ordinal)
-      pending.run(taskId, message.id)
-      const count = decode(
-        mutableStruct({ count: Schema.Number }),
-        (this.countPendingStmt ??= this.db.prepare(
-          'SELECT COUNT(*) AS count FROM conversation_search_pending',
-        )).get(),
-      ).count
-      if (count > liveSearchLimit) this.reconcileSearch(undefined, count - liveSearchLimit)
+      if (pending.run(taskId, message.id).changes > 0) {
+        const count = decode(
+          mutableStruct({ count: Schema.Number }),
+          (this.countPendingStmt ??= this.db.prepare(
+            'SELECT COUNT(*) AS count FROM conversation_search_pending',
+          )).get(),
+        ).count
+        if (count > liveSearchLimit) this.reconcileSearch(undefined, count - liveSearchLimit)
+      }
     } else {
       const index = (this.indexStmt ??= this.indexStatement())
       const clearPending = (this.clearPendingStmt ??= this.db.prepare(
@@ -270,7 +274,7 @@ export class Conversations {
     const row = stmt.get(taskId, turnId)
     if (!row) return undefined
     const { value } = decode(mutableStruct({ value: Schema.String }), row)
-    return decode(turnSchema, JSON.parse(value))
+    return this.checkpointBlobs.hydrateTurn(taskId, decode(turnSchema, JSON.parse(value)))
   }
   completedTurns(taskId: string, limit: number, messageId?: string, turnId?: string) {
     const stmt = (this.completedTurnsStmt ??= this.db.prepare(`SELECT value FROM conversation_items
@@ -278,7 +282,10 @@ export class Conversations {
           AND (? IS NULL OR item_id = ? OR json_extract(value, '$.assistantId') = ?)
         ORDER BY ordinal DESC LIMIT ?`))
     const rows = stmt.all(taskId, messageId ?? null, turnId ?? null, messageId ?? null, limit)
-    return decode(valuesSchema, rows).map(({ value }) => decode(turnSchema, JSON.parse(value)))
+    return this.checkpointBlobs.hydrateTurns(
+      taskId,
+      decode(valuesSchema, rows).map(({ value }) => decode(turnSchema, JSON.parse(value))),
+    )
   }
   contextExcluded(
     taskId: string,
@@ -331,19 +338,42 @@ export class Conversations {
     return { messages, ...(rows.length > 50 ? { before: messages[0]!.id } : {}) }
   }
   constructor(private readonly db: Database.Database) {
+    this.checkpointBlobs = new CheckpointBlobs(db)
     const hadSearch = !!db
       .prepare(
         "SELECT name FROM sqlite_master WHERE name = 'conversation_search' AND type = 'table'",
       )
       .get()
+    if (!db.readonly) {
+      const legacyIndexes = db
+        .prepare(
+          "SELECT name, sql FROM sqlite_master WHERE type = 'index' AND name IN ('conversation_items_role_order', 'conversation_items_turn_status_order', 'conversation_items_attachments')",
+        )
+        .all() as Array<{ name?: string; sql?: string | null }>
+      for (const idx of legacyIndexes) {
+        if (!idx.name || typeof idx.sql !== 'string') continue
+        if (
+          idx.name === 'conversation_items_attachments'
+            ? !/\(\s*instr\s*\(/i.test(idx.sql)
+            : !/\bWHERE\b/i.test(idx.sql)
+        ) {
+          db.exec(`DROP INDEX IF EXISTS ${idx.name}`)
+        }
+      }
+    }
     db.exec(`CREATE TABLE IF NOT EXISTS conversation_items (
       task_id TEXT NOT NULL, kind TEXT NOT NULL, item_id TEXT NOT NULL,
       ordinal INTEGER NOT NULL, value TEXT NOT NULL, PRIMARY KEY(task_id, kind, item_id));
       CREATE INDEX IF NOT EXISTS conversation_items_order ON conversation_items(task_id, kind, ordinal);
       CREATE INDEX IF NOT EXISTS conversation_items_role_order
-        ON conversation_items(task_id, kind, json_extract(value, '$.role'), ordinal DESC);
+        ON conversation_items(task_id, json_extract(value, '$.role'), ordinal DESC)
+        WHERE kind = 'message';
       CREATE INDEX IF NOT EXISTS conversation_items_turn_status_order
-        ON conversation_items(task_id, kind, json_extract(value, '$.status'), ordinal DESC);
+        ON conversation_items(task_id, json_extract(value, '$.status'), ordinal DESC)
+        WHERE kind = 'turn';
+      CREATE INDEX IF NOT EXISTS conversation_items_attachments
+        ON conversation_items(instr(value, '"attachments"'), task_id, item_id)
+        WHERE kind = 'message' AND instr(value, '"attachments"') > 0;
       CREATE TABLE IF NOT EXISTS conversation_index (
       task_id TEXT NOT NULL, kind TEXT NOT NULL, item_id TEXT NOT NULL, ordinal INTEGER NOT NULL,
       assistant_id TEXT, search_text TEXT, PRIMARY KEY(task_id, kind, item_id));
@@ -544,6 +574,7 @@ export class Conversations {
         this.db.prepare('DELETE FROM conversation_search_pending').run()
         this.db.prepare('DELETE FROM conversation_turn_stats').run()
         this.db.prepare('DELETE FROM conversation_turn_metadata').run()
+        this.checkpointBlobs.clearRefs()
       }
       const write = (this.writeStmt ??= this.db
         .prepare(`INSERT INTO conversation_items VALUES (?, ?, ?, ?, ?)
@@ -591,9 +622,10 @@ export class Conversations {
         if (inPlaceMessage && kind === 'message')
           this.patchCachedMessage(taskId, item as Task['messages'][number], position)
         else this.invalidatePages(taskId)
-        write.run(taskId, kind, item.id, position, JSON.stringify(item))
         if (kind === 'turn') {
           const turn = item as TaskTurn
+          const storedTurn = this.checkpointBlobs.externalizeTurn(taskId, turn)
+          write.run(taskId, kind, item.id, position, JSON.stringify(storedTurn))
           const stats = turnStatsRow(turn)
           writeTurnStats.run(
             taskId,
@@ -607,13 +639,19 @@ export class Conversations {
             stats.backup,
           )
           const deferred = deferCheckpoint(turn)
-          writeTurnMetadata.run(taskId, item.id, position, JSON.stringify(deferred))
+          writeTurnMetadata.run(
+            taskId,
+            item.id,
+            position,
+            compressText(JSON.stringify(deferred), 512),
+          )
           this.rememberDeferredTurn(taskId, item.id, deferred)
+        } else {
+          write.run(taskId, kind, item.id, position, JSON.stringify(item))
         }
         if (kind === 'message' && this.deferredSearch.has(taskId)) {
           deferredIndex.run(taskId, item.id, position)
-          pending.run(taskId, item.id)
-          pendingWritten = true
+          if (pending.run(taskId, item.id).changes > 0) pendingWritten = true
         } else {
           index.run(
             taskId,
@@ -673,6 +711,7 @@ export class Conversations {
               else {
                 removeTurnStats.run(task.id, id)
                 removeTurnMetadata.run(task.id, id)
+                this.checkpointBlobs.deleteTurn(task.id, id)
                 this.deferredTurnCache.delete(turnCacheKey(task.id, id))
               }
             }
@@ -700,6 +739,7 @@ export class Conversations {
             ;(this.deleteTaskTurnMetadataStmt ??= this.db.prepare(
               'DELETE FROM conversation_turn_metadata WHERE task_id = ?',
             )).run(id)
+            this.checkpointBlobs.deleteTask(id)
           }
       }
       if (!pendingWritten) return
@@ -729,15 +769,18 @@ export class Conversations {
           AND entry.assistant_id IN (SELECT value FROM json_each(?))
       ) ORDER BY ordinal`,
     ))
-    return decode(
-      valuesSchema,
-      pageTurnsStmt.all(
-        taskId,
-        JSON.stringify(messages.flatMap((message) => (message.turnId ? [message.turnId] : []))),
-        taskId,
-        JSON.stringify(messages.map((message) => message.id)),
-      ),
-    ).map((row) => decode(turnSchema, JSON.parse(row.value)))
+    return this.checkpointBlobs.hydrateTurns(
+      taskId,
+      decode(
+        valuesSchema,
+        pageTurnsStmt.all(
+          taskId,
+          JSON.stringify(messages.flatMap((message) => (message.turnId ? [message.turnId] : []))),
+          taskId,
+          JSON.stringify(messages.map((message) => message.id)),
+        ),
+      ).map((row) => decode(turnSchema, JSON.parse(row.value))),
+    )
   }
   private readDeferredPageTurns(taskId: string, messages: readonly Task['messages'][number][]) {
     if (!messages.length) return []
@@ -778,7 +821,7 @@ export class Conversations {
         turnValueSchema,
         readMetaStmt.all(taskId, JSON.stringify(missing)),
       )) {
-        const turn = decode(turnSchema, JSON.parse(row.value))
+        const turn = decode(turnSchema, JSON.parse(decompressText(row.value)))
         this.rememberDeferredTurn(taskId, row.item_id, turn)
         found.add(row.item_id)
       }
@@ -787,18 +830,21 @@ export class Conversations {
         const readRawStmt = (this.rawTurnsByIdStmt ??= this.db.prepare(
           "SELECT item_id, ordinal, value FROM conversation_items WHERE task_id = ? AND kind = 'turn' AND item_id IN (SELECT value FROM json_each(?))",
         ))
-        const backfill: { item_id: string; ordinal: number; value: string }[] = []
-        for (const row of decode(
-          rawTurnValueSchema,
-          readRawStmt.all(taskId, JSON.stringify(legacy)),
-        )) {
-          const deferred = deferCheckpoint(decode(turnSchema, JSON.parse(row.value)))
+        const backfill: { item_id: string; ordinal: number; value: string | Buffer }[] = []
+        const rawRows = decode(rawTurnValueSchema, readRawStmt.all(taskId, JSON.stringify(legacy)))
+        const hydrated = this.checkpointBlobs.hydrateTurns(
+          taskId,
+          rawRows.map((row) => decode(turnSchema, JSON.parse(row.value))),
+        )
+        for (let i = 0; i < rawRows.length; i++) {
+          const row = rawRows[i]!
+          const deferred = deferCheckpoint(hydrated[i]!)
           this.rememberDeferredTurn(taskId, row.item_id, deferred)
           if (!this.db.readonly)
             backfill.push({
               item_id: row.item_id,
               ordinal: row.ordinal,
-              value: JSON.stringify(deferred),
+              value: compressText(JSON.stringify(deferred), 512),
             })
         }
         if (backfill.length) {

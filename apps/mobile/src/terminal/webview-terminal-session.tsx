@@ -4,7 +4,7 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 // without the expo-libghostty module (for example an older development client).
 import { createRuntimeClient, mutableStruct, decode, responses } from '@dovo/protocol'
 import { useApplicationState } from '../runtime/state/application-state'
-import { useEffect, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { isPermanentTerminalError, startReconnecting } from '@dovo/client-runtime'
 import { AppState, KeyboardAvoidingView, Platform, View } from 'react-native'
 import { Text } from '../ui/content/text'
@@ -15,11 +15,25 @@ import * as runtimeProvider from '../runtime/connection/provider'
 import { sameRuntimeSlice, useSelectedRuntime } from '../runtime/connection/selector'
 import { useMobilePreferences } from '../runtime/preferences/app-preferences'
 import { useTheme } from '../ui/theme'
+import { triggerImpactHaptic } from '../ui/haptics'
+import { copyText, readClipboardText } from './terminal-clipboard'
+import { mobileTerminalFontSize, mobileTerminalTheme } from './terminal-theme'
+
+const terminalMessage = Schema.Union([
+  mutableStruct({ error: Schema.String, attempt: Schema.optional(Schema.Number) }),
+  mutableStruct({ type: Schema.Literal('ready') }),
+  mutableStruct({ type: Schema.Literal('connected'), attempt: Schema.Number }),
+  mutableStruct({ type: Schema.Literal('haptic') }),
+  mutableStruct({ type: Schema.Literal('copy'), text: Schema.String }),
+  mutableStruct({ type: Schema.Literal('paste'), attempt: Schema.Number }),
+])
+
 export type MobileTerminalSessionProps = {
   id: string
   covered?: boolean
   visible?: boolean
   readOnly?: boolean
+  exited?: boolean
   reconnectToken?: number
 }
 
@@ -27,27 +41,29 @@ export function WebViewTerminalSession({
   id,
   visible = true,
   covered = false,
-  readOnly = false,
+  readOnly: requestedReadOnly = false,
+  exited,
   reconnectToken,
 }: MobileTerminalSessionProps) {
   const uiText = useInterfaceText()
+  const readOnly = requestedReadOnly || !!exited
 
-  const { styles, colors } = useTheme()
-  const { terminalFontFamily, terminalFontSize, terminalCustomFontSize, uiTextSize } =
-    useMobilePreferences()
-  const effectiveFontSize =
-    terminalCustomFontSize === false && typeof uiTextSize === 'number'
-      ? Math.max(11, uiTextSize - 3)
-      : terminalFontSize
+  const { styles, colors, mode } = useTheme()
+  const appearance = useMemo(() => mode && mobileTerminalTheme(mode, colors), [mode, colors])
+  const preferences = useMobilePreferences()
+  const { terminalFontFamily } = preferences
+  const effectiveFontSize = mobileTerminalFontSize(preferences)
 
   const {
       call,
+      refresh,
       connection,
       connected: runtimeConnected,
     } = useSelectedRuntime(
       runtimeProvider,
       (runtime) => ({
         call: runtime.call,
+        refresh: runtime.refresh,
         connection: runtime.connection,
         connected: runtime.connected,
       }),
@@ -57,6 +73,13 @@ export function WebViewTerminalSession({
     [error, setError] = useApplicationState(''),
     [status, setStatus] = useApplicationState('Loading terminal…')
   const [streamReady, setStreamReady] = useApplicationState(false)
+  const [retry, setRetry] = useApplicationState(0)
+  const [notice, setNotice] = useApplicationState('')
+  useEffect(() => {
+    if (!notice) return
+    const timeout = setTimeout(() => setNotice(''), 3500)
+    return () => clearTimeout(timeout)
+  }, [notice])
   const [generation, setGeneration] = useApplicationState(0)
   const [ready, setReady] = useApplicationState(0)
   const [backgrounded, setBackgrounded] = useApplicationState(
@@ -69,6 +92,10 @@ export function WebViewTerminalSession({
     })
     return () => subscription.remove()
   }, [setBackgrounded])
+  useEffect(() => {
+    if (ready && appearance)
+      view.current?.injectJavaScript(`window.setTerminalTheme(${JSON.stringify(appearance)});true;`)
+  }, [ready, appearance])
   useEffect(() => {
     if (ready)
       view.current?.injectJavaScript(
@@ -146,7 +173,15 @@ export function WebViewTerminalSession({
     return () => {
       void reconnect.stop()
     }
-  }, [ready, connection, call, id, backgrounded, visible, runtimeConnected, reconnectToken])
+  }, [ready, connection, call, id, backgrounded, visible, runtimeConnected, reconnectToken, retry])
+  const connectionStatus = !runtimeConnected
+    ? uiText('Computer offline. Showing retained terminal output.')
+    : error || status || (exited ? uiText('Process exited') : '')
+  const reconnect = () => {
+    if (!runtimeConnected) void refresh().catch((cause) => setNotice(String(cause)))
+    else if (!ready) setGeneration((value) => value + 1)
+    else setRetry((value) => value + 1)
+  }
   return (
     <KeyboardAvoidingView
       style={styles.screen}
@@ -171,7 +206,7 @@ export function WebViewTerminalSession({
         source={{
           html: terminalHtml,
         }}
-        style={styles.screen}
+        style={[styles.screen, { backgroundColor: colors.background }]}
         originWhitelist={['*']}
         allowFileAccess={false}
         mixedContentMode="always"
@@ -181,45 +216,79 @@ export function WebViewTerminalSession({
         onError={(event) => setError(event.nativeEvent.description)}
         onMessage={(event) => {
           try {
-            const message = decode(
-              Schema.Union([
-                mutableStruct({
-                  error: Schema.String,
-                  attempt: Schema.optional(Schema.Number),
-                }),
-                mutableStruct({
-                  type: Schema.Literals(['ready', 'connected']),
-                  attempt: Schema.optional(Schema.Number),
-                }),
-              ]),
-              JSON.parse(event.nativeEvent.data),
-            )
-            if ('type' in message && message.type === 'ready') {
+            const message = decode(terminalMessage, JSON.parse(event.nativeEvent.data))
+            if ('error' in message) {
+              if (message.attempt === undefined) setError(message.error)
+              else if (session.current?.attempt === message.attempt)
+                session.current.fail(new Error(message.error))
+            } else if (message.type === 'ready') {
               setReady((value) => value + 1)
-            } else if (message.attempt === session.current?.attempt && session.current) {
-              if ('error' in message) session.current.fail(new Error(message.error))
-              else session.current.connected()
-            } else if ('error' in message && message.attempt === undefined) {
-              setError(message.error)
+            } else if (message.type === 'haptic') {
+              triggerImpactHaptic()
+            } else if (message.type === 'copy') {
+              if (message.text)
+                void copyText(message.text)
+                  .then((result) => {
+                    if (result === 'copied') setNotice(uiText('Copied'))
+                  })
+                  .catch((cause) => setNotice(String(cause)))
+            } else if (message.attempt === session.current?.attempt) {
+              if (message.type === 'connected') session.current.connected()
+              else if (!readOnly && runtimeConnected && streamReady && visible) {
+                void readClipboardText()
+                  .then((text) => {
+                    if (session.current?.attempt === message.attempt)
+                      view.current?.injectJavaScript(
+                        `window.pasteTerminal(${JSON.stringify(text)},${message.attempt});true;`,
+                      )
+                  })
+                  .catch((cause) => setNotice(String(cause)))
+              }
             }
           } catch {
             setError(uiText('The terminal sent an invalid status message.'))
           }
         }}
       />
-      {runtimeConnected && !!(error || status) && (
+      {!!(connectionStatus || notice) && (
         <View
-          pointerEvents="none"
-          style={{
-            position: 'absolute',
-            bottom: 0,
-            left: 0,
-            right: 0,
-            backgroundColor: colors.surface,
-            padding: 10,
-          }}
+          pointerEvents="box-none"
+          style={{ position: 'absolute', top: 6, left: 6, right: 6, alignItems: 'center' }}
         >
-          <Text style={error ? styles.error : styles.muted}>{error || status}</Text>
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              borderRadius: 20,
+              backgroundColor: colors.surface,
+              borderWidth: 1,
+              borderColor: colors.border,
+              paddingHorizontal: 12,
+            }}
+          >
+            <Text
+              accessibilityLiveRegion="polite"
+              numberOfLines={2}
+              style={{ color: colors.text, fontSize: 12, flexShrink: 1, paddingVertical: 7 }}
+            >
+              {notice || connectionStatus}
+            </Text>
+            {!!connectionStatus && !exited && (
+              <Text
+                accessibilityRole="button"
+                onPress={reconnect}
+                style={{
+                  fontWeight: '600',
+                  color: colors.accent,
+                  fontSize: 13,
+                  paddingLeft: 10,
+                  paddingVertical: 12,
+                }}
+              >
+                {uiText('Reconnect')}
+              </Text>
+            )}
+          </View>
         </View>
       )}
     </KeyboardAvoidingView>

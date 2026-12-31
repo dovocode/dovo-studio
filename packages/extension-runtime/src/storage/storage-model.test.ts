@@ -7,20 +7,36 @@ describe('storageCategories', () => {
       { name: 'activity', bytes: 600 },
       { name: 'sqlite_autoindex_activity_1', bytes: 100 },
       { name: 'conversation_items', bytes: 100 },
+      { name: 'checkpoint_blobs', bytes: 40 },
+      { name: 'attachment_blobs', bytes: 60 },
       { name: 'conversation_search_data', bytes: 50 },
       { name: 'devices', bytes: 150 },
       { name: 'bot_items', bytes: 0 },
     ])
     expect(rows).toEqual([
-      { label: 'Tool output and activity', bytes: 700, share: 0.7 },
-      { label: 'Threads and messages', bytes: 100, share: 0.1 },
-      { label: 'Search index', bytes: 50, share: 0.05 },
-      { label: 'Everything else', bytes: 150, share: 0.15 },
+      { label: 'Tool output and activity', bytes: 700, share: 700 / 1100 },
+      { label: 'Threads and messages', bytes: 140, share: 140 / 1100 },
+      { label: 'Attachments', bytes: 60, share: 60 / 1100 },
+      { label: 'Search index', bytes: 50, share: 50 / 1100 },
+      { label: 'Everything else', bytes: 150, share: 150 / 1100 },
     ])
   })
 
   it('accepts an empty database', () => {
     expect(storageCategories([])).toEqual([])
+  })
+
+  it('groups blobs_store and telemetry caches into dedicated categories', () => {
+    const rows = storageCategories([
+      { name: 'blobs_store', bytes: 500 },
+      { name: 'peer_pull_cache', bytes: 200 },
+      { name: 'remote_mcp_events', bytes: 100 },
+    ])
+    expect(rows).toEqual([
+      { label: 'Blobs store', bytes: 500, share: 500 / 800 },
+      { label: 'Pull requests and forges', bytes: 200, share: 200 / 800 },
+      { label: 'Tool output and activity', bytes: 100, share: 100 / 800 },
+    ])
   })
 })
 

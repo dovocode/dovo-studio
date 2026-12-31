@@ -2132,7 +2132,8 @@ export function isMdxUiBlockLanguage(language?: string): boolean {
   return MDX_UI_LANGUAGES.has((language ?? '').trim().toLowerCase())
 }
 
-type LiteralValue = string | number | boolean | readonly (string | number)[]
+type StaticRecord = Readonly<Record<string, LiteralValue>>
+type LiteralValue = string | number | boolean | readonly (string | number | StaticRecord)[]
 
 interface RawElement {
   readonly kind: 'element'
@@ -2477,10 +2478,84 @@ class Parser {
     return undefined
   }
 
-  private parseStaticArray(): readonly (string | number)[] | undefined {
-    if (this.input[this.pos] !== '[') return undefined
+  private parseStaticValue(depth: number): LiteralValue | undefined {
+    const ch = this.input[this.pos]
+    if (ch === '"' || ch === "'") {
+      return this.parseQuotedString(ch, false)
+    }
+    if (ch === '[') {
+      return this.parseStaticArray(depth)
+    }
+    if (this.input.startsWith('true', this.pos)) {
+      this.pos += 4
+      return true
+    }
+    if (this.input.startsWith('false', this.pos)) {
+      this.pos += 5
+      return false
+    }
+    const numMatch = /^-?(?:0|[1-9]\d*)(?:\.\d+)?/.exec(this.input.slice(this.pos))
+    if (numMatch) {
+      const parsed = Number(numMatch[0])
+      if (Number.isFinite(parsed)) {
+        this.pos += numMatch[0].length
+        return parsed
+      }
+    }
+    return undefined
+  }
+
+  private parseStaticRecord(depth: number): StaticRecord | undefined {
+    if (depth > 2 || this.input[this.pos] !== '{') return undefined
     this.pos += 1
-    const items: (string | number)[] = []
+    const record: Record<string, LiteralValue> = {}
+    let count = 0
+    while (this.pos < this.input.length) {
+      this.skipWhitespace()
+      if (this.input[this.pos] === '}') {
+        this.pos += 1
+        return record
+      }
+      if (++count > 32) return undefined
+      const ch = this.input[this.pos]
+      let key: string | undefined
+      if (ch === '"' || ch === "'") {
+        key = this.parseQuotedString(ch, false)
+      } else {
+        const keyMatch = /^([a-zA-Z_][a-zA-Z0-9_-]*)/.exec(this.input.slice(this.pos))
+        if (keyMatch) {
+          key = keyMatch[1]
+          this.pos += key!.length
+        }
+      }
+      if (!key || key === '__proto__' || key === 'constructor' || key === 'prototype') {
+        return undefined
+      }
+      this.skipWhitespace()
+      if (this.input[this.pos] !== ':') return undefined
+      this.pos += 1
+      this.skipWhitespace()
+      const val = this.parseStaticValue(depth + 1)
+      if (val === undefined) return undefined
+      record[key] = val
+      this.skipWhitespace()
+      if (this.input[this.pos] === ',') {
+        this.pos += 1
+        continue
+      }
+      if (this.input[this.pos] === '}') {
+        this.pos += 1
+        return record
+      }
+      return undefined
+    }
+    return undefined
+  }
+
+  private parseStaticArray(depth = 0): readonly (string | number | StaticRecord)[] | undefined {
+    if (depth > 2 || this.input[this.pos] !== '[') return undefined
+    this.pos += 1
+    const items: (string | number | StaticRecord)[] = []
     while (this.pos < this.input.length) {
       this.skipWhitespace()
       if (this.input[this.pos] === ']') {
@@ -2489,9 +2564,11 @@ class Parser {
       }
       if (items.length >= 200) return undefined
       const ch = this.input[this.pos]
-      let item: string | number | undefined
+      let item: string | number | StaticRecord | undefined
       if (ch === '"' || ch === "'") {
         item = this.parseQuotedString(ch, false)
+      } else if (ch === '{') {
+        item = this.parseStaticRecord(depth + 1)
       } else {
         const numMatch = /^-?(?:0|[1-9]\d*)(?:\.\d+)?/.exec(this.input.slice(this.pos))
         if (numMatch) {
@@ -2660,7 +2737,13 @@ function convertChildren(children: readonly RawNode[]): MdxUiNode[] | null {
 
 function asStringArray(value: LiteralValue | undefined): string[] | undefined {
   if (Array.isArray(value)) {
-    return value.map((item) => String(item).trim()).filter(Boolean)
+    const strings: string[] = []
+    for (const item of value) {
+      if (typeof item !== 'string' && typeof item !== 'number') return undefined
+      const trimmed = String(item).trim()
+      if (trimmed) strings.push(trimmed)
+    }
+    return strings
   }
   const s = asString(value)
   return s ? splitDelimitedCells(s) : undefined
@@ -4714,6 +4797,21 @@ function convertElement(el: RawElement): MdxUiNode | null {
           values,
           winner: asString(child.attrs.winner),
         })
+      }
+      if (rows.length === 0 && Array.isArray(el.attrs.rows)) {
+        for (const entry of el.attrs.rows) {
+          if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return null
+          const record = entry as StaticRecord
+          const criterion = asString(record.criterion ?? record.label ?? record.name)
+          const values = asStringArray(record.values ?? record.cells) ?? []
+          if (!criterion || values.length === 0) return null
+          rows.push({
+            criterion,
+            weight: asString(record.weight),
+            values,
+            winner: asString(record.winner),
+          })
+        }
       }
       if (rows.length === 0) return null
       return {

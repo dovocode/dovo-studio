@@ -31,12 +31,16 @@ export function isTerminalFindShortcut(
 
 export function TerminalFindBar({
   terminalId,
+  focusRequest,
   request,
   onActiveMatch,
   onClose,
 }: {
   terminalId: string
+  /** Each new value focuses the field and selects its text. */
+  focusRequest: number
   request: WorkspaceContextValue['request']
+  /** Must be stable. The bar reports the match again whenever this changes. */
   onActiveMatch?: (match: TerminalFindMatch) => void
   onClose: () => void
 }) {
@@ -49,7 +53,7 @@ export function TerminalFindBar({
   useEffect(() => {
     inputRef.current?.focus()
     inputRef.current?.select()
-  }, [])
+  }, [focusRequest])
 
   useEffect(() => {
     const trimmed = query.trim()
@@ -99,6 +103,12 @@ export function TerminalFindBar({
     <div
       role="search"
       aria-label="Find in terminal"
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return
+        event.preventDefault()
+        event.stopPropagation()
+        onClose()
+      }}
       className="absolute right-3 top-2 z-20 flex max-w-md flex-col gap-1 rounded-[var(--radius-overlay)] border border-border-hairline bg-surface-l4 text-ink-primary shadow-[var(--skin-shadow-elevation-2)] p-1.5 text-xs"
     >
       <div className="flex items-center gap-1">
@@ -108,14 +118,9 @@ export function TerminalFindBar({
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === 'Escape') {
-              event.preventDefault()
-              event.stopPropagation()
-              onClose()
-            } else if (event.key === 'Enter') {
-              event.preventDefault()
-              step(event.shiftKey ? -1 : 1)
-            }
+            if (event.key !== 'Enter') return
+            event.preventDefault()
+            step(event.shiftKey ? -1 : 1)
           }}
           placeholder="Find in terminal…"
           aria-label="Find in terminal"

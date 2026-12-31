@@ -33,8 +33,12 @@ import {
 import { canChangeTaskCheckout, responses, useWorkspace } from '@dovo/studio-core'
 import { Button, IconButton, Input, cn, ChoicePicker } from '@dovo/studio-ui'
 import { TerminalCloseDialog } from './terminal-close-dialog'
+import { isTerminalFindShortcut } from './terminal-find-bar'
+import { TerminalLabel, useUnheardBells } from './terminal-indicators'
+import { shortDirectory, terminalSubtitle, terminalTooltip } from './terminal-liveliness'
 import { TerminalRename } from './terminal-rename'
 import { TerminalSession } from './terminal-session'
+import { terminalStatus } from './terminal-status'
 const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
 function scopedTerminalLayout(scope: string, previousScope: string, anchor?: string) {
   const saved = readTerminalLayout(scope)
@@ -164,8 +168,7 @@ export function TerminalPane({
   )
   const [closedSessions, setClosedSessions] = useApplicationState<string[]>([])
   const [zoomedPaneId, setZoomedPaneId] = useApplicationState<string | null>(null)
-  const [inlineFindOpen, setInlineFindOpen] = useApplicationState(false)
-  const [inlineFindQuery, setInlineFindQuery] = useApplicationState('')
+  const [find, setFind] = useApplicationState<{ id: string; request: number } | null>(null)
   const [commandBlocksOpen, setCommandBlocksOpen] = useApplicationState(false)
   const [commandBlocksState, setCommandBlocksState] = useApplicationState<{
     terminalId: string
@@ -326,6 +329,42 @@ export function TerminalPane({
     )
       focusPane(active.id)
   }, [visible, active?.id])
+  const root = useRef<HTMLElement>(null)
+  const openFind = (id: string) =>
+    setFind((current) => ({ id, request: (current?.request ?? 0) + 1 }))
+  const closeFind = (id: string) => setFind((current) => (current?.id === id ? null : current))
+  const searchableId = active && !(active.dormant && !active.exited) ? active.id : undefined
+  const findOpen = !!find && find.id === searchableId
+  const findIsShown = visible && !!find && !!group?.sessions.includes(find.id)
+  useEffect(() => {
+    if (find && !findIsShown) setFind(null)
+  }, [find, findIsShown])
+  useEffect(() => {
+    if (!visible || !searchableId) return
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || !isTerminalFindShortcut(event)) return
+      const focused = document.activeElement
+      if (focused && focused !== document.body && !root.current?.contains(focused)) return
+      event.preventDefault()
+      event.stopPropagation()
+      openFind(searchableId)
+    }
+    window.addEventListener('keydown', handleKeyDown, true)
+    return () => window.removeEventListener('keydown', handleKeyDown, true)
+  }, [visible, searchableId])
+  const unheardBells = useUnheardBells(sessions, visible ? active?.id : undefined)
+  const labelState = {
+    terminals: sessionSnapshot ?? [],
+    connected,
+    visible,
+    unheardBells,
+  }
+  const tooltip = (session: TerminalInfo) =>
+    terminalTooltip(
+      `${computer} · ${checkoutLabel(session)}`,
+      terminalStatus(session, connected, sessionSnapshot),
+      unheardBells.has(session.id),
+    )
   const task = workspace.tasks.find((item) => item.id === taskId)
   const shellReady =
     taskId === STUDIO_TERMINAL_SCOPE ||
@@ -495,6 +534,7 @@ export function TerminalPane({
   const dockedRight = dock?.side === 'right'
   return (
     <section
+      ref={root}
       className={cn(
         'studio-terminal-pane flex h-full min-h-0 min-w-0 flex-col overflow-hidden text-foreground',
         dockedRight
@@ -550,19 +590,22 @@ export function TerminalPane({
       >
         {!scopedSession &&
           groups.map((tab, index) => {
-            const session = sessions.find((session) => session.id === tab.sessions[0])!
+            const [session, ...panes] = tab.sessions.map((id) =>
+              sessions.find((session) => session.id === id)!,
+            )
+            if (!session) return null
             return (
               <div
                 key={tab.id}
                 data-terminal-tab
                 data-active={tab.id === group?.id || undefined}
-                className="studio-pane-tab flex shrink-0 items-center rounded-md"
+                className="studio-pane-tab relative flex shrink-0 items-center rounded-md"
               >
                 <Button
                   size="sm"
                   variant="ghost"
                   aria-current={tab.id === group?.id ? 'true' : undefined}
-                  title={`${computer} · ${checkoutLabel(session)}`}
+                  title={tooltip(session)}
                   className={cn(
                     'h-6 px-2 text-xs transition-colors',
                     tab.id === group?.id
@@ -571,11 +614,12 @@ export function TerminalPane({
                   )}
                   onClick={() => focusPane(session.id)}
                 >
-                  {tab.sessions.length > 1
-                    ? `${session.title} · ${tab.sessions.length} panes`
-                    : session.title}
-                  {task?.linkedCheckouts?.length ? ` · ${checkoutLabel(session)}` : ''}
-                  {session.exited ? ' · exited' : ''}
+                  <TerminalLabel sessions={[session, ...panes]} {...labelState}>
+                    {tab.sessions.length > 1
+                      ? `${session.title} · ${tab.sessions.length} panes`
+                      : session.title}
+                    {task?.linkedCheckouts?.length ? ` · ${checkoutLabel(session)}` : ''}
+                  </TerminalLabel>
                 </Button>
                 <TerminalRename session={session} onError={setError}>
                   {(rename) => (
@@ -701,10 +745,18 @@ export function TerminalPane({
             <>
               <Button
                 size="sm"
-                variant={inlineFindOpen ? 'secondary' : 'ghost'}
+                variant={findOpen ? 'secondary' : 'ghost'}
                 className="h-6 px-2 text-micro"
-                title="Find in terminal scrollback (Cmd/Ctrl+F)"
-                onClick={() => setInlineFindOpen((v) => !v)}
+                title={`Find in terminal scrollback (${mac ? 'Cmd+F' : 'Ctrl+Shift+F'})`}
+                aria-pressed={findOpen}
+                disabled={!searchableId}
+                onClick={() => {
+                  if (!searchableId) return
+                  if (findOpen) {
+                    closeFind(searchableId)
+                    focusPane(searchableId)
+                  } else openFind(searchableId)
+                }}
               >
                 Find
               </Button>
@@ -727,6 +779,14 @@ export function TerminalPane({
           {active && (
             <span className="studio-terminal-location px-1 text-xs text-muted-foreground">
               {computer} · {checkoutLabel(active)}
+            </span>
+          )}
+          {active?.cwd && (
+            <span
+              className="studio-terminal-location max-w-56 truncate pr-1 text-xs text-muted-foreground"
+              title={active.cwd}
+            >
+              {shortDirectory(active.cwd)}
             </span>
           )}
         </div>
@@ -844,7 +904,7 @@ export function TerminalPane({
         {onClose && !dockedRight && (
           <IconButton
             label="Hide terminal pane"
-            title="Hide terminal (Ctrl+`) — keeps running shells alive"
+            title="Hide terminal (Ctrl+`). Running shells stay alive."
             className="size-6 shrink-0"
             onClick={onClose}
           >
@@ -921,34 +981,6 @@ export function TerminalPane({
           </pre>
         </div>
       )}
-      {inlineFindOpen && active && (
-        <div
-          role="search"
-          aria-label="Find in terminal"
-          className="flex shrink-0 items-center gap-1.5 border-b border-border bg-muted/20 px-2 py-1 text-xs"
-        >
-          <Input
-            type="search"
-            aria-label="Find in terminal output"
-            value={inlineFindQuery}
-            onChange={(e) => setInlineFindQuery(e.target.value)}
-            placeholder="Find in terminal scrollback…"
-            className="h-6 flex-1 px-2 text-xs"
-          />
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            className="h-6 px-2 text-micro"
-            onClick={() => {
-              setInlineFindQuery('')
-              setInlineFindOpen(false)
-            }}
-          >
-            {uiText('Close')}
-          </Button>
-        </div>
-      )}
       {commandBlocksOpen && active && (
         <div
           role="region"
@@ -1012,30 +1044,49 @@ export function TerminalPane({
                 onPointerDown={() => setSelected(session.id)}
                 onFocusCapture={() => setSelected(session.id)}
                 className={cn(
-                  'min-h-0 min-w-0 flex-1 flex flex-col',
+                  'group/terminal min-h-0 min-w-0 flex-1 flex flex-col',
                   (!group?.sessions.includes(session.id) ||
                     (zoomedPaneId && zoomedPaneId !== session.id)) &&
                     'hidden',
                   group && group.sessions.length > 1 && 'border',
                   group &&
                     group.sessions.length > 1 &&
-                    (session.id === active?.id ? 'border-primary/70' : 'border-border'),
+                    (session.id === active?.id
+                      ? 'border-primary/50 focus-within:border-primary'
+                      : 'border-border'),
                 )}
               >
                 {group && group.sessions.length > 1 && (
-                  <div className="flex h-7 shrink-0 items-center justify-between px-2 text-micro text-muted-foreground">
+                  <div
+                    className={cn(
+                      'relative flex h-7 shrink-0 items-center justify-between px-2 text-micro',
+                      session.id === active?.id ? 'text-foreground' : 'text-muted-foreground',
+                    )}
+                  >
+                    {session.id === active?.id && (
+                      <span
+                        aria-hidden
+                        className="absolute inset-x-0 top-0 h-0.5 bg-primary opacity-40 group-focus-within/terminal:opacity-100"
+                      />
+                    )}
                     <TerminalRename session={session} onError={setError}>
                       {(rename) => (
                         <button
                           type="button"
                           aria-label={`Rename ${session.title} pane`}
-                          title={checkoutLabel(session)}
+                          title={tooltip(session)}
                           disabled={!connected || busy}
                           onClick={rename}
-                          className="flex min-w-0 items-center gap-1 text-left"
+                          className="flex min-w-0 items-center gap-2 text-left"
                         >
-                          <span className="truncate">
+                          <TerminalLabel sessions={[session]} {...labelState}>
                             {session.title} · {checkoutLabel(session)}
+                          </TerminalLabel>
+                          <span className="truncate text-muted-foreground">
+                            {terminalSubtitle(
+                              session,
+                              terminalStatus(session, connected, sessionSnapshot),
+                            )}
                           </span>
                           <Pencil size={12} className="shrink-0" />
                         </button>
@@ -1086,6 +1137,8 @@ export function TerminalPane({
                     inset={inset}
                     id={session.id}
                     focusRequest={focusRequest.id === session.id ? focusRequest.count : 0}
+                    findRequest={find?.id === session.id ? find.request : 0}
+                    onFindChange={(open) => (open ? openFind(session.id) : closeFind(session.id))}
                     onOpenFile={
                       onOpenFile
                         ? async (file) => {

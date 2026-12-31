@@ -62,7 +62,13 @@ export function releaseIdleProvider() {
 }
 
 const idleLifetime = 2 * 60 * 1000
-const maxIdleProviders = 4
+/** Scale warm idle agent CLI processes with host RAM so 8-16 GiB laptops retain less RSS. */
+function maxIdleProviders() {
+  const total = totalmem()
+  if (total <= 16 * 1024 ** 3) return 2
+  if (total <= 32 * 1024 ** 3) return 3
+  return 4
+}
 type Candidate = { idleAt: number; expiresAt: number; release: () => Promise<void> }
 const pools = new Set<{ candidates: () => Candidate[] }>()
 let timer: ReturnType<typeof setInterval> | undefined
@@ -72,11 +78,12 @@ export async function pruneIdleProviders(pressure: boolean, requireConfirmed = f
     .flatMap((pool) => pool.candidates())
     .sort((a, b) => a.idleAt - b.idleAt)
   const now = Date.now()
+  const maxIdle = maxIdleProviders()
   const results = await Promise.allSettled(
     candidates
       .filter(
         (candidate, index) =>
-          pressure || candidate.expiresAt <= now || index < candidates.length - maxIdleProviders,
+          pressure || candidate.expiresAt <= now || index < candidates.length - maxIdle,
       )
       .map((candidate) => candidate.release()),
   )

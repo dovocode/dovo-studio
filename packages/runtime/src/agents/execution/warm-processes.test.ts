@@ -29,6 +29,7 @@ afterEach(() => {
   vi.useRealTimers()
   vi.restoreAllMocks()
   memory.free = 1024 ** 3
+  memory.total = 64 * 1024 ** 3
   memory.meminfo = null
   resetAvailableMemoryCache()
 })
@@ -147,4 +148,12 @@ it('closes a displaced non-working idle provider when the same key is overwritte
   expect(close).toHaveBeenCalledTimes(1)
   expect(close).toHaveBeenCalledWith(first)
   expect(idle.get('task-1')).toBe(second)
+})
+it('caps idle warm providers to 2 on hosts with 16 GiB RAM or less', async () => {
+  memory.total = 16 * 1024 ** 3
+  const { idle, close } = pool()
+  for (let index = 0; index < 4; index++) idle.set(`task-${index}`, { working: false })
+  await idle.prune(false)
+  expect([...idle.values()]).toHaveLength(2)
+  expect(close).toHaveBeenCalledTimes(2)
 })

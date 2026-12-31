@@ -67,7 +67,7 @@ it('reconnects to the same running command after a terminal socket disconnects',
     await closed
     await waitForRuntime(() => expect(s.terminals.get(terminal.id).listeners.size).toBe(0))
     await connect()
-    expect(s.terminals.list()).toEqual([terminal])
+    expect(s.terminals.list()).toEqual([{ ...terminal, lastOutputAt: expect.any(String) }])
     expect(s.terminals.get(terminal.id).process?.pid).toBe(pid)
     const response = await fetch(`http://127.0.0.1:${port}`)
     expect(await response.text()).toBe(String(pid))

@@ -67,7 +67,9 @@ const PRELOAD = `{
 /** Selection is independent of painting/throttling, including while menus use live frames. */
 export function createBrowserVisibility(
   visible: (contents: Electron.WebContents) => boolean | undefined,
+  options?: { shouldWatch?: (contents: Electron.WebContents) => boolean },
 ) {
+  const shouldWatch = options?.shouldWatch ?? (() => true)
   const sessions = new Map<Electron.Session, string>()
   const reported = new Map<Electron.WebContents, boolean>()
   let sync: ReturnType<typeof setTimeout> | undefined
@@ -92,10 +94,27 @@ export function createBrowserVisibility(
       frame.send('browser:visibility', state)
     }
   }
-  // macOS can change isVisible (including native occlusion) without a show/hide event.
-  // Events and tab commands deliver immediately; this bounds missed native transitions to 250ms.
+  const hasWatchablePages = () => {
+    for (const contents of reported.keys()) {
+      if (contents.isDestroyed()) {
+        reported.delete(contents)
+        continue
+      }
+      if (shouldWatch(contents)) return true
+    }
+    return false
+  }
+  // Native window occlusion can change isVisible without a show/hide event.
+  // Events and tab commands deliver immediately; only foreground/watchable pages need the 250ms poll.
   const schedule = () => {
-    if (sync || !reported.size) return
+    if (!hasWatchablePages()) {
+      if (sync) {
+        clearTimeout(sync)
+        sync = undefined
+      }
+      return
+    }
+    if (sync) return
     sync = setTimeout(() => {
       sync = undefined
       for (const [contents, previous] of reported) {

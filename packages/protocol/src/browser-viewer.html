@@ -220,6 +220,21 @@
       #sessionState[data-state='online']::before {
         background: var(--success);
       }
+      #sessionState[data-state='connecting']::before {
+        background: var(--accent);
+        animation: dovoPulse 1.4s ease-in-out infinite;
+      }
+      @keyframes dovoPulse {
+        0%,
+        100% {
+          opacity: 1;
+          transform: scale(1);
+        }
+        50% {
+          opacity: 0.45;
+          transform: scale(0.85);
+        }
+      }
       #keyboard {
         order: 6;
       }
@@ -430,6 +445,108 @@
         overflow: hidden;
         background: var(--bg);
       }
+      #loadProgress {
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: 2px;
+        z-index: 22;
+        pointer-events: none;
+        overflow: hidden;
+        opacity: 0;
+      }
+      #loadProgressFill {
+        width: 100%;
+        height: 100%;
+        background: var(--accent);
+        transform-origin: left center;
+        transform: scaleX(0);
+        will-change: transform, opacity;
+      }
+      #agentBadge {
+        position: absolute;
+        left: 10px;
+        bottom: 10px;
+        z-index: 19;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 10px;
+        border-radius: 999px;
+        border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+        background: color-mix(in srgb, var(--panel) 92%, transparent);
+        color: var(--text);
+        font-size: 11px;
+        font-weight: 500;
+        pointer-events: none;
+        box-shadow: 0 4px 14px var(--shadow);
+        transition: opacity 180ms ease;
+      }
+      #agentBadgeDot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--accent);
+        animation: dovoPulse 1.5s ease-in-out infinite;
+      }
+      .dovo-agent-cursor {
+        position: fixed;
+        pointer-events: none;
+        z-index: 40;
+        display: flex;
+        align-items: flex-start;
+        gap: 6px;
+        transform: translate(-3px, -2px);
+        transition:
+          left 110ms cubic-bezier(0.22, 1, 0.36, 1),
+          top 110ms cubic-bezier(0.22, 1, 0.36, 1),
+          opacity 240ms ease;
+      }
+      .dovo-agent-cursor-arrow {
+        position: relative;
+        width: 20px;
+        height: 20px;
+        flex-shrink: 0;
+        filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.38));
+      }
+      .dovo-agent-cursor-ring {
+        position: absolute;
+        left: 2px;
+        top: 2px;
+        width: 14px;
+        height: 14px;
+        border-radius: 999px;
+        border: 2px solid var(--accent);
+        transform: translate(-50%, -50%) scale(0.4);
+        opacity: 0;
+        pointer-events: none;
+      }
+      .dovo-agent-cursor-ring.ping {
+        animation: dovoAgentClickPing 420ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+      }
+      @keyframes dovoAgentClickPing {
+        0% {
+          transform: translate(-50%, -50%) scale(0.45);
+          opacity: 0.95;
+        }
+        100% {
+          transform: translate(-50%, -50%) scale(2.4);
+          opacity: 0;
+        }
+      }
+      .dovo-agent-cursor-label {
+        padding: 2px 8px;
+        border-radius: 999px;
+        background: var(--panel);
+        border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border));
+        color: var(--text);
+        font:
+          500 11px/1.35 system-ui,
+          sans-serif;
+        white-space: nowrap;
+        box-shadow: 0 3px 10px var(--shadow);
+      }
       #page {
         touch-action: none;
         -webkit-touch-callout: none;
@@ -455,6 +572,7 @@
         overflow: hidden;
         text-overflow: ellipsis;
         pointer-events: none;
+        transition: opacity 120ms ease;
       }
       #empty {
         max-width: 380px;
@@ -819,8 +937,14 @@
         }
       }
       @media (prefers-reduced-motion: reduce) {
-        #reload[aria-busy='true'] svg {
+        #reload[aria-busy='true'] svg,
+        #sessionState[data-state='connecting']::before,
+        #agentBadgeDot,
+        .dovo-agent-cursor-ring.ping {
           animation: none;
+        }
+        .dovo-agent-cursor {
+          transition: none;
         }
       }
     </style>
@@ -961,12 +1085,19 @@
       </div>
     </header>
     <div id="viewport" role="main">
+      <div id="loadProgress" aria-hidden="true">
+        <div id="loadProgressFill"></div>
+      </div>
       <canvas
         id="page"
         tabindex="0"
         aria-label="Remote browser page. Tap to interact, swipe to scroll. Use Keyboard to type."
         hidden
       ></canvas>
+      <div id="agentBadge" role="status" hidden>
+        <span id="agentBadgeDot" aria-hidden="true"></span>
+        <span id="agentBadgeLabel">Agent browsing</span>
+      </div>
       <div id="linkPreview" hidden></div>
       <div id="dropOverlay" hidden>Drop files to upload to this page</div>
       <div id="certErrorBanner" role="alert" hidden>

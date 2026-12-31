@@ -1,7 +1,7 @@
 import { useTerminalViewed } from './use-terminal-viewed'
 // iOS/Android entry: adapts the app runtime, preferences and theme to the package's native
 // Ghostty session. Binaries built without expo-libghostty keep the WebView renderer.
-import { useCallback } from 'react'
+import { useCallback, useMemo } from 'react'
 import { View } from 'react-native'
 import { responses } from '@dovo/protocol'
 import {
@@ -16,6 +16,8 @@ import * as runtimeProvider from '../runtime/connection/provider'
 import { sameRuntimeSlice, useSelectedRuntime } from '../runtime/connection/selector'
 import { useMobilePreferences } from '../runtime/preferences/app-preferences'
 import { Text } from '../ui/content/text'
+import { triggerImpactHaptic } from '../ui/haptics'
+import { mobileTerminalFontSize, mobileTerminalTheme } from './terminal-theme'
 import { useTheme } from '../ui/theme'
 import { WebViewTerminalSession, type MobileTerminalSessionProps } from './webview-terminal-session'
 
@@ -32,19 +34,19 @@ function GhosttyTerminalSession({
   visible = true,
   covered = false,
   readOnly = false,
+  exited,
   reconnectToken,
 }: MobileTerminalSessionProps) {
-  const { styles, colors } = useTheme()
-  const { terminalFontFamily, terminalFontSize, terminalCustomFontSize, uiTextSize } =
-    useMobilePreferences()
-  const effectiveFontSize =
-    terminalCustomFontSize === false && typeof uiTextSize === 'number'
-      ? Math.max(11, uiTextSize - 3)
-      : terminalFontSize
-  const { call, connection, connected } = useSelectedRuntime(
+  const { styles, colors, mode } = useTheme()
+  const appearance = useMemo(() => mode && mobileTerminalTheme(mode, colors), [mode, colors])
+  const preferences = useMobilePreferences()
+  const { terminalFontFamily } = preferences
+  const effectiveFontSize = mobileTerminalFontSize(preferences)
+  const { call, connection, connected, refresh } = useSelectedRuntime(
     runtimeProvider,
     (runtime) => ({
       call: runtime.call,
+      refresh: runtime.refresh,
       connection: runtime.connection,
       connected: runtime.connected,
     }),
@@ -74,7 +76,13 @@ function GhosttyTerminalSession({
       {!!viewError && <Text accessibilityRole="alert">{viewError}</Text>}
       <NativeTerminalSession
         id={id}
-        visible={visible && !!connection && connected}
+        visible={visible}
+        offline={!connection || !connected}
+        exited={exited}
+        onReconnect={!connected ? refresh : undefined}
+        onHaptic={triggerImpactHaptic}
+        theme={appearance?.theme}
+        chrome={appearance?.chrome}
         readOnly={readOnly}
         reconnectToken={reconnectToken}
         openSocket={openSocket}
@@ -82,26 +90,6 @@ function GhosttyTerminalSession({
         font={terminalFontFamily === nerdFontFamily ? 'bundled-nerd' : 'system'}
         onStatusChange={setState}
       />
-      {connected && !!(state.notice || state.error || state.status) && (
-        <View
-          pointerEvents="none"
-          style={{
-            position: 'absolute',
-            bottom: 0,
-            left: 0,
-            right: 0,
-            backgroundColor: colors.surface,
-            padding: 10,
-          }}
-        >
-          {!!state.notice && <Text style={styles.muted}>{state.notice}</Text>}
-          {!!(state.error || state.status) && (
-            <Text style={state.error ? styles.error : styles.muted}>
-              {state.error || state.status}
-            </Text>
-          )}
-        </View>
-      )}
     </View>
   )
 }

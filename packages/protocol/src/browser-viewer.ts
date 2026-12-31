@@ -14,6 +14,14 @@ import {
   type RemoteBrowserInput,
 } from './runtime/previews/remote-browser'
 import { decodeBrowserFrame } from './runtime/previews/browser-frames'
+import {
+  browserAgentPointerOpacity,
+  createBrowserLoadProgressState,
+  isBrowserAgentActive,
+  isBrowserLoadProgressActive,
+  resolveBrowserAddressEdit,
+  stepBrowserLoadProgress,
+} from './runtime/previews/browser-liveliness'
 import { previewPresetSafeAreaInsets, previewPresets } from './runtime/previews/previews'
 
 declare global {
@@ -44,7 +52,85 @@ const context = canvas.getContext('2d', { alpha: false, desynchronized: true })
 if (!context) throw new Error('Canvas rendering is unavailable')
 const drawing = context
 const viewport = element('viewport', HTMLDivElement)
+const loadProgressEl = element('loadProgress', HTMLDivElement)
+const loadProgressFill = element('loadProgressFill', HTMLDivElement)
+const agentBadge = element('agentBadge', HTMLDivElement)
+const agentBadgeLabel = element('agentBadgeLabel', HTMLSpanElement)
 const linkPreview = element('linkPreview', HTMLDivElement)
+const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
+let loadProgressState = createBrowserLoadProgressState()
+let loadProgressLoading = false
+let loadProgressReported: number | undefined
+let loadProgressFrame = 0
+let loadProgressLastAt = 0
+let hostSupportsLiveliness = false
+function renderLoadProgress() {
+  const visibleBar =
+    isBrowserLoadProgressActive(loadProgressState) && !simulator && !externalNavigation
+  loadProgressEl.style.opacity = visibleBar ? String(loadProgressState.opacity) : '0'
+  loadProgressFill.style.transform = `scaleX(${visibleBar ? loadProgressState.fill : 0})`
+}
+function tickLoadProgress(now: number) {
+  loadProgressFrame = 0
+  const dtMs = loadProgressLastAt ? Math.max(0, Math.min(250, now - loadProgressLastAt)) : 16
+  loadProgressLastAt = now
+  loadProgressState = stepBrowserLoadProgress(
+    loadProgressState,
+    {
+      loading: loadProgressLoading,
+      reportedProgress: loadProgressReported,
+      reducedMotion: reducedMotionQuery.matches,
+    },
+    dtMs,
+  )
+  renderLoadProgress()
+  if (isBrowserLoadProgressActive(loadProgressState) || loadProgressLoading) {
+    loadProgressFrame = requestAnimationFrame(tickLoadProgress)
+  } else {
+    loadProgressLastAt = 0
+  }
+}
+function updateLoadProgress(loading: boolean, reported?: number) {
+  loadProgressLoading = !simulator && loading
+  loadProgressReported = reported
+  if (loadProgressLoading && loadProgressState.phase === 'idle') {
+    loadProgressState = stepBrowserLoadProgress(
+      loadProgressState,
+      {
+        loading: true,
+        reportedProgress: reported,
+        reducedMotion: reducedMotionQuery.matches,
+      },
+      16,
+    )
+    renderLoadProgress()
+  }
+  if (
+    (loadProgressLoading || isBrowserLoadProgressActive(loadProgressState)) &&
+    !loadProgressFrame
+  ) {
+    loadProgressLastAt = performance.now()
+    loadProgressFrame = requestAnimationFrame(tickLoadProgress)
+  }
+}
+let lastAgentActiveAt: number | undefined
+let agentBadgeTimer: ReturnType<typeof setTimeout> | undefined
+function updateAgentBadge(agentActiveAt?: number) {
+  if (agentActiveAt !== undefined) lastAgentActiveAt = agentActiveAt
+  clearTimeout(agentBadgeTimer)
+  agentBadgeTimer = undefined
+  const active =
+    !simulator &&
+    !externalNavigation &&
+    online &&
+    !ownsInput &&
+    isBrowserAgentActive(lastAgentActiveAt, Date.now())
+  agentBadge.hidden = !active
+  if (active && lastAgentActiveAt !== undefined) {
+    const remaining = Math.max(200, lastAgentActiveAt + 5000 - Date.now() + 50)
+    agentBadgeTimer = setTimeout(() => updateAgentBadge(undefined), remaining)
+  }
+}
 const address = element('address', HTMLInputElement)
 const status = element('status', HTMLDivElement)
 const browserNotice = element('browserNotice', HTMLDivElement)
@@ -135,6 +221,21 @@ document.addEventListener('keydown', (event) => {
     event.preventDefault()
     more.open = false
     more.querySelector('summary')?.focus()
+    return
+  }
+  if (
+    event.key === 'Escape' &&
+    loadProgressLoading &&
+    hostSupportsLiveliness &&
+    online &&
+    !simulator &&
+    !dialog.open &&
+    !authDialog.open &&
+    !uploadPicker.open &&
+    document.activeElement !== address
+  ) {
+    event.preventDefault()
+    send({ type: 'stop' })
   }
 })
 for (const button of starters.querySelectorAll('button')) {
@@ -161,9 +262,12 @@ let waitOperation: WaitOperation | undefined
 let hasFrame = false
 let cancelledOpening = false
 let deadline: ReturnType<typeof setTimeout> | undefined
+let softStallTimer: ReturnType<typeof setTimeout> | undefined
 function finishWait() {
   clearTimeout(deadline)
+  clearTimeout(softStallTimer)
   deadline = undefined
+  softStallTimer = undefined
   waitOperation = undefined
   cancelWait.hidden = true
 }
@@ -184,6 +288,14 @@ function waitForFrame(operation: WaitOperation) {
     notice(reason, true, 'reconnect')
   }
   cancelWait.onclick = () => stop('Stopped waiting for this preview.')
+  if (operation === 'Capture' && !simulator) {
+    softStallTimer = setTimeout(() => {
+      softStallTimer = undefined
+      if (current === socket && waitOperation === 'Capture' && !hasFrame) {
+        notice('Waiting for the host browser to render a frame…')
+      }
+    }, 10000)
+  }
   deadline = setTimeout(
     () => stop(`${operation} timed out. The thread is still running independently.`),
     30000,
@@ -362,10 +474,31 @@ let fitTimer: ReturnType<typeof setTimeout> | undefined
 let currentUrl = '',
   online = false
 let addressEdited = false
-address.onfocus = () => address.select()
-address.oninput = () => {
-  addressEdited = true
+let lastAddressValue = ''
+address.onfocus = () => {
+  lastAddressValue = address.value
+  address.select()
 }
+address.oninput = () => {
+  const resolved = resolveBrowserAddressEdit(lastAddressValue, address.value)
+  if (resolved.value !== address.value) address.value = resolved.value
+  lastAddressValue = address.value
+  addressEdited = true
+  if (resolved.shouldSubmit) navigation.requestSubmit()
+}
+address.addEventListener('paste', (event) => {
+  const raw = event.clipboardData?.getData('text/plain')
+  if (!raw || (!raw.includes('\n') && !raw.includes('\r'))) return
+  event.preventDefault()
+  const cleaned = resolveBrowserAddressEdit('', raw).value
+  const start = address.selectionStart ?? address.value.length
+  const end = address.selectionEnd ?? address.value.length
+  address.value = `${address.value.slice(0, start)}${cleaned}${address.value.slice(end)}`
+  const caret = start + cleaned.length
+  address.setSelectionRange(caret, caret)
+  lastAddressValue = address.value
+  addressEdited = true
+})
 let intentionallyClosed = false
 let manualReconnect = false
 let browserSessionEnded = false
@@ -555,6 +688,12 @@ function enabled(value: boolean) {
     moveFrame = 0
     move = undefined
     reload.setAttribute('aria-busy', 'false')
+    reload.title = 'Reload'
+    hostSupportsLiveliness = false
+    updateLoadProgress(false)
+    lastAgentActiveAt = undefined
+    updateAgentBadge(undefined)
+    hideAgentPointer()
     back.disabled = forward.disabled = true
     setKeyboard(false)
   }
@@ -599,6 +738,20 @@ function layoutCanvas() {
   canvas.style.height = `${rect.height}px`
 }
 new ResizeObserver(layoutCanvas).observe(viewport)
+if (window.visualViewport) {
+  const syncVisualViewport = () => {
+    if (!document.body.classList.contains('mobile')) {
+      if (document.documentElement.style.height) document.documentElement.style.height = ''
+      return
+    }
+    const vv = window.visualViewport
+    if (!vv || !vv.height) return
+    document.documentElement.style.height = `${Math.round(vv.height)}px`
+    layoutCanvas()
+  }
+  window.visualViewport.addEventListener('resize', syncVisualViewport)
+  window.visualViewport.addEventListener('scroll', syncVisualViewport)
+}
 function configure(device: unknown) {
   simulator = !!device && typeof device === 'object' && 'platform' in device
   performancePanel.hidden = simulator
@@ -691,6 +844,7 @@ function connect(url: string, previousSessionId?: string, previousEndReason?: Br
   manualReconnect = false
   browserSessionEnded = false
   nativeTouch = false
+  hostSupportsLiveliness = false
   requestedSize = ''
   target.searchParams.set('frames', 'binary-v1')
   if (!simulator) target.searchParams.set('metrics', '1')
@@ -775,6 +929,7 @@ function connect(url: string, previousSessionId?: string, previousEndReason?: Br
             hasFrame = true
             screenshotReady = true
             if (waitOperation !== 'Navigation') finishWait()
+            if (status.textContent === 'Waiting for the host browser to render a frame…') notice('')
             const resized = width !== current.width || height !== current.height
             width = current.width
             height = current.height
@@ -826,10 +981,13 @@ function connect(url: string, previousSessionId?: string, previousEndReason?: Br
             : 'Take control'
         takeControl.disabled = message.busy && !ownsInput
         if (ownsInput) {
+          hideAgentPointer()
+          updateAgentBadge(undefined)
           notice('')
           requestedSize = ''
           fit()
         } else {
+          updateAgentBadge(undefined)
           setKeyboard(false)
           editor.blur()
         }
@@ -862,6 +1020,17 @@ function connect(url: string, previousSessionId?: string, previousEndReason?: Br
       } else if (message.type === 'streamStats') {
         transportMs = message.transportMs
         transportAt = performance.now()
+      } else if (message.type === 'agentPointer') {
+        if (!simulator && !ownsInput) {
+          showAgentPointer(
+            message.x,
+            message.y,
+            message.action ? `Agent · ${message.action}` : undefined,
+            true,
+            message.phase === 'click',
+          )
+          updateAgentBadge(Date.now())
+        }
       } else if (message.type === 'interaction') {
         canvas.style.cursor = message.cursor
         linkPreview.textContent = message.href
@@ -887,7 +1056,15 @@ function connect(url: string, previousSessionId?: string, previousEndReason?: Br
           lastBrowserSessionId = browserSessionId
           certificate.update(message)
         }
+        if (message.loadProgress !== undefined || message.audible !== undefined)
+          hostSupportsLiveliness = true
         reload.setAttribute('aria-busy', String(message.loading))
+        reload.title = message.loading && hostSupportsLiveliness ? 'Stop loading' : 'Reload'
+        updateLoadProgress(message.loading, message.loadProgress)
+        if (message.agentActiveAt !== undefined) {
+          agentBadgeLabel.textContent = 'Agent browsing'
+          updateAgentBadge(message.agentActiveAt)
+        }
         nativeTouch = message.touch === true
         primaryModifier = message.primaryModifier
         currentUrl = message.url
@@ -1192,6 +1369,8 @@ window.addEventListener('message', (event) => {
     externalNavigation = 'externalNavigation' in message && message.externalNavigation === true
     workspaceShortcuts = 'workspaceShortcuts' in message && message.workspaceShortcuts === true
     document.body.classList.toggle('expanded', 'expanded' in message && message.expanded === true)
+    renderLoadProgress()
+    updateAgentBadge(undefined)
     return
   }
   if ('type' in message && message.type === 'input' && 'input' in message) {
@@ -1351,6 +1530,8 @@ window.addEventListener('message', (event) => {
         typeof previousSessionId === 'string' ? previousSessionId : undefined,
         endReason.success ? endReason.data : undefined,
       )
+      if ('browserLivelinessSupported' in message && message.browserLivelinessSupported === true)
+        hostSupportsLiveliness = true
     } catch {
       finishWait()
       notice('Invalid host browser connection.', true)
@@ -1409,6 +1590,10 @@ forward.onclick = () => {
 }
 reload.onclick = () => {
   notice('')
+  if (loadProgressLoading && hostSupportsLiveliness && noticeAction !== 'reload') {
+    send({ type: 'stop' })
+    return
+  }
   send({ type: 'reload' })
 }
 function position(event: { clientX: number; clientY: number }) {
@@ -1472,16 +1657,52 @@ function coalesce(message: RemoteBrowserInput) {
     })
 }
 let agentCursorEl: HTMLDivElement | null = null
-function showAgentPointer(x: number, y: number, caption?: string, show = true) {
+let agentCursorRingEl: HTMLSpanElement | null = null
+let agentCursorLabelEl: HTMLSpanElement | null = null
+let agentCursorUpdatedAt = 0
+let agentCursorFadeTimer: ReturnType<typeof setTimeout> | undefined
+function hideAgentPointer() {
+  clearTimeout(agentCursorFadeTimer)
+  agentCursorFadeTimer = undefined
+  agentCursorEl?.remove()
+  agentCursorEl = null
+  agentCursorRingEl = null
+  agentCursorLabelEl = null
+}
+function scheduleAgentPointerFade() {
+  clearTimeout(agentCursorFadeTimer)
+  agentCursorFadeTimer = undefined
+  if (!agentCursorEl) return
+  const elapsed = performance.now() - agentCursorUpdatedAt
+  const opacity = browserAgentPointerOpacity(elapsed, ownsInput)
+  if (opacity <= 0) {
+    hideAgentPointer()
+    return
+  }
+  agentCursorEl.style.opacity = String(opacity)
+  const nextDelay =
+    elapsed < 700 ? Math.max(40, 700 - elapsed + 10) : Math.max(100, 5000 - elapsed + 20)
+  agentCursorFadeTimer = setTimeout(scheduleAgentPointerFade, nextDelay)
+}
+function showAgentPointer(x: number, y: number, caption?: string, show = true, clicked = false) {
   if (!show) {
-    agentCursorEl?.remove()
-    agentCursorEl = null
+    hideAgentPointer()
     return
   }
   if (!agentCursorEl) {
     agentCursorEl = document.createElement('div')
-    agentCursorEl.style.cssText =
-      'position:fixed;pointer-events:none;z-index:40;display:flex;align-items:center;gap:6px;transform:translate(-6px,-6px);transition:left 90ms linear,top 90ms linear;'
+    agentCursorEl.className = 'dovo-agent-cursor'
+    const arrowWrap = document.createElement('span')
+    arrowWrap.className = 'dovo-agent-cursor-arrow'
+    arrowWrap.innerHTML =
+      '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 3l14 7.5-6.2 1.8L9.6 19 4 3z" fill="var(--accent)" stroke="var(--bg)" stroke-width="1.6" stroke-linejoin="round"/></svg>'
+    agentCursorRingEl = document.createElement('span')
+    agentCursorRingEl.className = 'dovo-agent-cursor-ring'
+    arrowWrap.appendChild(agentCursorRingEl)
+    agentCursorLabelEl = document.createElement('span')
+    agentCursorLabelEl.className = 'dovo-agent-cursor-label'
+    agentCursorLabelEl.hidden = true
+    agentCursorEl.append(arrowWrap, agentCursorLabelEl)
     document.body.appendChild(agentCursorEl)
   }
   const rect = canvas.getBoundingClientRect()
@@ -1489,11 +1710,18 @@ function showAgentPointer(x: number, y: number, caption?: string, show = true) {
   const top = rect.top + (height ? (y / height) * rect.height : y)
   agentCursorEl.style.left = `${left}px`
   agentCursorEl.style.top = `${top}px`
-  agentCursorEl.innerHTML = `<span style="width:12px;height:12px;border-radius:999px;background:#38bdf8;box-shadow:0 0 0 4px rgba(56,189,248,0.28);display:inline-block;"></span>${
-    caption
-      ? `<span style="padding:2px 8px;border-radius:999px;background:rgba(15,23,42,0.88);color:#f8fafc;font:11px/1.3 system-ui,sans-serif;white-space:nowrap;">${caption.replace(/[<>&"]/g, '')}</span>`
-      : ''
-  }`
+  agentCursorEl.style.opacity = '1'
+  if (agentCursorLabelEl) {
+    agentCursorLabelEl.textContent = caption ?? ''
+    agentCursorLabelEl.hidden = !caption
+  }
+  if (clicked && agentCursorRingEl && !reducedMotionQuery.matches) {
+    agentCursorRingEl.classList.remove('ping')
+    agentCursorRingEl.getBoundingClientRect()
+    agentCursorRingEl.classList.add('ping')
+  }
+  agentCursorUpdatedAt = performance.now()
+  scheduleAgentPointerFade()
 }
 
 let wipeOverlayEl: HTMLDivElement | null = null
@@ -1560,10 +1788,16 @@ function requestContextMenu(clientX: number, clientY: number, pt: { x: number; y
 
 canvas.onpointerdown = (event) => {
   if (agentCursorEl) {
-    showAgentPointer(0, 0, undefined, false)
+    hideAgentPointer()
     window.parent.postMessage({ channel: 'dovo-browser', type: 'humanTakeover' }, '*')
   }
   if (!online) return
+  // Support mouse thumb Back (3) and Forward (4) buttons on streamed browser pages.
+  if (!simulator && event.pointerType === 'mouse' && (event.button === 3 || event.button === 4)) {
+    event.preventDefault()
+    send({ type: event.button === 3 ? 'back' : 'forward' })
+    return
+  }
   if (event.altKey && !simulator) {
     event.preventDefault()
     const pt = position(event)
@@ -1808,6 +2042,9 @@ canvas.oncontextmenu = (event) => {
   if (event.shiftKey) return
   requestContextMenu(event.clientX, event.clientY, position(event))
 }
+canvas.addEventListener('auxclick', (event) => {
+  if (!simulator && (event.button === 3 || event.button === 4)) event.preventDefault()
+})
 viewport.addEventListener('dragover', (event) => {
   if (simulator || !online || !event.dataTransfer?.types.includes('Files')) return
   event.preventDefault()

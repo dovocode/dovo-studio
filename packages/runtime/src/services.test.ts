@@ -100,7 +100,7 @@ it('restarts over the same database without replaying conversations into activit
     messages: [...t.messages, { id: 'reply', role: 'assistant', text: 'Answer' }],
   }))
   const count = (kind: string) => {
-    const row = r.services.db
+    const row = r.services.telemetryDb
       .prepare('SELECT COUNT(*) AS total FROM activity WHERE kind=? AND scope=?')
       .get(kind, task.id)
     if (!row || typeof row !== 'object' || !('total' in row) || typeof row.total !== 'number')

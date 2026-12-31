@@ -52,6 +52,40 @@ const commands = [
   {
     name: 'studio_browsers',
     command: {
+      action: 'upload',
+      id: 'tab-42',
+      selector: '#dropzone',
+      drop: true,
+      paths: ['README.md'],
+      attachmentIds: ['123e4567-e89b-42d3-a456-426614174000'],
+      checkoutId: 'linked-1',
+    },
+  },
+  {
+    name: 'studio_browsers',
+    command: {
+      action: 'upload',
+      id: 'tab-42',
+      chooserId: '123e4567-e89b-42d3-a456-426614174000',
+      paths: ['README.md'],
+    },
+  },
+  {
+    name: 'studio_browsers',
+    command: { action: 'dialog', id: 'tab-42', accept: true, text: 'Confirmed' },
+  },
+  { name: 'studio_browsers', command: { action: 'type', id: 'tab-42', selector: '#q', text: '!' } },
+  {
+    name: 'studio_browsers',
+    command: { action: 'viewport', id: 'tab-42', width: 1024, height: 768 },
+  },
+  {
+    name: 'studio_browsers',
+    command: { action: 'screenshot', id: 'tab-42', selector: '#card', fullPage: false },
+  },
+  {
+    name: 'studio_browsers',
+    command: {
       action: 'wait',
       id: 'tab-42',
       condition: { kind: 'download', after: 12 },

@@ -29,7 +29,12 @@ import {
   type WorkspaceSummary,
 } from '@dovo/protocol'
 import type { WorkspaceChange, WorkspaceStore } from './workspace.js'
+import { compressText, decompressText, storedTextSchema } from './compression.js'
 import { replicationIdentity } from './replication-identity.js'
+import { getTelemetryDatabase } from './telemetry-db.js'
+
+const STATE_LOG_REF_PREFIX = '@v:'
+const REPLICATION_COMPRESS_THRESHOLD = 256
 
 const versionSchema = mutableStruct({
   key: Schema.String,
@@ -39,10 +44,11 @@ const versionSchema = mutableStruct({
   value: threadRecordSchema,
 })
 const HOST_NAME = hostname().slice(0, 200)
-const valueRowSchema = mutableStruct({ value: Schema.String })
+const valueRowSchema = mutableStruct({ value: storedTextSchema })
 const valueRowsSchema = mutableArray(valueRowSchema)
 const rowSchema = Schema.UndefinedOr(valueRowSchema)
-const rowsSchema = mutableArray(mutableStruct({ sequence: Schema.Int, value: Schema.String }))
+const textRowSchema = Schema.UndefinedOr(mutableStruct({ value: Schema.String }))
+const rowsSchema = mutableArray(mutableStruct({ sequence: Schema.Int, value: storedTextSchema }))
 const snapshotSchema = mutableStruct({
   protocol: Schema.Literal(1),
   channel: Schema.Literal(threadReplicationChannel),
@@ -52,19 +58,53 @@ const snapshotSchema = mutableStruct({
   sources: Schema.optional(Schema.Record(Schema.String, Schema.String)),
 })
 
+function tableColumns(db: Database.Database, table: string): Set<string> {
+  const rows = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>
+  return new Set(rows.map((row) => row.name))
+}
+
+function registerColumnsOf(version: ThreadVersion) {
+  if (version.deleted || !version.value) {
+    return {
+      ownerRuntimeId: '',
+      threadId: '',
+      kind: '',
+      position: null as number | null,
+      messageId: null as string | null,
+      hasMessage: 0,
+    }
+  }
+  const v = version.value
+  return {
+    ownerRuntimeId: v.ownerRuntimeId,
+    threadId: v.threadId,
+    kind: v.kind,
+    position: v.kind === 'message' ? v.position : null,
+    messageId: v.kind === 'message' ? v.messageId : null,
+    hasMessage: v.kind === 'message' && v.message != null ? 1 : 0,
+  }
+}
+
+function decodeStoredJson(raw: string | Buffer): unknown {
+  return JSON.parse(decompressText(raw))
+}
+
 /** Domain changes enter this archive in the workspace transaction. The generic replica imports
  * this immutable outbox after commit; it can never miss edits accepted before a restart. */
 export class ThreadReplicationJournal {
   readonly generation?: string
   readonly replicaId: string
+  private readonly searchDb: Database.Database
   private summaries?: { revision: number; tasks: Task[] }
   private disabled = false
   private initializationFailed = false
   private cachedStmts?: {
     getRegister: Database.Statement<[string]>
     getVersion: Database.Statement<[string]>
-    insertVersion: Database.Statement<[string, string]>
-    upsertRegister: Database.Statement<[string, string]>
+    insertVersion: Database.Statement<[string, string | Buffer, number, string]>
+    upsertRegister: Database.Statement<
+      [string, string | Buffer, string, string, string, number | null, string | null, number]
+    >
     upsertSearch: Database.Statement<[string, string]>
     deleteSearch: Database.Statement<[string]>
     latestClock: Database.Statement<[]>
@@ -79,31 +119,36 @@ export class ThreadReplicationJournal {
       getRegister: this.db.prepare('SELECT value FROM thread_registers WHERE key=?'),
       getVersion: this.db.prepare('SELECT value FROM thread_versions WHERE identity=?'),
       insertVersion: this.db.prepare(
-        'INSERT OR IGNORE INTO thread_versions(identity,value) VALUES (?,?)',
+        'INSERT OR IGNORE INTO thread_versions(identity,value,updated_at,kind) VALUES (?,?,?,?)',
       ),
       upsertRegister: this.db.prepare(
-        'INSERT INTO thread_registers VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
+        `INSERT INTO thread_registers(key,value,owner_runtime_id,thread_id,kind,position,message_id,has_message)
+         VALUES (?,?,?,?,?,?,?,?)
+         ON CONFLICT(key) DO UPDATE SET
+           value=excluded.value,
+           owner_runtime_id=excluded.owner_runtime_id,
+           thread_id=excluded.thread_id,
+           kind=excluded.kind,
+           position=excluded.position,
+           message_id=excluded.message_id,
+           has_message=excluded.has_message`,
       ),
-      upsertSearch: this.db.prepare(
+      upsertSearch: this.searchDb.prepare(
         'INSERT INTO thread_search VALUES (?,?) ON CONFLICT(key) DO UPDATE SET search_text=excluded.search_text',
       ),
-      deleteSearch: this.db.prepare('DELETE FROM thread_search WHERE key=?'),
-      latestClock: this.db
-        .prepare("SELECT MAX(json_extract(value,'$.updatedAt')) FROM thread_versions")
-        .pluck(),
+      deleteSearch: this.searchDb.prepare('DELETE FROM thread_search WHERE key=?'),
+      latestClock: this.db.prepare('SELECT MAX(updated_at) FROM thread_versions').pluck(),
       maxVersionSequence: this.db
         .prepare('SELECT COALESCE(MAX(sequence),0) FROM thread_versions')
         .pluck(),
       metadataRevision: this.db
-        .prepare(
-          "SELECT COALESCE(MAX(sequence),0) FROM thread_versions WHERE json_extract(value,'$.value.kind')!='message'",
-        )
+        .prepare("SELECT COALESCE(MAX(sequence),0) FROM thread_versions WHERE kind!='message'")
         .pluck(),
       allMetadataRegisters: this.db.prepare(
-        "SELECT value FROM thread_registers WHERE json_extract(value,'$.value.kind')!='message'",
+        "SELECT value FROM thread_registers WHERE kind!='message'",
       ),
       threadMetadataRegisters: this.db.prepare(
-        "SELECT value FROM thread_registers WHERE json_extract(value,'$.value.ownerRuntimeId')=? AND json_extract(value,'$.value.threadId')=? AND json_extract(value,'$.value.kind')!='message'",
+        "SELECT value FROM thread_registers WHERE owner_runtime_id=? AND thread_id=? AND kind!='message'",
       ),
     })
   }
@@ -113,37 +158,75 @@ export class ThreadReplicationJournal {
   constructor(
     private db: Database.Database,
     readonly runtimeId: string,
+    searchDb: Database.Database = getTelemetryDatabase(db),
   ) {
     this.replicaId = runtimeId
+    this.searchDb = searchDb
     try {
       const identity = replicationIdentity(db, runtimeId)
       this.generation = identity.generation
       this.replicaId = identity.source
       db.exec(`CREATE TABLE IF NOT EXISTS thread_versions (
-      sequence INTEGER PRIMARY KEY AUTOINCREMENT, identity TEXT NOT NULL UNIQUE, value TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS thread_registers (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      sequence INTEGER PRIMARY KEY AUTOINCREMENT, identity TEXT NOT NULL UNIQUE, value TEXT NOT NULL,
+      updated_at INTEGER, kind TEXT);
+      CREATE TABLE IF NOT EXISTS thread_registers (
+        key TEXT PRIMARY KEY, value TEXT NOT NULL,
+        owner_runtime_id TEXT, thread_id TEXT, kind TEXT, position INTEGER, message_id TEXT,
+        has_message INTEGER NOT NULL DEFAULT 0
+      );
       CREATE TABLE IF NOT EXISTS thread_state_log (sequence INTEGER PRIMARY KEY, value TEXT NOT NULL);
-      CREATE INDEX IF NOT EXISTS thread_state_sequences ON thread_state_log(sequence);
-      CREATE INDEX IF NOT EXISTS thread_versions_clock ON thread_versions(json_extract(value,'$.updatedAt'));
-      CREATE INDEX IF NOT EXISTS thread_versions_metadata_revision ON thread_versions(sequence)
-        WHERE json_extract(value,'$.value.kind')!='message';
-      CREATE INDEX IF NOT EXISTS thread_registers_thread ON thread_registers(
-        json_extract(value,'$.value.ownerRuntimeId'),json_extract(value,'$.value.threadId'),json_extract(value,'$.value.kind'));
-      CREATE INDEX IF NOT EXISTS thread_registers_history ON thread_registers(
-        json_extract(value,'$.value.ownerRuntimeId'),json_extract(value,'$.value.threadId'),
-        json_extract(value,'$.value.kind'),json_extract(value,'$.value.position'),json_extract(value,'$.value.messageId'));
-      CREATE INDEX IF NOT EXISTS thread_registers_metadata ON thread_registers(
-        json_extract(value,'$.value.ownerRuntimeId'),json_extract(value,'$.value.threadId'))
-        WHERE json_extract(value,'$.value.kind')!='message';
-      CREATE TABLE IF NOT EXISTS thread_search (key TEXT PRIMARY KEY, search_text TEXT NOT NULL)`)
-      if (!db.prepare("SELECT 1 FROM documents WHERE id='thread-search:v1'").get()) {
-        db.transaction(() => {
-          db.prepare('DELETE FROM thread_search').run()
+      DROP INDEX IF EXISTS thread_state_sequences;
+      DROP INDEX IF EXISTS thread_versions_clock;
+      DROP INDEX IF EXISTS thread_versions_metadata_revision;
+      DROP INDEX IF EXISTS thread_registers_thread;
+      DROP INDEX IF EXISTS thread_registers_history;
+      DROP INDEX IF EXISTS thread_registers_metadata;`)
+
+      const versionCols = tableColumns(db, 'thread_versions')
+      if (!versionCols.has('updated_at'))
+        db.exec('ALTER TABLE thread_versions ADD COLUMN updated_at INTEGER')
+      if (!versionCols.has('kind')) db.exec('ALTER TABLE thread_versions ADD COLUMN kind TEXT')
+
+      const registerCols = tableColumns(db, 'thread_registers')
+      if (!registerCols.has('owner_runtime_id'))
+        db.exec('ALTER TABLE thread_registers ADD COLUMN owner_runtime_id TEXT')
+      if (!registerCols.has('thread_id'))
+        db.exec('ALTER TABLE thread_registers ADD COLUMN thread_id TEXT')
+      if (!registerCols.has('kind')) db.exec('ALTER TABLE thread_registers ADD COLUMN kind TEXT')
+      if (!registerCols.has('position'))
+        db.exec('ALTER TABLE thread_registers ADD COLUMN position INTEGER')
+      if (!registerCols.has('message_id'))
+        db.exec('ALTER TABLE thread_registers ADD COLUMN message_id TEXT')
+      if (!registerCols.has('has_message'))
+        db.exec('ALTER TABLE thread_registers ADD COLUMN has_message INTEGER NOT NULL DEFAULT 0')
+
+      this.backfillIndexedColumns()
+
+      db.exec(`
+      CREATE INDEX IF NOT EXISTS thread_versions_updated_at ON thread_versions(updated_at);
+      CREATE INDEX IF NOT EXISTS thread_versions_metadata_seq ON thread_versions(sequence)
+        WHERE kind != 'message';
+      CREATE INDEX IF NOT EXISTS thread_registers_owner_thread_kind
+        ON thread_registers(owner_runtime_id, thread_id, kind);
+      CREATE INDEX IF NOT EXISTS thread_registers_history_v2
+        ON thread_registers(owner_runtime_id, thread_id, kind, position, message_id);
+      CREATE INDEX IF NOT EXISTS thread_registers_metadata_v2
+        ON thread_registers(owner_runtime_id, thread_id)
+        WHERE kind != 'message';`)
+
+      searchDb.exec(
+        'CREATE TABLE IF NOT EXISTS thread_search (key TEXT PRIMARY KEY, search_text TEXT NOT NULL)',
+      )
+      if (!searchDb.prepare("SELECT 1 FROM documents WHERE id='thread-search:v1'").get()) {
+        searchDb.transaction(() => {
+          searchDb.prepare('DELETE FROM thread_search').run()
           for (const version of this.rows(
-            "SELECT value FROM thread_registers WHERE json_extract(value,'$.value.kind')='message'",
+            "SELECT value FROM thread_registers WHERE kind='message'",
           ))
             this.indexMessage(version)
-          db.prepare("INSERT INTO documents VALUES ('thread-search:v1','true')").run()
+          searchDb
+            .prepare("INSERT OR REPLACE INTO documents VALUES ('thread-search:v1','true')")
+            .run()
         })()
       }
     } catch {
@@ -153,17 +236,101 @@ export class ThreadReplicationJournal {
       this.disabled = true
     }
   }
+  private backfillIndexedColumns() {
+    if (this.db.readonly) return
+    if (
+      this.db
+        .prepare('SELECT 1 FROM thread_versions WHERE updated_at IS NULL OR kind IS NULL LIMIT 1')
+        .get()
+    ) {
+      const select = this.db.prepare(
+        'SELECT sequence, value FROM thread_versions WHERE sequence > ? AND (updated_at IS NULL OR kind IS NULL) ORDER BY sequence ASC LIMIT 1000',
+      )
+      const update = this.db.prepare(
+        'UPDATE thread_versions SET updated_at=?, kind=? WHERE sequence=?',
+      )
+      let after = 0
+      for (;;) {
+        const batch = select.all(after) as Array<{ sequence: number; value: string | Buffer }>
+        if (!batch.length) break
+        this.db.transaction(() => {
+          for (const row of batch) {
+            after = row.sequence
+            const parsed = decodeStoredJson(row.value) as {
+              updatedAt?: unknown
+              value?: { kind?: unknown }
+            }
+            const updatedAt = typeof parsed.updatedAt === 'number' ? parsed.updatedAt : 0
+            const kind = typeof parsed.value?.kind === 'string' ? parsed.value.kind : ''
+            update.run(updatedAt, kind, row.sequence)
+          }
+        })()
+        if (batch.length < 1000) break
+      }
+    }
+    if (
+      this.db
+        .prepare(
+          'SELECT 1 FROM thread_registers WHERE owner_runtime_id IS NULL OR kind IS NULL LIMIT 1',
+        )
+        .get()
+    ) {
+      const select = this.db.prepare(
+        'SELECT rowid AS row, key, value FROM thread_registers WHERE rowid > ? AND (owner_runtime_id IS NULL OR kind IS NULL) ORDER BY rowid ASC LIMIT 1000',
+      )
+      const update = this.db.prepare(
+        `UPDATE thread_registers
+         SET owner_runtime_id=?, thread_id=?, kind=?, position=?, message_id=?, has_message=?
+         WHERE key=?`,
+      )
+      let after = 0
+      for (;;) {
+        const batch = select.all(after) as Array<{
+          row: number
+          key: string
+          value: string | Buffer
+        }>
+        if (!batch.length) break
+        this.db.transaction(() => {
+          for (const row of batch) {
+            after = row.row
+            const parsed = decodeStoredJson(row.value) as {
+              value?: {
+                ownerRuntimeId?: unknown
+                threadId?: unknown
+                kind?: unknown
+                position?: unknown
+                messageId?: unknown
+                message?: unknown
+              }
+            }
+            const val = parsed.value
+            update.run(
+              typeof val?.ownerRuntimeId === 'string' ? val.ownerRuntimeId : '',
+              typeof val?.threadId === 'string' ? val.threadId : '',
+              typeof val?.kind === 'string' ? val.kind : '',
+              typeof val?.position === 'number' ? val.position : null,
+              typeof val?.messageId === 'string' ? val.messageId : null,
+              val?.kind === 'message' && val.message != null ? 1 : 0,
+              row.key,
+            )
+          }
+        })()
+        if (batch.length < 1000) break
+      }
+    }
+  }
   private identity(version: ThreadVersion) {
     return JSON.stringify([version.key, version.updatedAt, version.changeId])
   }
   private rows(query: string, ...params: string[]): ThreadVersion[] {
     return decode(valueRowsSchema, this.db.prepare(query).all(...params)).map((row) =>
-      decode(versionSchema, JSON.parse(row.value)),
+      decode(versionSchema, decodeStoredJson(row.value)),
     )
   }
   private decodeVersionRows(rawRows: unknown[]): ThreadVersion[] {
     return decode(valueRowsSchema, rawRows).map((row) =>
-      decode(versionSchema, JSON.parse(row.value)),
+      decode(versionSchema, decodeStoredJson(row.value)),
     )
   }
   current(): ThreadVersion[] {
@@ -171,14 +338,14 @@ export class ThreadReplicationJournal {
   }
   thread(owner: string, id: string) {
     return this.rows(
-      "SELECT value FROM thread_registers WHERE json_extract(value,'$.value.ownerRuntimeId')=? AND json_extract(value,'$.value.threadId')=? ORDER BY key",
+      'SELECT value FROM thread_registers WHERE owner_runtime_id=? AND thread_id=? ORDER BY key',
       owner,
       id,
     )
   }
   private get(key: string) {
     const row = decode(rowSchema, this.stmts().getRegister.get(key))
-    return row ? decode(versionSchema, JSON.parse(row.value)) : undefined
+    return row ? decode(versionSchema, decodeStoredJson(row.value)) : undefined
   }
   private indexMessage(version: ThreadVersion) {
     if (version.deleted || version.value.kind !== 'message') return
@@ -192,17 +359,31 @@ export class ThreadReplicationJournal {
     const id = this.identity(version)
     const stmts = this.stmts()
     const existing = decode(rowSchema, stmts.getVersion.get(id))
-    if (
-      existing &&
-      existing.value !== encoded &&
-      !isDeepStrictEqual(JSON.parse(existing.value), JSON.parse(encoded))
-    )
-      throw new Error('A replicated thread revision was reused')
-    stmts.insertVersion.run(id, encoded)
+    if (existing) {
+      const existingJson = decompressText(existing.value)
+      if (
+        existingJson !== encoded &&
+        !isDeepStrictEqual(JSON.parse(existingJson), JSON.parse(encoded))
+      )
+        throw new Error('A replicated thread revision was reused')
+    }
+    const stored = compressText(encoded, REPLICATION_COMPRESS_THRESHOLD)
+    const kind = version.deleted || !version.value ? '' : version.value.kind
+    stmts.insertVersion.run(id, stored, version.updatedAt, kind)
     const previous = knownPrevious ? knownPrevious.value : this.get(version.key)
     if (!previous || compareVersions(version, previous) > 0) {
       this.indexMessage(version)
-      stmts.upsertRegister.run(version.key, encoded)
+      const cols = registerColumnsOf(version)
+      stmts.upsertRegister.run(
+        version.key,
+        stored,
+        cols.ownerRuntimeId,
+        cols.threadId,
+        cols.kind,
+        cols.position,
+        cols.messageId,
+        cols.hasMessage,
+      )
     }
   }
   record(value: ThreadRecord) {
@@ -433,7 +614,7 @@ export class ThreadReplicationJournal {
           "SELECT value FROM conversation_items WHERE task_id=? AND kind='message' ORDER BY ordinal",
         ))
         const messages = decode(valueRowsSchema, stmt.all(task.id)).map((row) =>
-          decode(messageSchema, JSON.parse(row.value)),
+          decode(messageSchema, decodeStoredJson(row.value)),
         )
         this.history({ ...task, messages })
       }
@@ -495,7 +676,7 @@ export class ThreadReplicationJournal {
         .all(after),
     ).map((row) => ({
       sequence: row.sequence,
-      version: decode(versionSchema, JSON.parse(row.value)),
+      version: decode(versionSchema, decodeStoredJson(row.value)),
     }))
   }
   version() {
@@ -506,7 +687,7 @@ export class ThreadReplicationJournal {
   has(version: ThreadVersion) {
     const row = decode(rowSchema, this.stmts().getVersion.get(this.identity(version)))
     if (!row) return false
-    const previous = decode(versionSchema, JSON.parse(row.value))
+    const previous = decode(versionSchema, decodeStoredJson(row.value))
     return isDeepStrictEqual(previous, version) || !!recoverThreadParentVersion(previous, version)
   }
   storage(store: WorkspaceStore): StateStorage {
@@ -534,31 +715,50 @@ export class ThreadReplicationJournal {
             rowSchema,
             this.db.prepare('SELECT value FROM thread_versions WHERE identity=?').get(identity),
           )
-          if (!stored || !isDeepStrictEqual(JSON.parse(stored.value), previous))
+          if (!stored || !isDeepStrictEqual(decodeStoredJson(stored.value), previous))
             throw new Error('Thread recovery history changed')
           const encoded = JSON.stringify(version)
+          const compressed = compressText(encoded, REPLICATION_COMPRESS_THRESHOLD)
           this.db
-            .prepare('UPDATE thread_versions SET value=? WHERE identity=?')
-            .run(encoded, identity)
+            .prepare('UPDATE thread_versions SET value=?, updated_at=?, kind=? WHERE identity=?')
+            .run(compressed, version.updatedAt, version.value.kind, identity)
           this.db
             .prepare(
-              "UPDATE thread_state_log SET value=? WHERE json_extract(value,'$.key')=? AND json_extract(value,'$.updatedAt')=? AND json_extract(value,'$.changeId')=?",
+              `UPDATE thread_state_log SET value=?
+               WHERE typeof(value) = 'text' AND substr(value, 1, 3) != '${STATE_LOG_REF_PREFIX}'
+                 AND json_valid(value)
+                 AND json_extract(value,'$.key')=? AND json_extract(value,'$.updatedAt')=? AND json_extract(value,'$.changeId')=?`,
             )
-            .run(encoded, version.key, version.updatedAt, version.changeId)
+            .run(STATE_LOG_REF_PREFIX + identity, version.key, version.updatedAt, version.changeId)
           const current = this.get(version.key)
-          if (current && this.identity(current) === identity)
+          if (current && this.identity(current) === identity) {
+            const cols = registerColumnsOf(version)
             this.db
-              .prepare('UPDATE thread_registers SET value=? WHERE key=?')
-              .run(encoded, version.key)
+              .prepare(
+                `UPDATE thread_registers
+                 SET value=?, owner_runtime_id=?, thread_id=?, kind=?, position=?, message_id=?, has_message=?
+                 WHERE key=?`,
+              )
+              .run(
+                compressed,
+                cols.ownerRuntimeId,
+                cols.threadId,
+                cols.kind,
+                cols.position,
+                cols.messageId,
+                cols.hasMessage,
+                version.key,
+              )
+          }
           this.summaries = undefined
         }
         const insert = this.db.prepare('INSERT INTO thread_state_log VALUES (?,?)')
         for (const change of changes) {
-          insert.run(change.sequence, JSON.stringify(change.version))
           const previous = this.get(change.version.key)
           if (!previous || compareVersions(change.version, previous) > 0)
             changed.set(change.version.key, change.version)
           this.merge(change.version, { value: previous })
+          insert.run(change.sequence, STATE_LOG_REF_PREFIX + this.identity(change.version))
         }
         this.db
           .prepare(
@@ -598,17 +798,32 @@ export class ThreadReplicationJournal {
       if (typeof count !== 'number' || count < after)
         throw new Error('Thread journal history changed')
       const checkpoints = decode(
-        rowSchema,
+        textRowSchema,
         this.db.prepare("SELECT value FROM documents WHERE id='thread-state-checkpoints:v1'").get(),
       )
       const rows = decode(
         rowsSchema,
         this.db
-          .prepare('SELECT sequence,value FROM thread_state_log WHERE sequence>? ORDER BY sequence')
+          .prepare(
+            `SELECT
+               s.sequence,
+               CASE
+                 WHEN typeof(s.value) = 'text' AND substr(s.value, 1, 3) = '${STATE_LOG_REF_PREFIX}'
+                   THEN v.value
+                 ELSE s.value
+               END AS value
+             FROM thread_state_log AS s
+             LEFT JOIN thread_versions AS v
+               ON typeof(s.value) = 'text'
+              AND substr(s.value, 1, 3) = '${STATE_LOG_REF_PREFIX}'
+              AND v.identity = substr(s.value, 4)
+             WHERE s.sequence > ?
+             ORDER BY s.sequence`,
+          )
           .all(after),
       )
       const sources = decode(
-        rowSchema,
+        textRowSchema,
         this.db.prepare("SELECT value FROM documents WHERE id='thread-state-sources:v1'").get(),
       )
       if (rows.length !== count - after) throw new Error('Thread journal history changed')
@@ -617,7 +832,10 @@ export class ThreadReplicationJournal {
         channel: threadReplicationChannel,
         replicaId: this.replicaId,
         after,
-        journal: rows.map((row) => ({ sequence: row.sequence, version: JSON.parse(row.value) })),
+        journal: rows.map((row) => ({
+          sequence: row.sequence,
+          version: decodeStoredJson(row.value),
+        })),
         checkpoints: checkpoints ? JSON.parse(checkpoints.value) : {},
         ...(sources ? { sources: JSON.parse(sources.value) } : {}),
       }
@@ -651,11 +869,11 @@ export class ThreadReplicationJournal {
         ? cursor.value.position
         : undefined
     const query = `SELECT value FROM thread_registers
-      WHERE json_extract(value,'$.value.ownerRuntimeId')=? AND json_extract(value,'$.value.threadId')=?
-        AND json_extract(value,'$.value.kind')='message'
-        AND json_extract(value,'$.value.message') IS NOT NULL
-        ${before === undefined ? '' : "AND (json_extract(value,'$.value.position'),json_extract(value,'$.value.messageId')) < (?,?)"}
-      ORDER BY json_extract(value,'$.value.position') DESC,json_extract(value,'$.value.messageId') DESC LIMIT 41`
+      WHERE owner_runtime_id=? AND thread_id=?
+        AND kind='message'
+        AND has_message=1
+        ${before === undefined ? '' : 'AND (position, message_id) < (?, ?)'}
+      ORDER BY position DESC, message_id DESC LIMIT 41`
     const messages = this.decodeVersionRows(
       this.db
         .prepare(query)
@@ -721,40 +939,50 @@ export class ThreadReplicationJournal {
         throw new ThreadHistoryChangedError('The search cursor no longer exists. Search again.')
       const position =
         cursor?.value.kind === 'message' ? cursor.value.position : Number.MAX_SAFE_INTEGER
-      const limit = id ? 51 : Math.max(1, 50 - result.hits.length)
-      const rows = this.db
-        .prepare(`SELECT entry.value FROM thread_registers AS entry
-        JOIN thread_search AS search USING (key)
-        WHERE json_extract(entry.value,'$.value.ownerRuntimeId')=? AND json_extract(entry.value,'$.value.threadId')=?
-          AND json_extract(entry.value,'$.value.kind')='message'
-          AND (json_extract(entry.value,'$.value.position'),json_extract(entry.value,'$.value.messageId')) < (?,?)
-          ${
-            originalText
-              ? ''
-              : `AND NOT EXISTS (SELECT 1 FROM json_each(?) AS term WHERE instr(search.search_text, term.value)=0)
-            ${phrases.length ? "AND NOT EXISTS (SELECT 1 FROM json_each(?) AS phrase WHERE dovo_search_phrase(entry.value -> '$.value.message.text', phrase.value)=0)" : ''}`
-          }
-        ORDER BY json_extract(entry.value,'$.value.position') DESC,json_extract(entry.value,'$.value.messageId') DESC
-        ${originalText ? '' : 'LIMIT ?'}`)
-        .iterate(
-          ownerRuntimeId,
-          threadId,
-          position,
-          before ?? '',
-          ...(originalText
-            ? []
-            : [JSON.stringify(terms), ...(phrases.length ? [JSON.stringify(phrases)] : []), limit]),
-        )
+      const maxHits = id ? 51 : 50
+      let rows: Iterable<unknown>
+      if (originalText) {
+        rows = this.db
+          .prepare(
+            `SELECT value FROM thread_registers
+             WHERE owner_runtime_id=? AND thread_id=? AND kind='message' AND has_message=1
+               AND (position, message_id) < (?, ?)
+             ORDER BY position DESC, message_id DESC`,
+          )
+          .iterate(ownerRuntimeId, threadId, position, before ?? '')
+      } else {
+        const keyBase = JSON.stringify([ownerRuntimeId, threadId, 'message']).slice(0, -1)
+        const keyPrefix = keyBase + ','
+        const keyEnd = keyBase + '-'
+        const matchedKeys = this.searchDb
+          .prepare(
+            `SELECT key FROM thread_search
+             WHERE key >= ? AND key < ?
+               AND NOT EXISTS (SELECT 1 FROM json_each(?) AS term WHERE instr(search_text, term.value) = 0)`,
+          )
+          .pluck()
+          .all(keyPrefix, keyEnd, JSON.stringify(terms)) as string[]
+        if (!matchedKeys.length) continue
+        rows = this.db
+          .prepare(
+            `SELECT value FROM thread_registers
+             WHERE key IN (SELECT value FROM json_each(?))
+               AND owner_runtime_id=? AND thread_id=? AND kind='message' AND has_message=1
+               AND (position, message_id) < (?, ?)
+             ORDER BY position DESC, message_id DESC`,
+          )
+          .iterate(JSON.stringify(matchedKeys), ownerRuntimeId, threadId, position, before ?? '')
+      }
       let matched = false
       for (const row of rows) {
         const { value } = decode(valueRowSchema, row)
-        const version = decode(versionSchema, JSON.parse(value))
+        const version = decode(versionSchema, decodeStoredJson(value))
         if (version.value.kind !== 'message' || !version.value.message) continue
         const hit = taskSearchHit(task.id, version.value.message, needle)
         if (!hit) continue
         matched = true
-        if (result.hits.length < (id ? 51 : 50)) result.hits.push(hit)
-        if (originalText && result.hits.length >= (id ? 51 : 50)) break
+        if (result.hits.length < maxHits) result.hits.push(hit)
+        if (result.hits.length >= maxHits) break
       }
       if (matched) result.taskIds.push(task.id)
     }
@@ -772,5 +1000,271 @@ export class ThreadReplicationJournal {
       if (!task.replica || (wanted && !wanted.has(task.id))) return task
       return this.page(task.replica.ownerRuntimeId, task.replica.threadId) ?? task
     })
+  }
+}
+
+function hasTable(db: Database.Database, name: string): boolean {
+  return !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name)
+}
+
+export interface ReplicationCompactionResult {
+  compressedVersions: number
+  compressedRegisters: number
+  deduplicatedStateLog: number
+  done: boolean
+}
+
+/** Upgrades legacy replication tables to indexed scalar columns, compresses `thread_versions`
+ * and `thread_registers` JSON values with zstd, and deduplicates `thread_state_log` entries
+ * to `@v:<identity>` references into `thread_versions`. Safe to call repeatedly. */
+export function compactThreadReplicationStorage(
+  db: Database.Database,
+  options: { maxRows?: number } = {},
+): ReplicationCompactionResult {
+  if (db.readonly) {
+    return {
+      compressedVersions: 0,
+      compressedRegisters: 0,
+      deduplicatedStateLog: 0,
+      done: true,
+    }
+  }
+  const maxRows = options.maxRows ?? Infinity
+  let compressedVersions = 0
+  let compressedRegisters = 0
+  let deduplicatedStateLog = 0
+  let done = true
+
+  if (hasTable(db, 'thread_versions')) {
+    const versionCols = tableColumns(db, 'thread_versions')
+    db.exec(`
+      DROP INDEX IF EXISTS thread_versions_clock;
+      DROP INDEX IF EXISTS thread_versions_metadata_revision;
+    `)
+    if (!versionCols.has('updated_at'))
+      db.exec('ALTER TABLE thread_versions ADD COLUMN updated_at INTEGER')
+    if (!versionCols.has('kind')) db.exec('ALTER TABLE thread_versions ADD COLUMN kind TEXT')
+
+    const select = db.prepare(
+      `SELECT sequence, value, updated_at, kind FROM thread_versions
+       WHERE sequence > ?
+         AND (updated_at IS NULL OR kind IS NULL OR (typeof(value) = 'text' AND octet_length(value) >= ?))
+       ORDER BY sequence ASC LIMIT ?`,
+    )
+    const update = db.prepare(
+      'UPDATE thread_versions SET value=?, updated_at=?, kind=? WHERE sequence=?',
+    )
+    let after = 0
+    let scanned = 0
+    while (scanned < maxRows) {
+      const limit = Math.min(1000, maxRows - scanned)
+      const batch = select.all(after, REPLICATION_COMPRESS_THRESHOLD, limit) as Array<{
+        sequence: number
+        value: string | Buffer
+        updated_at: number | null
+        kind: string | null
+      }>
+      if (!batch.length) break
+      db.transaction(() => {
+        for (const row of batch) {
+          after = row.sequence
+          scanned++
+          const text = decompressText(row.value)
+          let updatedAt = row.updated_at
+          let kind = row.kind
+          if (updatedAt === null || kind === null) {
+            try {
+              const parsed = JSON.parse(text) as {
+                updatedAt?: unknown
+                value?: { kind?: unknown } | null
+              }
+              updatedAt = typeof parsed.updatedAt === 'number' ? parsed.updatedAt : 0
+              kind = typeof parsed.value?.kind === 'string' ? parsed.value.kind : ''
+            } catch {
+              continue
+            }
+          }
+          const nextValue =
+            typeof row.value === 'string'
+              ? compressText(text, REPLICATION_COMPRESS_THRESHOLD)
+              : row.value
+          if (Buffer.isBuffer(nextValue) && typeof row.value === 'string') compressedVersions++
+          update.run(nextValue, updatedAt, kind, row.sequence)
+        }
+      })()
+      if (batch.length < limit) break
+      if (scanned >= maxRows) done = false
+    }
+    db.exec(`
+      CREATE INDEX IF NOT EXISTS thread_versions_updated_at ON thread_versions(updated_at);
+      CREATE INDEX IF NOT EXISTS thread_versions_metadata_seq ON thread_versions(sequence)
+        WHERE kind != 'message';
+    `)
+  }
+
+  if (hasTable(db, 'thread_registers')) {
+    const registerCols = tableColumns(db, 'thread_registers')
+    db.exec(`
+      DROP INDEX IF EXISTS thread_registers_thread;
+      DROP INDEX IF EXISTS thread_registers_history;
+      DROP INDEX IF EXISTS thread_registers_metadata;
+    `)
+    if (!registerCols.has('owner_runtime_id'))
+      db.exec('ALTER TABLE thread_registers ADD COLUMN owner_runtime_id TEXT')
+    if (!registerCols.has('thread_id'))
+      db.exec('ALTER TABLE thread_registers ADD COLUMN thread_id TEXT')
+    if (!registerCols.has('kind')) db.exec('ALTER TABLE thread_registers ADD COLUMN kind TEXT')
+    if (!registerCols.has('position'))
+      db.exec('ALTER TABLE thread_registers ADD COLUMN position INTEGER')
+    if (!registerCols.has('message_id'))
+      db.exec('ALTER TABLE thread_registers ADD COLUMN message_id TEXT')
+    if (!registerCols.has('has_message'))
+      db.exec('ALTER TABLE thread_registers ADD COLUMN has_message INTEGER NOT NULL DEFAULT 0')
+
+    const select = db.prepare(
+      `SELECT rowid AS row, key, value, owner_runtime_id, kind FROM thread_registers
+       WHERE rowid > ?
+         AND (owner_runtime_id IS NULL OR kind IS NULL OR (typeof(value) = 'text' AND octet_length(value) >= ?))
+       ORDER BY rowid ASC LIMIT ?`,
+    )
+    const updateFull = db.prepare(
+      `UPDATE thread_registers
+       SET value=?, owner_runtime_id=?, thread_id=?, kind=?, position=?, message_id=?, has_message=?
+       WHERE key=?`,
+    )
+    const updateVal = db.prepare('UPDATE thread_registers SET value=? WHERE key=?')
+    let after = 0
+    let scanned = 0
+    while (scanned < maxRows) {
+      const limit = Math.min(1000, maxRows - scanned)
+      const batch = select.all(after, REPLICATION_COMPRESS_THRESHOLD, limit) as Array<{
+        row: number
+        key: string
+        value: string | Buffer
+        owner_runtime_id: string | null
+        kind: string | null
+      }>
+      if (!batch.length) break
+      db.transaction(() => {
+        for (const row of batch) {
+          after = row.row
+          scanned++
+          const text = decompressText(row.value)
+          const nextValue =
+            typeof row.value === 'string'
+              ? compressText(text, REPLICATION_COMPRESS_THRESHOLD)
+              : row.value
+          if (row.owner_runtime_id === null || row.kind === null) {
+            let parsed: {
+              value?: {
+                ownerRuntimeId?: unknown
+                threadId?: unknown
+                kind?: unknown
+                position?: unknown
+                messageId?: unknown
+                message?: unknown
+              } | null
+            }
+            try {
+              parsed = JSON.parse(text) as typeof parsed
+            } catch {
+              continue
+            }
+            const val = parsed.value
+            updateFull.run(
+              nextValue,
+              typeof val?.ownerRuntimeId === 'string' ? val.ownerRuntimeId : '',
+              typeof val?.threadId === 'string' ? val.threadId : '',
+              typeof val?.kind === 'string' ? val.kind : '',
+              typeof val?.position === 'number' ? val.position : null,
+              typeof val?.messageId === 'string' ? val.messageId : null,
+              val?.kind === 'message' && val.message != null ? 1 : 0,
+              row.key,
+            )
+            if (Buffer.isBuffer(nextValue) && typeof row.value === 'string') compressedRegisters++
+          } else if (Buffer.isBuffer(nextValue) && typeof row.value === 'string') {
+            updateVal.run(nextValue, row.key)
+            compressedRegisters++
+          }
+        }
+      })()
+      if (batch.length < limit) break
+      if (scanned >= maxRows) done = false
+    }
+    db.exec(`
+      CREATE INDEX IF NOT EXISTS thread_registers_owner_thread_kind
+        ON thread_registers(owner_runtime_id, thread_id, kind);
+      CREATE INDEX IF NOT EXISTS thread_registers_history_v2
+        ON thread_registers(owner_runtime_id, thread_id, kind, position, message_id);
+      CREATE INDEX IF NOT EXISTS thread_registers_metadata_v2
+        ON thread_registers(owner_runtime_id, thread_id)
+        WHERE kind != 'message';
+    `)
+  }
+
+  if (hasTable(db, 'thread_state_log') && hasTable(db, 'thread_versions')) {
+    const select = db.prepare(
+      `SELECT sequence, value FROM thread_state_log
+       WHERE sequence > ? AND (typeof(value) != 'text' OR substr(value, 1, 3) != '${STATE_LOG_REF_PREFIX}')
+       ORDER BY sequence ASC LIMIT ?`,
+    )
+    const hasVersion = db.prepare('SELECT 1 FROM thread_versions WHERE identity = ?')
+    const insertVersion = db.prepare(
+      'INSERT OR IGNORE INTO thread_versions(identity, value, updated_at, kind) VALUES (?, ?, ?, ?)',
+    )
+    const updateLog = db.prepare('UPDATE thread_state_log SET value = ? WHERE sequence = ?')
+    let after = 0
+    let scanned = 0
+    while (scanned < maxRows) {
+      const limit = Math.min(1000, maxRows - scanned)
+      const batch = select.all(after, limit) as Array<{ sequence: number; value: string | Buffer }>
+      if (!batch.length) break
+      db.transaction(() => {
+        for (const row of batch) {
+          after = row.sequence
+          scanned++
+          let parsed: {
+            key?: unknown
+            updatedAt?: unknown
+            changeId?: unknown
+            value?: { kind?: unknown } | null
+          }
+          let text: string
+          try {
+            text = decompressText(row.value)
+            parsed = JSON.parse(text) as typeof parsed
+          } catch {
+            continue
+          }
+          if (
+            typeof parsed.key !== 'string' ||
+            typeof parsed.updatedAt !== 'number' ||
+            typeof parsed.changeId !== 'string'
+          )
+            continue
+          const identity = JSON.stringify([parsed.key, parsed.updatedAt, parsed.changeId])
+          if (!hasVersion.get(identity)) {
+            const kind = typeof parsed.value?.kind === 'string' ? parsed.value.kind : ''
+            insertVersion.run(
+              identity,
+              compressText(text, REPLICATION_COMPRESS_THRESHOLD),
+              parsed.updatedAt,
+              kind,
+            )
+          }
+          updateLog.run(STATE_LOG_REF_PREFIX + identity, row.sequence)
+          deduplicatedStateLog++
+        }
+      })()
+      if (batch.length < limit) break
+      if (scanned >= maxRows) done = false
+    }
+  }
+
+  return {
+    compressedVersions,
+    compressedRegisters,
+    deduplicatedStateLog,
+    done,
   }
 }

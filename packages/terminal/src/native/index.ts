@@ -1,4 +1,4 @@
-// @dovo/terminal/native — libghostty terminal for React Native (iOS/Android).
+export type { TerminalChrome } from './key-bar'
 export {
   NativeTerminalSession,
   defaultTerminalTheme,

@@ -1,6 +1,6 @@
 import { permissionPolicyReadOnly } from '@dovo/protocol'
 import type Database from 'better-sqlite3'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { Schema } from 'effect'
 import {
   ARTIFACT_MAX_BYTES,
@@ -26,8 +26,21 @@ import type { Activity } from '../storage/activity.js'
 import { HttpError } from '../errors.js'
 import { artifactFileBytes, compileArtifactBundle } from './artifact-bundle.js'
 import { compileMdxArtifact } from './artifact-mdx.js'
+import {
+  compressFramedBlob,
+  compressText,
+  decompressFramedBlob,
+  decompressText,
+  storedTextSchema,
+} from '../storage/compression.js'
+import { openBlobStoreForDatabase, type FileBlobStore } from '../storage/blob-store.js'
 
+const ARTIFACT_BLOB_THRESHOLD = 4096
 const stored = mutableStruct({ value: Schema.String })
+const storedArtifactValue = mutableStruct({
+  value: storedTextSchema,
+  blob_hash: Schema.optional(Schema.NullOr(Schema.String)),
+})
 const lifecycle = mutableStruct({
   taskId: Schema.String,
   state: Schema.Literals(['settled', 'archived']),
@@ -42,6 +55,8 @@ const stateOf = (task: Pick<Task, 'archived' | 'archivedAt'>) =>
 export class Artifacts {
   private snapshots = new Map<string, Promise<{ image?: string; excerpt: string }>>()
   private countCache: Map<string, number> | null = null
+  private readonly blobStore: FileBlobStore | undefined
+  private readonly hasBlobRefTable: boolean
   constructor(
     private db: Database.Database,
     private store: WorkspaceStore,
@@ -51,19 +66,38 @@ export class Artifacts {
       'enableArtifacts' | 'settledArtifactRetention' | 'archivedArtifactRetention'
     >,
   ) {
+    this.blobStore = openBlobStoreForDatabase(db)
     db.exec(
       'CREATE TABLE IF NOT EXISTS artifacts (id TEXT NOT NULL, task_id TEXT NOT NULL, revision INTEGER NOT NULL, metadata TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(id, revision)); CREATE INDEX IF NOT EXISTS artifacts_task ON artifacts(task_id, id, revision)',
     )
     db.exec(
       'CREATE TABLE IF NOT EXISTS artifact_states (task_id TEXT PRIMARY KEY, state TEXT NOT NULL, since TEXT NOT NULL)',
     )
+    if (!db.readonly) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS artifact_blob_refs (
+          artifact_id TEXT NOT NULL,
+          revision INTEGER NOT NULL,
+          blob_hash TEXT NOT NULL,
+          PRIMARY KEY (artifact_id, revision)
+        );
+        CREATE INDEX IF NOT EXISTS artifact_blob_refs_hash ON artifact_blob_refs(blob_hash);
+      `)
+      this.hasBlobRefTable = true
+    } else {
+      this.hasBlobRefTable = !!db
+        .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'artifact_blob_refs'")
+        .get()
+    }
     // Older versions may have expired artifact bodies while leaving their activity tiles.
-    const removed = db
-      .prepare(
-        "DELETE FROM activity WHERE kind='tool' AND id GLOB 'artifact:*' AND id NOT IN (SELECT 'artifact:' || id || ':' || revision FROM artifacts)",
-      )
-      .run().changes
-    if (removed) activity.revision++
+    const validArtifactActivityIds = new Set(
+      (
+        db
+          .prepare("SELECT 'artifact:' || id || ':' || revision AS id FROM artifacts")
+          .all() as Array<{ id: string }>
+      ).map((row) => row.id),
+    )
+    activity.pruneOrphanedArtifacts(validArtifactActivityIds)
     const tasks = new Map(store.get().tasks.map((task) => [task.id, task]))
     for (const row of db.prepare('SELECT DISTINCT task_id AS value FROM artifacts').all()) {
       const id = decode(stored, row).value
@@ -83,6 +117,13 @@ export class Artifacts {
     }
   }
   private remove(taskId: string) {
+    if (this.hasBlobRefTable) {
+      this.db
+        .prepare(
+          'DELETE FROM artifact_blob_refs WHERE artifact_id IN (SELECT id FROM artifacts WHERE task_id=?)',
+        )
+        .run(taskId)
+    }
     const changes = this.db.prepare('DELETE FROM artifacts WHERE task_id=?').run(taskId).changes
     this.db.prepare('DELETE FROM artifact_states WHERE task_id=?').run(taskId)
     this.activity.removeArtifacts(taskId)
@@ -250,8 +291,25 @@ export class Artifacts {
   }
   read(taskId: string, id: string, revision?: number) {
     this.store.taskSummary(taskId)
-    const row =
-      revision === undefined
+    const row = this.hasBlobRefTable
+      ? revision === undefined
+        ? this.db
+            .prepare(
+              `SELECT a.value, r.blob_hash
+               FROM artifacts AS a
+               LEFT JOIN artifact_blob_refs AS r ON r.artifact_id = a.id AND r.revision = a.revision
+               WHERE a.task_id=? AND a.id=? ORDER BY a.revision DESC LIMIT 1`,
+            )
+            .get(taskId, id)
+        : this.db
+            .prepare(
+              `SELECT a.value, r.blob_hash
+               FROM artifacts AS a
+               LEFT JOIN artifact_blob_refs AS r ON r.artifact_id = a.id AND r.revision = a.revision
+               WHERE a.task_id=? AND a.id=? AND a.revision=?`,
+            )
+            .get(taskId, id, revision)
+      : revision === undefined
         ? this.db
             .prepare(
               'SELECT value FROM artifacts WHERE task_id=? AND id=? ORDER BY revision DESC LIMIT 1',
@@ -261,7 +319,23 @@ export class Artifacts {
             .prepare('SELECT value FROM artifacts WHERE task_id=? AND id=? AND revision=?')
             .get(taskId, id, revision)
     if (!row) throw new HttpError(404, 'Artifact not found in this thread')
-    return decode(artifactSchema, JSON.parse(decode(stored, row).value))
+    const decoded = decode(storedArtifactValue, row)
+    let json: string
+    const isEmptyInline =
+      decoded.value === '' || (Buffer.isBuffer(decoded.value) && decoded.value.length === 0)
+    if (decoded.blob_hash && isEmptyInline) {
+      const external = this.blobStore?.get(decoded.blob_hash)
+      if (!external) {
+        throw new HttpError(
+          500,
+          'Artifact blob is missing from storage. Restore the runtime database from a backup.',
+        )
+      }
+      json = decompressFramedBlob(external).toString('utf8')
+    } else {
+      json = decompressText(decoded.value)
+    }
+    return decode(artifactSchema, JSON.parse(json))
   }
   versions(taskId: string, id: string) {
     this.store.taskSummary(taskId)
@@ -278,6 +352,9 @@ export class Artifacts {
       if (artifact.revision !== expectedRevision)
         throw new HttpError(409, 'Artifact changed. Refresh before deleting it.')
       this.db.prepare('DELETE FROM artifacts WHERE task_id=? AND id=?').run(taskId, id)
+      if (this.hasBlobRefTable) {
+        this.db.prepare('DELETE FROM artifact_blob_refs WHERE artifact_id=?').run(id)
+      }
       this.db
         .prepare(
           'DELETE FROM artifact_states WHERE task_id=? AND NOT EXISTS (SELECT 1 FROM artifacts WHERE task_id=artifact_states.task_id)',
@@ -413,15 +490,34 @@ export class Artifacts {
         updatedAt: now,
       })
       const { content: _, source: _source, files: _files, ...metadata } = artifact
-      this.db
-        .prepare('INSERT INTO artifacts VALUES (?,?,?,?,?)')
-        .run(
-          artifact.id,
-          artifact.taskId,
-          artifact.revision,
-          JSON.stringify(metadata),
-          JSON.stringify(artifact),
-        )
+      const serialized = JSON.stringify(artifact)
+      if (
+        this.blobStore &&
+        this.hasBlobRefTable &&
+        Buffer.byteLength(serialized, 'utf8') >= ARTIFACT_BLOB_THRESHOLD
+      ) {
+        const raw = Buffer.from(serialized, 'utf8')
+        const hash = createHash('sha256').update(raw).digest('base64url')
+        this.blobStore.put(hash, compressFramedBlob(raw).encoded)
+        this.db
+          .prepare('INSERT INTO artifacts VALUES (?,?,?,?,?)')
+          .run(artifact.id, artifact.taskId, artifact.revision, JSON.stringify(metadata), '')
+        this.db
+          .prepare(
+            'INSERT INTO artifact_blob_refs (artifact_id, revision, blob_hash) VALUES (?, ?, ?) ON CONFLICT(artifact_id, revision) DO UPDATE SET blob_hash = excluded.blob_hash',
+          )
+          .run(artifact.id, artifact.revision, hash)
+      } else {
+        this.db
+          .prepare('INSERT INTO artifacts VALUES (?,?,?,?,?)')
+          .run(
+            artifact.id,
+            artifact.taskId,
+            artifact.revision,
+            JSON.stringify(metadata),
+            compressText(serialized, 512),
+          )
+      }
       this.countCache = null
       this.recordState(task)
       const turn = fromAgent ? task.turns?.at(-1) : undefined

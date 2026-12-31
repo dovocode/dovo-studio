@@ -212,6 +212,7 @@ export * from './runtime/previews/device-input.js'
 export * from './runtime/previews/browser-frames.js'
 export * from './runtime/previews/browser-live-tools.js'
 export * from './runtime/previews/browser-design-mode.js'
+export * from './runtime/previews/browser-liveliness.js'
 
 export * from './scm/forges/issue-edit.js'
 

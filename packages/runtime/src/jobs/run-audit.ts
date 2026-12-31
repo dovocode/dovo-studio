@@ -11,6 +11,8 @@ import type Database from 'better-sqlite3'
 import type { WorkspaceStore } from '../storage/workspace.js'
 import type { StoredRun } from './run-state.js'
 import { redact } from '../storage/activity.js'
+import { decompressText, storedTextSchema } from '../storage/compression.js'
+import { getTelemetryDatabase } from '../storage/telemetry-db.js'
 import { routineChanges } from './routine-provenance.js'
 
 /** Only isolated step workers and their descendants belong to this audit. Never claim a
@@ -55,17 +57,17 @@ export function runAudit(
     kind: Schema.String,
     taskId: Schema.String,
     summary: Schema.String,
-    payload: Schema.optional(Schema.String),
-    outputTruncated: Schema.optional(Schema.Number),
+    payload: Schema.optional(storedTextSchema),
   })
   const scopes = [...ids]
+  const telemetryDb = getTelemetryDatabase(db)
   const events = !scopes.length
     ? []
     : decode(
         mutableArray(event),
-        db
+        telemetryDb
           .prepare(
-            `SELECT id,time,kind,scope AS taskId,substr(summary,1,2000) AS summary${output ? ',substr(payload,1,32768) AS payload,length(payload)>32768 AS outputTruncated' : ''} FROM activity
+            `SELECT id,time,kind,scope AS taskId,substr(summary,1,2000) AS summary${output ? ',payload' : ''} FROM activity
      WHERE scope IN (${scopes.map(() => '?').join(',')}) AND time>=? AND time<=?
      AND kind IN ('command','tool','agent-event') ORDER BY time,id LIMIT 101 OFFSET ?`,
           )
@@ -76,12 +78,15 @@ export function runAudit(
     automationId: run.automationId,
     generatedAt,
     threads,
-    events: events.slice(0, 100).map((event) => ({
-      ...event,
-      summary: String(redact(event.summary)),
-      payload: event.payload === undefined ? undefined : String(redact(event.payload)),
-      outputTruncated: event.outputTruncated === undefined ? undefined : !!event.outputTruncated,
-    })),
+    events: events.slice(0, 100).map((event) => {
+      const text = event.payload === undefined ? undefined : decompressText(event.payload)
+      return {
+        ...event,
+        summary: String(redact(event.summary)),
+        payload: text === undefined ? undefined : String(redact(text.slice(0, 32768))),
+        outputTruncated: text === undefined ? undefined : text.length > 32768,
+      }
+    }),
     nextOffset: events.length > 100 ? offset + 100 : undefined,
     ...(output && offset === 0 && run.mcpEvent
       ? { mcpEventInput: redact(run.triggerPayload) }

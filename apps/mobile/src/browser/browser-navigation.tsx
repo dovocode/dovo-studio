@@ -1,7 +1,10 @@
+import { resolveBrowserAddressEdit } from '@dovo/protocol'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useState, type ComponentRef, type Ref } from 'react'
-import { Pressable, TextInput, View } from 'react-native'
+import { Pressable, TextInput, useWindowDimensions, View } from 'react-native'
 import { BrowserBarSurface } from './browser-bar-surface'
+import { browserHostLabel } from './browser-liveliness'
+import { BrowserLoadProgress } from './browser-load-progress'
 import { IconButton } from '../ui/controls/icon-button'
 import { Text } from '../ui/content/text'
 import { useTheme } from '../ui/theme'
@@ -67,6 +70,11 @@ export function BrowserNavigation({
   onEditing,
   onNavigate,
   changed,
+  loading = false,
+  loadProgress,
+  onStop,
+  collapsed = false,
+  onExpandCollapsed,
   back,
   forward,
   onBack,
@@ -86,6 +94,11 @@ export function BrowserNavigation({
   onEditing: (editing: boolean) => void
   onNavigate: () => void
   changed: boolean
+  loading?: boolean
+  loadProgress?: number
+  onStop?: () => void
+  collapsed?: boolean
+  onExpandCollapsed?: () => void
   back: boolean
   forward: boolean
   onBack: () => void
@@ -102,16 +115,58 @@ export function BrowserNavigation({
 }) {
   const uiText = useInterfaceText()
 
-  const { colors } = useTheme()
+  const { colors, reduceMotion } = useTheme()
+  const { width } = useWindowDimensions()
   const [focused, setFocused] = useState(false)
-  let domain = address
-  try {
-    domain = new URL(address).host || address
-  } catch {
-    // Search text and incomplete addresses stay visible before navigation.
-  }
+  const domain = browserHostLabel(address)
+  const stop = !changed && loading ? onStop : undefined
+  const clear = focused && address.length > 0
   const pillHeight = tabBarStyle ? TAB_BAR_PILL_HEIGHT : 44
   const showForwardInline = !compact && !onThreads
+  const folded = collapsed && !focused && !!onExpandCollapsed
+  const progress = (
+    <BrowserLoadProgress
+      loading={loading}
+      loadProgress={loadProgress}
+      color={colors.accent}
+      reducedMotion={reduceMotion}
+      inset={folded ? 15 : pillHeight / 2}
+    />
+  )
+  if (folded)
+    return (
+      <View
+        pointerEvents="box-none"
+        accessibilityLabel={uiText('Browser navigation')}
+        style={{ alignItems: 'center', paddingHorizontal: 16, paddingVertical: 5 }}
+      >
+        <BrowserBarSurface style={{ maxWidth: '100%', minWidth: 88, height: 34 }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={uiText('Show browser controls')}
+            accessibilityHint={domain}
+            hitSlop={5}
+            onPress={onExpandCollapsed}
+            style={({ pressed }) => ({
+              flex: 1,
+              justifyContent: 'center',
+              paddingHorizontal: 16,
+              borderRadius: 17,
+              backgroundColor: pressed ? (colors.selection ?? 'transparent') : 'transparent',
+            })}
+          >
+            <Text
+              numberOfLines={1}
+              ellipsizeMode="middle"
+              style={{ color: colors.text, textAlign: 'center', fontSize: 14, fontWeight: '600' }}
+            >
+              {domain || uiText('Browser')}
+            </Text>
+          </Pressable>
+          {progress}
+        </BrowserBarSurface>
+      </View>
+    )
   return (
     <View
       accessibilityLabel={uiText('Browser navigation')}
@@ -174,12 +229,14 @@ export function BrowserNavigation({
           height: pillHeight,
         }}
       >
-        <IconButton
-          label={uiText('Browser options')}
-          icon="filters"
-          color={colors.text}
-          onPress={onOptions}
-        />
+        <View onPointerDown={clear ? (event) => event.preventDefault() : undefined}>
+          <IconButton
+            label={clear ? uiText('Clear address') : uiText('Browser options')}
+            icon={clear ? 'close' : 'filters'}
+            color={clear ? colors.muted : colors.text}
+            onPress={clear ? () => onAddress('') : onOptions}
+          />
+        </View>
         <View
           style={{
             flex: 1,
@@ -196,7 +253,11 @@ export function BrowserNavigation({
             placeholderTextColor={colors.muted}
             selectionColor={colors.accent}
             value={address}
-            onChangeText={onAddress}
+            onChangeText={(text) => {
+              const edit = resolveBrowserAddressEdit(address, text)
+              if (edit.shouldSubmit) onNavigate()
+              else onAddress(edit.value)
+            }}
             autoCapitalize="none"
             autoCorrect={false}
             spellCheck={false}
@@ -238,6 +299,7 @@ export function BrowserNavigation({
             >
               <Text
                 numberOfLines={1}
+                ellipsizeMode="middle"
                 style={{
                   color: colors.text,
                   fontSize: 15,
@@ -253,12 +315,13 @@ export function BrowserNavigation({
           )}
         </View>
         <IconButton
-          label={changed ? uiText('Go') : uiText('Reload')}
-          icon={changed ? 'next' : 'refresh'}
+          label={changed ? uiText('Go') : stop ? uiText('Stop loading') : uiText('Reload')}
+          icon={changed ? 'next' : stop ? 'close' : 'refresh'}
           color={changed ? colors.accent : colors.muted}
-          disabled={disabled || !address.trim()}
-          onPress={onNavigate}
+          disabled={disabled || (!stop && !address.trim())}
+          onPress={stop ?? onNavigate}
         />
+        {progress}
       </BrowserBarSurface>
       <BrowserBarSurface
         style={{
@@ -286,7 +349,7 @@ export function BrowserNavigation({
           <BrowserTabsGlyph count={tabs} color={colors.text} />
         </Pressable>
       </BrowserBarSurface>
-      {onNewTab && (
+      {onNewTab && (!onThreads || width >= 375) && (
         <BrowserBarSurface
           style={{
             borderRadius: 999,

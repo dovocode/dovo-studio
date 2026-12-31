@@ -380,3 +380,22 @@ it('preserves compositing for alpha-bearing CSS rgb backgrounds', () => {
   // The canvas background and cell background are separate translucent layers.
   expect(context.take('fillRect')).toHaveLength(2)
 })
+
+it('repaints only the cursor row when focus changes the cursor between filled and hollow', () => {
+  const { context, painter } = setup()
+  const rows = [[cell('a')], [cell('b')], [cell('c')], [cell('d')]]
+  const cursor = { x: 0, y: 1, visible: true }
+  painter.render(frame(rows, { ...cursor, style: 'block' }), options, 4, 16)
+  context.take()
+  painter.render(frame(rows, { ...cursor, style: 'hollow' }), options, 4, 16)
+  const ops = context.take()
+  expect(text(ops)).toEqual(['b'])
+  expect(
+    ops.filter(({ op, fill }) => op === 'fillRect' && fill === options.cursor).map((op) => op.args),
+  ).toEqual([
+    [0, 4, 4, 1],
+    [0, 7, 4, 1],
+    [0, 5, 1, 2],
+    [3, 5, 1, 2],
+  ])
+})

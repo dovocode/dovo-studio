@@ -41,6 +41,8 @@ const mocks = vi.hoisted(() => {
     copyImageAt: vi.fn<(x: number, y: number) => void>(),
     downloadURL: vi.fn<(url: string) => void>(),
     stop: vi.fn<() => void>(),
+    isLoading: vi.fn<() => boolean>(() => false),
+    isLoadingMainFrame: vi.fn<() => boolean>(() => false),
     send: vi.fn<(...args: unknown[]) => void>(),
     getUserAgent: () =>
       'Mozilla/5.0 Chrome/148.0.0.0 Safari/537.36 DovoStudio/0.0.9 Electron/45.0.0',
@@ -333,6 +335,8 @@ beforeEach(() => {
   })
   mocks.contents.debugger.sendCommand.mockResolvedValue({})
   mocks.contents.executeJavaScriptInIsolatedWorld.mockResolvedValue(undefined)
+  mocks.contents.isLoading.mockReturnValue(false)
+  mocks.contents.isLoadingMainFrame.mockReturnValue(false)
   mocks.contents.isCurrentlyAudible.mockReturnValue(false)
   mocks.contents.isAudioMuted.mockReturnValue(false)
   mocks.contents.setAudioMuted.mockImplementation((muted) =>
@@ -2501,6 +2505,94 @@ it('reports a crashed website once and leaves reload available', async () => {
   })
   await call(event, { action: 'reload', key: workspaceShow.key })
   expect(mocks.contents.reload).toHaveBeenCalledOnce()
+})
+
+it('reports load milestones for the page and its tab', async () => {
+  vi.useFakeTimers({ now: 5_000, toFake: ['Date'] })
+  const call = handler()
+  await call(event, workspaceShow)
+  const expectLoad = async (load: { loading: boolean; loadProgress: number }, at: number) =>
+    expect(
+      await call(event, { action: 'status', key: workspaceShow.key, tabCount: 1 }),
+    ).toMatchObject({
+      ...load,
+      tabStates: [{ key: workspaceShow.key, ...load, lastActivityAt: at }],
+    })
+  mocks.contents.isLoadingMainFrame.mockReturnValue(true)
+  listener('did-start-loading')?.()
+  await expectLoad({ loading: true, loadProgress: 0.15 }, 5_000)
+  listener('did-navigate')?.()
+  await expectLoad({ loading: true, loadProgress: 0.55 }, 5_000)
+  listener('dom-ready')?.()
+  await expectLoad({ loading: true, loadProgress: 0.85 }, 5_000)
+
+  // An advertisement frame that fails says nothing about the document.
+  listener('did-fail-load')?.({}, -105, 'ERR_NAME_NOT_RESOLVED', 'https://ads.test/', false)
+  await expectLoad({ loading: true, loadProgress: 0.85 }, 5_000)
+
+  vi.setSystemTime(9_000)
+  listener('did-start-navigation')?.({}, 'https://example.com/next', false, true)
+  await expectLoad({ loading: true, loadProgress: 0.15 }, 9_000)
+  mocks.contents.isLoadingMainFrame.mockReturnValue(false)
+  // Background subresource/iframe loads do not keep main-frame loading active.
+  mocks.contents.isLoading.mockReturnValue(true)
+  listener('did-stop-loading')?.()
+  await expectLoad({ loading: false, loadProgress: 1 }, 9_000)
+})
+
+it('stops a load without reporting a failure, then accepts the next one', async () => {
+  const call = handler()
+  let rejectLoad = (_error: Error) => {}
+  const pendingLoad = () =>
+    new Promise<void>((_resolve, reject) => {
+      rejectLoad = reject
+      mocks.contents.isLoadingMainFrame.mockReturnValue(true)
+      listener('did-start-loading')?.()
+    })
+  mocks.contents.loadURL.mockImplementationOnce(pendingLoad).mockImplementationOnce(pendingLoad)
+  // Electron 45 rejects a stopped load with ERR_FAILED, as it does for a real failure.
+  const loadFailed = () => Object.assign(new Error("ERR_FAILED (-2) loading 'x'"), { errno: -2 })
+  mocks.contents.stop.mockImplementationOnce(() => {
+    mocks.contents.isLoadingMainFrame.mockReturnValue(false)
+    listener('did-stop-loading')?.()
+    rejectLoad(loadFailed())
+  })
+  const show = { ...workspaceShow, url: 'http://192.168.1.20:3000/slow' }
+  const stopped = call(event, show)
+  await vi.waitFor(() => expect(mocks.contents.loadURL).toHaveBeenCalledOnce())
+  await expect(call(event, { action: 'stop', key: show.key })).resolves.toMatchObject({
+    loading: false,
+    loadProgress: 1,
+  })
+  await expect(stopped).resolves.toBeUndefined()
+  await expect(call(event, { action: 'status', key: show.key })).resolves.toMatchObject({
+    loading: false,
+    loadError: null,
+  })
+
+  const failed = call(event, { ...show, url: 'http://192.168.1.20:3000/broken' })
+  await vi.waitFor(() => expect(mocks.contents.loadURL).toHaveBeenCalledTimes(2))
+  rejectLoad(loadFailed())
+  await expect(failed).rejects.toThrow('ERR_FAILED')
+})
+
+it.each([
+  ['reload', 'reload'],
+  ['hard-reload', 'reloadIgnoringCache'],
+] as const)('answers %s with the load it started', async (action, method) => {
+  const call = handler()
+  await call(event, workspaceShow)
+  mocks.contents[method].mockImplementationOnce(() => {
+    mocks.contents.isLoadingMainFrame.mockReturnValue(true)
+    listener('did-start-loading')?.()
+  })
+  await expect(call(event, { action, key: workspaceShow.key })).resolves.toEqual({
+    url: 'https://example.com/',
+    back: false,
+    forward: false,
+    loading: true,
+    loadProgress: 0.15,
+  })
 })
 
 it('reports a failed form POST load once through status, ignoring aborts by newer navigation', async () => {
@@ -5419,5 +5511,62 @@ it('runs beforeunload when dismissing a link preview, keeps view on Stay, closes
     expect(mocks.showMessageBoxSync).not.toHaveBeenCalled()
   } finally {
     hiddenSpy.mockRestore()
+  }
+})
+
+it('protects tabs with active sockets from background eviction and auto-sleep while preserving Teams keep-awake', async () => {
+  vi.useFakeTimers()
+  const call = handler()
+  await call(event, workspaceShow)
+  const tabConnections = mocks.contents.ipc.on.mock.calls.find(
+    ([name]) => name === 'browser:tab-connections',
+  )?.[1]
+  if (typeof tabConnections !== 'function')
+    throw new Error('Missing browser:tab-connections listener')
+
+  // Active socket protects background tab from eviction while keeping background throttling enabled.
+  tabConnections({ senderFrame: mocks.contents.mainFrame }, true)
+  await call(event, { action: 'hide', key: 'shared' })
+  expect(mocks.contents.setBackgroundThrottling).toHaveBeenLastCalledWith(true)
+  expect(await call(event, { action: 'tab-activity', key: 'activity' })).toHaveProperty(
+    'protectedKeys',
+    ['shared'],
+  )
+  await vi.advanceTimersByTimeAsync(10 * 60_000)
+  expect(mocks.contents.close).not.toHaveBeenCalled()
+
+  // Brief reconnect gap (within 15s grace window) still protects the tab from eviction.
+  tabConnections({ senderFrame: mocks.contents.mainFrame }, false)
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(mocks.contents.close).not.toHaveBeenCalled()
+  tabConnections({ senderFrame: mocks.contents.mainFrame }, true)
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(mocks.contents.close).not.toHaveBeenCalled()
+
+  // Once the socket closes and stays closed past the grace period, the tab can be reclaimed.
+  tabConnections({ senderFrame: mocks.contents.mainFrame }, false)
+  await vi.advanceTimersByTimeAsync(30_000)
+  expect(mocks.contents.close).toHaveBeenCalledOnce()
+
+  // Teams integration remains keepAwake with background throttling disabled.
+  mocks.contents.close.mockClear()
+  const url = vi.spyOn(mocks.contents, 'getURL')
+  url.mockReturnValue('https://teams.microsoft.com/')
+  try {
+    await call(event, {
+      ...workspaceShow,
+      key: 'teams-tab',
+      url: 'https://teams.microsoft.com/',
+    })
+    await call(event, { action: 'hide', key: 'teams-tab' })
+    expect(mocks.contents.setBackgroundThrottling).toHaveBeenLastCalledWith(false)
+    expect(await call(event, { action: 'tab-activity', key: 'activity' })).toHaveProperty(
+      'protectedKeys',
+      ['teams-tab'],
+    )
+    await vi.advanceTimersByTimeAsync(10 * 60_000)
+    expect(mocks.contents.close).not.toHaveBeenCalled()
+  } finally {
+    url.mockRestore()
   }
 })

@@ -144,7 +144,7 @@ export function deleteThreadRecords(
   for (const taskId of ids) {
     s.store.forgetWorktreeHead(taskId)
     s.projectTransfers.discardStagedThread(taskId)
-    s.db.prepare('DELETE FROM activity WHERE scope = ?').run(taskId)
+    s.activity.deleteScope(taskId)
     s.agentThread.deleteTask(taskId)
     s.memory.removeBot(taskId)
     s.memoryReaddGuard.deleteByBot(taskId)
@@ -171,7 +171,7 @@ export function retireDeletedThreadInputs(s: Services, ids: ReadonlySet<string>)
     s.questions.cancelTask(taskId)
     s.approvals.cancelTask(taskId)
   }
-  for (const taskId of ids) s.db.prepare('DELETE FROM activity WHERE scope = ?').run(taskId)
+  for (const taskId of ids) s.activity.deleteScope(taskId)
 }
 
 async function finishDesktopRemoval(s: Services, id: string) {

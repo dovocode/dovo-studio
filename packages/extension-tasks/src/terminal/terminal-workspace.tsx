@@ -35,6 +35,8 @@ import {
 import { DensityMenu } from '../unified/density-menu'
 import { WorkspaceToolsFrame } from '../detail/workspace-tools-frame'
 import { ResizableSidebar } from '../detail/resizable-sidebar'
+import { TerminalCueDot, TerminalProgressBar, useRecentOutput } from './terminal-indicators'
+import { failedCommandLabel, shortDirectory, terminalCue } from './terminal-liveliness'
 import { TerminalPane, type TerminalPaneCommand } from './terminal-pane'
 import { TerminalRename } from './terminal-rename'
 import { TerminalStarter } from './terminal-starter'
@@ -210,6 +212,7 @@ export function WorkspaceTerminalSurface({
   const status = session
     ? terminalStatus(session, owner?.connected ?? false, owner?.snapshot?.terminals)
     : undefined
+  const recentOutput = useRecentOutput(session?.lastOutputAt, visible && !!owner?.connected)
   const family = session
     ? terminalFamilyLinks(session, owner?.snapshot?.terminals ?? [], !!owner?.connected)
     : []
@@ -321,13 +324,33 @@ export function WorkspaceTerminalSurface({
                   <span className="truncate" title={session.directory}>
                     {terminalContext(session, owner.snapshot?.workspace)}
                   </span>
+                  {session.cwd && session.cwd !== session.directory && (
+                    <span className="truncate" title={session.cwd}>
+                      · {shortDirectory(session.cwd)}
+                    </span>
+                  )}
                   <span aria-hidden="true">·</span>
                   <Monitor className="size-3 shrink-0" />
                   <span className="truncate">{runtimeComputerName(owner)}</span>
                   {status && (
-                    <span className={cn('shrink-0', statusColors[status.tone])}>
-                      · {status.label}
-                    </span>
+                    <>
+                      <TerminalCueDot
+                        cue={terminalCue(session, status, {
+                          connected: owner.connected,
+                          bell: false,
+                          recentOutput,
+                        })}
+                      />
+                      <span className={cn('shrink-0', statusColors[status.tone])}>
+                        {status.label}
+                      </span>
+                      <TerminalProgressBar status={status} className="w-16 shrink-0" />
+                      {status.lastCommandFailed && (
+                        <span className="shrink-0 text-status-error">
+                          {failedCommandLabel(status)}
+                        </span>
+                      )}
+                    </>
                   )}
                 </p>
                 {status?.detail && (
@@ -648,7 +671,7 @@ export default function TerminalWorkspace({ entityId }: StudioViewProps) {
                                     checkoutIsBranch={branch !== undefined}
                                     state={activity.label}
                                     stateTone={activity.tone}
-                                    stateDetail={activity.detail}
+                                    stateDetail={activity.detail ?? failedCommandLabel(activity)}
                                     childAttention={activity.childAttention}
                                     computer={runtimeComputerName(owner)}
                                     runtimeIcon={owner.snapshot?.runtimeIcon}

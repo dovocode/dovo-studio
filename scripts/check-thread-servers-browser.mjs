@@ -349,7 +349,7 @@ function App(){const[config,setConfig]=useState({owner:'alpha',taskId:'one',moun
       {
         path: './browser-toolbar',
         importer: directory,
-        contents: 'export const BrowserToolbar=()=>null;',
+        contents: 'export const BrowserToolbar=()=>null;export const BrowserActivityPill=()=>null;',
       },
       {
         path: './physical-controls',

@@ -229,6 +229,8 @@ function ensureSchema(db: DatabaseSync) {
     PRAGMA synchronous = NORMAL;
     PRAGMA foreign_keys = ON;
     PRAGMA busy_timeout = 5000;
+    PRAGMA temp_store = MEMORY;
+    PRAGMA cache_size = -16000;
 
     CREATE TABLE IF NOT EXISTS meta (
       key TEXT PRIMARY KEY,
@@ -359,17 +361,43 @@ export function openBrowserStorage(
   } else {
     ensureSchema(db)
   }
+  db.exec('PRAGMA optimize = 0x10002;')
+
+  const getMetaStmt = db.prepare('SELECT value FROM meta WHERE key = ?')
+  const setMetaStmt = db.prepare(
+    'INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+  )
+  const historyLookupStmt = db.prepare('SELECT visit_count, title FROM history WHERE url = ?')
+  const historyUpsertStmt = db.prepare(`
+    INSERT INTO history(url, title, visit_count, last_visit_ms, frecency)
+    VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(url) DO UPDATE SET
+      title = excluded.title,
+      visit_count = excluded.visit_count,
+      last_visit_ms = excluded.last_visit_ms,
+      frecency = excluded.frecency
+  `)
+  const searchHistoryFtsStmt = db.prepare(`
+    SELECT h.url, h.title, h.visit_count, h.last_visit_ms, h.frecency
+    FROM history_fts f
+    JOIN history h ON h.rowid = f.rowid
+    WHERE history_fts MATCH ?
+    ORDER BY h.frecency DESC
+    LIMIT ?
+  `)
+  const searchHistoryRecentStmt = db.prepare(`
+    SELECT url, title, visit_count, last_visit_ms, frecency
+    FROM history
+    ORDER BY frecency DESC
+    LIMIT ?
+  `)
 
   const getMeta = (key: string): string | null => {
-    const row = db.prepare('SELECT value FROM meta WHERE key = ?').get(key) as
-      | { value?: string }
-      | undefined
+    const row = getMetaStmt.get(key) as { value?: string } | undefined
     return row?.value ?? null
   }
   const setMeta = (key: string, value: string) => {
-    db.prepare(
-      'INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
-    ).run(key, value)
+    setMetaStmt.run(key, value)
   }
   const bumpAppliedSeq = (): number => {
     const next = Number(getMeta('applied_seq') ?? '0') + 1
@@ -584,21 +612,13 @@ export function openBrowserStorage(
     const safeTitle = safeText(title)
     const safeNow = safeNumber(now, Date.now())
     return runTransaction(() => {
-      const existing = db
-        .prepare('SELECT visit_count, title FROM history WHERE url = ?')
-        .get(cleanUrl) as { visit_count?: number; title?: string } | undefined
+      const existing = historyLookupStmt.get(cleanUrl) as
+        | { visit_count?: number; title?: string }
+        | undefined
       const visitCount = (existing?.visit_count ?? 0) + 1
       const finalTitle = safeTitle || existing?.title || ''
       const frecency = computeZeroRecomputeFrecency(visitCount, safeNow)
-      db.prepare(`
-        INSERT INTO history(url, title, visit_count, last_visit_ms, frecency)
-        VALUES (?, ?, ?, ?, ?)
-        ON CONFLICT(url) DO UPDATE SET
-          title = excluded.title,
-          visit_count = excluded.visit_count,
-          last_visit_ms = excluded.last_visit_ms,
-          frecency = excluded.frecency
-      `).run(cleanUrl, finalTitle, visitCount, safeNow, frecency)
+      historyUpsertStmt.run(cleanUrl, finalTitle, visitCount, safeNow, frecency)
       bumpAppliedSeq()
       writes++
       return { url: cleanUrl, title: finalTitle, visitCount, lastVisitMs: safeNow, frecency }
@@ -610,24 +630,8 @@ export function openBrowserStorage(
     const clampedLimit = Math.max(1, Math.min(200, Math.floor(limit)))
     const ftsQuery = escapeFtsPrefixQuery(query)
     const rows = ftsQuery
-      ? (db
-          .prepare(`
-            SELECT h.url, h.title, h.visit_count, h.last_visit_ms, h.frecency
-            FROM history_fts f
-            JOIN history h ON h.rowid = f.rowid
-            WHERE history_fts MATCH ?
-            ORDER BY h.frecency DESC
-            LIMIT ?
-          `)
-          .all(ftsQuery, clampedLimit) as Array<Record<string, unknown>>)
-      : (db
-          .prepare(`
-            SELECT url, title, visit_count, last_visit_ms, frecency
-            FROM history
-            ORDER BY frecency DESC
-            LIMIT ?
-          `)
-          .all(clampedLimit) as Array<Record<string, unknown>>)
+      ? (searchHistoryFtsStmt.all(ftsQuery, clampedLimit) as Array<Record<string, unknown>>)
+      : (searchHistoryRecentStmt.all(clampedLimit) as Array<Record<string, unknown>>)
     return rows.map((row) => ({
       url: String(row.url),
       title: String(row.title),

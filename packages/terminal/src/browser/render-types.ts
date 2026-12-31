@@ -12,8 +12,11 @@ export type TerminalRenderFrame = {
   cols: number
   rows: number
   cells: TerminalRenderCell[][]
-  cursor: { x: number; y: number; visible: boolean; style: 'block' | 'underline' | 'bar' }
+  cursor: { x: number; y: number; visible: boolean; style: TerminalCursorStyle }
 }
+
+/** `hollow` marks where the cursor sits in a terminal that does not have keyboard focus. */
+export type TerminalCursorStyle = 'block' | 'underline' | 'bar' | 'hollow'
 
 export type TerminalRenderOptions = {
   fontFamily: string

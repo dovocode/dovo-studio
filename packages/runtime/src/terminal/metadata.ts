@@ -1,3 +1,4 @@
+import { hostname } from 'node:os'
 import {
   decodeResult,
   terminalActivitySchema,
@@ -8,13 +9,100 @@ import {
   terminalTurnIdSchema,
   type TerminalActivity,
   type TerminalInfo,
+  type TerminalProgress,
 } from '@dovo/protocol'
 
 type ChildEvent = { type: 'children'; id?: string; activity?: TerminalActivity }
-type MetadataEvent =
+export type MetadataEvent =
   | ChildEvent
   | { type: 'title'; title: string | undefined }
   | { type: 'activity'; activity: TerminalActivity | undefined; turnId?: string }
+  | { type: 'cwd'; cwd: string }
+  | { type: 'progress'; progress: TerminalProgress | undefined }
+  | { type: 'command'; running: boolean; exitCode?: number }
+  | { type: 'bell' }
+
+const OSC_7501_CAPABILITY_REPLY_PREFIX =
+  '\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth'
+const LOCAL_HOSTNAME = hostname().toLowerCase()
+const UTF8_STRICT_DECODER = new TextDecoder('utf-8', { fatal: true })
+
+function percentDecodeUtf8(input: string): string | undefined {
+  const bytes: number[] = []
+  for (let i = 0; i < input.length; i++) {
+    const code = input.charCodeAt(i)
+    if (code === 0x25) {
+      if (i + 2 >= input.length) return undefined
+      const hex = input.slice(i + 1, i + 3)
+      if (!/^[0-9a-fA-F]{2}$/.test(hex)) return undefined
+      const byte = parseInt(hex, 16)
+      if (byte === 0) return undefined
+      bytes.push(byte)
+      i += 2
+      continue
+    }
+    const charBytes = Buffer.from(input[i]!, 'utf8')
+    for (const b of charBytes) bytes.push(b)
+  }
+  try {
+    return UTF8_STRICT_DECODER.decode(Uint8Array.from(bytes))
+  } catch {
+    return undefined
+  }
+}
+
+/** Parse OSC 7 `file://[host]/path` working directory notifications safely. */
+function parseOsc7Cwd(value: string): string | undefined {
+  if (value.length < 8 || value.slice(0, 7).toLowerCase() !== 'file://') return undefined
+  const rest = value.slice(7)
+  let rawPath: string
+  if (rest.startsWith('/')) {
+    rawPath = rest
+  } else {
+    const slash = rest.indexOf('/')
+    if (slash < 0) return undefined
+    const host = rest.slice(0, slash).toLowerCase()
+    if (host && host !== 'localhost' && host !== LOCAL_HOSTNAME) return undefined
+    rawPath = rest.slice(slash)
+  }
+  let decoded = percentDecodeUtf8(rawPath)
+  if (!decoded) return undefined
+  if (process.platform === 'win32' && /^\/[A-Za-z]:/.test(decoded)) {
+    decoded = decoded.slice(1)
+  }
+  if (!decoded || decoded.length > 4096) return undefined
+  return decodeResult(terminalTextSchema, decoded).success ? decoded : undefined
+}
+
+/** Parse OSC 9;4;<state>[;<progress>] (ConEmu / Windows Terminal / Ghostty) progress updates. */
+function parseOsc9Progress(
+  value: string,
+): { clear: true } | { progress: TerminalProgress } | undefined {
+  if (!value.startsWith('4;')) return undefined
+  const parts = value.slice(2).split(';')
+  const stateCode = parts[0]?.trim()
+  const rawProgress = parts[1]?.trim()
+  const parsed =
+    rawProgress && /^\d{1,3}$/.test(rawProgress) ? Math.min(100, Number(rawProgress)) : undefined
+  switch (stateCode) {
+    case '0':
+      return { clear: true }
+    case '1':
+      return { progress: { state: 'normal', ...(parsed !== undefined ? { value: parsed } : {}) } }
+    case '2':
+      return { progress: { state: 'error', ...(parsed !== undefined ? { value: parsed } : {}) } }
+    case '3':
+      return { progress: { state: 'indeterminate' } }
+    case '4':
+      return { progress: { state: 'paused', ...(parsed !== undefined ? { value: parsed } : {}) } }
+    default:
+      return undefined
+  }
+}
+
+function sameProgress(a: TerminalProgress | undefined, b: TerminalProgress | undefined) {
+  return a?.state === b?.state && a?.value === b?.value
+}
 
 // OSC 7501 specification: https://www.superlogical.com/rex/docs/build/program-status
 function activityReport(
@@ -103,14 +191,30 @@ export class TerminalMetadata {
   private body = ''
   private oversized = false
   private activity: TerminalActivity | undefined
+  private progress: TerminalProgress | undefined
+  private cwd: string | undefined
+  private commandRunning = false
   private readonly changed: (event: MetadataEvent) => void
-  constructor(changed: (event: MetadataEvent) => void) {
+  private readonly onQuery?: (reply: string) => void
+  constructor(changed: (event: MetadataEvent) => void, onQuery?: (reply: string) => void) {
     this.changed = changed
+    this.onQuery = onQuery
   }
 
   endProcess() {
+    this.setProgress(undefined)
+    if (this.commandRunning) {
+      this.commandRunning = false
+      this.changed({ type: 'command', running: false })
+    }
     if (this.activity && !['done', 'error'].includes(this.activity.state)) this.setActivity()
     else this.changed({ type: 'children' })
+  }
+
+  private setProgress(progress: TerminalProgress | undefined) {
+    if (sameProgress(this.progress, progress)) return
+    this.progress = progress
+    this.changed({ type: 'progress', progress })
   }
 
   private setActivity(activity?: TerminalActivity, turnId?: string) {
@@ -119,7 +223,7 @@ export class TerminalMetadata {
     this.changed({ type: 'activity', activity, ...(turnId ? { turnId } : {}) })
   }
 
-  private complete() {
+  private complete(belTerminated: boolean) {
     const body = this.body
     this.body = ''
     this.mode = 'ground'
@@ -132,23 +236,67 @@ export class TerminalMetadata {
       if (!value) this.changed({ type: 'title', title: undefined })
       else if (decodeResult(terminalTitleSchema, value).success)
         this.changed({ type: 'title', title: value })
+    } else if (command === '7') {
+      const cwd = parseOsc7Cwd(value)
+      if (cwd && cwd !== this.cwd) {
+        this.cwd = cwd
+        this.changed({ type: 'cwd', cwd })
+      }
+    } else if (command === '9') {
+      const parsed = parseOsc9Progress(value)
+      if (!parsed) return
+      if ('clear' in parsed) this.setProgress(undefined)
+      else this.setProgress(parsed.progress)
     } else if (command === '7501') {
+      if (value === '?') {
+        this.onQuery?.(OSC_7501_CAPABILITY_REPLY_PREFIX + (belTerminated ? '\x07' : '\x1b\\'))
+        return
+      }
       const report = activityReport(value)
       if (!report) return
       if (report.id) this.changed({ type: 'children', ...report })
       else this.setActivity(report.activity, report.turnId)
-    } else if (command === '133' && (value === 'A' || value.startsWith('A;'))) {
-      this.endProcess()
+    } else if (command === '133') {
+      if (value === 'A' || value.startsWith('A;')) {
+        this.endProcess()
+      } else if (value === 'C' || value.startsWith('C;')) {
+        if (!this.commandRunning) {
+          this.commandRunning = true
+          this.changed({ type: 'command', running: true })
+        }
+      } else if (value === 'D' || value.startsWith('D;')) {
+        this.setProgress(undefined)
+        const rawCode = value.length > 2 ? value.slice(2).split(';')[0]?.trim() : undefined
+        const parsed = rawCode && /^-?\d{1,10}$/.test(rawCode) ? Number(rawCode) : undefined
+        const exitCode = parsed !== undefined && Number.isSafeInteger(parsed) ? parsed : undefined
+        const wasRunning = this.commandRunning
+        this.commandRunning = false
+        if (wasRunning || exitCode !== undefined) {
+          this.changed({
+            type: 'command',
+            running: false,
+            ...(exitCode !== undefined ? { exitCode } : {}),
+          })
+        }
+      }
     }
   }
 
   write(data: string) {
+    let belEmitted = false
     for (let index = 0; index < data.length; index++) {
       const char = data[index]
       if (this.mode === 'ground') {
-        const start = data.indexOf('\x1b', index)
-        if (start < 0) return
-        index = start
+        const esc = data.indexOf('\x1b', index)
+        const bel = belEmitted ? -1 : data.indexOf('\x07', index)
+        if (bel >= 0 && (esc < 0 || bel < esc)) {
+          belEmitted = true
+          this.changed({ type: 'bell' })
+          index = bel
+          continue
+        }
+        if (esc < 0) return
+        index = esc
         this.mode = 'escape'
       } else if (this.mode === 'escape') {
         if (char === ']') {
@@ -157,7 +305,14 @@ export class TerminalMetadata {
           this.oversized = false
         } else if (['P', 'X', '^', '_'].includes(char)) this.mode = 'string'
         else {
-          if (char === 'c') this.setActivity()
+          if (char === 'c') {
+            this.setProgress(undefined)
+            if (this.commandRunning) {
+              this.commandRunning = false
+              this.changed({ type: 'command', running: false })
+            }
+            this.setActivity()
+          }
           this.mode = char === '\x1b' ? 'escape' : 'ground'
         }
       } else if (this.mode === 'string' || this.mode === 'string-escape') {
@@ -165,7 +320,7 @@ export class TerminalMetadata {
           this.mode = 'ground'
         else this.mode = char === '\x1b' ? 'string-escape' : 'string'
       } else if (char === '\x07' || (this.mode === 'osc-escape' && char === '\\')) {
-        this.complete()
+        this.complete(char === '\x07')
       } else if (char === '\x18' || char === '\x1a') {
         this.body = ''
         this.mode = 'ground'

@@ -997,6 +997,34 @@ SELECT id, title FROM threads WHERE archived = false AND priority > 1 LIMIT 20;
     expect(splitMdxUiMarkdown(backtickWrapped).map((s) => s.kind)).toEqual(['mdx-ui'])
   })
 
+  it('accepts TradeoffMatrix rows passed via the rows prop as a fallback to Row children', () => {
+    const parsed = parseMdxUiBlock(
+      '<TradeoffMatrix title="DB layout" options={["Monolith", "3-tier"]} recommended="3-tier" rows={[{"criterion":"Backups","values":["Full copy","Core only"],"winner":"3-tier"},{"label":"Complexity","cells":["Low","Medium"]}]} />',
+    )
+    expect(parsed?.nodes).toEqual([
+      {
+        kind: 'tradeoff-matrix',
+        title: 'DB layout',
+        options: ['Monolith', '3-tier'],
+        recommended: '3-tier',
+        rows: [
+          {
+            criterion: 'Backups',
+            weight: undefined,
+            values: ['Full copy', 'Core only'],
+            winner: '3-tier',
+          },
+          {
+            criterion: 'Complexity',
+            weight: undefined,
+            values: ['Low', 'Medium'],
+            winner: undefined,
+          },
+        ],
+      },
+    ])
+  })
+
   it('allows Markdown code fences, inline code spans with generics/tags, and autolinks inside MDX components while still rejecting raw HTML', () => {
     const source = [
       '<Card title="Migration">',

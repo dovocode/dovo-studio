@@ -10,7 +10,7 @@ import { decodeTerminalStreamFrame } from '@dovo/protocol/terminal-stream'
  * control. A runtime that ignores the request answers with the legacy text stream (the first
  * text message is the replay), which is handled transparently.
  *
- * Output is written to the renderer strictly in order, one chunk at a time, and acknowledged
+ * Output is written to the renderer strictly in order, one batch at a time, and acknowledged
  * after the renderer accepts it. The server keeps at most 256 KiB unacknowledged, which bounds
  * the queued JS work. Native `write()` resolves once libghostty has accepted the bytes (iOS
  * queues them for its IO thread; Android parses synchronously), so acknowledgements mean
@@ -23,13 +23,8 @@ import { decodeTerminalStreamFrame } from '@dovo/protocol/terminal-stream'
  * input again once its answer (`ESC [ 0 n`) arrives, counting answers to DSR 5 queries that
  * were part of the replay. A timer ends suppression if the renderer never answers.
  *
- * Input readiness: answers from the emulator and keys typed by the user both arrive through
- * the same native input callback with no origin marker, so they cannot be told apart safely.
- * Rather than guess (or queue keystrokes that might be stale replies), the stream is not
- * `inputReady` until the first replay barrier clears and drops all input before that. Hosts
- * must present that state (`onReady`/`inputReady`) instead of claiming a usable terminal on
- * socket open. Remaining limitation: keys typed while a reconnect replays, e.g. with the
- * keyboard still raised from the previous connection, are discarded.
+ * Native events have no origin marker. During replay only explicit user input is buffered.
+ * Unknown renderer replies stay local until the parse barrier clears.
  */
 /** The socket surface the controller uses; binary messages must arrive as ArrayBuffer. */
 export type TerminalStreamSocket = {
@@ -82,7 +77,10 @@ export type TerminalStreamOptions = {
   protocol?: TerminalStreamProtocol
   /** Latest grid size reported by the renderer, sent as soon as the socket opens. */
   size: () => TerminalGridSize | undefined
-  /** The socket opened; the runtime's history replay follows. Input is not accepted yet. */
+  /** Coalesce native writes for one frame outside interactive typing. */
+  batchOutput?: boolean
+  onInputOverflow?: () => void
+  /** The socket opened and history replay will follow. */
   onOpen: () => void
   /** Called once when the first replay has been consumed and input is forwarded. */
   onReady?: () => void
@@ -97,11 +95,13 @@ export type TerminalStreamOptions = {
 
 export type TerminalStream = {
   readonly open: boolean
-  /** True once the replay barrier cleared; input before that is dropped. */
+  /** True when input reaches the shell immediately. */
   readonly inputReady: boolean
   /** Which stream the runtime is speaking, once known. */
   readonly protocol: TerminalStreamProtocol | undefined
-  input(data: string): void
+  /** Mark known user keys so they can wait for replay. Unmarked emulator replies are suppressed. */
+  input(data: string, origin?: 'user' | 'renderer'): void
+  discardPendingInput(): void
   resize(size: TerminalGridSize): void
   close(): void
 }
@@ -113,13 +113,16 @@ export const terminalStatusQuery = '\x1b[5n'
 export const terminalStatusReport = '\x1b[0n'
 
 const OPEN = 1
+const inputLimit = 64 * 1024
+const batchLimit = 64 * 1024
+const interactiveWindowMs = 200
 /** Runtime binary v1 credit window: unacknowledged output never exceeds this. */
 export const terminalStreamWindow = 256 * 1024
 /** Legacy text has no credit window; cap what may wait for the renderer before reconnecting. */
 export const legacyPendingLimit = 4 * 1024 * 1024
 const QUERY = Array.from(terminalStatusQuery, (character) => character.charCodeAt(0))
 
-/** Runtime schema bounds: cols 2–500, rows 1–300. */
+/** Runtime schema bounds: cols 2 to 500, rows 1 to 300. */
 export function terminalGridSize(cols: number, rows: number): TerminalGridSize | undefined {
   if (!Number.isFinite(cols) || !Number.isFinite(rows)) return undefined
   return {
@@ -139,7 +142,7 @@ export function binaryStreamUrl(url: string) {
 const base64Alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
 const utf8Encoder = new TextEncoder()
 
-/** Base64 for native `write()`; bounded by the 16 KiB server frames. */
+/** Encode a batch for native `write()`. */
 export function bytesToBase64(bytes: Uint8Array) {
   let result = ''
   let index = 0
@@ -203,7 +206,18 @@ export function openTerminalStream(options: TerminalStreamOptions): TerminalStre
   // Output received but not yet accepted by the renderer (bytes for binary v1, UTF-16 units
   // for legacy text). Bounded so a stalled renderer cannot flood the JS/native bridge.
   const pending = { bytes: 0, text: 0 }
-  // Replay barrier state: input is dropped until `expected` status reports arrived.
+  let batch:
+    | { type: 'text'; text: string }
+    | { type: 'binary'; chunks: Uint8Array[]; length: number }
+    | undefined
+  let flushTimer: ReturnType<typeof setTimeout> | undefined
+  let immediateUntil = 0
+  let keys: string[] = []
+  let keyBytes = 0
+  const discardPendingInput = () => {
+    keys = []
+    keyBytes = 0
+  }
   let suppressing = false
   let replayQueries = 0
   let countQueries = queryCounter()
@@ -225,6 +239,9 @@ export function openTerminalStream(options: TerminalStreamOptions): TerminalStre
   }
   const detach = () => {
     ended = true
+    clearTimeout(flushTimer)
+    batch = undefined
+    discardPendingInput()
     heartbeat?.stop()
     heartbeat = undefined
     clearTimeout(settle)
@@ -248,28 +265,78 @@ export function openTerminalStream(options: TerminalStreamOptions): TerminalStre
         fail(error instanceof Error ? error : new Error('The terminal could not render output.')),
       )
   }
-  const write = (output: TerminalOutput, after?: () => void) => {
-    const kind = typeof output === 'string' ? 'text' : 'bytes'
-    pending[kind] += output.length
-    if (pending[kind] > (kind === 'text' ? legacyPendingLimit : terminalStreamWindow))
-      return fail(
-        new Error(
-          typeof output === 'string'
-            ? 'Terminal output is arriving faster than it can be shown.'
-            : 'The runtime exceeded the terminal flow-control window.',
-        ),
-      )
+  const write = (output: TerminalOutput) => {
     enqueue(async () => {
-      try {
-        await options.write(output)
-      } finally {
-        pending[kind] -= output.length
+      await options.write(output)
+      if (ended) return
+      if (typeof output === 'string') pending.text -= output.length
+      else {
+        pending.bytes -= output.length
+        send(JSON.stringify({ type: 'ack', bytes: output.length }))
       }
-      if (!ended) after?.()
     })
+  }
+  const flush = () => {
+    if (!batch) return
+    clearTimeout(flushTimer)
+    flushTimer = undefined
+    if (batch.type === 'text') write(batch.text)
+    else if (batch.chunks.length === 1) write(batch.chunks[0]!)
+    else {
+      const bytes = new Uint8Array(batch.length)
+      let offset = 0
+      for (const chunk of batch.chunks) {
+        bytes.set(chunk, offset)
+        offset += chunk.length
+      }
+      write(bytes)
+    }
+    batch = undefined
+  }
+  const receiveOutput = (output: TerminalOutput) => {
+    if (suppressing) replayQueries += countQueries(output)
+    if (typeof output === 'string') {
+      pending.text += output.length
+      if (pending.text > legacyPendingLimit)
+        return fail(new Error('Terminal output is arriving faster than it can be shown.'))
+      if (batch?.type === 'text') batch.text += output
+      else {
+        flush()
+        batch = { type: 'text', text: output }
+      }
+    } else {
+      pending.bytes += output.length
+      if (pending.bytes > terminalStreamWindow)
+        return fail(new Error('The runtime exceeded the terminal flow-control window.'))
+      if (batch?.type !== 'binary') {
+        flush()
+        batch = { type: 'binary', chunks: [], length: 0 }
+      }
+      batch.chunks.push(output)
+      batch.length += output.length
+    }
+    const length = batch.type === 'text' ? batch.text.length : batch.length
+    if (!options.batchOutput || Date.now() < immediateUntil || length >= batchLimit) flush()
+    else flushTimer ??= setTimeout(flush, 16)
+  }
+  const prioritizeInput = () => {
+    immediateUntil = Date.now() + interactiveWindowMs
+    flush()
+  }
+  const forward = (data: string) => {
+    const paste = data.startsWith('\x1b[200~') && data.endsWith('\x1b[201~')
+    for (const frame of terminalInputFrames(data, paste)) if (!send(JSON.stringify(frame))) return
   }
   const endSuppression = () => {
     suppressing = false
+    if (keys.length) {
+      prioritizeInput()
+      for (const key of keys) {
+        if (ended) break
+        forward(key)
+      }
+      discardPendingInput()
+    }
     if (!ready && !ended) {
       ready = true
       options.onReady?.()
@@ -278,24 +345,25 @@ export function openTerminalStream(options: TerminalStreamOptions): TerminalStre
     clearTimeout(settle)
   }
   const startReplay = () => {
+    flush()
     suppressing = true
     replayQueries = 0
     reports = 0
     expected = undefined
     countQueries = queryCounter()
     clearTimeout(settle)
-    write(terminalResetSequence)
+    enqueue(() => options.write(terminalResetSequence))
   }
-  const replayOutput = (output: TerminalOutput) => {
-    if (suppressing) replayQueries += countQueries(output)
-  }
-  const endReplay = () =>
-    write(terminalStatusQuery, () => {
-      if (!suppressing) return
+  const endReplay = () => {
+    flush()
+    enqueue(async () => {
+      await options.write(terminalStatusQuery)
+      if (ended || !suppressing) return
       expected = replayQueries + 1
       if (reports >= expected) endSuppression()
       else settle = setTimeout(endSuppression, settleMs)
     })
+  }
   const sendSize = (size: TerminalGridSize | undefined) => {
     if (!size || (sent && sent.cols === size.cols && sent.rows === size.rows)) return
     if (send(JSON.stringify({ type: 'resize', cols: size.cols, rows: size.rows }))) sent = size
@@ -306,10 +374,9 @@ export function openTerminalStream(options: TerminalStreamOptions): TerminalStre
     if (!legacyReplayed) {
       legacyReplayed = true
       startReplay()
-      replayOutput(text)
-      write(text)
+      receiveOutput(text)
       endReplay()
-    } else write(text)
+    } else receiveOutput(text)
   }
   const receiveBinary = (buffer: ArrayBuffer) => {
     if (protocol === 'text') return heartbeat?.receive(buffer)
@@ -329,11 +396,7 @@ export function openTerminalStream(options: TerminalStreamOptions): TerminalStre
     else if (frame.type === 'replayEnd') endReplay()
     else if (frame.data.length) {
       // The decoder returns a view into the socket buffer; keep an independent copy.
-      const data = frame.data.slice()
-      replayOutput(data)
-      write(data, () => {
-        send(JSON.stringify({ type: 'ack', bytes: data.length }))
-      })
+      receiveOutput(frame.data.slice())
     }
   }
 
@@ -366,16 +429,27 @@ export function openTerminalStream(options: TerminalStreamOptions): TerminalStre
     get inputReady() {
       return ready && !suppressing && !ended && socket.readyState === OPEN
     },
-    input(data) {
-      if (!opened || ended) return
+    discardPendingInput,
+    input(data, origin = 'renderer') {
+      if (!opened || ended || !data) return
+      if (origin === 'user') {
+        if (suppressing || !ready) {
+          const remaining = inputLimit - keyBytes
+          const bytes = data.length > remaining ? data.length : utf8Encoder.encode(data).length
+          if (bytes > remaining) return options.onInputOverflow?.()
+          keys.push(data)
+          keyBytes += bytes
+          return
+        }
+        prioritizeInput()
+      }
       if (suppressing) {
         reports += countReports(data)
         if (expected !== undefined && reports >= expected) endSuppression()
         return
       }
       if (!ready) return
-      const paste = data.startsWith('\x1b[200~') && data.endsWith('\x1b[201~')
-      for (const frame of terminalInputFrames(data, paste)) if (!send(JSON.stringify(frame))) return
+      forward(data)
     },
     resize(size) {
       if (opened) sendSize(size)

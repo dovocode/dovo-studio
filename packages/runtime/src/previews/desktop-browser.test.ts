@@ -11,6 +11,7 @@ import {
   desktopBrowserConsoleDelta,
   desktopBrowserFocusedFrameOrigin,
   desktopBrowserList,
+  desktopBrowserUpload,
   formatAxSnapshot,
 } from './desktop-browser.js'
 
@@ -515,6 +516,296 @@ it('reads Dovo.consoleDelta and Dovo.focusedFrameOrigin with capability fallback
     )
     expect(focusRes.focus.matched).toBe(true)
     expect(focusRes.focus.documentId).toBe('4:1:nav2')
+  } finally {
+    process.env.DOVO_RELEASE_DISTRIBUTION = previous.distribution
+    process.env.DOVO_DATABASE_PATH = previous.database
+    sockets.close()
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+it('uploads files via file inputs and dropzones and supports hover, drag, type, label select, viewport, and scoped screenshots over real Chromium CDP', async ({
+  onTestFinished,
+}) => {
+  const directory = mkdtempSync(join(tmpdir(), 'dovo-desktop-upload-live-'))
+  const profile = join(directory, 'chromium')
+  const context = await chromium.launchPersistentContext(profile, {
+    headless: true,
+    args: ['--remote-debugging-port=0'],
+  })
+  onTestFinished(async () => {
+    await context.close()
+    rmSync(directory, { recursive: true, force: true })
+  })
+  const page = context.pages()[0]!
+  await expect
+    .poll(() => readFileSync(join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0], {
+      timeout: 10000,
+    })
+    .toMatch(/^[1-9]\d*$/)
+  const port = readFileSync(join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0]
+  const discovered = decode(
+    Schema.Array(mutableStruct({ type: Schema.String, webSocketDebuggerUrl: Schema.String })),
+    await (await fetch(`http://127.0.0.1:${port}/json/list`)).json(),
+  )
+  const upstreamURL = discovered.find((target) => target.type === 'page')?.webSocketDebuggerUrl
+  if (!upstreamURL) throw new Error('Missing Chromium page endpoint')
+  const proxy = new WebSocketServer({ host: '127.0.0.1', port: 0 })
+  await new Promise<void>((resolve) => proxy.once('listening', resolve))
+  const address = proxy.address()
+  if (!address || typeof address === 'string') throw new Error('Missing proxy address')
+  proxy.on('connection', (client) => {
+    const upstream = new WebSocket(upstreamURL)
+    client.on('message', (raw) => {
+      const payload = (
+        Array.isArray(raw) ? Buffer.concat(raw) : Buffer.isBuffer(raw) ? raw : Buffer.from(raw)
+      ).toString('utf8')
+      const { method } = decode(mutableStruct({ method: Schema.String }), JSON.parse(payload))
+      if (/^(Browser|Target)\./.test(method)) throw new Error('Expected page-scoped CDP only')
+      if (upstream.readyState === WebSocket.OPEN) upstream.send(payload)
+      else upstream.once('open', () => upstream.send(payload))
+    })
+    upstream.on('message', (raw) => {
+      if (client.readyState === WebSocket.OPEN) client.send(raw)
+    })
+    client.once('close', () => upstream.close())
+    upstream.once('error', () => client.close())
+  })
+  const previousDistribution = process.env.DOVO_RELEASE_DISTRIBUTION
+  const previousDatabase = process.env.DOVO_DATABASE_PATH
+  process.env.DOVO_RELEASE_DISTRIBUTION = 'desktop'
+  process.env.DOVO_DATABASE_PATH = join(directory, 'runtime.sqlite')
+  writeFileSync(
+    join(directory, 'desktop-browser-host.json'),
+    JSON.stringify({
+      pid: process.pid,
+      targets: [
+        {
+          taskId: 'studio:browser',
+          tabId: 'upload-live',
+          profileId: 'work',
+          endpoint: `ws://127.0.0.1:${address.port}/${'d'.repeat(64)}/devtools/page/1`,
+        },
+      ],
+    }),
+  )
+  const call = (command: Parameters<typeof desktopBrowserCommand>[1]) =>
+    desktopBrowserCommand('desktop:upload-live', command, () => {})
+  const upload = (command: Parameters<typeof desktopBrowserUpload>[1]) =>
+    desktopBrowserUpload('desktop:upload-live', command, () => {})
+  const refFor = (state: Awaited<ReturnType<typeof call>>, role: string, name: string) => {
+    const line =
+      'snapshot' in state &&
+      state.snapshot.split('\n').find((line) => line.includes(`- ${role} ${JSON.stringify(name)}`))
+    const ref = line && /\[ref=([^\]]+)\]/.exec(line)?.[1]
+    if (!ref) throw new Error(`Missing ref for ${name}`)
+    return `ref=${ref}`
+  }
+  try {
+    await page.setContent(`<!doctype html>
+      <html>
+        <body style="margin:0;height:1400px;">
+          <label>Upload many<input id="multi" type="file" multiple></label>
+          <label>Upload one<input id="single" type="file"></label>
+          <input id="text-input" value="Base">
+          <select id="mode">
+            <option value="fast">Turbo Mode</option>
+            <option value="safe">Safe Mode</option>
+          </select>
+          <div id="hover-box" style="width:120px;height:40px;" onmouseenter="this.dataset.hovered='yes'">Hover me</div>
+          <div id="drag-src" style="width:80px;height:40px;background:#ccc;" onmousedown="window.__dragEvents.push('down')">Drag</div>
+          <div id="drag-dst" style="width:80px;height:40px;background:#eee;" onmouseup="window.__dragEvents.push('up')">Target</div>
+          <div id="dropzone" style="width:200px;height:80px;border:2px dashed #666;">Drop here</div>
+          <div id="card" style="width:120px;height:60px;background:#16a34a;">Card</div>
+          <output id="drop-out"></output>
+          <script>
+            window.__dragEvents = [];
+            const dz = document.querySelector('#dropzone');
+            dz.addEventListener('dragover', (e) => e.preventDefault());
+            dz.addEventListener('drop', async (e) => {
+              e.preventDefault();
+              const parts = [];
+              for (const file of [...(e.dataTransfer?.files ?? [])]) {
+                parts.push(file.name + ':' + (await file.text()).trim());
+              }
+              document.querySelector('#drop-out').textContent = parts.join('|');
+            });
+          </script>
+        </body>
+      </html>`)
+
+    // Direct <input type="file"> via ref=... and multiple files, verified in DOM and elements.fileNames.
+    const initial = await call({ action: 'snapshot' })
+    const multiRef = refFor(initial, 'button', 'Upload many')
+    await upload({
+      action: 'upload',
+      selector: multiRef,
+      loadFiles: async () => [
+        { name: 'alpha.txt', mimeType: 'text/plain', buffer: Buffer.from('alpha-body') },
+        { name: 'beta.txt', mimeType: 'text/plain', buffer: Buffer.from('beta-body') },
+      ],
+    })
+    expect(
+      await page.evaluate(async () => {
+        const files = [...(document.querySelector<HTMLInputElement>('#multi')?.files ?? [])]
+        return Promise.all(files.map(async (f) => `${f.name}:${await f.text()}`))
+      }),
+    ).toEqual(['alpha.txt:alpha-body', 'beta.txt:beta-body'])
+
+    const observed = await call({ action: 'elements' })
+    expect(observed).toMatchObject({
+      elements: expect.arrayContaining([
+        expect.objectContaining({
+          selector: '#multi',
+          type: 'file',
+          fileNames: ['alpha.txt', 'beta.txt'],
+        }),
+      ]),
+    })
+
+    // Clearing with empty file list and validation errors (stale ref, non-file input, >1 on single).
+    await expect(
+      upload({
+        action: 'upload',
+        selector: multiRef,
+        loadFiles: async () => [],
+      }),
+    ).rejects.toThrow('stale')
+    await expect(
+      upload({
+        action: 'upload',
+        selector: '#text-input',
+        loadFiles: async () => [{ name: 'a.txt', mimeType: '', buffer: Buffer.from('x') }],
+      }),
+    ).rejects.toThrow('Choose an enabled file input')
+    await expect(
+      upload({
+        action: 'upload',
+        selector: '#single',
+        loadFiles: async () => [
+          { name: 'a.txt', mimeType: '', buffer: Buffer.from('x') },
+          { name: 'b.txt', mimeType: '', buffer: Buffer.from('y') },
+        ],
+      }),
+    ).rejects.toThrow('accepts only one file')
+    await upload({
+      action: 'upload',
+      selector: '#multi',
+      loadFiles: async () => [],
+    })
+    expect(
+      await page.evaluate(() => document.querySelector<HTMLInputElement>('#multi')?.files?.length),
+    ).toBe(0)
+
+    // Drag-and-drop file upload onto dropzone.
+    await upload({
+      action: 'upload',
+      selector: '#dropzone',
+      drop: true,
+      loadFiles: async () => [
+        { name: 'dropped.txt', mimeType: 'text/plain', buffer: Buffer.from('dropped-content') },
+      ],
+    })
+    await expect
+      .poll(() => page.locator('#drop-out').textContent(), { timeout: 5000 })
+      .toBe('dropped.txt:dropped-content')
+
+    // Hover, drag, incremental type, select by label, viewport resize, and element/fullPage screenshots.
+    await call({ action: 'hover', selector: '#hover-box' })
+    expect(await page.locator('#hover-box').getAttribute('data-hovered')).toBe('yes')
+    await call({ action: 'drag', selector: '#drag-src', target: '#drag-dst' })
+    expect(
+      await page.evaluate(() => (window as unknown as { __dragEvents: string[] }).__dragEvents),
+    ).toEqual(['down', 'up'])
+    await call({ action: 'type', selector: '#text-input', text: '-appended' })
+    expect(await page.locator('#text-input').inputValue()).toBe('Base-appended')
+    await call({ action: 'select', selector: '#mode', option: 'Safe Mode' })
+    expect(await page.locator('#mode').inputValue()).toBe('safe')
+    await call({ action: 'viewport', width: 700, height: 500 })
+    expect(await page.evaluate(() => ({ w: window.innerWidth, h: window.innerHeight }))).toEqual({
+      w: 700,
+      h: 500,
+    })
+    const pngSize = (base64: string) => {
+      const buf = Buffer.from(base64, 'base64')
+      return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) }
+    }
+    const vpShot = await call({ action: 'screenshot' })
+    const cardShot = await call({ action: 'screenshot', selector: '#card' })
+    const fullShot = await call({ action: 'screenshot', fullPage: true })
+    if (!('image' in vpShot) || !('image' in cardShot) || !('image' in fullShot))
+      throw new Error('Expected screenshot images')
+    expect(pngSize(cardShot.image).width).toBeLessThan(pngSize(vpShot.image).width)
+    expect(pngSize(fullShot.image).height).toBeGreaterThan(pngSize(vpShot.image).height)
+  } finally {
+    if (previousDistribution === undefined) delete process.env.DOVO_RELEASE_DISTRIBUTION
+    else process.env.DOVO_RELEASE_DISTRIBUTION = previousDistribution
+    if (previousDatabase === undefined) delete process.env.DOVO_DATABASE_PATH
+    else process.env.DOVO_DATABASE_PATH = previousDatabase
+    for (const client of proxy.clients) client.terminate()
+    await new Promise<void>((resolve) => proxy.close(() => resolve()))
+  }
+}, 30000)
+
+it('forwards dialog handling to Page.handleJavaScriptDialog on desktop tabs', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'dovo-desktop-dialog-'))
+  const sockets = new WebSocketServer({ host: '127.0.0.1', port: 0 })
+  const seenDialogParams: unknown[] = []
+  sockets.on('connection', (socket) => {
+    socket.on('message', (raw) => {
+      const command = JSON.parse(
+        (Array.isArray(raw)
+          ? Buffer.concat(raw)
+          : Buffer.isBuffer(raw)
+            ? raw
+            : Buffer.from(raw)
+        ).toString('utf8'),
+      ) as { id: number; method: string; params?: Record<string, unknown> }
+      const reply = (result: unknown) => socket.send(JSON.stringify({ id: command.id, result }))
+      if (command.method === 'Page.handleJavaScriptDialog') {
+        seenDialogParams.push(command.params)
+        reply({})
+      } else if (command.method === 'Runtime.evaluate') {
+        reply({ result: { value: { url: 'https://example.com/', title: 'Dialog', document: 1 } } })
+      } else if (command.method === 'Accessibility.getFullAXTree') {
+        reply({
+          nodes: [{ nodeId: '1', role: { value: 'RootWebArea' }, name: { value: 'Dialog' } }],
+        })
+      } else {
+        reply({})
+      }
+    })
+  })
+  await new Promise<void>((resolve) => sockets.once('listening', resolve))
+  const address = sockets.address()
+  if (!address || typeof address === 'string') throw new Error('Missing mock server address')
+  const previous = {
+    distribution: process.env.DOVO_RELEASE_DISTRIBUTION,
+    database: process.env.DOVO_DATABASE_PATH,
+  }
+  process.env.DOVO_RELEASE_DISTRIBUTION = 'desktop'
+  process.env.DOVO_DATABASE_PATH = join(directory, 'runtime.sqlite')
+  writeFileSync(
+    join(directory, 'desktop-browser-host.json'),
+    JSON.stringify({
+      pid: process.pid,
+      targets: [
+        {
+          taskId: 'studio:browser',
+          tabId: 'dialog-tab',
+          profileId: 'work',
+          endpoint: `ws://127.0.0.1:${address.port}/${'e'.repeat(64)}/devtools/page/1`,
+        },
+      ],
+    }),
+  )
+  try {
+    await desktopBrowserCommand(
+      'desktop:dialog-tab',
+      { action: 'dialog', accept: true, text: 'Confirmed' },
+      () => {},
+    )
+    expect(seenDialogParams).toEqual([{ accept: true, promptText: 'Confirmed' }])
   } finally {
     process.env.DOVO_RELEASE_DISTRIBUTION = previous.distribution
     process.env.DOVO_DATABASE_PATH = previous.database

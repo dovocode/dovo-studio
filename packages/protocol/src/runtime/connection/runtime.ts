@@ -140,6 +140,17 @@ export const terminalActivitySchema = mutableStruct({
   ),
 })
 export type TerminalActivity = typeof terminalActivitySchema.Type
+export const terminalProgressSchema = mutableStruct({
+  state: Schema.Literals(['normal', 'error', 'indeterminate', 'paused']),
+  value: Schema.optional(
+    Schema.Number.pipe(
+      Schema.check(Schema.isInt()),
+      Schema.check(Schema.isGreaterThanOrEqualTo(0)),
+      Schema.check(Schema.isLessThanOrEqualTo(100)),
+    ),
+  ),
+})
+export type TerminalProgress = typeof terminalProgressSchema.Type
 export const terminalTurnSchema = refine(
   Schema.Number,
   (n) => Number.isSafeInteger(n) && n >= 0,
@@ -188,6 +199,20 @@ export const terminalSchema = mutableStruct({
   /** Native PTY foreground process; absent on hosts without foreground inspection. */
   foregroundProcess: Schema.optional(
     mutableStruct({ name: terminalTitleSchema, idle: Schema.Boolean }),
+  ),
+  /** Live working directory reported via OSC 7 (file:// URI). */
+  cwd: Schema.optional(maxValue(terminalTextSchema, 4096)),
+  /** Live progress reported via OSC 9;4 (ConEmu / Ghostty / Windows Terminal). */
+  progress: Schema.optional(terminalProgressSchema),
+  /** Latest standalone BEL (\x07) timestamp for terminal attention cues. */
+  bellAt: Schema.optional(isoDateTime(Schema.String)),
+  /** Throttled timestamp of the latest live PTY output for liveliness indicators. */
+  lastOutputAt: Schema.optional(isoDateTime(Schema.String)),
+  /** Live shell command execution state reported via OSC 133;C / 133;D. */
+  commandRunning: Schema.optional(Schema.Boolean),
+  /** Exit code of the latest shell command reported via OSC 133;D;<code>. */
+  lastCommandExitCode: Schema.optional(
+    Schema.Number.pipe(Schema.check(Schema.isFinite()), Schema.check(Schema.isInt())),
   ),
   integrationError: Schema.optional(Schema.String),
   exited: Schema.Boolean,
@@ -722,6 +747,10 @@ export const snapshotSchema = mutableStruct({
   acpMidTurnSteerSupported: Schema.optional(Schema.Literal(true)),
   /** OSC 133 terminal command-block extraction, scrollback search, and output-to-thread actions. */
   terminalCommandBlocksSupported: Schema.optional(Schema.Literal(true)),
+  /** Live terminal OSC 7 CWD, OSC 9;4 progress, OSC 133 command state, BEL attention, and OSC 7501 capability negotiation. */
+  terminalLivelinessSupported: Schema.optional(Schema.Literal(true)),
+  /** Browser stop-loading command, numeric loadProgress milestones, audible state, and live agentPointer events. */
+  browserLivelinessSupported: Schema.optional(Schema.Literal(true)),
   /** Native ACP `session/rewind`, `session/delete`, `logout`, quota URLs, and `_meta` passthrough. */
   acpRewindAndLifecycleSupported: Schema.optional(Schema.Literal(true)),
   /** Local cursor-glided, dead-time-trimmed shareable agent browser clips. */

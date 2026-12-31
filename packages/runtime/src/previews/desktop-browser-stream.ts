@@ -36,6 +36,8 @@ type DesktopStreamSession = {
   mouseButtons: number
   touching: boolean
   loading: boolean
+  loadProgress: number
+  mainFrameId: string
   closed: boolean
   frame?: BrowserFrame
   state: Extract<BrowserOutput, { type: 'state' }>
@@ -246,6 +248,8 @@ export class DesktopBrowserStream {
       mouseButtons: 0,
       touching: false,
       loading: false,
+      loadProgress: 0,
+      mainFrameId: '',
       closed: false,
       state: {
         type: 'state',
@@ -357,13 +361,48 @@ export class DesktopBrowserStream {
         })
         return
       }
+      if (message.method === 'Page.frameStartedLoading' && message.params) {
+        const frameId = typeof message.params.frameId === 'string' ? message.params.frameId : ''
+        if (!session.mainFrameId || !frameId || frameId === session.mainFrameId) {
+          session.loading = true
+          session.loadProgress = Math.max(
+            0.15,
+            session.loadProgress < 1 ? session.loadProgress : 0.15,
+          )
+          this.scheduleState(session)
+        }
+        return
+      }
+      if (message.method === 'Page.frameStoppedLoading' && message.params) {
+        const frameId = typeof message.params.frameId === 'string' ? message.params.frameId : ''
+        if (!session.mainFrameId || !frameId || frameId === session.mainFrameId) {
+          session.loading = false
+          session.loadProgress = 1
+          this.scheduleState(session)
+          this.scheduleSharpFrame(session)
+        }
+        return
+      }
       if (
         message.method === 'Page.frameNavigated' ||
         message.method === 'Page.navigatedWithinDocument' ||
         message.method === 'Page.loadEventFired' ||
         message.method === 'Page.domContentEventFired'
       ) {
-        if (message.method === 'Page.loadEventFired') session.loading = false
+        if (message.method === 'Page.frameNavigated') {
+          const frame = message.params?.frame as { id?: unknown; parentId?: unknown } | undefined
+          if (frame && !frame.parentId && typeof frame.id === 'string') {
+            session.mainFrameId = frame.id
+            session.loadProgress = Math.max(session.loadProgress, 0.55)
+          }
+        }
+        if (message.method === 'Page.domContentEventFired' && session.loading) {
+          session.loadProgress = Math.max(session.loadProgress, 0.85)
+        }
+        if (message.method === 'Page.loadEventFired') {
+          session.loading = false
+          session.loadProgress = 1
+        }
         this.scheduleState(session)
         this.scheduleSharpFrame(session)
         if (
@@ -597,13 +636,20 @@ export class DesktopBrowserStream {
                 ['text', 'search', 'tel', 'url', 'email', 'password', 'number'].includes(active.type)) ||
               (active instanceof HTMLTextAreaElement && !active.disabled && !active.readOnly) ||
               (active instanceof HTMLElement && active.isContentEditable);
-            return { url: location.href, title: document.title, editable };
+            let audible = false;
+            for (const el of document.querySelectorAll('audio,video')) {
+              if (!el.paused && !el.ended && !el.muted && el.volume > 0) {
+                audible = true;
+                break;
+              }
+            }
+            return { url: location.href, title: document.title, editable, audible };
           })()`,
         ).catch(() => undefined),
       ])
       const info =
         infoRaw && typeof infoRaw === 'object'
-          ? (infoRaw as { url?: unknown; title?: unknown; editable?: unknown })
+          ? (infoRaw as { url?: unknown; title?: unknown; editable?: unknown; audible?: unknown })
           : undefined
       const history = historyRaw
         ? decode(browserNavigationHistorySchema, historyRaw)
@@ -622,10 +668,12 @@ export class DesktopBrowserStream {
           entries: history.entries.slice(historyStart, history.currentIndex + 51),
         },
         loading: session.loading,
+        loadProgress: session.loading ? session.loadProgress : 1,
         touch: true,
         primaryModifier,
         zoomFactor: session.zoomFactor,
         phoneLayout: session.phoneLayout,
+        audible: session.muted ? false : Boolean(info?.audible),
         muted: session.muted,
       }
       this.emit(session, session.state)
@@ -792,7 +840,8 @@ export class DesktopBrowserStream {
       case 'navigate': {
         const url = previewUrl(input.url)
         session.loading = true
-        session.state = { ...session.state, url, loading: true }
+        session.loadProgress = 0.15
+        session.state = { ...session.state, url, loading: true, loadProgress: 0.15 }
         this.emit(session, session.state)
         await this.send(session, 'Page.navigate', { url })
         this.scheduleState(session)
@@ -807,6 +856,7 @@ export class DesktopBrowserStream {
         const entry = history.entries[history.currentIndex + (input.type === 'back' ? -1 : 1)]
         if (!entry) return
         session.loading = true
+        session.loadProgress = 0.15
         await this.send(session, 'Page.navigateToHistoryEntry', { entryId: entry.id })
         this.scheduleState(session)
         return
@@ -818,7 +868,16 @@ export class DesktopBrowserStream {
       }
       case 'reload':
         session.loading = true
+        session.loadProgress = 0.15
         await this.send(session, 'Page.reload')
+        this.scheduleState(session)
+        return
+      case 'stop':
+        session.loading = false
+        session.loadProgress = 1
+        await this.send(session, 'Page.stopLoading').catch(() => {})
+        session.state = { ...session.state, loading: false, loadProgress: 1 }
+        this.emit(session, session.state)
         this.scheduleState(session)
         return
       case 'pointer': {

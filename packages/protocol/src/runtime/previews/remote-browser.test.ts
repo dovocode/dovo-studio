@@ -250,3 +250,51 @@ it('validates remote browser zoom, printPdf, mute, contextMenu, siteSettings, ce
   }
   expect(modernSnapshot.browserNativeFeaturesSupported).toBe(true)
 })
+
+it('validates browser liveliness stop command, agentPointer events, and state loadProgress/audible', () => {
+  expect(decodeResult(remoteBrowserInputSchema, { type: 'stop' }).success).toBe(true)
+  expect(
+    decodeResult(remoteBrowserMessageSchema, {
+      type: 'agentPointer',
+      phase: 'click',
+      x: 320,
+      y: 240,
+      sequence: 1,
+      action: 'click',
+    }).success,
+  ).toBe(true)
+  expect(
+    decodeResult(remoteBrowserMessageSchema, {
+      type: 'agentPointer',
+      phase: 'hover',
+      x: 10,
+      y: 10,
+      sequence: 1,
+    }).success,
+  ).toBe(false)
+  expect(
+    decodeResult(remoteBrowserMessageSchema, {
+      type: 'state',
+      url: 'http://localhost:3000',
+      title: 'Dev',
+      back: false,
+      forward: false,
+      loading: true,
+      loadProgress: 0.55,
+      audible: true,
+      editable: false,
+    }).success,
+  ).toBe(true)
+  expect(
+    decodeResult(remoteBrowserMessageSchema, {
+      type: 'state',
+      url: 'http://localhost:3000',
+      title: 'Dev',
+      back: false,
+      forward: false,
+      loading: true,
+      loadProgress: 1.5,
+      editable: false,
+    }).success,
+  ).toBe(false)
+})

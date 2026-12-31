@@ -900,7 +900,7 @@ it('audits only a selected run, pages events and loads redacted output on reques
       output: 'done',
     })
   b.s()
-    .db.prepare('UPDATE activity SET time=? WHERE scope=?')
+    .telemetryDb.prepare('UPDATE activity SET time=? WHERE scope=?')
     .run(b.s().jobs.detail(run).createdAt, worker)
   b.s().activity.add('tool', worker, 'Later unrelated work', { output: 'POST-RUN-PRIVATE' })
   const summary = await b.f.request('/api/jobs/audit', { id: run })

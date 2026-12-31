@@ -10,6 +10,7 @@ import {
   type Task,
   type TaskSummary,
 } from '@dovo/protocol'
+import { CheckpointBlobs } from './checkpoint-blobs.js'
 const rowsSchema = mutableArray(Schema.String)
 const countsSchema = mutableArray(
   Schema.Struct({ task_id: Schema.String, kind: Schema.String, count: Schema.Number }),
@@ -30,11 +31,11 @@ export interface HistoryBudget {
   /** Histories of running tasks, which are read and written throughout a turn. */
   runningBytes: number
 }
-/** A small server has a small heap limit, so its running tasks retain less. */
+/** A small server has a small heap limit, so its running tasks retain less, bounded at 128 MiB. */
 const defaultBudget: HistoryBudget = {
   tasks: 32,
   bytes: 32 * 1024 * 1024,
-  runningBytes: getHeapStatistics().heap_size_limit / 8,
+  runningBytes: Math.min(128 * 1024 * 1024, Math.floor(getHeapStatistics().heap_size_limit / 8)),
 }
 const itemSizes = new WeakMap<object, number>()
 /** V8 stores a string at one byte per character unless one of them is above U+00FF. */
@@ -85,6 +86,7 @@ function totalBytes(entries: Entry[]) {
  * it was read for, so rolled-back writes are read again from SQLite rather than served from
  * memory. */
 export class TaskHistories {
+  private readonly checkpointBlobs: CheckpointBlobs
   private readonly entries = new Map<string, Entry>()
   private readonly budget: HistoryBudget
   private readItemsStmt?: Database.Statement
@@ -93,6 +95,7 @@ export class TaskHistories {
     private readonly runningTaskIds: () => ReadonlySet<string>,
     budget: Partial<HistoryBudget> = {},
   ) {
+    this.checkpointBlobs = new CheckpointBlobs(db)
     this.budget = { ...defaultBudget, ...budget }
   }
   /** The complete task, retained in the bounded cache. */
@@ -217,7 +220,12 @@ export class TaskHistories {
       ...taskMetadata(summary),
       messages: messages.map((value) => decode(messageSchema, JSON.parse(value))),
       ...(summary.history.turns !== undefined
-        ? { turns: turns.map((value) => decode(turnSchema, JSON.parse(value))) }
+        ? {
+            turns: this.checkpointBlobs.hydrateTurns(
+              summary.id,
+              turns.map((value) => decode(turnSchema, JSON.parse(value))),
+            ),
+          }
         : {}),
     }
   }

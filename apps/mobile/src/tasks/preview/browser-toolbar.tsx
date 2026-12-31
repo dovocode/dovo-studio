@@ -1,7 +1,9 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { type ComponentRef, type Ref } from 'react'
 import { type TextInput, View } from 'react-native'
-import { previewPresets } from '@dovo/protocol'
+import { previewPresets, resolveBrowserAddressEdit } from '@dovo/protocol'
+import { browserHostLabel } from '../../browser/browser-liveliness'
+import { BrowserLoadProgress } from '../../browser/browser-load-progress'
 import { useApplicationState } from '../../runtime/state/application-state'
 import { Surface } from '../../ui/layout/surface'
 import { Text } from '../../ui/content/text'
@@ -12,18 +14,42 @@ import { BrowserMenu } from './browser-menu'
 
 export type BrowserMode = 'remote' | 'web'
 
-function addressLabel(address: string) {
-  try {
-    return new URL(address).host || address
-  } catch {
-    return address
-  }
+export function BrowserActivityPill({
+  agentActive,
+  audible,
+}: {
+  agentActive: boolean
+  audible?: boolean
+}) {
+  const uiText = useInterfaceText()
+  const { colors } = useTheme()
+  if (!agentActive && !audible) return null
+  return (
+    <View
+      pointerEvents="none"
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 5,
+        borderRadius: 12,
+        paddingHorizontal: 8,
+        height: 22,
+        borderWidth: 1,
+        borderColor: colors.border,
+        backgroundColor: colors.surface,
+      }}
+    >
+      <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: colors.accent }} />
+      <Text numberOfLines={1} style={{ color: colors.text, fontSize: 12, fontWeight: '500' }}>
+        {agentActive ? uiText('Agent browsing') : uiText('Playing audio')}
+      </Text>
+    </View>
+  )
 }
 
 /** Native and host-rendered pages use the same navigation row. */
 export function BrowserToolbar({
   address,
-  context,
   changed,
   onAddress,
   onNavigate,
@@ -32,6 +58,10 @@ export function BrowserToolbar({
   onBack,
   onForward,
   onReload,
+  loading = false,
+  loadProgress,
+  onStop,
+  agentActive = false,
   preset,
   onPreset,
   onRotate,
@@ -61,7 +91,6 @@ export function BrowserToolbar({
   onDiagnostics?: () => void
   onSiteInfo?: () => void
   address: string
-  context?: string
   changed: boolean
   onAddress: (value: string) => void
   onNavigate: () => void
@@ -70,6 +99,10 @@ export function BrowserToolbar({
   onBack: () => void
   onForward: () => void
   onReload: () => void
+  loading?: boolean
+  loadProgress?: number
+  onStop?: () => void
+  agentActive?: boolean
   preset: string
   onPreset: (value: string) => void
   onRotate: () => void
@@ -86,8 +119,38 @@ export function BrowserToolbar({
 }) {
   const uiText = useInterfaceText()
 
-  const { colors, highContrast } = useTheme()
+  const { colors, highContrast, reduceMotion } = useTheme()
   const [focused, setFocused] = useApplicationState(false)
+  const addressAction = () => {
+    if (!available)
+      return (
+        <IconButton
+          label={reconnectLabel ?? uiText('Reconnect')}
+          icon="refresh"
+          disabled={!onReconnect}
+          onPress={() => onReconnect?.()}
+        />
+      )
+    if (changed)
+      return (
+        <IconButton
+          label={uiText('Go to address')}
+          icon="next"
+          disabled={!address.trim()}
+          onPress={onNavigate}
+        />
+      )
+    if (loading && onStop)
+      return <IconButton label={uiText('Stop loading')} icon="close" onPress={onStop} />
+    return (
+      <IconButton
+        label={uiText('Reload')}
+        icon="refresh"
+        disabled={reloadDisabled || !address}
+        onPress={onReload}
+      />
+    )
+  }
   return (
     <View
       accessibilityLabel={uiText('Browser navigation')}
@@ -96,7 +159,6 @@ export function BrowserToolbar({
         paddingVertical: 4,
       }}
     >
-      {context && <Text style={{ color: colors.muted, paddingHorizontal: 8 }}>{context}</Text>}
       <Surface
         testID="Browser toolbar surface"
         style={{
@@ -122,7 +184,7 @@ export function BrowserToolbar({
             overflow: 'hidden',
             borderRadius: 22,
             borderWidth: 1,
-            borderColor: focused ? colors.accent : colors.border,
+            borderColor: focused || agentActive ? colors.accent : colors.border,
             ...(highContrast ? { backgroundColor: colors.surface } : {}),
           }}
         >
@@ -148,7 +210,11 @@ export function BrowserToolbar({
             multiline={false}
             numberOfLines={1}
             caretHidden={!focused}
-            onChangeText={onAddress}
+            onChangeText={(text) => {
+              const edit = resolveBrowserAddressEdit(address, text)
+              if (edit.shouldSubmit) onNavigate()
+              else onAddress(edit.value)
+            }}
             editable={available}
             keyboardType="url"
             autoCorrect={false}
@@ -184,7 +250,7 @@ export function BrowserToolbar({
                 textAlign: 'center',
               }}
             >
-              {address ? addressLabel(address) : uiText('Enter website address')}
+              {address ? browserHostLabel(address) : uiText('Enter website address')}
             </Text>
           </View>
           {onSiteInfo && !focused && (
@@ -193,20 +259,7 @@ export function BrowserToolbar({
             </View>
           )}
         </View>
-        <IconButton
-          label={
-            !available
-              ? (reconnectLabel ?? uiText('Reconnect'))
-              : changed
-                ? uiText('Go to address')
-                : uiText('Reload')
-          }
-          icon={changed && available ? 'next' : 'refresh'}
-          disabled={
-            available ? (changed ? !address.trim() : reloadDisabled || !address) : !onReconnect
-          }
-          onPress={!available ? () => onReconnect?.() : changed ? onNavigate : onReload}
-        />
+        {addressAction()}
         {onKeyboard && (
           <IconButton
             label={uiText('Keyboard')}
@@ -275,6 +328,13 @@ export function BrowserToolbar({
             }}
           />
         </View>
+        <BrowserLoadProgress
+          loading={available && loading}
+          loadProgress={loadProgress}
+          color={colors.accent}
+          reducedMotion={reduceMotion}
+          inset={26}
+        />
       </Surface>
     </View>
   )

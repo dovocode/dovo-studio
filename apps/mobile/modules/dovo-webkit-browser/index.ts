@@ -29,6 +29,8 @@ export type BrowserTabState = {
   loadState: BrowserLoadState
   /** 0...1 */
   progress: number
+  themeColor?: string | null
+  scrollEventsSupported?: boolean
   canGoBack: boolean
   canGoForward: boolean
   /** False for HTTP pages, including LAN/VPN runtimes. Informational only. */
@@ -79,6 +81,14 @@ export type BrowserStatus = {
 export type DovoWebKitBrowserEvents = {
   onTabCreated: (event: BrowserTabState & { reason: BrowserTabCreatedReason }) => void
   onTabUpdated: (event: BrowserTabState) => void
+  onTabScrolled?: (event: {
+    tabId: BrowserId
+    instanceId: string
+    scrollY: number
+    contentHeight: number
+    viewportHeight: number
+    velocityY: number
+  }) => void
   /**
    * Events and promise results reach JS on separate paths, so this may arrive after closeTab()
    * resolves or after the same tabId was reopened. Match on instanceId.
@@ -144,7 +154,7 @@ export type DovoWebKitBrowserModule = {
 
   addListener<K extends keyof DovoWebKitBrowserEvents>(
     name: K,
-    listener: DovoWebKitBrowserEvents[K],
+    listener: NonNullable<DovoWebKitBrowserEvents[K]>,
   ): { remove(): void }
 }
 

@@ -1,4 +1,4 @@
-import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useState } from 'react'
 import { Alert, View } from 'react-native'
 import { AppScrollView as ScrollView } from '../ui/layout/scroll'
@@ -8,7 +8,6 @@ import {
   runtimeComputerName,
   runtimeReachability,
   STUDIO_TERMINAL_SCOPE,
-  terminalStatus,
   terminalFamilyLinks,
 } from '@dovo/protocol'
 import * as runtimeProvider from '../runtime/connection/provider'
@@ -24,6 +23,7 @@ import { useTheme } from '../ui/theme'
 import { ResourceActions, useTerminalActions } from '../workspace/resource-actions'
 import { workspaceItems, terminalHref } from '../workspace/workspace-items'
 import { TerminalSession } from './terminal-session'
+import { mobileTerminalStatus, terminalSubtitle, useTerminalClock } from './terminal-liveliness'
 import { TerminalRename } from './terminal-rename'
 
 export function WorkspaceTerminalScreen({
@@ -54,6 +54,8 @@ export function WorkspaceTerminalScreen({
       a.owner?.snapshot?.runtimeId === b.owner?.snapshot?.runtimeId &&
       a.owner?.snapshot?.terminals === b.owner?.snapshot?.terminals &&
       a.owner?.snapshot?.workspace.repositories === b.owner?.snapshot?.workspace.repositories &&
+      a.owner?.snapshot?.terminalLivelinessSupported ===
+        b.owner?.snapshot?.terminalLivelinessSupported &&
       a.owner?.snapshot?.terminalTurnsSupported === b.owner?.snapshot?.terminalTurnsSupported,
   )
   const { focused } = useNavigation()
@@ -80,8 +82,25 @@ export function WorkspaceTerminalScreen({
   const [reconnectToken, setReconnectToken] = useState(0)
   const [closing, setClosing] = useState(false)
   const [childDetailsOpen, setChildDetailsOpen] = useState(false)
+  const liveliness = owner?.snapshot?.terminalLivelinessSupported === true
+  const now = useTerminalClock(
+    terminal ? [terminal] : [],
+    focused && !!owner?.connected && liveliness,
+  )
   const status =
-    terminal && terminalStatus(terminal, !!owner?.connected, owner?.snapshot?.terminals)
+    terminal &&
+    mobileTerminalStatus(
+      terminal,
+      owner?.snapshot?.terminals ?? [],
+      !!owner?.connected,
+      liveliness,
+      now,
+    )
+  const subtitle =
+    owner &&
+    (terminal && status
+      ? terminalSubtitle(terminal, status, runtimeComputerName(owner))
+      : runtimeComputerName(owner))
   const family = terminal
     ? terminalFamilyLinks(terminal, owner?.snapshot?.terminals ?? [], !!owner?.connected)
     : []
@@ -126,19 +145,11 @@ export function WorkspaceTerminalScreen({
       <ScreenHeader
         title={terminal?.title ?? uiText('Terminal')}
         subtitle={
-          owner
-            ? [runtimeComputerName(owner), status?.label].filter(Boolean).join(' · ')
-            : ready
-              ? uiText('Unpaired computer')
-              : uiText('Loading computer…')
+          owner ? subtitle : ready ? uiText('Unpaired computer') : uiText('Loading computer…')
         }
         titleMenu={!!terminal}
         titleMenuLabel={uiText('Terminal actions')}
-        titleMenuContext={
-          owner
-            ? [runtimeComputerName(owner), status?.label].filter(Boolean).join(' · ')
-            : undefined
-        }
+        titleMenuContext={subtitle}
         onBack={back}
         buttons={
           terminal
@@ -350,7 +361,7 @@ function RetainedTerminalSession({
   const uiText = useInterfaceText()
 
   const connected = useSelectedRuntime(runtimeProvider, (runtime) => runtime.connected)
-  const { styles, colors } = useTheme()
+  const refresh = useSelectedRuntime(runtimeProvider, (runtime) => runtime.refresh)
   const [started, setStarted] = useState(false)
   useEffect(() => {
     if (connected && focused) setStarted(true)
@@ -361,35 +372,27 @@ function RetainedTerminalSession({
         icon="device"
         title={uiText('Computer offline')}
         description={uiText('Reconnect to load this session.')}
+        action={
+          <Action
+            secondary
+            label={uiText('Reconnect')}
+            onPress={() =>
+              void refresh().catch((cause) =>
+                Alert.alert(uiText('Computer offline'), String(cause)),
+              )
+            }
+          />
+        }
       />
     )
   return (
-    <>
-      {!connected && (
-        <View
-          pointerEvents="none"
-          style={{
-            position: 'absolute',
-            top: 0,
-            left: 0,
-            right: 0,
-            padding: 10,
-            zIndex: 1,
-            backgroundColor: colors.surface,
-          }}
-        >
-          <Text style={styles.muted}>
-            <InterfaceText>{'Computer offline. Showing retained terminal output.'}</InterfaceText>
-          </Text>
-        </View>
-      )}
-      <TerminalSession
-        id={id}
-        visible={focused}
-        covered={covered}
-        readOnly={readOnly}
-        reconnectToken={reconnectToken}
-      />
-    </>
+    <TerminalSession
+      id={id}
+      visible={focused}
+      covered={covered}
+      readOnly={readOnly}
+      exited={readOnly}
+      reconnectToken={reconnectToken}
+    />
   )
 }
