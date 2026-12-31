@@ -38,7 +38,8 @@ export interface StudioNavigation {
   /** Show Threads for this `[runtimeId, repositoryId]` project. */
   projectKey?: string
   browserTarget?: StudioBrowserTarget
-  pullTarget?: StudioPullTarget
+  /** Pass `null` to open the pull request list without restoring a retained PR selection. */
+  pullTarget?: StudioPullTarget | null
   automationTarget?: StudioAutomationTarget
   /** Scroll this message of the `entityId` thread into view after opening it. */
   messageId?: string
@@ -77,7 +78,8 @@ export interface StudioViewProps {
   entityId?: string
   projectKey?: string
   browserTarget?: StudioBrowserTarget
-  pullTarget?: StudioPullTarget
+  /** Pass `null` to open the pull request list without restoring a retained PR selection. */
+  pullTarget?: StudioPullTarget | null
   automationTarget?: StudioAutomationTarget
   messageId?: string
   /** Changes for explicit navigation, including reopening the same destination. */

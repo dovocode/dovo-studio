@@ -1393,13 +1393,19 @@ function WorkbenchContent({
   const travel = useCallback(
     (location: WorkbenchLocation) => {
       const options = { replace: true, fromUrl: true }
-      if (location.kind === 'section') return navigate({ viewId: location.viewId }, options)
+      if (location.kind === 'section')
+        return navigate(
+          location.viewId === 'pulls'
+            ? { viewId: 'pulls', pullTarget: null }
+            : { viewId: location.viewId },
+          options,
+        )
       if (location.kind === 'pull') {
         const { pullTarget } = location
         return navigate(
           pullOwnerScope(pullTarget.runtimeId) === location.ownerScope
             ? { viewId: 'pulls', entityId: pullTarget.url, pullTarget }
-            : { viewId: 'pulls' },
+            : { viewId: 'pulls', pullTarget: null },
           options,
         )
       }
