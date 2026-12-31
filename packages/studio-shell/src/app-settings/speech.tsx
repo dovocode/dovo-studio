@@ -71,6 +71,7 @@ export function SpeechSettings() {
           runtimeDictationSupported: snapshot?.runtimeDictationSupported === true,
           dictationModelSelectionSupported: snapshot?.dictationModelSelectionSupported === true,
           crossRuntimeDictationSupported: snapshot?.crossRuntimeDictationSupported === true,
+          tinyAsrSupported: snapshot?.tinyAsrSupported === true,
         },
         profile: null,
       })
@@ -273,7 +274,11 @@ export function SpeechSettings() {
                 {!apple && (
                   <SettingRow
                     label={uiText('Speech model')}
-                    description={`${activeModel.summary} (${activeModel.sizeLabel} download · ${activeModel.license}). Works offline after downloading.`}
+                    description={
+                      activeModel.bundled
+                        ? `${activeModel.summary} (${activeModel.license}).`
+                        : `${activeModel.summary} (${activeModel.sizeLabel} download · ${activeModel.license}). Works offline after downloading.`
+                    }
                   >
                     <div className="flex flex-col items-end gap-2">
                       <SettingsSelect
@@ -281,7 +286,7 @@ export function SpeechSettings() {
                         value={activeModel.id}
                         options={dictationModelList.map((entry) => [
                           entry.id,
-                          status?.installedModels?.includes(entry.id)
+                          !entry.bundled && status?.installedModels?.includes(entry.id)
                             ? `${entry.shortLabel} · Downloaded`
                             : entry.shortLabel,
                         ])}
@@ -325,18 +330,22 @@ export function SpeechSettings() {
                         <>
                           {status?.model && (
                             <span role="status" className="text-xs text-muted-foreground">
-                              Downloaded · ready for offline dictation
+                              {activeModel.bundled
+                                ? 'Bundled · ready for offline dictation'
+                                : 'Downloaded · ready for offline dictation'}
                             </span>
                           )}
-                          <Button
-                            variant="outline"
-                            disabled={!status?.engine}
-                            onClick={() => void install()}
-                          >
-                            {status?.model
-                              ? `Download ${activeModel.name} again`
-                              : `Download ${activeModel.name} (${activeModel.sizeLabel})`}
-                          </Button>
+                          {(!activeModel.bundled || !status?.model) && (
+                            <Button
+                              variant="outline"
+                              disabled={!status?.engine}
+                              onClick={() => void install()}
+                            >
+                              {status?.model
+                                ? `Download ${activeModel.name} again`
+                                : `Download ${activeModel.name} (${activeModel.bundled ? '38 MB' : activeModel.sizeLabel})`}
+                            </Button>
+                          )}
                         </>
                       )}
                     </div>

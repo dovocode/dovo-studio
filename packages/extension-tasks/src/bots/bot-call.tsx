@@ -6,6 +6,7 @@ import {
   desktopDictationBridge,
   randomUUID,
   resolveDefaultDictationTarget,
+  resolveRuntimeDictationModel,
   responses,
   runtimeComputerName,
   type DictationRuntimeCandidate,
@@ -40,6 +41,7 @@ export function BotCall({ task, onClose }: { task: Task; onClose: () => void }) 
       runtimeDictationSupported: entry.snapshot?.runtimeDictationSupported === true,
       dictationModelSelectionSupported: entry.snapshot?.dictationModelSelectionSupported === true,
       crossRuntimeDictationSupported: entry.snapshot?.crossRuntimeDictationSupported === true,
+      tinyAsrSupported: entry.snapshot?.tinyAsrSupported === true,
     }))
     if (runtimeId && !list.some((entry) => entry.runtimeId === runtimeId)) {
       list.push({
@@ -50,6 +52,7 @@ export function BotCall({ task, onClose }: { task: Task; onClose: () => void }) 
         runtimeDictationSupported: snapshot?.runtimeDictationSupported === true,
         dictationModelSelectionSupported: snapshot?.dictationModelSelectionSupported === true,
         crossRuntimeDictationSupported: snapshot?.crossRuntimeDictationSupported === true,
+        tinyAsrSupported: snapshot?.tinyAsrSupported === true,
       })
     }
     return list
@@ -90,9 +93,13 @@ export function BotCall({ task, onClose }: { task: Task; onClose: () => void }) 
     remote && !resolution.sameComputer ? undefined : task.id,
     scope,
     remote && resolution.target?.dictationModelSelectionSupported
-      ? preferences.dictationModelId
+      ? resolveRuntimeDictationModel(preferences.dictationModelId, {
+          tinyAsrSupported: resolution.target.tinyAsrSupported === true,
+        }).id
       : snapshot?.dictationModelSelectionSupported
-        ? preferences.dictationModelId
+        ? resolveRuntimeDictationModel(preferences.dictationModelId, {
+            tinyAsrSupported: snapshot?.tinyAsrSupported === true,
+          }).id
         : undefined,
   )
   const call = useMemo(

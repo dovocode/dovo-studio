@@ -1111,6 +1111,7 @@ export function runtimeSnapshot(
       prStackMergeSupported: true,
       subthreadPromotionSupported: true,
       dictationModelSelectionSupported: true,
+      tinyAsrSupported: true,
       crossRuntimeDictationSupported: true,
       agentOperationCapabilitiesSupported: true,
       agentGitMutationsSupported: true,

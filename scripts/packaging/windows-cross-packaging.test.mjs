@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path'
 import { targetPlatform } from './target-platform.mjs'
 import { expectedNodeArchiveSha256 } from './prepare-target-node.mjs'
 import { isWindowsIllegalName, pruneWindowsIllegalPaths } from './prepared-runtime.mjs'
-import { verifyDictationHelper } from './verify-windows-release.mjs'
+import { verifyDictationHelper, verifyTinyAsrHelper } from './verify-windows-release.mjs'
 import {
   inspectPeAuthenticode,
   verifyAuthenticodePkcs7,
@@ -77,6 +77,18 @@ await test('verifyDictationHelper accepts a model-load diagnostic and rejects mi
         stderr: '',
       })),
     /Dictation helper smoke failed/,
+  )
+  verifyTinyAsrHelper('dovo-tinyasr.exe', () => ({
+    status: 1,
+    stderr: 'Could not load TinyASR models: no TinyASR model directories found\n',
+  }))
+  assert.throws(
+    () =>
+      verifyTinyAsrHelper('dovo-tinyasr.exe', () => ({
+        status: 3221225781,
+        stderr: '',
+      })),
+    /TinyASR helper smoke failed/,
   )
 })
 

@@ -103,10 +103,10 @@ import {
   composerReferenceStudioItems,
   composerStudioItemsSignature,
   defaultDictationPreferencePatch,
-  dictationModelList,
+  dictationModelsForRuntime,
+  resolveRuntimeDictationModel,
   parseBotAvatarSignature,
   parseStudioItemsSignature,
-  resolveDictationModel,
   runtimeComputerName,
   containerSandboxEnabled,
   containerSandboxNetworkWarning,
@@ -254,6 +254,7 @@ const selectComposerRuntime = (
         connected: owner.connected,
         supported: owner.snapshot?.runtimeDictationSupported === true,
         modelSelection: owner.snapshot?.dictationModelSelectionSupported === true,
+        tinyAsr: owner.snapshot?.tinyAsrSupported === true,
       })),
     ),
     machineName: (() => {
@@ -450,6 +451,7 @@ export function Composer({
       connected: boolean
       supported: boolean
       modelSelection: boolean
+      tinyAsr?: boolean
     }> = []
     try {
       devices = dictationDevicesSig ? JSON.parse(dictationDevicesSig) : []
@@ -461,7 +463,8 @@ export function Composer({
     const activeComputer = activeRuntimeTarget
       ? (devices.find((entry) => entry.runtimeId === activeRuntimeTarget) ?? null)
       : null
-    const activeModel = resolveDictationModel(dictationModelId)
+    const tinyAsrSupported = activeComputer?.tinyAsr === true
+    const activeModel = resolveRuntimeDictationModel(dictationModelId, { tinyAsrSupported })
     const items: MenuAction[] = [
       {
         title: uiText('This phone (On-device speech)'),
@@ -485,7 +488,7 @@ export function Composer({
       }),
     ]
     if (activeComputer?.modelSelection) {
-      for (const model of dictationModelList) {
+      for (const model of dictationModelsForRuntime({ tinyAsrSupported })) {
         const selected = activeModel.id === model.id
         items.push({
           title: `${model.name} · ${model.sizeLabel}`,

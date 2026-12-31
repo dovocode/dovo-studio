@@ -13,6 +13,7 @@ import { createPortal } from 'react-dom'
 import {
   desktopDictationBridge,
   resolveDefaultDictationTarget,
+  resolveRuntimeDictationModel,
   runtimeComputerName,
   type DictationRuntimeCandidate,
 } from '@dovo/protocol'
@@ -44,6 +45,7 @@ const selectComposerDictationWorkspace = (store: WorkspaceContextValue) => ({
   runtimeDictationSupported: store.snapshot?.runtimeDictationSupported === true,
   dictationModelSelectionSupported: store.snapshot?.dictationModelSelectionSupported === true,
   crossRuntimeDictationSupported: store.snapshot?.crossRuntimeDictationSupported === true,
+  tinyAsrSupported: store.snapshot?.tinyAsrSupported === true,
 })
 export function ComposerDictation({
   controller,
@@ -80,6 +82,7 @@ export function ComposerDictation({
     runtimeDictationSupported,
     dictationModelSelectionSupported,
     crossRuntimeDictationSupported,
+    tinyAsrSupported,
   } = useSelectedWorkspace(selectComposerDictationWorkspace)
   const workspaceRef = useWorkspaceLiveRef()
   const preferences = useAppPreferences()
@@ -96,6 +99,7 @@ export function ComposerDictation({
       runtimeDictationSupported: entry.snapshot?.runtimeDictationSupported === true,
       dictationModelSelectionSupported: entry.snapshot?.dictationModelSelectionSupported === true,
       crossRuntimeDictationSupported: entry.snapshot?.crossRuntimeDictationSupported === true,
+      tinyAsrSupported: entry.snapshot?.tinyAsrSupported === true,
     }))
     if (runtimeId && !list.some((entry) => entry.runtimeId === runtimeId)) {
       list.push({
@@ -106,6 +110,7 @@ export function ComposerDictation({
         runtimeDictationSupported,
         dictationModelSelectionSupported,
         crossRuntimeDictationSupported,
+        tinyAsrSupported,
       })
     }
     return list
@@ -117,6 +122,7 @@ export function ComposerDictation({
     runtimeDictationSupported,
     dictationModelSelectionSupported,
     crossRuntimeDictationSupported,
+    tinyAsrSupported,
   ])
 
   const resolution = useMemo(
@@ -159,7 +165,9 @@ export function ComposerDictation({
     remote && !resolution.sameComputer ? undefined : taskId,
     `${scope}:${remote ? resolution.targetRuntimeId : 'local'}`,
     remote && resolution.target?.dictationModelSelectionSupported
-      ? preferences.dictationModelId
+      ? resolveRuntimeDictationModel(preferences.dictationModelId, {
+          tinyAsrSupported: resolution.target.tinyAsrSupported === true,
+        }).id
       : undefined,
     targetLivePreviewSupported,
   )

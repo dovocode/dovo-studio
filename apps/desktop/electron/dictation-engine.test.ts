@@ -1,8 +1,9 @@
 /// <reference lib="es2024" />
 import { it, expect, afterEach, vi } from 'vite-plus/test'
-import { mkdtemp, writeFile, rm, readdir } from 'node:fs/promises'
+import { mkdtemp, mkdir, writeFile, rm, readdir, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { gzipSync } from 'node:zlib'
 import { DictationEngine, validateDictationPcm, maxDictationSamples } from './dictation-engine.js'
 
 const fixtureModel = vi.hoisted(
@@ -23,16 +24,45 @@ const fixtureModel = vi.hoisted(
   process.stdin.on('end', () => frame('Hallo wereld 🌍.'));
 `,
 )
+
+const tinyAsrFixturePayload = vi.hoisted(() => Buffer.from('tinyasr-fixture-uncompressed'))
+
 vi.mock('@dovo/protocol', async (original) => {
   const protocol = await original<typeof import('@dovo/protocol')>()
   const { createHash } = await import('node:crypto')
+  const { gzipSync } = await import('node:zlib')
   const bytes = Buffer.byteLength(fixtureModel)
   const sha256 = createHash('sha256').update(fixtureModel).digest('hex')
+  const gz = gzipSync(tinyAsrFixturePayload)
+  const gzBytes = gz.byteLength
+  const gzSha256 = createHash('sha256').update(gz).digest('hex')
+  const tinyAsrBaseAssets = protocol.tinyAsrBaseAssets.map((asset) => ({
+    ...asset,
+    bytes: gzBytes,
+    sha256: gzSha256,
+  }))
+  const tinyAsrLanguagePacks = protocol.tinyAsrLanguagePacks.map((pack) => ({
+    ...pack,
+    bytes: gzBytes,
+    sha256: gzSha256,
+  }))
+  const tinyAsrStarterPack = tinyAsrLanguagePacks[0]!
   const models = Object.fromEntries(
     Object.entries(protocol.dictationModels).map(([id, spec]) => [id, { ...spec, bytes, sha256 }]),
   ) as typeof protocol.dictationModels
   return {
     ...protocol,
+    tinyAsrBaseAssets,
+    tinyAsrLanguagePacks,
+    tinyAsrStarterPack,
+    resolveTinyAsrLanguagePack: (language?: string) => {
+      const normalized = language?.trim().toLowerCase()
+      if (!normalized || normalized === 'auto') return tinyAsrStarterPack
+      const base = normalized.split(/[-_]/)[0] ?? ''
+      return (
+        tinyAsrLanguagePacks.find((pack) => pack.languages.includes(base)) ?? tinyAsrStarterPack
+      )
+    },
     dictationModels: models,
     dictationModelList: Object.values(models),
     dictationModel: models[protocol.defaultDictationModelId],
@@ -50,7 +80,12 @@ async function fixture() {
   const directory = await mkdtemp(join(tmpdir(), 'dovo-dictation-test-'))
   directories.push(directory)
   const binary = join(directory, 'engine')
+  const tinyAsrBinary = join(
+    directory,
+    process.platform === 'win32' ? 'dovo-tinyasr.exe' : 'dovo-tinyasr',
+  )
   await writeFile(binary, '')
+  await writeFile(tinyAsrBinary, '')
   return new DictationEngine(binary, directory)
 }
 
@@ -71,14 +106,56 @@ it('does not record or spawn until the engine and model are installed', async ()
     model: false,
     downloading: false,
     downloaded: 0,
-    modelId: 'cohere-2.0',
+    modelId: 'tinyasr',
     installedModels: [],
   })
   await expect(
     engine.transcribe(new ArrayBuffer(640), new AbortController().signal),
   ).rejects.toThrow('Download')
-  await rm(engine.binary)
+  await rm(engine.tinyAsrBinary)
   await expect(engine.install(new AbortController().signal)).rejects.toThrow('engine is missing')
+  await rm(engine.binary)
+  await expect(engine.install(new AbortController().signal, 'cohere-2.0')).rejects.toThrow(
+    'engine is missing',
+  )
+})
+
+it('reports bundled TinyASR starter assets as immediately ready without downloading', async () => {
+  const engine = await fixture()
+  await mkdir(engine.bundledTinyAsrDirectory, { recursive: true })
+  for (const file of ['silero_vad.onnx', 'tinylid.bin', 'tinypar.tpar', 'en-es-it-pt.tzf']) {
+    await writeFile(join(engine.bundledTinyAsrDirectory, file), tinyAsrFixturePayload)
+  }
+  expect(await engine.status('tinyasr')).toEqual({
+    engine: true,
+    model: true,
+    downloading: false,
+    downloaded: 0,
+    modelId: 'tinyasr',
+    installedModels: ['tinyasr'],
+  })
+})
+
+it('downloads and decompresses TinyASR assets with SHA-256 verification', async () => {
+  const engine = await fixture()
+  const gz = gzipSync(tinyAsrFixturePayload)
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response(gz)),
+  )
+  await engine.install(new AbortController().signal, 'tinyasr', 'nl-NL')
+  expect(await engine.status('tinyasr')).toMatchObject({
+    engine: true,
+    model: true,
+    modelId: 'tinyasr',
+    installedModels: ['tinyasr'],
+  })
+  expect(await readFile(join(engine.userTinyAsrDirectory, 'nl-sv-no-da-is-af.tzf'))).toEqual(
+    tinyAsrFixturePayload,
+  )
+  expect(await readFile(join(engine.userTinyAsrDirectory, 'silero_vad.onnx'))).toEqual(
+    tinyAsrFixturePayload,
+  )
 })
 
 it('rejects an incomplete or altered model and removes the partial download', async () => {
@@ -87,10 +164,15 @@ it('rejects an incomplete or altered model and removes the partial download', as
     'fetch',
     vi.fn(async () => new Response(new Uint8Array([1, 2, 3]))),
   )
-  await expect(engine.install(new AbortController().signal)).rejects.toThrow('integrity')
-  expect((await engine.status()).model).toBe(false)
-  expect((await engine.status()).downloading).toBe(false)
-  expect(await readdir(engine.directory)).toEqual(['engine'])
+  await expect(engine.install(new AbortController().signal, 'cohere-2.0')).rejects.toThrow(
+    'integrity',
+  )
+  expect((await engine.status('cohere-2.0')).model).toBe(false)
+  expect((await engine.status('cohere-2.0')).downloading).toBe(false)
+  expect((await readdir(engine.directory)).sort()).toEqual([
+    process.platform === 'win32' ? 'dovo-tinyasr.exe' : 'dovo-tinyasr',
+    'engine',
+  ])
 })
 
 it('reports HTTP failures without leaving an installation locked', async () => {
@@ -99,8 +181,8 @@ it('reports HTTP failures without leaving an installation locked', async () => {
     'fetch',
     vi.fn(async () => new Response(null, { status: 503 })),
   )
-  await expect(engine.install(new AbortController().signal)).rejects.toThrow('503')
-  expect((await engine.status()).downloading).toBe(false)
+  await expect(engine.install(new AbortController().signal, 'cohere-2.0')).rejects.toThrow('503')
+  expect((await engine.status('cohere-2.0')).downloading).toBe(false)
 })
 
 it('cancels a download and permits a fresh attempt', async () => {
@@ -113,12 +195,15 @@ it('cancels a download and permits a fresh attempt', async () => {
       return new Response(new Uint8Array([1, 2]))
     }),
   )
-  await expect(engine.install(controller.signal)).rejects.toThrow(/abort/i)
-  expect(await readdir(engine.directory)).toEqual(['engine'])
-  expect((await engine.status()).downloading).toBe(false)
+  await expect(engine.install(controller.signal, 'cohere-2.0')).rejects.toThrow(/abort/i)
+  expect((await readdir(engine.directory)).sort()).toEqual([
+    process.platform === 'win32' ? 'dovo-tinyasr.exe' : 'dovo-tinyasr',
+    'engine',
+  ])
+  expect((await engine.status('cohere-2.0')).downloading).toBe(false)
 })
 
-it('installs and reports status independently across multiple SOTA speech models', async () => {
+it('installs and reports status independently across multiple speech models', async () => {
   const engine = await fixture()
   vi.stubGlobal(
     'fetch',
@@ -149,15 +234,18 @@ async function pipeFixture() {
     'fetch',
     vi.fn(async () => new Response(fixtureModel)),
   )
-  await engine.install(new AbortController().signal)
+  await engine.install(new AbortController().signal, 'cohere-2.0')
   return engine
 }
 
 it('parses framed UTF-8 previews before finalization and retains the final result', async () => {
   const engine = await pipeFixture()
   const preview = Promise.withResolvers<string>()
-  const session = await engine.start('nl-NL', new AbortController().signal, (text) =>
-    preview.resolve(text),
+  const session = await engine.start(
+    'nl-NL',
+    new AbortController().signal,
+    (text) => preview.resolve(text),
+    'cohere-2.0',
   )
   await session.feed(new ArrayBuffer(640))
   expect(await preview.promise).toBe('Hallo wereld 🌍')
@@ -168,18 +256,18 @@ it('parses framed UTF-8 previews before finalization and retains the final resul
 it('terminates an active helper on cancellation and reports process failures', async () => {
   const engine = await pipeFixture()
   const controller = new AbortController()
-  const session = await engine.start('nl-NL', controller.signal, () => {})
+  const session = await engine.start('nl-NL', controller.signal, () => {}, 'cohere-2.0')
   controller.abort()
   await expect(session.done).rejects.toThrow('cancelled')
   await expect(session.finish()).rejects.toThrow('cancelled')
-  const failed = await engine.start('en-GB', new AbortController().signal, () => {})
+  const failed = await engine.start('en-GB', new AbortController().signal, () => {}, 'cohere-2.0')
   await failed.feed(new ArrayBuffer(640))
   await expect(failed.done).rejects.toThrow('Fixture decoder failed')
 })
 
 it('terminates a helper that emits an oversized transcript frame', async () => {
   const engine = await pipeFixture()
-  const session = await engine.start('pl-PL', new AbortController().signal, () => {})
+  const session = await engine.start('pl-PL', new AbortController().signal, () => {}, 'cohere-2.0')
   await session.feed(new ArrayBuffer(640))
   await expect(session.done).rejects.toThrow('unexpectedly large')
 })

@@ -7,9 +7,9 @@ import {
   defaultDictationPreferencePatch,
   dictationDownloadProgress,
   dictationModelIdSchema,
-  dictationModelList,
+  dictationModelsForRuntime,
   dictationStatusSchema,
-  resolveDictationModel,
+  resolveRuntimeDictationModel,
   responses,
   runtimeComputerName,
   type RuntimeOverview,
@@ -50,6 +50,7 @@ export function RuntimeSpeechSettings() {
         supported: entry.snapshot?.runtimeDictationSupported === true,
         modelSelectionSupported: entry.snapshot?.dictationModelSelectionSupported === true,
         crossRuntimeSupported: entry.snapshot?.crossRuntimeDictationSupported === true,
+        tinyAsrSupported: entry.snapshot?.tinyAsrSupported === true,
       })),
     [overviews],
   )
@@ -127,6 +128,7 @@ export function RuntimeSpeechSettings() {
           supported={selectedComputer.supported}
           modelSelectionSupported={selectedComputer.modelSelectionSupported}
           crossRuntimeSupported={selectedComputer.crossRuntimeSupported}
+          tinyAsrSupported={selectedComputer.tinyAsrSupported}
           readRuntime={readRuntime}
         />
       )}
@@ -141,6 +143,7 @@ function ComputerSpeech({
   supported,
   modelSelectionSupported,
   crossRuntimeSupported,
+  tinyAsrSupported,
   readRuntime,
 }: {
   overview: RuntimeOverview
@@ -149,11 +152,15 @@ function ComputerSpeech({
   supported: boolean
   modelSelectionSupported: boolean
   crossRuntimeSupported: boolean
+  tinyAsrSupported: boolean
   readRuntime: ReturnType<typeof runtimeProvider.useRuntime>['readRuntime']
 }) {
   const uiText = useInterfaceText()
   const preferences = useMobilePreferences()
-  const activeModel = resolveDictationModel(preferences.dictationModelId)
+  const availableModels = dictationModelsForRuntime({ tinyAsrSupported })
+  const activeModel = resolveRuntimeDictationModel(preferences.dictationModelId, {
+    tinyAsrSupported,
+  })
   const { styles } = useSettingsTheme()
   const [operation, setOperation] = useState('')
   const [error, setError] = useState('')
@@ -193,7 +200,7 @@ function ComputerSpeech({
         <Choice
           label={uiText('Speech model')}
           value={activeModel.id}
-          items={dictationModelList.map((entry) => {
+          items={availableModels.map((entry) => {
             const installed = status?.installedModels?.includes(entry.id) === true
             const detail = entry.streaming
               ? `${uiText('Live preview')} · ${entry.sizeLabel}`
@@ -262,26 +269,28 @@ function ComputerSpeech({
             </InterfaceText>
           </Text>
         )}
-        <SettingsAction
-          label={
-            status?.model ? uiText('Download model again') : uiText('Download model on computer')
-          }
-          disabled={!connected || !status?.engine || status.downloading || !!operation}
-          onPress={() => {
-            const id = randomUUID()
-            setOperation(id)
-            setError('')
-            void readRuntime(
-              overview.profile,
-              '/api/dictation/install',
-              modelSelectionSupported ? { id, modelId: activeModel.id } : { id },
-              dictationStatusSchema,
-            )
-              .then(setStatus)
-              .catch((cause: unknown) => setError(String(cause)))
-              .finally(() => setOperation(''))
-          }}
-        />
+        {(!activeModel.bundled || !status?.model) && (
+          <SettingsAction
+            label={
+              status?.model ? uiText('Download model again') : uiText('Download model on computer')
+            }
+            disabled={!connected || !status?.engine || status.downloading || !!operation}
+            onPress={() => {
+              const id = randomUUID()
+              setOperation(id)
+              setError('')
+              void readRuntime(
+                overview.profile,
+                '/api/dictation/install',
+                modelSelectionSupported ? { id, modelId: activeModel.id } : { id },
+                dictationStatusSchema,
+              )
+                .then(setStatus)
+                .catch((cause: unknown) => setError(String(cause)))
+                .finally(() => setOperation(''))
+            }}
+          />
+        )}
         {!!operation && (
           <SettingsAction
             secondary

@@ -1,16 +1,21 @@
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { access, mkdir, open, rename, rm, stat } from 'node:fs/promises'
-import { join } from 'node:path'
+import { access, mkdir, open, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import { spawn } from 'node:child_process'
 import { availableParallelism } from 'node:os'
+import { gunzipSync } from 'node:zlib'
 import {
   dictationModel,
   dictationModelList,
   resolveDictationModel,
+  resolveTinyAsrLanguagePack,
+  tinyAsrBaseAssets,
+  tinyAsrStarterPack,
   type DictationLanguage,
   type DictationModelId,
   type DictationStatus,
+  type TinyAsrAssetSpec,
 } from '@dovo/protocol'
 
 export const maxDictationSamples = 16000 * 300
@@ -18,6 +23,14 @@ async function exists(path: string) {
   try {
     await access(path)
     return true
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return false
+    throw error
+  }
+}
+async function hasNonEmptyFile(path: string) {
+  try {
+    return (await stat(path)).size > 0
   } catch (error) {
     if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return false
     throw error
@@ -38,6 +51,11 @@ export type DictationSession = {
   done: Promise<void>
 }
 
+export interface DictationEngineOptions {
+  readonly tinyAsrBinary?: string
+  readonly bundledTinyAsrDirectory?: string
+}
+
 /** One streaming process per recording; audio stays in memory and the model is released afterward. */
 export class DictationEngine {
   private downloaded = 0
@@ -45,26 +63,53 @@ export class DictationEngine {
   private downloadingModelId?: DictationModelId
   private verified = new Set<DictationModelId>()
   readonly modelPath: string
+  readonly tinyAsrBinary: string
+  readonly bundledTinyAsrDirectory: string
+  readonly userTinyAsrDirectory: string
   constructor(
     readonly binary: string,
     readonly directory: string,
+    options?: DictationEngineOptions,
   ) {
     this.modelPath = join(directory, dictationModel.filename)
+    const bundleDir = dirname(binary)
+    this.tinyAsrBinary =
+      options?.tinyAsrBinary ??
+      join(bundleDir, process.platform === 'win32' ? 'dovo-tinyasr.exe' : 'dovo-tinyasr')
+    this.bundledTinyAsrDirectory = options?.bundledTinyAsrDirectory ?? join(bundleDir, 'tinyasr')
+    this.userTinyAsrDirectory = join(directory, 'tinyasr')
   }
   modelPathFor(modelId?: DictationModelId): string {
     const spec = resolveDictationModel(modelId)
-    return join(this.directory, spec.filename)
+    return spec.id === 'tinyasr'
+      ? join(this.userTinyAsrDirectory, spec.filename)
+      : join(this.directory, spec.filename)
+  }
+  private async hasTinyAsrAsset(filename: string): Promise<boolean> {
+    return (
+      (await hasNonEmptyFile(join(this.userTinyAsrDirectory, filename))) ||
+      (await hasNonEmptyFile(join(this.bundledTinyAsrDirectory, filename)))
+    )
+  }
+  private async isTinyAsrStarterInstalled(): Promise<boolean> {
+    const required = [...tinyAsrBaseAssets.map((a) => a.filename), tinyAsrStarterPack.filename]
+    const checks = await Promise.all(required.map((filename) => this.hasTinyAsrAsset(filename)))
+    return checks.every(Boolean)
   }
   private async isModelInstalled(modelId: DictationModelId): Promise<boolean> {
+    if (modelId === 'tinyasr') return this.isTinyAsrStarterInstalled()
     const spec = resolveDictationModel(modelId)
     const path = join(this.directory, spec.filename)
     if (!(await exists(path))) return false
     return (await stat(path)).size === spec.bytes
   }
+  private binaryFor(modelId: DictationModelId): string {
+    return modelId === 'tinyasr' ? this.tinyAsrBinary : this.binary
+  }
   async status(modelId?: DictationModelId): Promise<DictationStatus> {
     const spec = resolveDictationModel(modelId)
     const [engineReady, installedFlags] = await Promise.all([
-      exists(this.binary),
+      exists(this.binaryFor(spec.id)),
       Promise.all(
         dictationModelList.map(async (entry) =>
           (await this.isModelInstalled(entry.id)) ? entry.id : null,
@@ -82,17 +127,67 @@ export class DictationEngine {
       ...(this.downloadingModelId ? { downloadingModelId: this.downloadingModelId } : {}),
     }
   }
-  async install(signal: AbortSignal, modelId?: DictationModelId) {
+  private async downloadTinyAsrAsset(asset: TinyAsrAssetSpec, signal: AbortSignal) {
+    const targetPath = join(this.userTinyAsrDirectory, asset.filename)
+    const partial = `${targetPath}.part`
+    try {
+      await mkdir(this.userTinyAsrDirectory, { recursive: true, mode: 0o700 })
+      const response = await fetch(asset.url, {
+        signal: AbortSignal.any([signal, AbortSignal.timeout(30 * 60_000)]),
+      })
+      if (!response.ok || !response.body)
+        throw new Error(`Model download failed (${response.status}).`)
+      const chunks: Buffer[] = []
+      let assetBytes = 0
+      const hash = createHash('sha256')
+      for await (const raw of response.body) {
+        signal.throwIfAborted()
+        const chunk = Buffer.from(raw)
+        assetBytes += chunk.byteLength
+        this.downloaded += chunk.byteLength
+        if (assetBytes > asset.bytes)
+          throw new Error('The model download exceeded its expected size.')
+        hash.update(chunk)
+        chunks.push(chunk)
+      }
+      if (assetBytes !== asset.bytes || hash.digest('hex') !== asset.sha256)
+        throw new Error('The downloaded model failed its integrity check. Please retry.')
+      signal.throwIfAborted()
+      const compressed = Buffer.concat(chunks, assetBytes)
+      const uncompressed = gunzipSync(compressed)
+      await writeFile(partial, uncompressed, { mode: 0o600 })
+      signal.throwIfAborted()
+      await rename(partial, targetPath)
+    } finally {
+      await rm(partial, { force: true })
+    }
+  }
+  async install(signal: AbortSignal, modelId?: DictationModelId, language?: DictationLanguage) {
     if (this.downloading) throw new Error('A dictation model download is already running.')
-    if (!(await exists(this.binary)))
+    const spec = resolveDictationModel(modelId)
+    if (!(await exists(this.binaryFor(spec.id))))
       throw new Error(
         'The local dictation engine is missing. Development builds need pnpm prepare:dictation.',
       )
-    const spec = resolveDictationModel(modelId)
-    const targetPath = join(this.directory, spec.filename)
     this.downloading = true
     this.downloadingModelId = spec.id
     this.downloaded = 0
+    if (spec.id === 'tinyasr') {
+      try {
+        const pack = resolveTinyAsrLanguagePack(language)
+        const targets: TinyAsrAssetSpec[] = [...tinyAsrBaseAssets, tinyAsrStarterPack]
+        if (pack.id !== tinyAsrStarterPack.id) targets.push(pack)
+        for (const asset of targets) {
+          await this.downloadTinyAsrAsset(asset, signal)
+        }
+        this.verified.add('tinyasr')
+      } finally {
+        this.downloading = false
+        this.downloadingModelId = undefined
+      }
+      return
+    }
+    const targetPath = join(this.directory, spec.filename)
     const partial = `${targetPath}.part`
     try {
       await mkdir(this.directory, { recursive: true, mode: 0o700 })
@@ -126,6 +221,20 @@ export class DictationEngine {
       await rm(partial, { force: true })
     }
   }
+  private async ensureTinyAsrLanguagePack(language: DictationLanguage, signal: AbortSignal) {
+    const pack = resolveTinyAsrLanguagePack(language)
+    if (await this.hasTinyAsrAsset(pack.filename)) return
+    if (this.downloading) throw new Error('A dictation model download is already running.')
+    this.downloading = true
+    this.downloadingModelId = 'tinyasr'
+    this.downloaded = 0
+    try {
+      await this.downloadTinyAsrAsset(pack, signal)
+    } finally {
+      this.downloading = false
+      this.downloadingModelId = undefined
+    }
+  }
   async start(
     language: DictationLanguage,
     signal: AbortSignal,
@@ -133,10 +242,23 @@ export class DictationEngine {
     modelId?: DictationModelId,
   ): Promise<DictationSession> {
     const spec = resolveDictationModel(modelId)
-    const targetPath = join(this.directory, spec.filename)
     const status = await this.status(spec.id)
     if (!status.engine || !status.model)
       throw new Error(`Download ${spec.name} in Settings → General → Speech before recording.`)
+    if (spec.id === 'tinyasr') {
+      await this.ensureTinyAsrLanguagePack(language, signal)
+      const bundledArg = (await exists(this.bundledTinyAsrDirectory))
+        ? this.bundledTinyAsrDirectory
+        : '-'
+      const userArg = (await exists(this.userTinyAsrDirectory)) ? this.userTinyAsrDirectory : '-'
+      return startDictationProcess(
+        this.tinyAsrBinary,
+        [bundledArg, userArg, language, String(Math.min(4, availableParallelism()))],
+        signal,
+        onText,
+      )
+    }
+    const targetPath = join(this.directory, spec.filename)
     if (!this.verified.has(spec.id)) {
       const hash = createHash('sha256')
       for await (const chunk of createReadStream(targetPath, { signal })) hash.update(chunk)

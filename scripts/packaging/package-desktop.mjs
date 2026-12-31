@@ -106,6 +106,7 @@ export function createDesktopBuilderConfig({
       entitlementsInherit: join(root, 'apps/desktop/build/entitlements.mac.plist'),
       binaries: [
         'Contents/Resources/dictation/dovo-dictation',
+        'Contents/Resources/dictation/dovo-tinyasr',
         `Contents/Resources/dictation/${appleSpeechBinary}`,
         'Contents/Resources/cua/cua-driver',
         ...(lockedUseBundle

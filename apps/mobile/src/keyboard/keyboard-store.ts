@@ -161,6 +161,7 @@ export type KeyboardMachineItem = {
   readonly decisionDeckSupported?: boolean
   readonly runtimeDictationSupported?: boolean
   readonly dictationModelSelectionSupported?: boolean
+  readonly tinyAsrSupported?: boolean
   readonly scratchRepositoryId: string
   readonly projects: readonly KeyboardProjectItem[]
   readonly models: readonly KeyboardModelItem[]
@@ -1085,6 +1086,7 @@ export function buildKeyboardRuntimeCatalog(input: {
       decisionDeckSupported: snapshot?.decisionDeckSupported === true,
       runtimeDictationSupported: snapshot?.runtimeDictationSupported === true,
       dictationModelSelectionSupported: snapshot?.dictationModelSelectionSupported === true,
+      tinyAsrSupported: snapshot?.tinyAsrSupported === true,
       scratchRepositoryId: SCRATCH_PROJECT_ID,
       projects,
       models,
@@ -1114,6 +1116,7 @@ export function buildKeyboardRuntimeCatalog(input: {
     runtimeDictationSupported: entry.snapshot?.runtimeDictationSupported === true,
     dictationModelSelectionSupported: entry.snapshot?.dictationModelSelectionSupported === true,
     crossRuntimeDictationSupported: entry.snapshot?.crossRuntimeDictationSupported === true,
+    tinyAsrSupported: entry.snapshot?.tinyAsrSupported === true,
   }))
   const selectedOverview = input.selectedRuntimeId
     ? overviewById.get(input.selectedRuntimeId)

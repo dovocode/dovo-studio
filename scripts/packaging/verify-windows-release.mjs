@@ -45,6 +45,20 @@ export function verifyDictationHelper(executablePath, spawn = spawnSync) {
     )
 }
 
+export function verifyTinyAsrHelper(executablePath, spawn = spawnSync) {
+  const result = spawn(executablePath, ['__dovo_missing_dir__', '-', 'en', '1'], {
+    encoding: 'utf8',
+    timeout: 30_000,
+    windowsHide: true,
+  })
+  if (result.error) throw result.error
+  const stderr = result.stderr ?? ''
+  if (result.status !== 1 || !stderr.includes('Could not load TinyASR models:'))
+    throw new Error(
+      `TinyASR helper smoke failed for ${executablePath} (status=${result.status}): ${stderr.slice(0, 1000)}`,
+    )
+}
+
 export function verifyRipgrepHelper(executablePath, spawn = spawnSync) {
   const result = spawn(executablePath, ['--version'], {
     encoding: 'utf8',
@@ -187,9 +201,10 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const appRuntimeDir = join(appExtract, 'resources', 'runtime')
     const appNode = join(appRuntimeDir, 'bin', 'node.exe')
     const appDictation = join(appExtract, 'resources', 'dictation', 'dovo-dictation.exe')
+    const appTinyAsr = join(appExtract, 'resources', 'dictation', 'dovo-tinyasr.exe')
     const appRipgrep = join(appExtract, 'resources', 'ripgrep', 'rg.exe')
     const appElevate = join(appExtract, 'resources', 'elevate.exe')
-    for (const required of [appNode, appDictation, appRipgrep, appElevate]) {
+    for (const required of [appNode, appDictation, appTinyAsr, appRipgrep, appElevate]) {
       if (!appPeFiles.includes(resolve(required)))
         throw new Error(
           `Expected packaged Windows PE binary missing from installer payload: ${required}`,
@@ -209,9 +224,11 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       timeout: 120_000,
     })
 
-    // 4. Exercise the MinGW cross-compiled dictation binary and bundled ripgrep on Windows.
+    // 4. Exercise the MinGW cross-compiled dictation binaries and bundled ripgrep on Windows.
     console.log('Smoke-testing desktop dovo-dictation.exe...')
     verifyDictationHelper(appDictation)
+    console.log('Smoke-testing desktop dovo-tinyasr.exe...')
+    verifyTinyAsrHelper(appTinyAsr)
     console.log('Smoke-testing desktop rg.exe...')
     verifyRipgrepHelper(appRipgrep)
 
@@ -238,6 +255,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const serverNode = join(serverExtract, 'libexec', 'node.exe')
     const serverRuntime = join(serverExtract, 'libexec', 'server')
     const serverDictation = join(serverExtract, 'libexec', 'dictation', 'dovo-dictation.exe')
+    const serverTinyAsr = join(serverExtract, 'libexec', 'dictation', 'dovo-tinyasr.exe')
     const serverRipgrep = join(serverExtract, 'libexec', 'ripgrep', 'rg.exe')
     console.log('Running server runtimeSmoke on extracted Windows server archive...')
     execFileSync(serverNode, ['--input-type=module', '--eval', runtimeSmoke], {
@@ -247,6 +265,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     })
     console.log('Smoke-testing server dovo-dictation.exe...')
     verifyDictationHelper(serverDictation)
+    console.log('Smoke-testing server dovo-tinyasr.exe...')
+    verifyTinyAsrHelper(serverTinyAsr)
     console.log('Smoke-testing server rg.exe...')
     verifyRipgrepHelper(serverRipgrep)
     console.log('Windows release verification passed.')

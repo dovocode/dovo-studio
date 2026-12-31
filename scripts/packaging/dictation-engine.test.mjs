@@ -9,18 +9,23 @@ import {
   dictationToolchain,
   patchMingwThreadThrottling,
   prepareDictationEngine,
+  tinyAsrBinaryName,
+  tinyAsrModelRevision,
+  tinyAsrStarterAssets,
   verifyStaticMingwBinary,
 } from './dictation-engine.mjs'
 
 const name = process.platform === 'win32' ? 'dovo-dictation.exe' : 'dovo-dictation'
+const tinyAsrName = tinyAsrBinaryName()
 const notices = [
   'LICENSE.transcribe',
   'THIRD-PARTY-LICENSES.md',
   'LICENSE.ggml',
   'LICENSE.miniz',
   'LICENSE.tinyblas',
+  'LICENSE.tinyasr',
 ]
-const toolchain = { cmake: 'cmake version 3.31.0', cxx: 'clang 17' }
+const toolchain = { cmake: 'cmake version 3.31.0', rustc: 'rustc 1.100.1', cxx: 'clang 17' }
 const hostHasAppleSpeech =
   process.platform === 'darwin' && Number.parseInt(dictationToolchain().sdk) >= 26
 
@@ -28,6 +33,7 @@ async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'dovo-dictation-'))
   for (const [path, content] of [
     ['apps/desktop/native/dictation.cpp', 'int main() { return 0; }'],
+    ['apps/desktop/native/tinyasr.rs', 'fn main() {}'],
     ['apps/desktop/native/apple-speech.swift', 'print("Apple Speech")'],
     ['apps/desktop/build/dictation/NOTICE.md', 'Dovo notice'],
   ]) {
@@ -40,8 +46,15 @@ async function fixture() {
 /** Simulate an actions/cache restore of a previously built bundle. */
 async function restoredBundle(root, fingerprint) {
   const bundle = join(root, 'work/dictation', `${process.platform}-${process.arch}`, 'bundle')
-  await mkdir(bundle, { recursive: true })
+  await mkdir(join(bundle, 'tinyasr'), { recursive: true })
   await writeFile(join(bundle, name), 'binary')
+  await writeFile(join(bundle, tinyAsrName), 'tinyasr binary')
+  const tinyAsrAssets = {}
+  for (const asset of tinyAsrStarterAssets) {
+    const content = `asset:${asset.filename}`
+    await writeFile(join(bundle, 'tinyasr', asset.filename), content)
+    tinyAsrAssets[asset.filename] = createHash('sha256').update(content).digest('hex')
+  }
   if (hostHasAppleSpeech) await writeFile(join(bundle, 'dovo-apple-speech'), 'swift binary')
   for (const notice of notices) await writeFile(join(bundle, notice), notice)
   await writeFile(
@@ -49,6 +62,8 @@ async function restoredBundle(root, fingerprint) {
     JSON.stringify({
       fingerprint,
       sha256: createHash('sha256').update('binary').digest('hex'),
+      tinyAsrSha256: createHash('sha256').update('tinyasr binary').digest('hex'),
+      tinyAsrAssets,
       ...(hostHasAppleSpeech
         ? { appleSpeechSha256: createHash('sha256').update('swift binary').digest('hex') }
         : {}),
@@ -89,6 +104,7 @@ await test('fingerprint covers helper source, notices, platform, architecture an
       () => writeFile(join(notices, 'LICENSE.model.txt'), 'Model license'),
       () => rm(join(notices, 'NOTICE.md')),
       () => writeFile(join(root, 'apps/desktop/native/dictation.cpp'), 'int main() { return 1; }'),
+      () => writeFile(join(root, 'apps/desktop/native/tinyasr.rs'), 'fn main() { /* v2 */ }'),
     ]
     const seen = new Set([fingerprint])
     for (const change of changes) {
@@ -214,7 +230,10 @@ await test('rebuilds stale, tampered or incomplete restored bundles from scratch
   for (const damage of [
     (bundle) => writeFile(join(bundle, 'build.json'), JSON.stringify({ revision: 'older' })),
     (bundle) => writeFile(join(bundle, name), 'tampered'),
+    (bundle) => writeFile(join(bundle, tinyAsrName), 'tampered'),
+    (bundle) => rm(join(bundle, 'tinyasr', 'en-es-it-pt.tzf')),
     (bundle) => rm(join(bundle, 'LICENSE.ggml')),
+    (bundle) => rm(join(bundle, 'LICENSE.tinyasr')),
     (bundle) => writeFile(join(bundle, 'build.json'), '{'),
     (bundle) => writeFile(join(bundle, 'build.json'), 'null'),
     (bundle) => writeFile(join(bundle, 'build.json'), '42'),
@@ -233,5 +252,24 @@ await test('rebuilds stale, tampered or incomplete restored bundles from scratch
     } finally {
       await rm(root, { recursive: true, force: true })
     }
+  }
+})
+
+await test('pinned TinyASR starter assets stay synchronized with @dovo/protocol', async () => {
+  const protocolSource = await readFile(
+    new URL('../../packages/protocol/src/desktop-dictation.ts', import.meta.url),
+    'utf8',
+  )
+  assert.ok(protocolSource.includes(`tinyAsrModelRevision = '${tinyAsrModelRevision}'`))
+  for (const asset of tinyAsrStarterAssets) {
+    assert.ok(protocolSource.includes(`filename: '${asset.filename}'`), `missing ${asset.filename}`)
+    assert.ok(
+      protocolSource.includes(`bytes: ${asset.bytes}`),
+      `bytes mismatch for ${asset.filename}`,
+    )
+    assert.ok(
+      protocolSource.includes(`sha256: '${asset.sha256}'`),
+      `sha mismatch for ${asset.filename}`,
+    )
   }
 })

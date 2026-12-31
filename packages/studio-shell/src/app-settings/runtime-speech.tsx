@@ -5,10 +5,10 @@ import {
   defaultDictationPreferencePatch,
   dictationDownloadProgress,
   dictationModelIdSchema,
-  dictationModelList,
+  dictationModelsForRuntime,
   dictationStatusSchema,
   randomUUID,
-  resolveDictationModel,
+  resolveRuntimeDictationModel,
   responses,
   runtimeComputerName,
   type DictationRuntimeCandidate,
@@ -38,6 +38,7 @@ export function runtimeOverviewToDictationCandidate(
     runtimeDictationSupported: entry.snapshot?.runtimeDictationSupported === true,
     dictationModelSelectionSupported: entry.snapshot?.dictationModelSelectionSupported === true,
     crossRuntimeDictationSupported: entry.snapshot?.crossRuntimeDictationSupported === true,
+    tinyAsrSupported: entry.snapshot?.tinyAsrSupported === true,
   }
 }
 
@@ -63,7 +64,11 @@ export function RemoteDictationModelSettings({
   const uiText = useInterfaceText()
 
   const preferences = useAppPreferences()
-  const activeModel = resolveDictationModel(preferences.dictationModelId)
+  const tinyAsrSupported = candidate?.tinyAsrSupported === true
+  const availableModels = dictationModelsForRuntime({ tinyAsrSupported })
+  const activeModel = resolveRuntimeDictationModel(preferences.dictationModelId, {
+    tinyAsrSupported,
+  })
   const [status, setStatus] = useState<DictationStatus>()
   const [error, setError] = useState('')
   const [statusError, setStatusError] = useState('')
@@ -158,9 +163,9 @@ export function RemoteDictationModelSettings({
           <SettingsSelect
             label={uiText('Speech model')}
             value={activeModel.id}
-            options={dictationModelList.map((entry) => [
+            options={availableModels.map((entry) => [
               entry.id,
-              status?.installedModels?.includes(entry.id)
+              !entry.bundled && status?.installedModels?.includes(entry.id)
                 ? `${entry.shortLabel} · Downloaded`
                 : entry.shortLabel,
             ])}
@@ -175,7 +180,13 @@ export function RemoteDictationModelSettings({
         {connected && supported && status?.downloading && (
           <span role="status" className="text-muted-foreground">
             Downloading{' '}
-            {resolveDictationModel(modelSelectionSupported ? downloadingModelId : undefined).name}…{' '}
+            {
+              resolveRuntimeDictationModel(
+                modelSelectionSupported ? downloadingModelId : undefined,
+                { tinyAsrSupported },
+              ).name
+            }
+            …{' '}
             {dictationDownloadProgress(
               status.downloaded,
               modelSelectionSupported ? downloadingModelId : undefined,
@@ -185,7 +196,7 @@ export function RemoteDictationModelSettings({
         )}
         {connected && supported && !status?.downloading && status?.model && (
           <span role="status" className="text-muted-foreground">
-            Downloaded · ready on {candidate.name}
+            {activeModel.bundled ? 'Bundled' : 'Downloaded'} · ready on {candidate.name}
           </span>
         )}
         {connected && supported && status && !status.engine && (
@@ -194,7 +205,7 @@ export function RemoteDictationModelSettings({
             server package.
           </p>
         )}
-        {connected && supported && (
+        {connected && supported && (!activeModel.bundled || !status?.model || !!operation) && (
           <div className="flex flex-wrap justify-end gap-2">
             <Button
               size="sm"
@@ -222,7 +233,7 @@ export function RemoteDictationModelSettings({
               {status?.model
                 ? `Download ${activeModel.name} again`
                 : modelSelectionSupported
-                  ? `Download ${activeModel.name} (${activeModel.sizeLabel})`
+                  ? `Download ${activeModel.name} (${activeModel.bundled ? '38 MB' : activeModel.sizeLabel})`
                   : uiText('Download model on computer')}
             </Button>
             {operation && (

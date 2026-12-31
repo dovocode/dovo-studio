@@ -117,6 +117,7 @@ function sameKeyboardOverview(a: RuntimeOverview, b: RuntimeOverview): boolean {
     before.threadStartSupported !== after.threadStartSupported ||
     before.runtimeDictationSupported !== after.runtimeDictationSupported ||
     before.dictationModelSelectionSupported !== after.dictationModelSelectionSupported ||
+    before.tinyAsrSupported !== after.tinyAsrSupported ||
     before.crossRuntimeDictationSupported !== after.crossRuntimeDictationSupported ||
     before.encryptedClipboardSupported !== after.encryptedClipboardSupported ||
     !sameStructural(before.defaults, after.defaults) ||

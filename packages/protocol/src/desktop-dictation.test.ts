@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vite-plus/test'
 import {
+  defaultDictationModelId,
   defaultDictationPreferencePatch,
+  dictationLanguages,
+  dictationModelsForRuntime,
+  legacyDefaultDictationModelId,
   resolveDefaultDictationTarget,
+  resolveRuntimeDictationModel,
+  resolveTinyAsrLanguagePack,
+  tinyAsrStarterPack,
   type DictationRuntimeCandidate,
 } from './desktop-dictation'
 
@@ -154,5 +161,43 @@ describe('resolveDefaultDictationTarget', () => {
       defaultDictationRuntimeId: null,
       runtimeDictationIds: [],
     })
+  })
+})
+
+describe('TinyASR default model and runtime capability gating', () => {
+  it('defaults to bundled TinyASR and falls back to Cohere 2.0 on older runtimes without tinyAsrSupported', () => {
+    expect(defaultDictationModelId).toBe('tinyasr')
+    expect(resolveRuntimeDictationModel('tinyasr', { tinyAsrSupported: true }).id).toBe('tinyasr')
+    expect(resolveRuntimeDictationModel(undefined, { tinyAsrSupported: true }).id).toBe('tinyasr')
+    expect(resolveRuntimeDictationModel('tinyasr', { tinyAsrSupported: false }).id).toBe(
+      legacyDefaultDictationModelId,
+    )
+    expect(resolveRuntimeDictationModel(undefined, { tinyAsrSupported: false }).id).toBe(
+      legacyDefaultDictationModelId,
+    )
+    expect(resolveRuntimeDictationModel('nemotron-unified', { tinyAsrSupported: false }).id).toBe(
+      'nemotron-unified',
+    )
+    expect(dictationModelsForRuntime({ tinyAsrSupported: true }).map((m) => m.id)).toContain(
+      'tinyasr',
+    )
+    expect(dictationModelsForRuntime({ tinyAsrSupported: false }).map((m) => m.id)).not.toContain(
+      'tinyasr',
+    )
+  })
+
+  it('maps every supported dictation language to a pinned TinyASR language pack', () => {
+    expect(resolveTinyAsrLanguagePack('auto').id).toBe(tinyAsrStarterPack.id)
+    expect(resolveTinyAsrLanguagePack('en-US').id).toBe('en-es-it-pt')
+    expect(resolveTinyAsrLanguagePack('nl-NL').id).toBe('nl-sv-no-da-is-af')
+    expect(resolveTinyAsrLanguagePack('nb-NO').id).toBe('nl-sv-no-da-is-af')
+    expect(resolveTinyAsrLanguagePack('de-DE').id).toBe('fr-de')
+    expect(resolveTinyAsrLanguagePack('ja-JP').id).toBe('ja')
+    for (const [code] of dictationLanguages) {
+      if (code === 'auto') continue
+      const base = code.split('-')[0]!.toLowerCase()
+      const pack = resolveTinyAsrLanguagePack(code)
+      expect(pack.languages).toContain(base)
+    }
   })
 })

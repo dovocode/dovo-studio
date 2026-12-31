@@ -8,6 +8,7 @@ import { Alert, Keyboard } from 'react-native'
 import { useIsFocused } from 'expo-router'
 import {
   resolveDefaultDictationTarget,
+  resolveRuntimeDictationModel,
   runtimeComputerName,
   type DictationRuntimeCandidate,
 } from '@dovo/protocol'
@@ -27,6 +28,7 @@ const selectDictationRuntime = (runtime: Runtime) => ({
   runtimeDictationSupported: !!runtime.snapshot?.runtimeDictationSupported,
   dictationModelSelectionSupported: !!runtime.snapshot?.dictationModelSelectionSupported,
   crossRuntimeDictationSupported: !!runtime.snapshot?.crossRuntimeDictationSupported,
+  tinyAsrSupported: runtime.snapshot?.tinyAsrSupported === true,
   dictationM4aSupported: runtime.snapshot?.dictationM4aSupported === true,
   runtimeDictationLivePreviewSupported:
     runtime.snapshot?.runtimeDictationLivePreviewSupported === true,
@@ -73,6 +75,7 @@ export function useComposerDictation({
     runtimeDictationSupported,
     dictationModelSelectionSupported,
     crossRuntimeDictationSupported,
+    tinyAsrSupported,
     dictationM4aSupported,
     runtimeDictationLivePreviewSupported,
   } = useSelectedRuntime(runtimeProvider, selectDictationRuntime)
@@ -87,6 +90,7 @@ export function useComposerDictation({
       runtimeDictationSupported: entry.snapshot?.runtimeDictationSupported === true,
       dictationModelSelectionSupported: entry.snapshot?.dictationModelSelectionSupported === true,
       crossRuntimeDictationSupported: entry.snapshot?.crossRuntimeDictationSupported === true,
+      tinyAsrSupported: entry.snapshot?.tinyAsrSupported === true,
     }))
     if (runtimeId && !list.some((entry) => entry.runtimeId === runtimeId)) {
       list.push({
@@ -97,6 +101,7 @@ export function useComposerDictation({
         runtimeDictationSupported,
         dictationModelSelectionSupported,
         crossRuntimeDictationSupported,
+        tinyAsrSupported,
       })
     }
     return list
@@ -109,6 +114,7 @@ export function useComposerDictation({
     runtimeDictationSupported,
     dictationModelSelectionSupported,
     crossRuntimeDictationSupported,
+    tinyAsrSupported,
   ])
   const resolution = useMemo(
     () =>
@@ -216,15 +222,18 @@ export function useComposerDictation({
   const livePreviewSupported = targetOverview
     ? targetOverview.snapshot?.runtimeDictationLivePreviewSupported === true
     : sameComputer && runtimeDictationLivePreviewSupported
+  const effectiveRuntimeModelId = resolveRuntimeDictationModel(preferences.dictationModelId, {
+    tinyAsrSupported: resolvedTarget?.tinyAsrSupported === true,
+  }).id
   const latestDestination = useRef({
     runtimeId: resolvedTarget?.runtimeId ?? runtimeId,
     computerName: resolvedTarget?.name ?? computerName,
-    modelId: preferences.dictationModelId,
+    modelId: effectiveRuntimeModelId,
   })
   latestDestination.current = {
     runtimeId: resolvedTarget?.runtimeId ?? runtimeId,
     computerName: resolvedTarget?.name ?? computerName,
-    modelId: preferences.dictationModelId,
+    modelId: effectiveRuntimeModelId,
   }
   const speechRef = useRef(speech)
   speechRef.current = { ...speech, clearError: owns ? speech.clearError : () => {} }
@@ -305,7 +314,7 @@ export function useComposerDictation({
               livePreviewSupported,
               getCurrentDestination: () => latestDestination.current,
               ...(resolution.target?.dictationModelSelectionSupported
-                ? { modelId: preferences.dictationModelId }
+                ? { modelId: effectiveRuntimeModelId }
                 : {}),
               call: (path, input, schema, method, options) => {
                 if (!targetProfile)

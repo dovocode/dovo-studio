@@ -79,6 +79,7 @@ struct KeyboardMachineItem: Codable {
   let autoProjectSupported: Bool
   let runtimeDictationSupported: Bool?
   let dictationModelSelectionSupported: Bool?
+  let tinyAsrSupported: Bool?
   let scratchRepositoryId: String
   let projects: [KeyboardProjectItem]
   let models: [KeyboardModelItem]
@@ -348,11 +349,16 @@ struct KeyboardRuntimeClient {
     _ recording: KeyboardDictationRecording, language: String, modelId: String?
   ) async throws -> String {
     let base = try await machine.route.resolve()
+    let effectiveModelId: String? = {
+      guard machine.dictationModelSelectionSupported == true else { return nil }
+      guard let raw = modelId, !raw.isEmpty else { return nil }
+      if raw == "tinyasr" && machine.tinyAsrSupported != true { return "cohere-2.0" }
+      return raw
+    }()
     let body = try recording.writeTranscriptionBody(
       id: UUID().uuidString.lowercased(),
       language: language.isEmpty ? "auto" : language,
-      modelId: machine.dictationModelSelectionSupported == true
-        ? modelId.flatMap { $0.isEmpty ? nil : $0 } : nil
+      modelId: effectiveModelId
     )
     let request = try makeRequest("POST", "/api/dictation/transcribe", to: base, timeout: 60)
     let (data, response) = try await KeyboardRuntimeSession.shared.upload(

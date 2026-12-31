@@ -190,6 +190,7 @@ await test('signed PE cache reuses verified binaries across builds, skips per-re
     assert.equal(isCacheableWindowsBinary('/work/ffmpeg.dll'), true)
     assert.equal(isCacheableWindowsBinary('/work/resources/runtime/bin/node.exe'), true)
     assert.equal(isCacheableWindowsBinary('/work/resources/dictation/dovo-dictation.exe'), true)
+    assert.equal(isCacheableWindowsBinary('/work/resources/dictation/dovo-tinyasr.exe'), true)
     assert.equal(isCacheableWindowsBinary('/work/resources/elevate.exe'), true)
 
     // Changing any signing config attribute changes the cache namespace.
