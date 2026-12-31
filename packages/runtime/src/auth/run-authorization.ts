@@ -71,7 +71,15 @@ export function authorizeRunRoute(
     (path.startsWith('/api/subagents/') ||
       path.endsWith('-watch') ||
       path.startsWith('/api/agent/') ||
-      ['/api/artifacts/create', '/api/artifacts/update', '/api/linked-projects'].includes(path)) &&
+      [
+        '/api/artifacts/create',
+        '/api/artifacts/update',
+        '/api/artifacts/comments/create',
+        '/api/artifacts/comments/reply',
+        '/api/artifacts/comments/resolve',
+        '/api/artifacts/comments/reopen',
+        '/api/linked-projects',
+      ].includes(path)) &&
     !ownsRun
   )
     denied()
@@ -154,7 +162,11 @@ export function authorizeRunRoute(
       denied()
   } else if (path.startsWith('/api/artifacts/')) {
     if (!grant.artifacts) denied()
-    if (grant.readOnly && !['/api/artifacts/list', '/api/artifacts/read'].includes(path)) denied()
+    if (
+      grant.readOnly &&
+      !['/api/artifacts/list', '/api/artifacts/read', '/api/artifacts/comments/list'].includes(path)
+    )
+      denied()
     // Artifacts resolves IDs and attached revisions against taskId itself.
   } else if (path === '/api/pipeline-watch' || path === '/api/pull-request-watch') {
     if (

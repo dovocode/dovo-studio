@@ -1142,6 +1142,7 @@ export function runtimeSnapshot(
       ...(computerUseTasks.length ? { computerUseTasks } : {}),
       ...(lockedUseChallenges.length ? { lockedUseChallenges } : {}),
       mdxArtifactsSupported: true,
+      artifactCommentsSupported: true,
       mdxSignalsSupported: true,
       agentPrepareProposalsSupported: true,
       briefsSupported: true,

@@ -26,6 +26,7 @@ import type { Activity } from '../storage/activity.js'
 import { HttpError } from '../errors.js'
 import { artifactFileBytes, compileArtifactBundle } from './artifact-bundle.js'
 import { compileMdxArtifact } from './artifact-mdx.js'
+import { ArtifactComments } from './artifact-comments.js'
 import {
   compressFramedBlob,
   compressText,
@@ -57,6 +58,7 @@ export class Artifacts {
   private countCache: Map<string, number> | null = null
   private readonly blobStore: FileBlobStore | undefined
   private readonly hasBlobRefTable: boolean
+  readonly comments: ArtifactComments
   constructor(
     private db: Database.Database,
     private store: WorkspaceStore,
@@ -67,6 +69,9 @@ export class Artifacts {
     >,
   ) {
     this.blobStore = openBlobStoreForDatabase(db)
+    this.comments = new ArtifactComments(db, (taskId, id, revision) =>
+      this.read(taskId, id, revision),
+    )
     db.exec(
       'CREATE TABLE IF NOT EXISTS artifacts (id TEXT NOT NULL, task_id TEXT NOT NULL, revision INTEGER NOT NULL, metadata TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(id, revision)); CREATE INDEX IF NOT EXISTS artifacts_task ON artifacts(task_id, id, revision)',
     )
@@ -124,6 +129,7 @@ export class Artifacts {
         )
         .run(taskId)
     }
+    this.comments.removeForTask(taskId)
     const changes = this.db.prepare('DELETE FROM artifacts WHERE task_id=?').run(taskId).changes
     this.db.prepare('DELETE FROM artifact_states WHERE task_id=?').run(taskId)
     this.activity.removeArtifacts(taskId)
@@ -351,6 +357,7 @@ export class Artifacts {
       const artifact = this.read(taskId, id)
       if (artifact.revision !== expectedRevision)
         throw new HttpError(409, 'Artifact changed. Refresh before deleting it.')
+      this.comments.removeForArtifact(taskId, id)
       this.db.prepare('DELETE FROM artifacts WHERE task_id=? AND id=?').run(taskId, id)
       if (this.hasBlobRefTable) {
         this.db.prepare('DELETE FROM artifact_blob_refs WHERE artifact_id=?').run(id)

@@ -3,6 +3,12 @@ import { Effect } from 'effect'
 import {
   ARTIFACT_MAX_BYTES,
   artifactAttachSchema,
+  artifactCommentCreateRequestSchema,
+  artifactCommentDeleteRequestSchema,
+  artifactCommentReopenRequestSchema,
+  artifactCommentReplyRequestSchema,
+  artifactCommentResolveRequestSchema,
+  artifactCommentsListRequestSchema,
   artifactCreateSchema,
   artifactDeleteSchema,
   artifactFeedEnableSchema,
@@ -18,6 +24,7 @@ import {
   decode,
   isInteractiveArtifactFormat,
   mutableStruct,
+  resolveTaskAgent,
   sharingWriterConfigSchema,
   uuidSchema as feedUuidSchema,
 } from '@dovo/protocol'
@@ -72,6 +79,74 @@ export function artifactsRoute(
           return s.artifactFeeds.status(ref, ref.publicationId, device.id)
         if (path.endsWith('/stop')) return s.artifactFeeds.stop(ref, ref.publicationId, device.id)
         throw new HttpError(404, 'Unknown artifact feed action')
+      }
+      if (path.startsWith('/api/artifacts/comments/')) {
+        const resolveAuthor = (
+          taskId: string,
+          requested?: { kind: 'human' | 'agent'; label: string; agent?: string },
+        ) => {
+          if (run) {
+            const task = s.store.task(taskId)
+            const agent = resolveTaskAgent(task, s.store.get().agents)
+            const provider = agent?.provider ?? 'agent'
+            const label =
+              requested?.label?.trim() ||
+              agent?.name ||
+              (provider === 'claude'
+                ? 'Claude'
+                : provider === 'codex'
+                  ? 'Codex'
+                  : provider === 'opencode'
+                    ? 'OpenCode'
+                    : provider === 'agent'
+                      ? 'Agent'
+                      : provider)
+            return { kind: 'agent' as const, label, agent: requested?.agent ?? provider }
+          }
+          const deviceRecord = s.devices.list().find((entry) => entry.id === device.id)
+          const label = requested?.label?.trim() || deviceRecord?.name || 'You'
+          return { kind: 'human' as const, label }
+        }
+        const input = yield* serviceResult(body(request, 64 * 1024))
+        if (path === '/api/artifacts/comments/list') {
+          return s.artifacts.comments.list(decode(artifactCommentsListRequestSchema, input))
+        }
+        if (path === '/api/artifacts/comments/create') {
+          const parsed = decode(artifactCommentCreateRequestSchema, input)
+          return {
+            thread: s.artifacts.comments.create(
+              parsed,
+              resolveAuthor(parsed.taskId, parsed.author),
+            ),
+          }
+        }
+        if (path === '/api/artifacts/comments/reply') {
+          const parsed = decode(artifactCommentReplyRequestSchema, input)
+          return {
+            thread: s.artifacts.comments.reply(parsed, resolveAuthor(parsed.taskId, parsed.author)),
+          }
+        }
+        if (path === '/api/artifacts/comments/resolve') {
+          const parsed = decode(artifactCommentResolveRequestSchema, input)
+          return {
+            thread: s.artifacts.comments.resolve(
+              parsed,
+              resolveAuthor(parsed.taskId, parsed.author),
+            ),
+          }
+        }
+        if (path === '/api/artifacts/comments/reopen') {
+          const parsed = decode(artifactCommentReopenRequestSchema, input)
+          return {
+            thread: s.artifacts.comments.reopen(parsed),
+          }
+        }
+        if (path === '/api/artifacts/comments/delete') {
+          if (run) throw new HttpError(403, 'Deleting artifact comments requires a human client')
+          const parsed = decode(artifactCommentDeleteRequestSchema, input)
+          return s.artifacts.comments.deleteComment(parsed)
+        }
+        throw new HttpError(404, 'Unknown artifact comment action')
       }
       if (path === '/api/artifacts/library')
         return yield* serviceResult({ artifacts: s.artifacts.library() })

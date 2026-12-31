@@ -32,6 +32,7 @@ const independentReads = new Set([
   '/api/workflows/dynamic/list',
   '/api/swarms/list',
   '/api/artifacts/list',
+  '/api/artifacts/comments/list',
   '/api/terminals/servers',
   '/api/attachments/read',
   '/api/attachments/ocr',

@@ -920,6 +920,7 @@ const DEFERRED_TOOL_GROUPS: ReadonlyArray<{
       'artifact_read',
       'artifact_create',
       'artifact_update',
+      'artifact_comments',
     ],
   },
   {
@@ -1195,6 +1196,7 @@ export function lazyCompactDeferredToolsNotice(options: {
     'artifact_read',
     'artifact_create',
     'artifact_update',
+    'artifact_comments',
   ])
   const botMemoryOnly = new Set(['bot_mcp', 'bot_ask'])
   const hasBotMemory = options.memoryScopes.includes('bot')

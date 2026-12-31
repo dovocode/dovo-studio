@@ -25,6 +25,8 @@ copies of existing answers or files do not need artifacts.
 - `artifact_update`: ID, expectedRevision, title, format, full content (or a folder of files) and
   optional language. Saves a new revision. A stale expectedRevision returns a conflict rather than
   overwriting newer work.
+- `artifact_comments`: quote-anchored inline comment threads on an artifact (`list`, `create`,
+  `reply`, `resolve`, `reopen`). Read-only runs can call `list`; mutations require write access.
 
 Supported formats are `mdx` (default for `artifact_create`), `markdown`, `html`, `svg` and `code`.
 Use `mdx` for interactive Markdown + React documents and custom UI widgets: the runtime compiles
@@ -197,6 +199,36 @@ isolation. Run the runtime artifact and agent-tools tests for HTTP authorization
 conflicts, persistence, thread scoping, retention and real provider MCP transport coverage. Browser
 checks also verify multi-computer library routing, lazy snapshots, copy/delete actions and failure
 recovery. Native WebView and OS share-sheet behavior still require device verification.
+
+## Quote-anchored inline comments
+
+Runtimes advertising `artifactCommentsSupported` store quote-anchored comment threads per artifact
+in SQLite alongside the artifact revisions. Comments anchor to text passages with W3C
+`TextQuoteSelector`-style quotes (`exact`, `prefix`, `suffix`, and optional enclosing `section` id)
+rather than line or character offsets.
+
+When viewing any revision, the runtime resolves every thread against that revision's deterministic
+canonical text using a two-rung ladder:
+
+1. **Exact match**: matches `exact` verbatim, disambiguating repeated occurrences by longest
+   matching `prefix` and `suffix` context, then by enclosing `section` id. Ambiguous ties never
+   guess and resolve as `orphaned`.
+2. **Whitespace-collapsed fallback**: runs only when exact matching finds zero occurrences,
+   collapsing whitespace runs so reflowed paragraphs still anchor and returning the revision's
+   matched text.
+
+If a passage is removed in a revision, its thread stays visible as `orphaned` for that revision
+while remaining anchored on earlier revisions, and re-anchors automatically if the passage returns
+in a later revision. Resolving a thread records the revision that addressed it
+(`resolvedInRevision`) and can be reversed with **Reopen**. Deleting a thread's opening comment
+deletes the thread; deleting an artifact or thread removes its comment records.
+
+On desktop and web, select text inside Preview, Markdown, or Source views to capture a quote and
+open the **Comments** panel, or click an anchored quote to highlight it inside HTML and MDX
+previews. Agents can read open feedback, reply, and resolve threads through `artifact_comments` with
+server-enforced agent attribution. Older runtimes without `artifactCommentsSupported` hide the
+quote-anchored comments panel on desktop and web and keep the legacy HTML annotation fallback on
+mobile.
 
 ## Shared live dashboards
 

@@ -1051,6 +1051,8 @@ export const snapshotSchema = mutableStruct({
   bundledCuaSupported: Schema.optional(Schema.Literal(true)),
   /** Runtime-compiled sandboxed MDX artifacts (`format: "mdx"`). */
   mdxArtifactsSupported: Schema.optional(Schema.Literal(true)),
+  /** Quote-anchored inline comment threads on artifacts with 2-rung re-anchoring across revisions. */
+  artifactCommentsSupported: Schema.optional(Schema.Literal(true)),
   /** Thread-scoped live MDX signals, `<Slot>` updates, MCP event bindings, and approval-gated `<SignalAction>` dispatch. */
   mdxSignalsSupported: Schema.optional(Schema.Literal(true)),
   /** Transcribe audio from paired devices even when the thread belongs to another computer. */

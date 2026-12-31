@@ -1701,6 +1701,37 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
               required: ['id'],
             },
           },
+          {
+            name: 'artifact_comments',
+            description:
+              'Quote-anchored artifact review comments: list (read-only), create, reply, resolve (citing revision), or reopen threads.',
+            inputSchema: {
+              type: 'object' as const,
+              properties: {
+                action: {
+                  type: 'string' as const,
+                  enum: ['list', 'create', 'reply', 'resolve', 'reopen'],
+                },
+                id: { type: 'string' as const },
+                revision: { type: 'integer' as const, minimum: 1 },
+                status: { type: 'string' as const, enum: ['all', 'open', 'resolved'] },
+                threadId: { type: 'string' as const },
+                body: { type: 'string' as const },
+                resolvedInRevision: { type: 'integer' as const, minimum: 1 },
+                anchor: {
+                  type: 'object' as const,
+                  properties: {
+                    exact: { type: 'string' as const },
+                    prefix: { type: 'string' as const },
+                    suffix: { type: 'string' as const },
+                    section: { type: 'string' as const },
+                  },
+                  required: ['exact'],
+                },
+              },
+              required: ['action', 'id'],
+            },
+          },
         ]
       : []),
     {
@@ -2923,6 +2954,73 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
             return text({ artifact: { ...rest, content: source } })
           }
           return text(result)
+        }
+        case 'artifact_comments': {
+          artifacts()
+          const action = typeof input.action === 'string' ? input.action : ''
+          if (action === 'list') {
+            return text(
+              await post('/api/artifacts/comments/list', {
+                taskId: task,
+                id: input.id,
+                ...(input.revision !== undefined ? { revision: input.revision } : {}),
+                ...(input.status !== undefined ? { status: input.status } : {}),
+              }),
+            )
+          }
+          writable()
+          if (action === 'create') {
+            return text(
+              await post('/api/artifacts/comments/create', {
+                taskId: task,
+                parentRunId,
+                id: input.id,
+                ...(input.revision !== undefined ? { revision: input.revision } : {}),
+                anchor: input.anchor,
+                body: input.body,
+              }),
+            )
+          }
+          if (action === 'reply') {
+            return text(
+              await post('/api/artifacts/comments/reply', {
+                taskId: task,
+                parentRunId,
+                id: input.id,
+                threadId: input.threadId,
+                ...(input.revision !== undefined ? { revision: input.revision } : {}),
+                body: input.body,
+              }),
+            )
+          }
+          if (action === 'resolve') {
+            return text(
+              await post('/api/artifacts/comments/resolve', {
+                taskId: task,
+                parentRunId,
+                id: input.id,
+                threadId: input.threadId,
+                ...(input.revision !== undefined ? { revision: input.revision } : {}),
+                ...(input.resolvedInRevision !== undefined
+                  ? { resolvedInRevision: input.resolvedInRevision }
+                  : {}),
+              }),
+            )
+          }
+          if (action === 'reopen') {
+            return text(
+              await post('/api/artifacts/comments/reopen', {
+                taskId: task,
+                parentRunId,
+                id: input.id,
+                threadId: input.threadId,
+                ...(input.revision !== undefined ? { revision: input.revision } : {}),
+              }),
+            )
+          }
+          throw new Error(
+            'Unknown artifact_comments action. Use list, create, reply, resolve, or reopen.',
+          )
         }
         case 'artifact_create':
         case 'artifact_update':

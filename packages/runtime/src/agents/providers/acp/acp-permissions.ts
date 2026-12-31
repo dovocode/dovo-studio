@@ -116,6 +116,7 @@ const DOVO_TASK_READ_ONLY_GATED_TOOLS = new Set([
   'dev_servers',
   'verify_run',
   'ui_flow',
+  'artifact_comments',
 ])
 
 /** Merge ACP tool updates without letting null/undefined patch fields erase earlier metadata. */

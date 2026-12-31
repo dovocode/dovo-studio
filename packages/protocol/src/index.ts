@@ -315,6 +315,7 @@ export {
 } from './runtime/connection/live-sync.js'
 export * from './conversation/mcp-apps.js'
 export * from './conversation/artifacts.js'
+export * from './conversation/artifact-comments.js'
 export * from './conversation/artifact-export-editor.js'
 export * from './conversation/artifact-links.js'
 export * from './conversation/mcp-app-downloads.js'

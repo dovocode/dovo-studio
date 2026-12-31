@@ -55,6 +55,7 @@ const selectArtifactCardRuntime = (runtime: Runtime) => ({
 const selectArtifactViewerRuntime = (runtime: Runtime) => ({
   read: runtime.read,
   connected: runtime.connected,
+  artifactCommentsSupported: runtime.snapshot?.artifactCommentsSupported === true,
 })
 
 export const ArtifactCard = memo(function ArtifactCard({
@@ -154,7 +155,10 @@ export function ArtifactBrowser({
   const { colors, styles, typography, highContrast } = useTheme()
 
   const openLink = useOpenAppLink(taskId)
-  const { read, connected } = useSelectedRuntime(runtimeProvider, selectArtifactViewerRuntime)
+  const { read, connected, artifactCommentsSupported } = useSelectedRuntime(
+    runtimeProvider,
+    selectArtifactViewerRuntime,
+  )
   const [items, setItems] = useState<ArtifactMetadata[]>()
   const [links, setLinks] = useState<ArtifactLink[]>([])
   const [id, setId] = useState(initialId)
@@ -785,6 +789,7 @@ export function ArtifactBrowser({
                     versions={versions}
                     read={read}
                     connected={connected}
+                    artifactCommentsSupported={artifactCommentsSupported}
                     embedded
                   />
                 </ScrollView>
@@ -796,6 +801,7 @@ export function ArtifactBrowser({
                   versions={versions}
                   read={read}
                   connected={connected}
+                  artifactCommentsSupported={artifactCommentsSupported}
                 />
               )}
           </View>
