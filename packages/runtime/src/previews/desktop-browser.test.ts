@@ -722,10 +722,21 @@ it('uploads files via file inputs and dropzones and supports hover, drag, type, 
     await call({ action: 'select', selector: '#mode', option: 'Safe Mode' })
     expect(await page.locator('#mode').inputValue()).toBe('safe')
     await call({ action: 'viewport', width: 700, height: 500 })
-    expect(await page.evaluate(() => ({ w: window.innerWidth, h: window.innerHeight }))).toEqual({
-      w: 700,
-      h: 500,
+    const viewportMetrics = await call({
+      action: 'evaluate',
+      script: '({ w: window.innerWidth, h: window.innerHeight, dpr: window.devicePixelRatio })',
     })
+    expect(viewportMetrics).toMatchObject({
+      result: { w: 700, h: 500 },
+    })
+    const dpr =
+      'result' in viewportMetrics &&
+      typeof viewportMetrics.result === 'object' &&
+      viewportMetrics.result !== null &&
+      'dpr' in viewportMetrics.result &&
+      typeof viewportMetrics.result.dpr === 'number'
+        ? viewportMetrics.result.dpr
+        : 1
     const pngSize = (base64: string) => {
       const buf = Buffer.from(base64, 'base64')
       return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) }
@@ -735,6 +746,10 @@ it('uploads files via file inputs and dropzones and supports hover, drag, type, 
     const fullShot = await call({ action: 'screenshot', fullPage: true })
     if (!('image' in vpShot) || !('image' in cardShot) || !('image' in fullShot))
       throw new Error('Expected screenshot images')
+    expect(pngSize(vpShot.image)).toEqual({
+      width: Math.round(700 * dpr),
+      height: Math.round(500 * dpr),
+    })
     expect(pngSize(cardShot.image).width).toBeLessThan(pngSize(vpShot.image).width)
     expect(pngSize(fullShot.image).height).toBeGreaterThan(pngSize(vpShot.image).height)
   } finally {

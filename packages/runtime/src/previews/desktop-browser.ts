@@ -30,6 +30,7 @@ import { readDesktopBrowserTargets, type DesktopBrowserTarget } from './desktop-
 export const DESKTOP_BROWSER_PREFIX = 'desktop:'
 const DESKTOP_UPLOAD_RETENTION_MS = 15 * 60_000
 const snapshots = new Map<string, { document: number; url: string; refs: Map<string, number> }>()
+const viewportOverrides = new Map<string, { width: number; height: number }>()
 const commands = new Map<string, Promise<void>>()
 const stagedUploads = new Map<
   string,
@@ -124,6 +125,8 @@ export function desktopWorkspaceTargets(): DesktopBrowserTarget[] {
   )
   const endpoints = new Set(targets.map((target) => target.endpoint))
   for (const endpoint of snapshots.keys()) if (!endpoints.has(endpoint)) snapshots.delete(endpoint)
+  for (const endpoint of viewportOverrides.keys())
+    if (!endpoints.has(endpoint)) viewportOverrides.delete(endpoint)
   for (const endpoint of stagedUploads.keys())
     if (!endpoints.has(endpoint)) clearDesktopUploads(endpoint)
   return targets
@@ -709,6 +712,15 @@ export async function desktopBrowserCommand(
   }
 }
 
+async function applyDesktopViewport(cdp: PageCdp, viewport: { width: number; height: number }) {
+  await cdp.send('Emulation.setDeviceMetricsOverride', {
+    width: viewport.width,
+    height: viewport.height,
+    deviceScaleFactor: 0,
+    mobile: false,
+  })
+}
+
 async function runDesktopBrowserCommand(
   id: string,
   command: AgentBrowserCommand | AgentBrowserUpload | { action: 'certificate' },
@@ -765,6 +777,16 @@ async function runDesktopBrowserCommand(
     if (isNav || command.action === 'close') {
       snapshots.delete(target.endpoint)
       clearDesktopUploads(target.endpoint)
+    }
+    if (command.action === 'close') {
+      viewportOverrides.delete(target.endpoint)
+    } else if (
+      command.action !== 'viewport' &&
+      command.action !== 'dialog' &&
+      command.action !== 'logs'
+    ) {
+      const viewport = viewportOverrides.get(target.endpoint)
+      if (viewport) await applyDesktopViewport(cdp, viewport)
     }
     const loaded = () => withTimeout(cdp.onceEvent('Page.loadEventFired'), 10000)
     let scriptResult: unknown
@@ -908,12 +930,9 @@ async function runDesktopBrowserCommand(
         break
       }
       case 'viewport': {
-        await cdp.send('Emulation.setDeviceMetricsOverride', {
-          width: command.width,
-          height: command.height,
-          deviceScaleFactor: 0,
-          mobile: false,
-        })
+        const viewport = { width: command.width, height: command.height }
+        await applyDesktopViewport(cdp, viewport)
+        viewportOverrides.set(target.endpoint, viewport)
         break
       }
       case 'upload': {
