@@ -112,7 +112,7 @@ export function TinyAsrLanguageSettings({
               }`}
             >
               <span>{pack.label}</span>
-              <span className="text-[11px] opacity-75">{badge}</span>
+              <span className="text-micro opacity-75">{badge}</span>
             </button>
           )
         })}

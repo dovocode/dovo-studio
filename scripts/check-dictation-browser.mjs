@@ -17,7 +17,7 @@ const built = await build({
       window.statusCalls=0;window.cancelled=[];window.installCalls=0;window.audioBytes=0;window.installed=localStorage.getItem('dictation-test-installed')==='true';window.failInstall=false;window.failTranscribe=false;window.downloading=false;
       const listeners=new Map();
       window.dovo={dictation:{
-        status:async()=>{window.statusCalls++;return {engine:true,appleSpeech:true,model:window.installed,downloading:window.downloading,downloaded:window.downloading?1176180928:0}},
+        status:async()=>{window.statusCalls++;return {engine:true,appleSpeech:true,model:window.installed,downloading:window.downloading,downloaded:window.downloading?19365762:0}},
         install:async()=>{window.installCalls++;if(window.failInstall)throw Error('Download failed');window.downloading=true;try {await new Promise((resolve,reject)=>{window.completeInstall=resolve;window.rejectInstall=reject});window.installed=true;localStorage.setItem('dictation-test-installed','true')}finally{window.downloading=false}},
         start:async(id,language,provider)=>{window.language=language;window.speechEngine=provider;window.audioBytes=0;window.sessionId=id},
         feed:async(id,pcm)=>{window.audioBytes+=pcm.byteLength;listeners.get(id)?.({type:'text',text:'Fix de desktop'})},
@@ -81,7 +81,7 @@ try {
   const notice = page.getByRole('complementary', { name: 'Dictation', exact: true })
   const recording = page.getByRole('button', { name: 'Stop dictation', exact: true }).first()
   const download = page.getByRole('button', {
-    name: 'Download Cohere Transcribe 2.0 (2.35 GB)',
+    name: 'Download TinyASR (Telegram) (38 MB)',
     exact: true,
   })
   const enabled = page.getByRole('switch', { name: 'Enable dictation', exact: true })
@@ -105,9 +105,9 @@ try {
   await download.click()
   await page
     .getByRole('status')
-    .filter({ hasText: 'Downloading Cohere Transcribe 2.0… 50%' })
+    .filter({ hasText: 'Downloading TinyASR (Telegram)… 50%' })
     .waitFor()
-  await page.getByRole('button', { name: 'Cancel download', exact: true }).click()
+  await page.getByRole('button', { name: 'Cancel download', exact: true }).first().click()
   await page.getByRole('alert').filter({ hasText: 'Download cancelled' }).waitFor()
   await download.click()
   await page.waitForFunction(() => window.downloading)
@@ -269,7 +269,16 @@ try {
   await page.evaluate(() => window.resolveLate('Discard late transcript'))
   assert.equal(await input.inputValue(), confirmed)
   await engine.click()
-  await page.getByRole('option', { name: 'Local (Cohere Transcribe 2.0)' }).click()
+  await page.getByRole('option', { name: 'Local (TinyASR (Telegram))' }).click()
+  await page
+    .getByRole('status')
+    .filter({ hasText: 'Bundled · ready for offline dictation' })
+    .waitFor()
+  await page.getByRole('button', { name: /^Download selected \(/ }).waitFor()
+  await page.getByRole('combobox', { name: 'Speech model', exact: true }).click()
+  await page
+    .getByRole('option', { name: 'Cohere Transcribe 2.0 (Best accuracy · 2.35 GB)' })
+    .click()
   await page.getByRole('button', { name: 'Download Cohere Transcribe 2.0 again' }).waitFor()
   assert.deepEqual(errors, [])
   console.log(
