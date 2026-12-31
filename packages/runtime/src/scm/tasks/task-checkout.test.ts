@@ -4,12 +4,16 @@ import { writeFile, readFile, mkdir, realpath, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { startRuntime } from '../../index'
 import { fixture } from '../../testing/fixture'
+import { runtimeIntegration } from '../../testing/integration'
 import type { AgentRun } from '../../agents/execution/types'
 import { responses } from '@dovo/protocol'
 import { TaskCheckout } from './task-checkout'
 import { PendingCheckouts } from './pending-checkouts'
 import { SshMultiplexer } from '../git/ssh-multiplex'
 import { lockfileHashes } from '../git/cow-clone'
+
+vi.setConfig(runtimeIntegration)
+
 const cleanups: Array<() => Promise<void>> = []
 afterEach(async () => {
   vi.restoreAllMocks()

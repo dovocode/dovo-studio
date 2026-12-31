@@ -40,10 +40,31 @@ interface NativeDovoTinyAsrModule {
   addListener: (eventName: string, listener: (event: never) => void) => NativeSubscription
 }
 
-const native =
+function isNativeDovoTinyAsrModule(value: unknown): value is NativeDovoTinyAsrModule {
+  if (!value || typeof value !== 'object') return false
+  const mod = value as Partial<NativeDovoTinyAsrModule>
+  return (
+    typeof mod.isAvailable === 'function' &&
+    typeof mod.getStateAsync === 'function' &&
+    typeof mod.getStatusAsync === 'function' &&
+    typeof mod.requestPermissionsAsync === 'function' &&
+    typeof mod.downloadPacksAsync === 'function' &&
+    typeof mod.cancelDownload === 'function' &&
+    typeof mod.start === 'function' &&
+    typeof mod.stop === 'function' &&
+    typeof mod.abort === 'function' &&
+    typeof mod.addListener === 'function'
+  )
+}
+
+const rawNative =
   Platform.OS === 'ios' || Platform.OS === 'android'
-    ? requireOptionalNativeModule<NativeDovoTinyAsrModule>('DovoTinyAsr')
+    ? requireOptionalNativeModule<Partial<NativeDovoTinyAsrModule>>('DovoTinyAsr')
     : null
+
+const native: NativeDovoTinyAsrModule | null = isNativeDovoTinyAsrModule(rawNative)
+  ? rawNative
+  : null
 
 export function getPhoneTinyAsrModule(): NativeDovoTinyAsrModule | null {
   return native

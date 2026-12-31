@@ -89,7 +89,7 @@ export function QuestionField({
                   flexDirection: 'row',
                   alignItems: 'flex-start',
                   gap: 10,
-                  opacity: disabled ? 0.5 : pressed ? 0.9 : 1,
+                  opacity: disabled ? 0.5 : 1,
                 })}
               >
                 <View
