@@ -4,16 +4,38 @@ apply plugin: 'expo-module-gradle-plugin'
 group = 'expo.modules.dovotinyasr'
 version = '1.0.0'
 
-def hasPrebuiltTinyAsr = file("src/main/jniLibs").exists() &&
-  !fileTree("src/main/jniLibs").matching { include "**/*.so" }.isEmpty()
+def jniLibsDir = file("src/main/jniLibs")
+def prebuiltTinyAsrAbis = jniLibsDir.exists()
+  ? (jniLibsDir.listFiles()?.findAll { dir ->
+      dir.isDirectory() && new File(dir, "libdovo_tinyasr_mobile.so").isFile()
+    }?.collect { it.name }?.sort() ?: [])
+  : []
+
+def requestedArchitectures = (project.findProperty("reactNativeArchitectures") ?: "")
+  .toString()
+  .split(",")
+  .collect { it.trim() }
+  .findAll { !it.isEmpty() }
+
+def tinyAsrAbis = requestedArchitectures.isEmpty()
+  ? prebuiltTinyAsrAbis
+  : prebuiltTinyAsrAbis.findAll { requestedArchitectures.contains(it) }
 
 android {
   namespace 'expo.modules.dovotinyasr'
   defaultConfig {
     versionCode 1
     versionName '1.0.0'
+    if (!tinyAsrAbis.isEmpty()) {
+      externalNativeBuild {
+        cmake {
+          abiFilters(*tinyAsrAbis)
+          arguments("-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON")
+        }
+      }
+    }
   }
-  if (hasPrebuiltTinyAsr) {
+  if (!tinyAsrAbis.isEmpty()) {
     externalNativeBuild {
       cmake {
         path "src/main/cpp/CMakeLists.txt"

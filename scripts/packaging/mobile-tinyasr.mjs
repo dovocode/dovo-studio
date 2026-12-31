@@ -299,6 +299,16 @@ const androidAbiToTarget = {
   x86_64: { target: 'x86_64-linux-android', clangPrefix: 'x86_64-linux-android24-clang' },
 }
 
+export function androidTinyAsrRustflags(existingRustflags = '') {
+  return [
+    existingRustflags,
+    '-Clink-arg=-Wl,-soname,libdovo_tinyasr_mobile.so',
+    '-Clink-arg=-Wl,-z,max-page-size=16384',
+  ]
+    .filter(Boolean)
+    .join(' ')
+}
+
 export async function prepareAndroidTinyAsr({ abis = ['arm64-v8a', 'x86_64'] } = {}) {
   const env = augmentedEnv()
   const cargo = findCommand('cargo', env)
@@ -324,6 +334,7 @@ export async function prepareAndroidTinyAsr({ abis = ['arm64-v8a', 'x86_64'] } =
   const jniLibsRoot = join(moduleRoot, 'android/src/main/jniLibs')
   const assetsModelsDir = join(moduleRoot, 'android/src/main/assets/tinyasr')
   const sharedModelsCache = join(root, 'work/mobile-tinyasr/models')
+  const builtLibs = []
 
   for (const abi of abis) {
     const spec = androidAbiToTarget[abi]
@@ -355,7 +366,9 @@ export async function prepareAndroidTinyAsr({ abis = ['arm64-v8a', 'x86_64'] } =
       const { manifestPath } = await prepareCrateSource(cacheDir, 'cdylib')
       const targetDir = join(cacheDir, 'target')
       const linker = join(toolchainBin, spec.clangPrefix)
-      const linkerEnvKey = `CARGO_TARGET_${spec.target.toUpperCase().replaceAll('-', '_')}_LINKER`
+      const targetEnvPrefix = `CARGO_TARGET_${spec.target.toUpperCase().replaceAll('-', '_')}`
+      const linkerEnvKey = `${targetEnvPrefix}_LINKER`
+      const rustflagsEnvKey = `${targetEnvPrefix}_RUSTFLAGS`
       execFileSync(
         cargo,
         [
@@ -373,6 +386,7 @@ export async function prepareAndroidTinyAsr({ abis = ['arm64-v8a', 'x86_64'] } =
           env: {
             ...env,
             [linkerEnvKey]: linker,
+            [rustflagsEnvKey]: androidTinyAsrRustflags(env[rustflagsEnvKey]),
           },
           stdio: 'inherit',
         },
@@ -389,6 +403,11 @@ export async function prepareAndroidTinyAsr({ abis = ['arm64-v8a', 'x86_64'] } =
       )
     }
 
+    builtLibs.push({ abi, cachedLib })
+  }
+
+  await rm(jniLibsRoot, { recursive: true, force: true })
+  for (const { abi, cachedLib } of builtLibs) {
     const destDir = join(jniLibsRoot, abi)
     await mkdir(destDir, { recursive: true })
     await cp(cachedLib, join(destDir, 'libdovo_tinyasr_mobile.so'))
