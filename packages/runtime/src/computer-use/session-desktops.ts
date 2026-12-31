@@ -237,17 +237,22 @@ export class SessionDesktopManager {
   }
 
   async refreshCapabilities(): Promise<SessionDesktopCapabilities> {
+    if (this.disposed) return this.cachedCapabilities
+    const previous = this.cachedCapabilities
+    let next: SessionDesktopCapabilities
     if (this.platform === 'linux') {
-      this.cachedCapabilities = this.linuxLauncher.detect()
-      return this.cachedCapabilities
+      next = this.linuxLauncher.detect()
+    } else if (this.platform === 'darwin' && this.macosCoordinator) {
+      next = await this.macosCoordinator.detectCapabilities()
+      if (this.disposed) return this.cachedCapabilities
+    } else {
+      next = unsupportedPlatformCapabilities(this.platform)
     }
-    if (this.platform === 'darwin' && this.macosCoordinator) {
-      const next = await this.macosCoordinator.detectCapabilities()
-      this.cachedCapabilities = next
-      return next
+    this.cachedCapabilities = next
+    if (JSON.stringify(previous) !== JSON.stringify(next)) {
+      this.bump()
     }
-    this.cachedCapabilities = unsupportedPlatformCapabilities(this.platform)
-    return this.cachedCapabilities
+    return next
   }
 
   /**

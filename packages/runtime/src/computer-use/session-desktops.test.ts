@@ -378,4 +378,58 @@ describe('SessionDesktopManager lifecycle', () => {
     await macManager.dispose()
     await winManager.dispose()
   })
+
+  it('bumps revision only when macOS capability probes change and ignores probes after dispose', async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), 'dovo-sd-caps-'))
+    tempDirs.push(baseDir)
+
+    let osVersion = '15.2'
+    let pendingProbe: PromiseWithResolvers<string | null> | undefined
+    const onChange = vi.fn<() => void>()
+    const probe: MacOsSystemProbe = {
+      osVersion: () => (pendingProbe ? pendingProbe.promise : Promise.resolve(osVersion)),
+      permissions: async () => ({ accessibilityGranted: true, screenRecordingGranted: true }),
+      displays: async () => [{ id: '1', name: 'Main', isVirtual: false, isMain: true }],
+      spacesEnabled: async () => true,
+      hidIdleMs: async () => 10_000,
+      focusState: async () => ({
+        frontmostPid: null,
+        frontmostApp: null,
+        frontmostWindowTitle: null,
+        frontmostWindowId: null,
+        activeSpaceId: null,
+      }),
+      listWindows: async () => [],
+    }
+
+    const manager = new SessionDesktopManager({
+      runtimeId: 'rt-mac-caps',
+      baseDir,
+      platform: 'darwin',
+      macosProbe: probe,
+      onChange,
+    })
+
+    expect(manager.revision).toBe(0)
+    await manager.refreshCapabilities()
+    expect(manager.revision).toBe(1)
+    expect(onChange).toHaveBeenCalledTimes(1)
+    expect(manager.capabilities().macos?.osVersion).toBe('15.2')
+
+    // Repeat probe with unchanged output does not wake sync again.
+    await manager.refreshCapabilities()
+    expect(manager.revision).toBe(1)
+    expect(onChange).toHaveBeenCalledTimes(1)
+
+    // In-flight probe resolving after dispose neither mutates cached capabilities nor notifies.
+    osVersion = '15.3'
+    pendingProbe = Promise.withResolvers<string | null>()
+    const lateRefresh = manager.refreshCapabilities()
+    await manager.dispose()
+    pendingProbe.resolve('15.3')
+    await lateRefresh
+    expect(manager.revision).toBe(1)
+    expect(onChange).toHaveBeenCalledTimes(1)
+    expect(manager.capabilities().macos?.osVersion).toBe('15.2')
+  })
 })

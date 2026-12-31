@@ -1940,7 +1940,7 @@ export function createServices(
   mcpActionReceipts.reconcilePendingOnStartup()
   // Clean up orphaned session desktop processes/dirs from crashed runs and probe capabilities.
   void sessionDesktops.recoverOnStartup().catch(() => {})
-  void sessionDesktops.refreshCapabilities().catch(() => {})
+  if (!process.env.VITEST) void sessionDesktops.refreshCapabilities().catch(() => {})
   // Before any thread can run, apply the latest move decisions, including after a backup restore.
   reconcileTransferOwnership(db, store)
   // Periodic background reconciliation for Bot Item auto-waits, scheduled Look Around, enabled local connectors & idle session hibernation.

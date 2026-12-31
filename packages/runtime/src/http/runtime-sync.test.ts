@@ -497,6 +497,9 @@ it.each(['burst', 'scope-only', 'resume-barrier'])(
     } finally {
       release.resolve()
     }
+    const count = mode === 'resume-barrier' ? 3 : 2
+    const expectedWatchIds =
+      mode === 'resume-barrier' ? [0, 20, 40] : [0, mode === 'scope-only' ? 41 : 40]
     let snapshot = baseline.snapshot
     await expect
       .poll(() => {
@@ -505,10 +508,14 @@ it.each(['burst', 'scope-only', 'resume-barrier'])(
           if (frame.type === 'selection' || frame.type === 'delta')
             snapshot = applySnapshotDelta(snapshot, frame.delta)
           else if (frame.type === 'snapshot') snapshot = frame.snapshot
-        return snapshot.detailTaskIds
+        return {
+          detailTaskIds: snapshot.detailTaskIds,
+          watchAcks: client.frames
+            .filter((frame) => frame.type === 'watch-ack')
+            .map((frame) => frame.watchId),
+        }
       })
-      .toEqual(['thread-40'])
-    const count = mode === 'resume-barrier' ? 3 : 2
+      .toEqual({ detailTaskIds: ['thread-40'], watchAcks: expectedWatchIds })
     expect(projection).toHaveBeenCalledTimes(count)
     expect(client.frames.filter((frame) => frame.type === 'selection')).toHaveLength(count)
     expect(
@@ -518,7 +525,7 @@ it.each(['burst', 'scope-only', 'resume-barrier'])(
     ).toEqual(Array.from({ length: count }, () => ['selection', 'watch-ack']).flat())
     expect(
       client.frames.filter((frame) => frame.type === 'watch-ack').map((frame) => frame.watchId),
-    ).toEqual(mode === 'resume-barrier' ? [0, 20, 40] : [0, mode === 'scope-only' ? 41 : 40])
+    ).toEqual(expectedWatchIds)
     const resumed = client.frames.find((frame) => frame.type === 'snapshot')
     expect(resumed?.snapshot.detailTaskIds).toEqual(
       mode === 'resume-barrier' ? ['thread-20'] : undefined,

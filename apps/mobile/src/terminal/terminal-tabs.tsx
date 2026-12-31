@@ -73,7 +73,7 @@ export function TerminalTabs({
     <AppScrollView
       ref={scroll}
       horizontal
-      showsHorizontalScrollIndicator={false}
+      persistentScrollbar={false}
       keyboardShouldPersistTaps="always"
       style={{ flex: 1 }}
       contentContainerStyle={{ alignItems: 'center', gap: 6, paddingHorizontal: 6 }}
