@@ -1,22 +1,29 @@
 // The React Native and Expo plugins use their own included builds and repositories.
+def mirrorUrl = 'https://maven-central.storage-download.googleapis.com/maven2/'
+
 def useMirror = { repositories ->
     repositories.withType(MavenArtifactRepository).all { repo ->
         if (repo.url.toString() in ['https://repo.maven.apache.org/maven2', 'https://repo.maven.apache.org/maven2/']) {
-            repo.setUrl('https://maven-central.storage-download.googleapis.com/maven2/')
+            repo.setUrl(mirrorUrl)
         }
     }
 }
 
-gradle.beforeSettings { settings ->
+def prependMirror = { repositories ->
     // Put Google's mirror ahead of Gradle Plugin Portal so portal redirects to Maven Central avoid 429s.
-    settings.pluginManagement.repositories.maven {
-        url = 'https://maven-central.storage-download.googleapis.com/maven2/'
+    repositories.maven {
+        url = mirrorUrl
     }
+    useMirror(repositories)
+}
+
+gradle.beforeSettings { settings ->
+    prependMirror(settings.pluginManagement.repositories)
     settings.pluginManagement.repositories.gradlePluginPortal()
-    useMirror(settings.pluginManagement.repositories)
+    prependMirror(settings.buildscript.repositories)
     useMirror(settings.dependencyResolutionManagement.repositories)
 }
 gradle.beforeProject { project ->
-    useMirror(project.buildscript.repositories)
+    prependMirror(project.buildscript.repositories)
     useMirror(project.repositories)
 }

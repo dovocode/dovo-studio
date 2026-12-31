@@ -49,6 +49,24 @@ test('keeps the second failure when Maven Central downloads fail twice', (t) => 
     },
   )
 })
+test('retries through the mirror when Gradle Plugin Portal downloads fail', (t) => {
+  assert.deepEqual(
+    build(
+      t,
+      "Could not get resource 'https://plugins.gradle.org/m2/org/jetbrains/kotlin/kotlin-gradle-plugins-bom/2.2.10/kotlin-gradle-plugins-bom-2.2.10.pom'.",
+    ),
+    {
+      status: 0,
+      calls: [target, target + ' --init-script ' + mirror],
+    },
+  )
+})
+test('mirror init script prepends Google Maven Central mirror to plugin and buildscript repositories', () => {
+  const initScript = readFileSync(mirror, 'utf8')
+  assert.match(initScript, /prependMirror\(settings\.pluginManagement\.repositories\)/)
+  assert.match(initScript, /prependMirror\(settings\.buildscript\.repositories\)/)
+  assert.match(initScript, /prependMirror\(project\.buildscript\.repositories\)/)
+})
 test('successful builds and compiler failures never switch repositories', (t) => {
   assert.deepEqual(build(t, ''), { status: 0, calls: [target] })
   assert.deepEqual(build(t, 'Execution failed for task :app:compileReleaseKotlin.'), {

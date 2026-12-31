@@ -12,7 +12,7 @@ else
 fi
 
 # Gradle omits the repository URL when a plugin marker cannot be resolved.
-if ! grep -Eq "could not resolve plugin artifact 'org\.jetbrains\.kotlin\.|Could not (GET|HEAD|get resource) 'https://repo\.maven\.apache\.org/maven2/" "$log"; then
+if ! grep -Eq "could not resolve plugin artifact 'org\.jetbrains\.kotlin\.|Could not (GET|HEAD|get resource) 'https://(repo\.maven\.apache\.org/maven2|plugins\.gradle\.org/m2)/" "$log"; then
   exit "$status"
 fi
 echo "::warning::Gradle dependency resolution failed. Retrying once with Google's Maven Central mirror."
