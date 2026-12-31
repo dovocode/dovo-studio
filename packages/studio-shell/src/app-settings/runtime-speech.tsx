@@ -11,6 +11,8 @@ import {
   resolveRuntimeDictationModel,
   responses,
   runtimeComputerName,
+  toggleTinyAsrLanguagePack,
+  type DictationLanguage,
   type DictationRuntimeCandidate,
   type DictationStatus,
   type RuntimeOverview,
@@ -24,6 +26,7 @@ import {
 import { Button } from '@dovo/studio-ui'
 import { SettingRow } from './layout'
 import { SettingsSelect } from './settings-select'
+import { TinyAsrLanguageSettings } from './tinyasr-languages'
 
 export function runtimeOverviewToDictationCandidate(
   entry: RuntimeOverview,
@@ -145,118 +148,143 @@ export function RemoteDictationModelSettings({
   }
 
   const downloadingModelId = status?.downloadingModelId ?? activeModel.id
+  const startInstall = async (languages?: readonly DictationLanguage[]) => {
+    const id = randomUUID()
+    setOperation(id)
+    setError('')
+    try {
+      setStatus(
+        await callTarget(
+          '/api/dictation/install',
+          modelSelectionSupported
+            ? {
+                id,
+                modelId: activeModel.id,
+                ...(languages?.length ? { languages } : {}),
+              }
+            : { id },
+          dictationStatusSchema,
+        ),
+      )
+    } catch (cause) {
+      setError(String(cause))
+    } finally {
+      setOperation('')
+    }
+  }
+  const cancelInstall = () => {
+    if (!operation) return
+    void callTarget('/api/dictation/cancel', { id: operation }, responses.ok).catch(
+      (cause: unknown) => setError(String(cause)),
+    )
+  }
   return (
-    <SettingRow
-      label={uiText('Speech model')}
-      description={
-        !connected
-          ? `${candidate.name} is offline. Reconnect it or pick another default dictation device.`
-          : !supported
-            ? `Update ${candidate.name} to enable remote speech-to-text.`
-            : modelSelectionSupported
-              ? `${activeModel.summary} (${activeModel.sizeLabel}). Runs on ${candidate.name}.${!crossRuntimeSupported ? ` Update ${candidate.name} to also dictate into threads on other computers.` : ''}`
-              : `Install once on ${candidate.name}. Update ${candidate.name} to choose SOTA speech models like Cohere Transcribe 2.0.`
-      }
-    >
-      <div className="flex flex-col items-end gap-2 text-xs">
-        {connected && supported && modelSelectionSupported && (
-          <SettingsSelect
-            label={uiText('Speech model')}
-            value={activeModel.id}
-            options={availableModels.map((entry) => [
-              entry.id,
-              !entry.bundled && status?.installedModels?.includes(entry.id)
-                ? `${entry.shortLabel} · Downloaded`
-                : entry.shortLabel,
-            ])}
-            disabled={!!operation || status?.downloading}
-            onChange={(value) =>
-              updateAppPreferences({
-                dictationModelId: decode(dictationModelIdSchema, value),
-              })
-            }
-          />
-        )}
-        {connected && supported && status?.downloading && (
-          <span role="status" className="text-muted-foreground">
-            Downloading{' '}
-            {
-              resolveRuntimeDictationModel(
+    <>
+      <SettingRow
+        label={uiText('Speech model')}
+        description={
+          !connected
+            ? `${candidate.name} is offline. Reconnect it or pick another default dictation device.`
+            : !supported
+              ? `Update ${candidate.name} to enable remote speech-to-text.`
+              : modelSelectionSupported
+                ? `${activeModel.summary} (${activeModel.sizeLabel}). Runs on ${candidate.name}.${!crossRuntimeSupported ? ` Update ${candidate.name} to also dictate into threads on other computers.` : ''}`
+                : `Install once on ${candidate.name}. Update ${candidate.name} to choose SOTA speech models like Cohere Transcribe 2.0.`
+        }
+      >
+        <div className="flex flex-col items-end gap-2 text-xs">
+          {connected && supported && modelSelectionSupported && (
+            <SettingsSelect
+              label={uiText('Speech model')}
+              value={activeModel.id}
+              options={availableModels.map((entry) => [
+                entry.id,
+                !entry.bundled && status?.installedModels?.includes(entry.id)
+                  ? `${entry.shortLabel} · Downloaded`
+                  : entry.shortLabel,
+              ])}
+              disabled={!!operation || status?.downloading}
+              onChange={(value) =>
+                updateAppPreferences({
+                  dictationModelId: decode(dictationModelIdSchema, value),
+                })
+              }
+            />
+          )}
+          {connected && supported && status?.downloading && (
+            <span role="status" className="text-muted-foreground">
+              Downloading{' '}
+              {
+                resolveRuntimeDictationModel(
+                  modelSelectionSupported ? downloadingModelId : undefined,
+                  { tinyAsrSupported },
+                ).name
+              }
+              …{' '}
+              {dictationDownloadProgress(
+                status.downloaded,
                 modelSelectionSupported ? downloadingModelId : undefined,
-                { tinyAsrSupported },
-              ).name
-            }
-            …{' '}
-            {dictationDownloadProgress(
-              status.downloaded,
-              modelSelectionSupported ? downloadingModelId : undefined,
-            )}
-            %
-          </span>
-        )}
-        {connected && supported && !status?.downloading && status?.model && (
-          <span role="status" className="text-muted-foreground">
-            {activeModel.bundled ? 'Bundled' : 'Downloaded'} · ready on {candidate.name}
-          </span>
-        )}
-        {connected && supported && status && !status.engine && (
-          <p role="alert" className="text-right text-destructive">
-            Install the speech engine on {candidate.name} with pnpm prepare:dictation, or update its
-            server package.
-          </p>
-        )}
-        {connected && supported && (!activeModel.bundled || !status?.model || !!operation) && (
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={!connected || !status?.engine || !!operation || status.downloading}
-              onClick={async () => {
-                const id = randomUUID()
-                setOperation(id)
-                setError('')
-                try {
-                  setStatus(
-                    await callTarget(
-                      '/api/dictation/install',
-                      modelSelectionSupported ? { id, modelId: activeModel.id } : { id },
-                      dictationStatusSchema,
-                    ),
-                  )
-                } catch (cause) {
-                  setError(String(cause))
-                } finally {
-                  setOperation('')
-                }
-              }}
-            >
-              {status?.model
-                ? `Download ${activeModel.name} again`
-                : modelSelectionSupported
-                  ? `Download ${activeModel.name} (${activeModel.bundled ? '38 MB' : activeModel.sizeLabel})`
-                  : uiText('Download model on computer')}
-            </Button>
-            {operation && (
+                status.downloadTotalBytes,
+              )}
+              %
+            </span>
+          )}
+          {connected && supported && !status?.downloading && status?.model && (
+            <span role="status" className="text-muted-foreground">
+              {activeModel.bundled ? 'Bundled' : 'Downloaded'} · ready on {candidate.name}
+            </span>
+          )}
+          {connected && supported && status && !status.engine && (
+            <p role="alert" className="text-right text-destructive">
+              Install the speech engine on {candidate.name} with pnpm prepare:dictation, or update
+              its server package.
+            </p>
+          )}
+          {connected && supported && (!activeModel.bundled || !status?.model || !!operation) && (
+            <div className="flex flex-wrap justify-end gap-2">
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() =>
-                  void callTarget('/api/dictation/cancel', { id: operation }, responses.ok).catch(
-                    (cause: unknown) => setError(String(cause)),
-                  )
-                }
+                disabled={!connected || !status?.engine || !!operation || status.downloading}
+                onClick={() => void startInstall()}
               >
-                {uiText('Cancel download')}
+                {status?.model
+                  ? `Download ${activeModel.name} again`
+                  : modelSelectionSupported
+                    ? `Download ${activeModel.name} (${activeModel.bundled ? '38 MB' : activeModel.sizeLabel})`
+                    : uiText('Download model on computer')}
               </Button>
-            )}
-          </div>
-        )}
-        {(error || statusError) && (
-          <p role="alert" className="text-right text-destructive">
-            {error || statusError}
-          </p>
-        )}
-      </div>
-    </SettingRow>
+              {operation && (
+                <Button size="sm" variant="outline" onClick={cancelInstall}>
+                  {uiText('Cancel download')}
+                </Button>
+              )}
+            </div>
+          )}
+          {(error || statusError) && (
+            <p role="alert" className="text-right text-destructive">
+              {error || statusError}
+            </p>
+          )}
+        </div>
+      </SettingRow>
+      {connected && supported && tinyAsrSupported && activeModel.id === 'tinyasr' && (
+        <TinyAsrLanguageSettings
+          selectedLanguages={preferences.tinyAsrLanguages}
+          activeDictationLanguage={preferences.dictationLanguage}
+          status={status}
+          downloading={!!operation || status?.downloading === true}
+          canDownload={connected && !!status?.engine && !operation && !status?.downloading}
+          targetLabel={candidate.name}
+          onTogglePack={(packId) =>
+            updateAppPreferences({
+              tinyAsrLanguages: toggleTinyAsrLanguagePack(preferences.tinyAsrLanguages, packId),
+            })
+          }
+          onDownloadSelected={(languages) => void startInstall(languages)}
+          onCancelDownload={operation ? cancelInstall : undefined}
+        />
+      )}
+    </>
   )
 }

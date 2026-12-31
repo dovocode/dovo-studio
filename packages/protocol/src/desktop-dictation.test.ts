@@ -2,13 +2,19 @@ import { describe, expect, it } from 'vite-plus/test'
 import {
   defaultDictationModelId,
   defaultDictationPreferencePatch,
+  defaultTinyAsrLanguages,
+  dictationDownloadProgress,
   dictationLanguages,
   dictationModelsForRuntime,
   legacyDefaultDictationModelId,
+  missingTinyAsrLanguagePacks,
   resolveDefaultDictationTarget,
   resolveRuntimeDictationModel,
   resolveTinyAsrLanguagePack,
+  resolveTinyAsrLanguagePacks,
+  tinyAsrDownloadSizeLabel,
   tinyAsrStarterPack,
+  toggleTinyAsrLanguagePack,
   type DictationRuntimeCandidate,
 } from './desktop-dictation'
 
@@ -199,5 +205,38 @@ describe('TinyASR default model and runtime capability gating', () => {
       const pack = resolveTinyAsrLanguagePack(code)
       expect(pack.languages).toContain(base)
     }
+  })
+
+  it('defaults TinyASR selected languages to English, Spanish, Dutch, and Greek and supports reversible pack toggles', () => {
+    expect(defaultTinyAsrLanguages).toEqual(['en-US', 'es-ES', 'nl-NL', 'el-GR'])
+    expect(resolveTinyAsrLanguagePacks(defaultTinyAsrLanguages).map((pack) => pack.id)).toEqual([
+      'en-es-it-pt',
+      'nl-sv-no-da-is-af',
+      'el',
+    ])
+    expect(
+      missingTinyAsrLanguagePacks(defaultTinyAsrLanguages, ['en-es-it-pt']).map((pack) => pack.id),
+    ).toEqual(['nl-sv-no-da-is-af', 'el'])
+    expect(
+      missingTinyAsrLanguagePacks(
+        defaultTinyAsrLanguages,
+        ['en-es-it-pt', 'nl-sv-no-da-is-af', 'el'],
+        'de-DE',
+      ).map((pack) => pack.id),
+    ).toEqual(['fr-de'])
+    const withoutGreek = toggleTinyAsrLanguagePack(defaultTinyAsrLanguages, 'el')
+    expect(withoutGreek).toEqual(['en-US', 'es-ES', 'nl-NL'])
+    expect(toggleTinyAsrLanguagePack(withoutGreek, 'el')).toEqual([
+      'en-US',
+      'es-ES',
+      'nl-NL',
+      'el-GR',
+    ])
+    // Bundled pack stays included.
+    expect(toggleTinyAsrLanguagePack(defaultTinyAsrLanguages, 'en-es-it-pt')).toEqual(
+      defaultTinyAsrLanguages,
+    )
+    expect(tinyAsrDownloadSizeLabel(38_278_216 + 35_845_004)).toBe('74 MB')
+    expect(dictationDownloadProgress(37_000_000, 'tinyasr', 74_000_000)).toBe(50)
   })
 })

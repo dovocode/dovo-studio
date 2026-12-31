@@ -1,7 +1,7 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { runtimeIconName } from '../runtime/connection/runtime-icon-name'
 import { useMemo, useState } from 'react'
-import { View } from 'react-native'
+import { Pressable, View } from 'react-native'
 import {
   decode,
   defaultDictationPreferencePatch,
@@ -9,9 +9,15 @@ import {
   dictationModelIdSchema,
   dictationModelsForRuntime,
   dictationStatusSchema,
+  missingTinyAsrLanguagePacks,
   resolveRuntimeDictationModel,
+  resolveTinyAsrLanguagePacks,
   responses,
   runtimeComputerName,
+  tinyAsrDownloadSizeLabel,
+  tinyAsrLanguagePacks,
+  toggleTinyAsrLanguagePack,
+  type DictationLanguage,
   type RuntimeOverview,
 } from '@dovo/protocol'
 import { randomUUID } from 'expo-crypto'
@@ -161,7 +167,7 @@ function ComputerSpeech({
   const activeModel = resolveRuntimeDictationModel(preferences.dictationModelId, {
     tinyAsrSupported,
   })
-  const { styles } = useSettingsTheme()
+  const { colors, styles } = useSettingsTheme()
   const [operation, setOperation] = useState('')
   const [error, setError] = useState('')
   const { status, statusError, setStatus } = useDictationStatus({
@@ -171,6 +177,38 @@ function ComputerSpeech({
     installing: !!operation,
     readRuntime,
   })
+  const activeTinyAsrPacks = resolveTinyAsrLanguagePacks([
+    ...preferences.tinyAsrLanguages,
+    ...(preferences.dictationLanguage ? [preferences.dictationLanguage] : []),
+  ])
+  const selectedTinyAsrPackIds = new Set(activeTinyAsrPacks.map((pack) => pack.id))
+  const installedTinyAsrPackIds = new Set(status?.installedTinyAsrPacks ?? [])
+  const missingTinyAsrPacks = missingTinyAsrLanguagePacks(
+    preferences.tinyAsrLanguages,
+    status?.installedTinyAsrPacks,
+    preferences.dictationLanguage || undefined,
+  )
+  const missingTinyAsrBytes = missingTinyAsrPacks.reduce((sum, pack) => sum + pack.bytes, 0)
+  const startInstall = (languages?: readonly DictationLanguage[]) => {
+    const id = randomUUID()
+    setOperation(id)
+    setError('')
+    void readRuntime(
+      overview.profile,
+      '/api/dictation/install',
+      modelSelectionSupported
+        ? {
+            id,
+            modelId: activeModel.id,
+            ...(languages?.length ? { languages } : {}),
+          }
+        : { id },
+      dictationStatusSchema,
+    )
+      .then(setStatus)
+      .catch((cause: unknown) => setError(String(cause)))
+      .finally(() => setOperation(''))
+  }
 
   if (!connected) {
     return (
@@ -262,6 +300,7 @@ function ComputerSpeech({
                   modelSelectionSupported
                     ? (status.downloadingModelId ?? activeModel.id)
                     : undefined,
+                  status.downloadTotalBytes,
                 ),
               }}
             >
@@ -275,21 +314,69 @@ function ComputerSpeech({
               status?.model ? uiText('Download model again') : uiText('Download model on computer')
             }
             disabled={!connected || !status?.engine || status.downloading || !!operation}
-            onPress={() => {
-              const id = randomUUID()
-              setOperation(id)
-              setError('')
-              void readRuntime(
-                overview.profile,
-                '/api/dictation/install',
-                modelSelectionSupported ? { id, modelId: activeModel.id } : { id },
-                dictationStatusSchema,
-              )
-                .then(setStatus)
-                .catch((cause: unknown) => setError(String(cause)))
-                .finally(() => setOperation(''))
-            }}
+            onPress={() => startInstall()}
           />
+        )}
+        {tinyAsrSupported && activeModel.id === 'tinyasr' && (
+          <View style={{ gap: 8, paddingTop: 4 }}>
+            <Text style={styles.muted}>
+              <InterfaceText>
+                {
+                  'Offline languages: English and Spanish are bundled; Dutch and Greek are pre-selected to download.'
+                }
+              </InterfaceText>
+            </Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+              {tinyAsrLanguagePacks.map((pack) => {
+                const selected = selectedTinyAsrPackIds.has(pack.id)
+                const installed = pack.bundled || installedTinyAsrPackIds.has(pack.id)
+                const badge = pack.bundled
+                  ? uiText('Bundled')
+                  : installed
+                    ? uiText('Ready')
+                    : tinyAsrDownloadSizeLabel(pack.bytes)
+                return (
+                  <Pressable
+                    key={pack.id}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected, disabled: pack.bundled || !!operation }}
+                    disabled={pack.bundled || !!operation || status?.downloading}
+                    onPress={() =>
+                      updateMobilePreferences({
+                        tinyAsrLanguages: toggleTinyAsrLanguagePack(
+                          preferences.tinyAsrLanguages,
+                          pack.id,
+                        ),
+                      })
+                    }
+                    style={{
+                      borderWidth: 1,
+                      borderColor: selected ? colors.accent : colors.border,
+                      backgroundColor: selected ? colors.surface : 'transparent',
+                      borderRadius: 8,
+                      paddingHorizontal: 10,
+                      paddingVertical: 6,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 6,
+                    }}
+                  >
+                    <Text style={selected ? styles.text : styles.muted}>{pack.label}</Text>
+                    <Text style={styles.muted}>{badge}</Text>
+                  </Pressable>
+                )
+              })}
+            </View>
+            {missingTinyAsrPacks.length > 0 && (
+              <SettingsAction
+                label={uiText('Download selected languages ({value0})', {
+                  value0: tinyAsrDownloadSizeLabel(missingTinyAsrBytes),
+                })}
+                disabled={!connected || !status?.engine || status?.downloading || !!operation}
+                onPress={() => startInstall(activeTinyAsrPacks.map((pack) => pack.primaryLanguage))}
+              />
+            )}
+          </View>
         )}
         {!!operation && (
           <SettingsAction

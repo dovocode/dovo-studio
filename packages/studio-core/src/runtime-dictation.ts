@@ -72,11 +72,15 @@ export function runtimeDictationBridge(
         dictationStatusSchema,
       )
     },
-    install: async (id, modelId) => {
+    install: async (id, modelId, languages) => {
       const target = modelId ?? defaultModelId
       await request(
         '/api/dictation/install',
-        target ? { id, modelId: target } : { id },
+        {
+          id,
+          ...(target ? { modelId: target } : {}),
+          ...(languages?.length ? { languages } : {}),
+        },
         dictationStatusSchema,
       )
     },

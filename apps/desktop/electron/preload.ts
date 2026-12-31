@@ -114,8 +114,11 @@ contextBridge.exposeInMainWorld('dovo', {
       modelId?: import('@dovo/protocol').DictationModelId,
     ): Promise<import('@dovo/protocol').DictationStatus> =>
       ipcRenderer.invoke('dictation:status', modelId),
-    install: (id: string, modelId?: import('@dovo/protocol').DictationModelId): Promise<void> =>
-      ipcRenderer.invoke('dictation:install', id, modelId),
+    install: (
+      id: string,
+      modelId?: import('@dovo/protocol').DictationModelId,
+      languages?: readonly import('@dovo/protocol').DictationLanguage[],
+    ): Promise<void> => ipcRenderer.invoke('dictation:install', id, modelId, languages),
     start: (
       id: string,
       language: import('@dovo/protocol').DictationLanguage,

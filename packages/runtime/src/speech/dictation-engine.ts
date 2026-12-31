@@ -10,7 +10,9 @@ import {
   dictationModelList,
   resolveDictationModel,
   resolveTinyAsrLanguagePack,
+  resolveTinyAsrLanguagePacks,
   tinyAsrBaseAssets,
+  tinyAsrLanguagePacks,
   tinyAsrStarterPack,
   type DictationLanguage,
   type DictationModelId,
@@ -59,6 +61,7 @@ export interface DictationEngineOptions {
 /** One streaming process per recording; audio stays in memory and the model is released afterward. */
 export class DictationEngine {
   private downloaded = 0
+  private downloadTotalBytes = 0
   private downloading = false
   private downloadingModelId?: DictationModelId
   private verified = new Set<DictationModelId>()
@@ -96,6 +99,14 @@ export class DictationEngine {
     const checks = await Promise.all(required.map((filename) => this.hasTinyAsrAsset(filename)))
     return checks.every(Boolean)
   }
+  private async installedTinyAsrPackIds(): Promise<string[]> {
+    const flags = await Promise.all(
+      tinyAsrLanguagePacks.map(async (pack) =>
+        (await this.hasTinyAsrAsset(pack.filename)) ? pack.id : null,
+      ),
+    )
+    return flags.filter((id): id is string => id !== null)
+  }
   private async isModelInstalled(modelId: DictationModelId): Promise<boolean> {
     if (modelId === 'tinyasr') return this.isTinyAsrStarterInstalled()
     const spec = resolveDictationModel(modelId)
@@ -108,13 +119,14 @@ export class DictationEngine {
   }
   async status(modelId?: DictationModelId): Promise<DictationStatus> {
     const spec = resolveDictationModel(modelId)
-    const [engineReady, installedFlags] = await Promise.all([
+    const [engineReady, installedFlags, installedTinyAsrPacks] = await Promise.all([
       exists(this.binaryFor(spec.id)),
       Promise.all(
         dictationModelList.map(async (entry) =>
           (await this.isModelInstalled(entry.id)) ? entry.id : null,
         ),
       ),
+      this.installedTinyAsrPackIds(),
     ])
     const installedModels = installedFlags.filter((id): id is DictationModelId => id !== null)
     return {
@@ -122,8 +134,10 @@ export class DictationEngine {
       model: installedModels.includes(spec.id),
       downloading: this.downloading,
       downloaded: this.downloaded,
+      ...(this.downloadTotalBytes > 0 ? { downloadTotalBytes: this.downloadTotalBytes } : {}),
       modelId: spec.id,
       installedModels,
+      installedTinyAsrPacks,
       ...(this.downloadingModelId ? { downloadingModelId: this.downloadingModelId } : {}),
     }
   }
@@ -162,7 +176,11 @@ export class DictationEngine {
       await rm(partial, { force: true })
     }
   }
-  async install(signal: AbortSignal, modelId?: DictationModelId, language?: DictationLanguage) {
+  async install(
+    signal: AbortSignal,
+    modelId?: DictationModelId,
+    languages?: DictationLanguage | readonly DictationLanguage[],
+  ) {
     if (this.downloading) throw new Error('A dictation model download is already running.')
     const spec = resolveDictationModel(modelId)
     if (!(await exists(this.binaryFor(spec.id))))
@@ -172,21 +190,29 @@ export class DictationEngine {
     this.downloading = true
     this.downloadingModelId = spec.id
     this.downloaded = 0
+    this.downloadTotalBytes = 0
     if (spec.id === 'tinyasr') {
       try {
-        const pack = resolveTinyAsrLanguagePack(language)
-        const targets: TinyAsrAssetSpec[] = [...tinyAsrBaseAssets, tinyAsrStarterPack]
-        if (pack.id !== tinyAsrStarterPack.id) targets.push(pack)
-        for (const asset of targets) {
+        const languageList = Array.isArray(languages) ? languages : languages ? [languages] : []
+        const packs = resolveTinyAsrLanguagePacks(languageList)
+        const candidates: TinyAsrAssetSpec[] = [...tinyAsrBaseAssets, ...packs]
+        const missing: TinyAsrAssetSpec[] = []
+        for (const asset of candidates) {
+          if (!(await this.hasTinyAsrAsset(asset.filename))) missing.push(asset)
+        }
+        this.downloadTotalBytes = missing.reduce((sum, asset) => sum + asset.bytes, 0)
+        for (const asset of missing) {
           await this.downloadTinyAsrAsset(asset, signal)
         }
         this.verified.add('tinyasr')
       } finally {
         this.downloading = false
         this.downloadingModelId = undefined
+        this.downloadTotalBytes = 0
       }
       return
     }
+    this.downloadTotalBytes = spec.bytes
     const targetPath = join(this.directory, spec.filename)
     const partial = `${targetPath}.part`
     try {
@@ -218,6 +244,7 @@ export class DictationEngine {
     } finally {
       this.downloading = false
       this.downloadingModelId = undefined
+      this.downloadTotalBytes = 0
       await rm(partial, { force: true })
     }
   }
@@ -228,11 +255,13 @@ export class DictationEngine {
     this.downloading = true
     this.downloadingModelId = 'tinyasr'
     this.downloaded = 0
+    this.downloadTotalBytes = pack.bytes
     try {
       await this.downloadTinyAsrAsset(pack, signal)
     } finally {
       this.downloading = false
       this.downloadingModelId = undefined
+      this.downloadTotalBytes = 0
     }
   }
   async start(

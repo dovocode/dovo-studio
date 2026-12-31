@@ -1,5 +1,6 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { RemoteDictationModelSettings, runtimeOverviewToDictationCandidate } from './runtime-speech'
+import { TinyAsrLanguageSettings } from './tinyasr-languages'
 import { useEffect, useMemo, useState } from 'react'
 import {
   decode,
@@ -17,6 +18,8 @@ import {
   botVoicePauseOptions,
   botVoicePauseSchema,
   randomUUID,
+  toggleTinyAsrLanguagePack,
+  type DictationLanguage,
   type DictationRuntimeCandidate,
   type DictationStatus,
 } from '@dovo/protocol'
@@ -120,12 +123,12 @@ export function SpeechSettings() {
   const downloading = installing || status?.downloading
   const apple = preferences.dictationProvider === 'apple'
   const ready = apple ? status?.appleSpeech : status?.model
-  const install = async () => {
+  const install = async (languages?: readonly DictationLanguage[]) => {
     if (!bridge) return
     setError('')
     setInstalling(true)
     try {
-      downloadInFlight = bridge.install(downloadId, activeModel.id)
+      downloadInFlight = bridge.install(downloadId, activeModel.id, languages)
       await downloadInFlight
       setStatus(decode(dictationStatusSchema, await bridge.status(activeModel.id)))
       updateAppPreferences({ dictationEnabled: true })
@@ -309,6 +312,7 @@ export function SpeechSettings() {
                             {dictationDownloadProgress(
                               status?.downloaded ?? 0,
                               status?.downloadingModelId ?? activeModel.id,
+                              status?.downloadTotalBytes,
                             )}
                             %
                           </span>
@@ -350,6 +354,33 @@ export function SpeechSettings() {
                       )}
                     </div>
                   </SettingRow>
+                )}
+                {!apple && activeModel.id === 'tinyasr' && (
+                  <TinyAsrLanguageSettings
+                    selectedLanguages={preferences.tinyAsrLanguages}
+                    activeDictationLanguage={preferences.dictationLanguage}
+                    status={status}
+                    downloading={!!downloading}
+                    canDownload={!!status?.engine && !downloading}
+                    onTogglePack={(packId) =>
+                      updateAppPreferences({
+                        tinyAsrLanguages: toggleTinyAsrLanguagePack(
+                          preferences.tinyAsrLanguages,
+                          packId,
+                        ),
+                      })
+                    }
+                    onDownloadSelected={(languages) => void install(languages)}
+                    onCancelDownload={
+                      downloadInFlight
+                        ? () => {
+                            void bridge
+                              .cancel(downloadId)
+                              .catch((cause: unknown) => setError(String(cause)))
+                          }
+                        : undefined
+                    }
+                  />
                 )}
               </>
             )

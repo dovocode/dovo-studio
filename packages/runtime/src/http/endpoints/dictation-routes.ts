@@ -10,6 +10,7 @@ import {
   runtimeDictationStreamFeedSchema,
   runtimeDictationStreamFinishSchema,
   runtimeDictationStreamStartSchema,
+  tinyAsrLanguagesSchema,
 } from '@dovo/protocol'
 import { RuntimeServices } from '../../runtime-services.js'
 import { HttpError } from '../../errors.js'
@@ -19,6 +20,7 @@ import { routeProgram, serviceResult } from '../support/effect.js'
 const sessionSchema = mutableStruct({
   id: maxValue(minValue(Schema.String, 1), 100),
   modelId: Schema.optional(dictationModelIdSchema),
+  languages: Schema.optional(tinyAsrLanguagesSchema),
 })
 const statusSchema = mutableStruct({
   modelId: Schema.optional(dictationModelIdSchema),
@@ -58,7 +60,7 @@ export function dictationRoute(request: IncomingMessage, path: string, token: st
           const input = decode(sessionSchema, yield* serviceResult(body(request)))
           yield* serviceResult(
             s.dictation.run(device.id, input.id, controller.signal, (signal) =>
-              s.dictation.engine.install(signal, input.modelId),
+              s.dictation.engine.install(signal, input.modelId, input.languages),
             ),
           )
           return yield* serviceResult(s.dictation.engine.status(input.modelId))

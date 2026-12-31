@@ -12,6 +12,7 @@ import {
   dictationLanguageSchema,
   dictationModelIdSchema,
   dictationProviderSchema,
+  tinyAsrLanguagesSchema,
   type DictationUpdate,
 } from '@dovo/protocol'
 import { requireTrustedRenderer, trustedRendererUrl } from './renderer-trust.js'
@@ -88,11 +89,16 @@ export function registerDictation(
       apple ? { ...status, appleSpeech: true } : status,
     )
   })
-  ipcMain.handle('dictation:install', (event, id: unknown, modelId: unknown) => {
-    const selectedModel =
-      modelId === undefined ? undefined : decode(dictationModelIdSchema, modelId)
-    return run(event, id, (signal) => engine.install(signal, selectedModel))
-  })
+  ipcMain.handle(
+    'dictation:install',
+    (event, id: unknown, modelId: unknown, languages: unknown) => {
+      const selectedModel =
+        modelId === undefined ? undefined : decode(dictationModelIdSchema, modelId)
+      const selectedLanguages =
+        languages === undefined ? undefined : decode(tinyAsrLanguagesSchema, languages)
+      return run(event, id, (signal) => engine.install(signal, selectedModel, selectedLanguages))
+    },
+  )
   ipcMain.handle(
     'dictation:start',
     (event, id: unknown, language: unknown, provider: unknown, modelId: unknown) => {

@@ -46,7 +46,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage'
 import { Schema } from 'effect'
 import {
   defaultDictationModelId,
+  defaultTinyAsrLanguages,
   dictationModelIdSchema,
+  tinyAsrLanguagesSchema,
   modelPreferencesSchema,
   agentPresetSchema,
   mobilePushModeSchema,
@@ -149,6 +151,7 @@ const schema = mutableStruct({
   runtimeDictationIds: Schema.Array(Schema.String),
   defaultDictationRuntimeId: Schema.NullOr(Schema.String),
   dictationLanguage: Schema.String,
+  tinyAsrLanguages: tinyAsrLanguagesSchema,
   retainInterruptedDictation: Schema.Boolean,
   composerEnterToSend: Schema.Boolean,
   botVoicePause: botVoicePauseSchema,
@@ -266,6 +269,7 @@ const defaults: MobilePreferences = {
   defaultDictationRuntimeId: null,
   dictationModelId: defaultDictationModelId,
   dictationLanguage: '',
+  tinyAsrLanguages: [...defaultTinyAsrLanguages],
   retainInterruptedDictation: false,
   composerEnterToSend: false,
   botVoicePause: 1100,

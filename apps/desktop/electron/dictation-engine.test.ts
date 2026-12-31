@@ -63,6 +63,18 @@ vi.mock('@dovo/protocol', async (original) => {
         tinyAsrLanguagePacks.find((pack) => pack.languages.includes(base)) ?? tinyAsrStarterPack
       )
     },
+    resolveTinyAsrLanguagePacks: (languages?: readonly string[]) => {
+      const ids = new Set<string>([tinyAsrStarterPack.id])
+      for (const language of languages ?? []) {
+        const normalized = language.trim().toLowerCase()
+        if (!normalized || normalized === 'auto') continue
+        const base = normalized.split(/[-_]/)[0] ?? ''
+        const pack =
+          tinyAsrLanguagePacks.find((entry) => entry.languages.includes(base)) ?? tinyAsrStarterPack
+        ids.add(pack.id)
+      }
+      return tinyAsrLanguagePacks.filter((pack) => ids.has(pack.id))
+    },
     dictationModels: models,
     dictationModelList: Object.values(models),
     dictationModel: models[protocol.defaultDictationModelId],
@@ -108,6 +120,7 @@ it('does not record or spawn until the engine and model are installed', async ()
     downloaded: 0,
     modelId: 'tinyasr',
     installedModels: [],
+    installedTinyAsrPacks: [],
   })
   await expect(
     engine.transcribe(new ArrayBuffer(640), new AbortController().signal),
@@ -133,29 +146,38 @@ it('reports bundled TinyASR starter assets as immediately ready without download
     downloaded: 0,
     modelId: 'tinyasr',
     installedModels: ['tinyasr'],
+    installedTinyAsrPacks: ['en-es-it-pt'],
   })
 })
 
-it('downloads and decompresses TinyASR assets with SHA-256 verification', async () => {
+it('downloads only missing selected TinyASR language packs with SHA-256 verification', async () => {
   const engine = await fixture()
+  await mkdir(engine.bundledTinyAsrDirectory, { recursive: true })
+  for (const file of ['silero_vad.onnx', 'tinylid.bin', 'tinypar.tpar', 'en-es-it-pt.tzf']) {
+    await writeFile(join(engine.bundledTinyAsrDirectory, file), tinyAsrFixturePayload)
+  }
   const gz = gzipSync(tinyAsrFixturePayload)
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async () => new Response(gz)),
-  )
-  await engine.install(new AbortController().signal, 'tinyasr', 'nl-NL')
+  const fetchMock = vi.fn<() => Promise<Response>>(async () => new Response(gz))
+  vi.stubGlobal('fetch', fetchMock)
+  await engine.install(new AbortController().signal, 'tinyasr', [
+    'en-US',
+    'es-ES',
+    'nl-NL',
+    'el-GR',
+  ])
+  // Bundled starter assets are skipped; only Dutch and Greek packs are fetched.
+  expect(fetchMock).toHaveBeenCalledTimes(2)
   expect(await engine.status('tinyasr')).toMatchObject({
     engine: true,
     model: true,
     modelId: 'tinyasr',
     installedModels: ['tinyasr'],
+    installedTinyAsrPacks: ['en-es-it-pt', 'nl-sv-no-da-is-af', 'el'],
   })
   expect(await readFile(join(engine.userTinyAsrDirectory, 'nl-sv-no-da-is-af.tzf'))).toEqual(
     tinyAsrFixturePayload,
   )
-  expect(await readFile(join(engine.userTinyAsrDirectory, 'silero_vad.onnx'))).toEqual(
-    tinyAsrFixturePayload,
-  )
+  expect(await readFile(join(engine.userTinyAsrDirectory, 'el.tzf'))).toEqual(tinyAsrFixturePayload)
 })
 
 it('rejects an incomplete or altered model and removes the partial download', async () => {

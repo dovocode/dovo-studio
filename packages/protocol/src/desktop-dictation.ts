@@ -1,5 +1,5 @@
 import { Schema } from 'effect'
-import { decodeResult } from './shared/schema.js'
+import { decodeResult, maxValue } from './shared/schema.js'
 
 export const dictationModelIdSchema = Schema.Literals([
   'tinyasr',
@@ -34,6 +34,9 @@ export interface TinyAsrAssetSpec {
 }
 
 export interface TinyAsrLanguagePackSpec extends TinyAsrAssetSpec {
+  readonly label: string
+  readonly primaryLanguage: DictationLanguage
+  readonly bundled?: boolean
   readonly languages: readonly string[]
 }
 
@@ -67,6 +70,9 @@ export const tinyAsrBaseAssets: readonly TinyAsrAssetSpec[] = [
 export const tinyAsrLanguagePacks: readonly TinyAsrLanguagePackSpec[] = [
   {
     id: 'en-es-it-pt',
+    label: 'English, Spanish, Italian, Portuguese',
+    primaryLanguage: 'en-US',
+    bundled: true,
     filename: 'en-es-it-pt.tzf',
     languages: ['en', 'es', 'it', 'pt'],
     bytes: 32201841,
@@ -75,6 +81,8 @@ export const tinyAsrLanguagePacks: readonly TinyAsrLanguagePackSpec[] = [
   },
   {
     id: 'nl-sv-no-da-is-af',
+    label: 'Dutch, Swedish, Norwegian, Danish',
+    primaryLanguage: 'nl-NL',
     filename: 'nl-sv-no-da-is-af.tzf',
     languages: ['nl', 'sv', 'no', 'nb', 'da', 'is', 'af'],
     bytes: 38278216,
@@ -82,7 +90,19 @@ export const tinyAsrLanguagePacks: readonly TinyAsrLanguagePackSpec[] = [
     url: `${tinyAsrBaseUrl}/nl-sv-no-da-is-af.tzf.gz`,
   },
   {
+    id: 'el',
+    label: 'Greek',
+    primaryLanguage: 'el-GR',
+    filename: 'el.tzf',
+    languages: ['el'],
+    bytes: 35845004,
+    sha256: 'd3f8672c1908d2bcc34c92ee33b32ea89deea0c0e94559b923d5b4a7f3cc2361',
+    url: `${tinyAsrBaseUrl}/el.tzf.gz`,
+  },
+  {
     id: 'fr-de',
+    label: 'French, German',
+    primaryLanguage: 'fr-FR',
     filename: 'fr-de.tzf',
     languages: ['fr', 'de'],
     bytes: 32274593,
@@ -91,6 +111,8 @@ export const tinyAsrLanguagePacks: readonly TinyAsrLanguagePackSpec[] = [
   },
   {
     id: 'en-ru-uk',
+    label: 'Russian, Ukrainian',
+    primaryLanguage: 'ru-RU',
     filename: 'en-ru-uk.tzf',
     languages: ['ru', 'uk'],
     bytes: 33400935,
@@ -99,6 +121,8 @@ export const tinyAsrLanguagePacks: readonly TinyAsrLanguagePackSpec[] = [
   },
   {
     id: 'pl-cs-sk',
+    label: 'Polish, Czech, Slovak',
+    primaryLanguage: 'pl-PL',
     filename: 'pl-cs-sk.tzf',
     languages: ['pl', 'cs', 'sk'],
     bytes: 31813763,
@@ -107,6 +131,8 @@ export const tinyAsrLanguagePacks: readonly TinyAsrLanguagePackSpec[] = [
   },
   {
     id: 'zh',
+    label: 'Chinese (Mandarin)',
+    primaryLanguage: 'zh-CN',
     filename: 'zh.tzf',
     languages: ['zh'],
     bytes: 37248428,
@@ -115,6 +141,8 @@ export const tinyAsrLanguagePacks: readonly TinyAsrLanguagePackSpec[] = [
   },
   {
     id: 'ja',
+    label: 'Japanese',
+    primaryLanguage: 'ja-JP',
     filename: 'ja.tzf',
     languages: ['ja'],
     bytes: 38764152,
@@ -123,6 +151,8 @@ export const tinyAsrLanguagePacks: readonly TinyAsrLanguagePackSpec[] = [
   },
   {
     id: 'ko',
+    label: 'Korean',
+    primaryLanguage: 'ko-KR',
     filename: 'ko.tzf',
     languages: ['ko'],
     bytes: 37771646,
@@ -131,6 +161,8 @@ export const tinyAsrLanguagePacks: readonly TinyAsrLanguagePackSpec[] = [
   },
   {
     id: 'ar',
+    label: 'Arabic',
+    primaryLanguage: 'ar-AR',
     filename: 'ar.tzf',
     languages: ['ar'],
     bytes: 31288180,
@@ -139,6 +171,8 @@ export const tinyAsrLanguagePacks: readonly TinyAsrLanguagePackSpec[] = [
   },
   {
     id: 'tr-az',
+    label: 'Turkish, Azerbaijani',
+    primaryLanguage: 'tr-TR',
     filename: 'tr-az.tzf',
     languages: ['tr', 'az'],
     bytes: 31313496,
@@ -147,6 +181,8 @@ export const tinyAsrLanguagePacks: readonly TinyAsrLanguagePackSpec[] = [
   },
   {
     id: 'hi-mr-ur',
+    label: 'Hindi, Marathi, Urdu',
+    primaryLanguage: 'hi-IN',
     filename: 'hi-mr-ur.tzf',
     languages: ['hi', 'mr', 'ur'],
     bytes: 31845582,
@@ -155,6 +191,8 @@ export const tinyAsrLanguagePacks: readonly TinyAsrLanguagePackSpec[] = [
   },
   {
     id: 'hu-fi-et',
+    label: 'Hungarian, Finnish, Estonian',
+    primaryLanguage: 'hu-HU',
     filename: 'hu-fi-et.tzf',
     languages: ['hu', 'fi', 'et'],
     bytes: 37774766,
@@ -163,6 +201,8 @@ export const tinyAsrLanguagePacks: readonly TinyAsrLanguagePackSpec[] = [
   },
   {
     id: 'bg-sr-hr-bs-sl-mk',
+    label: 'Bulgarian, Croatian, Serbian, Slovenian',
+    primaryLanguage: 'bg-BG',
     filename: 'bg-sr-hr-bs-sl-mk.tzf',
     languages: ['bg', 'sr', 'hr', 'bs', 'sl', 'mk'],
     bytes: 36792910,
@@ -171,6 +211,8 @@ export const tinyAsrLanguagePacks: readonly TinyAsrLanguagePackSpec[] = [
   },
   {
     id: 'ro-sq',
+    label: 'Romanian, Albanian',
+    primaryLanguage: 'ro-RO',
     filename: 'ro-sq.tzf',
     languages: ['ro', 'sq'],
     bytes: 36809390,
@@ -178,15 +220,9 @@ export const tinyAsrLanguagePacks: readonly TinyAsrLanguagePackSpec[] = [
     url: `${tinyAsrBaseUrl}/ro-sq.tzf.gz`,
   },
   {
-    id: 'el',
-    filename: 'el.tzf',
-    languages: ['el'],
-    bytes: 35845004,
-    sha256: 'd3f8672c1908d2bcc34c92ee33b32ea89deea0c0e94559b923d5b4a7f3cc2361',
-    url: `${tinyAsrBaseUrl}/el.tzf.gz`,
-  },
-  {
     id: 'vi',
+    label: 'Vietnamese',
+    primaryLanguage: 'vi-VN',
     filename: 'vi.tzf',
     languages: ['vi'],
     bytes: 36794068,
@@ -199,11 +235,65 @@ export const tinyAsrStarterPack = tinyAsrLanguagePacks[0]!
 export const tinyAsrStarterBytes =
   tinyAsrBaseAssets.reduce((sum, asset) => sum + asset.bytes, 0) + tinyAsrStarterPack.bytes
 
+export const defaultTinyAsrLanguages: readonly DictationLanguage[] = [
+  'en-US',
+  'es-ES',
+  'nl-NL',
+  'el-GR',
+]
+
 export function resolveTinyAsrLanguagePack(language?: string): TinyAsrLanguagePackSpec {
   const normalized = language?.trim().toLowerCase()
   if (!normalized || normalized === 'auto') return tinyAsrStarterPack
   const base = normalized.split(/[-_]/)[0] ?? ''
   return tinyAsrLanguagePacks.find((pack) => pack.languages.includes(base)) ?? tinyAsrStarterPack
+}
+
+export function resolveTinyAsrLanguagePacks(
+  languages?: readonly string[],
+): readonly TinyAsrLanguagePackSpec[] {
+  const selectedIds = new Set<string>([tinyAsrStarterPack.id])
+  for (const language of languages ?? []) {
+    const normalized = language.trim().toLowerCase()
+    if (!normalized || normalized === 'auto') continue
+    selectedIds.add(resolveTinyAsrLanguagePack(normalized).id)
+  }
+  return tinyAsrLanguagePacks.filter((pack) => selectedIds.has(pack.id))
+}
+
+export function toggleTinyAsrLanguagePack(
+  selectedLanguages: readonly DictationLanguage[],
+  packId: string,
+): DictationLanguage[] {
+  const pack = tinyAsrLanguagePacks.find((entry) => entry.id === packId)
+  if (!pack || pack.bundled) return [...selectedLanguages]
+  const active = selectedLanguages.some(
+    (code) => code !== 'auto' && resolveTinyAsrLanguagePack(code).id === pack.id,
+  )
+  if (active) {
+    return selectedLanguages.filter(
+      (code) => code === 'auto' || resolveTinyAsrLanguagePack(code).id !== pack.id,
+    )
+  }
+  return [...selectedLanguages, pack.primaryLanguage]
+}
+
+export function missingTinyAsrLanguagePacks(
+  selectedLanguages: readonly string[],
+  installedPackIds?: readonly string[],
+  activeDictationLanguage?: string,
+): readonly TinyAsrLanguagePackSpec[] {
+  const requested = resolveTinyAsrLanguagePacks([
+    ...selectedLanguages,
+    ...(activeDictationLanguage ? [activeDictationLanguage] : []),
+  ])
+  if (!installedPackIds) return requested.filter((pack) => !pack.bundled)
+  const installed = new Set(installedPackIds)
+  return requested.filter((pack) => !installed.has(pack.id))
+}
+
+export function tinyAsrDownloadSizeLabel(bytes: number): string {
+  return `${Math.max(1, Math.round(bytes / 1_000_000))} MB`
 }
 
 export const defaultDictationModelId: DictationModelId = 'tinyasr'
@@ -220,7 +310,7 @@ export const dictationModels: Record<DictationModelId, DictationModelSpec> = {
     name: 'TinyASR (Telegram)',
     shortLabel: 'TinyASR (Telegram · Live preview · Bundled)',
     summary:
-      'Bundled local streaming speech-to-text by Telegram with live preview, second-pass refinement, and automatic language detection. English, Spanish, Italian, and Portuguese work offline out of the box; other language packs (~31 to 38 MB) download automatically when selected.',
+      'Bundled local streaming speech-to-text by Telegram with live preview, second-pass refinement, and automatic language detection. English, Spanish, Italian, and Portuguese work offline out of the box; Dutch, Greek, and other selected language packs (~31 to 38 MB) download from Speech settings for offline and automatic detection.',
     sizeLabel: 'Bundled',
     streaming: true,
     bundled: true,
@@ -324,9 +414,14 @@ export function resolveRuntimeDictationModel(
 /** Default local dictation model. */
 export const dictationModel = dictationModels[defaultDictationModelId]
 
-export function dictationDownloadProgress(downloaded: number, modelId?: DictationModelId) {
+export function dictationDownloadProgress(
+  downloaded: number,
+  modelId?: DictationModelId,
+  totalBytes?: number,
+) {
   const target = resolveDictationModel(modelId)
-  return Math.max(0, Math.min(99, Math.floor((downloaded / target.bytes) * 100)))
+  const denominator = totalBytes && totalBytes > 0 ? totalBytes : target.bytes
+  return Math.max(0, Math.min(99, Math.floor((downloaded / denominator) * 100)))
 }
 
 export interface DictationRuntimeCandidate {
@@ -472,6 +567,7 @@ export const dictationLanguages = [
 ] as const
 export const dictationLanguageSchema = Schema.Literals(dictationLanguages.map(([code]) => code))
 export type DictationLanguage = typeof dictationLanguageSchema.Type
+export const tinyAsrLanguagesSchema = maxValue(Schema.Array(dictationLanguageSchema), 40)
 export const dictationProviderSchema = Schema.Literals(['nemotron', 'apple'])
 export type DictationProvider = typeof dictationProviderSchema.Type
 export const botVoicePauseOptions = [1100, 1500, 2000, 3000, 5000] as const
@@ -487,15 +583,21 @@ export const dictationStatusSchema = Schema.Struct({
   model: Schema.Boolean,
   downloading: Schema.Boolean,
   downloaded: Schema.Number,
+  downloadTotalBytes: Schema.optional(Schema.Number),
   modelId: Schema.optional(dictationModelIdSchema),
   installedModels: Schema.optional(Schema.Array(dictationModelIdSchema)),
+  installedTinyAsrPacks: Schema.optional(Schema.Array(Schema.String)),
   downloadingModelId: Schema.optional(dictationModelIdSchema),
   appleSpeech: Schema.optional(Schema.Literal(true)),
 })
 export type DictationStatus = typeof dictationStatusSchema.Type
 export type DesktopDictationBridge = {
   status: (modelId?: DictationModelId) => Promise<DictationStatus>
-  install: (id: string, modelId?: DictationModelId) => Promise<void>
+  install: (
+    id: string,
+    modelId?: DictationModelId,
+    languages?: readonly DictationLanguage[],
+  ) => Promise<void>
   start: (
     id: string,
     language: DictationLanguage,
@@ -534,8 +636,11 @@ export function desktopDictationBridge(
     return {
       ...bridge,
       status: (requestedModelId?: DictationModelId) => bridge.status(requestedModelId ?? modelId),
-      install: (id: string, requestedModelId?: DictationModelId) =>
-        bridge.install(id, requestedModelId ?? modelId),
+      install: (
+        id: string,
+        requestedModelId?: DictationModelId,
+        languages?: readonly DictationLanguage[],
+      ) => bridge.install(id, requestedModelId ?? modelId, languages),
       start: (
         id: string,
         language: DictationLanguage,
