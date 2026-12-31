@@ -52,6 +52,7 @@ const EXTRA_OWNERS = [
     ['@dovo/mobile', '@dovo/design-system', '@dovo/desktop', '@dovo/web'],
   ],
   [/^scripts\/build-ios-device\.mjs$/, ['@dovo/mobile']],
+  [/^scripts\/packaging\/mobile-tinyasr\.mjs$/, ['@dovo/mobile']],
   // Packaging and native macOS/Windows scripts are exercised by runtime-mac, windows, and native-checks.
   [/^scripts\/packaging\//, ['@dovo/api', '@dovo/runtime', '@dovo/desktop']],
   [

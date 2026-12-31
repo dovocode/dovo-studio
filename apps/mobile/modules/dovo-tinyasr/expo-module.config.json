@@ -1,0 +1,5 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": { "modules": ["DovoTinyAsrModule"] },
+  "android": { "modules": ["expo.modules.dovotinyasr.DovoTinyAsrModule"] }
+}

@@ -26,6 +26,9 @@ release/
 apps/mobile/ios/
 apps/mobile/android/
 apps/mobile/modules/*/android/build/
+apps/mobile/modules/dovo-tinyasr/ios/Prebuilt/
+apps/mobile/modules/dovo-tinyasr/android/src/main/jniLibs/
+apps/mobile/modules/dovo-tinyasr/android/src/main/assets/tinyasr/
 apps/mobile/assets/terminal.json
 apps/mobile/assets/remote-desktop.json
 apps/mobile/assets/mermaid.json

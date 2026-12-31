@@ -1,6 +1,13 @@
 import { designTokens } from '@dovo/design'
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, Pressable, useWindowDimensions, View } from 'react-native'
+import {
+  ActivityIndicator,
+  Keyboard,
+  Platform,
+  Pressable,
+  useWindowDimensions,
+  View,
+} from 'react-native'
 import { AppScrollView as ScrollView } from '../../ui/layout/scroll'
 import { useLocalSearchParams } from 'expo-router'
 import {
@@ -142,6 +149,20 @@ export function ComposerActivity({
 
   const [toggle, setToggle] = useState<ComposerPillToggle | null>(null)
   const [selectedKind, setSelectedKind] = useState<ComposerPillKind | null>(null)
+  const [keyboardHeight, setKeyboardHeight] = useState(0)
+  useEffect(() => {
+    if (typeof Keyboard.addListener !== 'function') return
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow'
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide'
+    const showSub = Keyboard.addListener(showEvent, (event) => {
+      setKeyboardHeight(event.endCoordinates?.height ?? 0)
+    })
+    const hideSub = Keyboard.addListener(hideEvent, () => setKeyboardHeight(0))
+    return () => {
+      showSub?.remove()
+      hideSub?.remove()
+    }
+  }, [])
 
   const {
     call,
@@ -347,7 +368,12 @@ export function ComposerActivity({
   const expandableEntries = model.entries.filter((entry) => entry.expandable)
   const hairline = highContrast ? 1 : 0.5
   const radius = open ? designTokens.radius.composer : 18
-  const maxPanelHeight = Math.min(Math.round(windowHeight * 0.46), 380)
+  const visibleHeight = Math.max(220, windowHeight - keyboardHeight)
+  const maxPanelHeight = Math.min(Math.round(visibleHeight * 0.46), 380)
+  const maxQuestionPanelHeight = Math.max(
+    220,
+    Math.min(Math.round(visibleHeight * 0.68), visibleHeight - 140, 560),
+  )
 
   const showQuestionPanel = open && activeEntry?.kind === 'question'
   const showSecureInputPanel = open && activeEntry?.kind === 'secure-input'
@@ -380,7 +406,7 @@ export function ComposerActivity({
       <Surface
         testID="Composer activity card"
         glass
-        interactive
+        interactive={!open}
         borderRadius={radius}
         style={{
           width: open ? '100%' : undefined,
@@ -465,16 +491,22 @@ export function ComposerActivity({
           <View
             style={{
               display: open ? 'flex' : 'none',
-              maxHeight: showQuestionPanel
-                ? Math.min(Math.round(windowHeight * 0.68), 560)
-                : maxPanelHeight,
+              maxHeight: showQuestionPanel ? maxQuestionPanelHeight : maxPanelHeight,
+              flexShrink: 1,
+              overflow: 'hidden',
               borderBottomWidth: hairline,
               borderBottomColor: colors.border,
             }}
           >
             {/* QuestionForm and MessageQueue own their single internal ScrollView so mobile never nests scrollbars. */}
             {(hasQuestion || showQuestionPanel) && (
-              <View style={{ display: showQuestionPanel ? 'flex' : 'none' }}>
+              <View
+                style={{
+                  display: showQuestionPanel ? 'flex' : 'none',
+                  flexShrink: 1,
+                  minHeight: 0,
+                }}
+              >
                 <TaskQuestions taskId={task.id} questionId={questionId} embedded />
               </View>
             )}

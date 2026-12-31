@@ -46,12 +46,14 @@ export function QuestionField({
         accessibilityLabel={[label, q.required ? '' : uiText('Optional'), error]
           .filter(Boolean)
           .join('. ')}
-        style={{ gap: 6 }}
+        style={{ gap: 4 }}
       >
-        <Text style={[styles.text, { color: colors.muted, fontWeight: '500', fontSize: 12 }]}>
-          {q.header}
-          {q.required ? '' : uiText(' (optional)')}
-        </Text>
+        {(!!q.header.trim() || !q.required) && (
+          <Text style={[styles.text, { color: colors.muted, fontWeight: '500', fontSize: 12 }]}>
+            {q.header.trim()}
+            {q.required ? '' : q.header.trim() ? uiText(' (optional)') : uiText('Optional')}
+          </Text>
+        )}
         <Text style={[styles.text, { fontSize: 14, lineHeight: 20, fontWeight: '600' }]}>
           {q.question}
         </Text>
@@ -63,65 +65,63 @@ export function QuestionField({
       )}
       {q.options.length > 0 && (
         <View style={{ gap: 6 }}>
-          {q.options.map((option) => (
-            <Pressable
-              key={option.value}
-              accessibilityRole={q.multiple ? 'checkbox' : 'radio'}
-              accessibilityLabel={[option.label, option.description].filter(Boolean).join('. ')}
-              aria-checked={draft.selected.includes(option.value)}
-              accessibilityState={{ checked: draft.selected.includes(option.value), disabled }}
-              disabled={disabled}
-              onPress={() => onChange(toggleQuestionChoice(q, draft, option.value))}
-              style={{
-                borderWidth: 1,
-                borderColor: draft.selected.includes(option.value)
-                  ? colors.accent
-                  : error
-                    ? colors.error
-                    : colors.border,
-                backgroundColor: draft.selected.includes(option.value)
-                  ? colors.selection
-                  : colors.surface,
-                borderRadius: 12,
-                minHeight: 48,
-                padding: 12,
-                flexDirection: 'row',
-                alignItems: 'flex-start',
-                gap: 10,
-                opacity: disabled ? 0.5 : 1,
-              }}
-            >
-              <View
-                style={{
-                  width: 18,
-                  height: 18,
-                  marginTop: 1,
-                  borderRadius: q.multiple ? 4 : 9,
-                  borderWidth: 1,
-                  borderColor: draft.selected.includes(option.value) ? colors.accent : colors.muted,
-                  backgroundColor: draft.selected.includes(option.value)
-                    ? colors.accent
-                    : 'transparent',
-                  alignItems: 'center',
-                  justifyContent: 'center',
+          {q.options.map((option) => {
+            const selected = draft.selected.includes(option.value)
+            return (
+              <Pressable
+                key={option.value}
+                accessibilityRole={q.multiple ? 'checkbox' : 'radio'}
+                accessibilityLabel={[option.label, option.description].filter(Boolean).join('. ')}
+                aria-checked={selected}
+                accessibilityState={{ checked: selected, disabled }}
+                disabled={disabled}
+                onPress={() => {
+                  Keyboard.dismiss()
+                  onChange(toggleQuestionChoice(q, draft, option.value))
                 }}
+                style={({ pressed }) => ({
+                  borderWidth: 1,
+                  borderColor: selected ? colors.accent : error ? colors.error : colors.border,
+                  backgroundColor: selected || pressed ? colors.selection : colors.surface,
+                  borderRadius: 12,
+                  minHeight: 48,
+                  padding: 12,
+                  flexDirection: 'row',
+                  alignItems: 'flex-start',
+                  gap: 10,
+                  opacity: disabled ? 0.5 : pressed ? 0.9 : 1,
+                })}
               >
-                {draft.selected.includes(option.value) && (
-                  <Text style={{ color: colors.onAccent, fontSize: 12, lineHeight: 16 }}>✓</Text>
-                )}
-              </View>
-              <View style={{ flex: 1, gap: 3 }}>
-                <Text style={[styles.text, { fontSize: 13, lineHeight: 19, fontWeight: '500' }]}>
-                  {option.label}
-                </Text>
-                {!!option.description && (
-                  <Text style={[styles.muted, { fontSize: 12, lineHeight: 18 }]}>
-                    {option.description}
+                <View
+                  style={{
+                    width: 18,
+                    height: 18,
+                    marginTop: 1,
+                    borderRadius: q.multiple ? 4 : 9,
+                    borderWidth: 1,
+                    borderColor: selected ? colors.accent : colors.muted,
+                    backgroundColor: selected ? colors.accent : 'transparent',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  {selected && (
+                    <Text style={{ color: colors.onAccent, fontSize: 12, lineHeight: 16 }}>✓</Text>
+                  )}
+                </View>
+                <View style={{ flex: 1, gap: 3 }}>
+                  <Text style={[styles.text, { fontSize: 13, lineHeight: 19, fontWeight: '500' }]}>
+                    {option.label}
                   </Text>
-                )}
-              </View>
-            </Pressable>
-          ))}
+                  {!!option.description && (
+                    <Text style={[styles.muted, { fontSize: 12, lineHeight: 18 }]}>
+                      {option.description}
+                    </Text>
+                  )}
+                </View>
+              </Pressable>
+            )
+          })}
         </View>
       )}
       {q.custom && (

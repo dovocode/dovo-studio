@@ -1755,28 +1755,72 @@ export function Composer({
         taskInputVisible(snapshot.workspace.tasks, task.id, question) &&
         question.prompt.blocking !== false,
     )
-  )
-    return (
-      <>
-        {renderAbove?.(null)}
+  ) {
+    const blockingDock = (
+      <View
+        pointerEvents={floatOverContent ? 'box-none' : undefined}
+        style={[
+          styles.content,
+          contentColumn.conversation,
+          {
+            paddingHorizontal: 12,
+            paddingTop: 6,
+            paddingBottom: Math.max(8, insets.bottom),
+            gap: 6,
+          },
+        ]}
+      >
         <ComposerActivity
           task={task}
+          attached
           questionId={questionId}
           secureInputActive={secureInputActive}
         />
         <View
-          style={[
-            styles.content,
-            {
-              paddingVertical: 8,
-            },
-          ]}
+          style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 8 }}
         >
-          <Action label={uiText('Stop')} disabled={!connected || stopping} onPress={stop} />
-          {!!error && <Text style={styles.error}>{error}</Text>}
+          {!!error && <Text style={[styles.error, { flex: 1 }]}>{error}</Text>}
+          <Action
+            variant="outline"
+            compact
+            label={uiText('Stop')}
+            disabled={!connected || stopping}
+            onPress={stop}
+          />
         </View>
+      </View>
+    )
+    if (floatOverContent && renderAbove) {
+      return (
+        <View style={{ flex: 1, position: 'relative' }}>
+          {renderAbove(null, floatingHeight)}
+          <View
+            pointerEvents="box-none"
+            onLayout={(event) => {
+              const next = Math.ceil(event.nativeEvent.layout.height)
+              if (next > 0) {
+                setFloatingHeight((previous) => (Math.abs(previous - next) >= 1 ? next : previous))
+              }
+            }}
+            style={{
+              position: 'absolute',
+              left: 0,
+              right: 0,
+              bottom: 0,
+            }}
+          >
+            {blockingDock}
+          </View>
+        </View>
+      )
+    }
+    return (
+      <>
+        {renderAbove?.(null)}
+        {blockingDock}
       </>
     )
+  }
   if (car && !typing)
     return (
       <>

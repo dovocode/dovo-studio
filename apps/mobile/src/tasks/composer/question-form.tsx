@@ -9,6 +9,7 @@ import {
   AccessibilityInfo,
   AppState,
   Keyboard,
+  Platform,
   View,
   findNodeHandle,
   useWindowDimensions,
@@ -103,7 +104,8 @@ export function QuestionForm({
 }) {
   const uiText = useInterfaceText()
 
-  const { colors, styles } = useTheme()
+  const { colors, styles, highContrast } = useTheme()
+  const hairline = highContrast ? 1 : 0.5
   const dimensions =
     typeof useWindowDimensions === 'function'
       ? useWindowDimensions()
@@ -115,8 +117,10 @@ export function QuestionForm({
       setKeyboardHeight(event.endCoordinates?.height ?? 0)
     }
     const onHide = () => setKeyboardHeight(0)
-    const showSub = Keyboard.addListener('keyboardDidShow', onShow)
-    const hideSub = Keyboard.addListener('keyboardDidHide', onHide)
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow'
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide'
+    const showSub = Keyboard.addListener(showEvent, onShow)
+    const hideSub = Keyboard.addListener(hideEvent, onHide)
     return () => {
       showSub?.remove()
       hideSub?.remove()
@@ -305,15 +309,19 @@ export function QuestionForm({
       style={
         embedded
           ? {
-              paddingHorizontal: 12,
-              paddingVertical: 10,
-              gap: 8,
+              flexShrink: 1,
+              minHeight: 0,
+              paddingHorizontal: 14,
+              paddingVertical: 12,
+              gap: 10,
             }
           : [
               styles.card,
               {
-                padding: 10,
-                gap: 8,
+                flexShrink: 1,
+                minHeight: 0,
+                padding: 12,
+                gap: 10,
               },
             ]
       }
@@ -337,7 +345,7 @@ export function QuestionForm({
         >
           {request.prompt.title}
         </Text>
-        {totalQuestions > 0 && (
+        {totalQuestions > 1 && (
           <Text
             accessibilityLiveRegion="polite"
             style={[styles.muted, { fontSize: 12, fontVariant: ['tabular-nums'] }]}
@@ -360,9 +368,11 @@ export function QuestionForm({
         style={{
           maxHeight: bodyMaxHeight,
           flexShrink: 1,
+          minHeight: 0,
         }}
         contentContainerStyle={{
           gap: 14,
+          paddingBottom: 4,
         }}
         keyboardShouldPersistTaps="handled"
       >
@@ -452,15 +462,30 @@ export function QuestionForm({
           </View>
         ))}
       </ScrollView>
-      <View style={[styles.row, { justifyContent: 'space-between' }]}>
+      <View
+        style={[
+          styles.row,
+          {
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 8,
+            paddingTop: 10,
+            borderTopWidth: hairline,
+            borderTopColor: colors.border,
+          },
+        ]}
+      >
         <Action
           variant="outline"
+          compact
           label={request.prompt.unanswered ? uiText('Dismiss') : uiText('Decline')}
           disabled={busy || !connected || attachmentsBusy}
           onPress={() => void submit(null)}
         />
         {request.prompt.unanswered && (
           <Action
+            compact
             label={uiText('I replied in chat')}
             secondary
             disabled={busy || !connected || attachmentsBusy}
@@ -473,6 +498,7 @@ export function QuestionForm({
           />
         )}
         <Action
+          compact
           label={uiText('Send answers')}
           disabled={busy || !connected || attachmentsBusy}
           onPress={() => void submit(questionDraftAnswers(drafts))}

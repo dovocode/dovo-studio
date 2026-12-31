@@ -1,7 +1,7 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { runtimeIconName } from '../runtime/connection/runtime-icon-name'
-import { useMemo, useState } from 'react'
-import { Pressable, View } from 'react-native'
+import { useEffect, useMemo, useState } from 'react'
+import { Platform, Pressable, View } from 'react-native'
 import {
   decode,
   defaultDictationPreferencePatch,
@@ -33,6 +33,13 @@ import { ResidentSpeechModel } from './resident-speech-model'
 import { useSettingsTheme } from './settings-theme'
 import { SettingsGroup, settingsInset } from './settings-group'
 import { SettingsAction, SettingsChoice as Choice } from './settings-controls'
+import {
+  cancelPhoneTinyAsrDownload,
+  downloadPhoneTinyAsrLanguages,
+  getPhoneTinyAsrStatus,
+  subscribePhoneTinyAsrDownloadProgress,
+  type PhoneTinyAsrStatus,
+} from '../tasks/composer/phone-tinyasr'
 
 const DEVICE_TARGET = '__device__'
 
@@ -107,6 +114,7 @@ export function RuntimeSpeechSettings() {
           )
         }
       />
+      {!selectedRuntimeId && <PhoneSpeech />}
       {selectedRuntimeId && !selectedComputer && (
         <View style={{ padding: settingsInset, gap: 8 }}>
           <Text style={styles.muted}>
@@ -139,6 +147,189 @@ export function RuntimeSpeechSettings() {
         />
       )}
     </SettingsGroup>
+  )
+}
+
+function PhoneSpeech() {
+  const uiText = useInterfaceText()
+  const preferences = useMobilePreferences()
+  const { colors, styles } = useSettingsTheme()
+  const [status, setStatus] = useState<PhoneTinyAsrStatus | null>(null)
+  const [downloading, setDownloading] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let active = true
+    void getPhoneTinyAsrStatus()
+      .then((next) => {
+        if (active) setStatus(next)
+      })
+      .catch(() => undefined)
+    const unsubscribe = subscribePhoneTinyAsrDownloadProgress((next) => {
+      if (active) setStatus(next)
+    })
+    return () => {
+      active = false
+      unsubscribe()
+    }
+  }, [])
+
+  const systemLabel = Platform.OS === 'ios' ? 'Apple Speech' : 'System speech'
+  const engineChoice = preferences.phoneSpeechEngine
+  const activeTinyAsrPacks = resolveTinyAsrLanguagePacks([
+    ...preferences.tinyAsrLanguages,
+    ...(preferences.dictationLanguage ? [preferences.dictationLanguage] : []),
+  ])
+  const selectedTinyAsrPackIds = new Set(activeTinyAsrPacks.map((pack) => pack.id))
+  const installedTinyAsrPackIds = new Set(status?.installedTinyAsrPacks ?? [])
+  const missingTinyAsrPacks = missingTinyAsrLanguagePacks(
+    preferences.tinyAsrLanguages,
+    status?.installedTinyAsrPacks,
+    preferences.dictationLanguage || undefined,
+  )
+  const missingTinyAsrBytes = missingTinyAsrPacks.reduce((sum, pack) => sum + pack.bytes, 0)
+  const busy = downloading || status?.downloading === true
+
+  const startDownload = () => {
+    setDownloading(true)
+    setError('')
+    void downloadPhoneTinyAsrLanguages(activeTinyAsrPacks.map((pack) => pack.primaryLanguage))
+      .then((next) => setStatus(next))
+      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)))
+      .finally(() => setDownloading(false))
+  }
+
+  return (
+    <>
+      <Choice
+        label={uiText('Speech engine')}
+        value={engineChoice}
+        items={[
+          {
+            id: 'tinyasr',
+            name: status?.engine
+              ? `TinyASR (Telegram) · ${uiText('Live preview')} · ${uiText('Bundled')}`
+              : 'TinyASR (Telegram)',
+          },
+          { id: 'system', name: systemLabel },
+        ]}
+        onChange={(value) => {
+          if (busy) return
+          updateMobilePreferences({
+            phoneSpeechEngine: value === 'system' ? 'system' : 'tinyasr',
+          })
+        }}
+      />
+      {engineChoice === 'tinyasr' && (
+        <View style={{ padding: 12, gap: 8 }}>
+          {status?.engine ? (
+            <>
+              <Text style={styles.muted}>
+                <InterfaceText>
+                  {'TinyASR (Telegram) is bundled and ready on this phone.'}
+                </InterfaceText>
+              </Text>
+              <Text style={styles.muted}>
+                <InterfaceText>
+                  {
+                    'Offline languages: English and Spanish are bundled; Dutch and Greek are pre-selected to download.'
+                  }
+                </InterfaceText>
+              </Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                {tinyAsrLanguagePacks.map((pack) => {
+                  const selected = selectedTinyAsrPackIds.has(pack.id)
+                  const installed = pack.bundled || installedTinyAsrPackIds.has(pack.id)
+                  const badge = pack.bundled
+                    ? uiText('Bundled')
+                    : installed
+                      ? uiText('Ready')
+                      : tinyAsrDownloadSizeLabel(pack.bytes)
+                  return (
+                    <Pressable
+                      key={pack.id}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected, disabled: pack.bundled || busy }}
+                      disabled={pack.bundled || busy}
+                      onPress={() =>
+                        updateMobilePreferences({
+                          tinyAsrLanguages: toggleTinyAsrLanguagePack(
+                            preferences.tinyAsrLanguages,
+                            pack.id,
+                          ),
+                        })
+                      }
+                      style={{
+                        borderWidth: 1,
+                        borderColor: selected ? colors.accent : colors.border,
+                        backgroundColor: selected ? colors.surface : 'transparent',
+                        borderRadius: 8,
+                        paddingHorizontal: 10,
+                        paddingVertical: 6,
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 6,
+                      }}
+                    >
+                      <Text style={selected ? styles.text : styles.muted}>{pack.label}</Text>
+                      <Text style={styles.muted}>{badge}</Text>
+                    </Pressable>
+                  )
+                })}
+              </View>
+              {busy ? (
+                <>
+                  <Text style={styles.muted}>
+                    <InterfaceText
+                      values={{
+                        value0: dictationDownloadProgress(
+                          status?.downloaded ?? 0,
+                          'tinyasr',
+                          status?.downloadTotalBytes,
+                        ),
+                      }}
+                    >
+                      {'Downloading… {value0}%'}
+                    </InterfaceText>
+                  </Text>
+                  <SettingsAction
+                    secondary
+                    label={uiText('Cancel download')}
+                    onPress={cancelPhoneTinyAsrDownload}
+                  />
+                </>
+              ) : missingTinyAsrPacks.length > 0 ? (
+                <SettingsAction
+                  label={uiText('Download selected languages ({value0})', {
+                    value0: tinyAsrDownloadSizeLabel(missingTinyAsrBytes),
+                  })}
+                  onPress={startDownload}
+                />
+              ) : (
+                <Text style={styles.muted}>
+                  <InterfaceText>
+                    {'Selected languages are ready offline on this phone.'}
+                  </InterfaceText>
+                </Text>
+              )}
+            </>
+          ) : (
+            <Text style={styles.muted}>
+              <InterfaceText>
+                {
+                  'Install the latest mobile build to use bundled TinyASR on this phone. System speech is used as fallback.'
+                }
+              </InterfaceText>
+            </Text>
+          )}
+          {!!error && (
+            <Text accessibilityRole="alert" style={styles.error}>
+              {error}
+            </Text>
+          )}
+        </View>
+      )}
+    </>
   )
 }
 

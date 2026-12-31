@@ -20,6 +20,13 @@ const xcrun = (...args) => execFileSync('xcrun', args, { encoding: 'utf8' }).tri
 run('xcodebuild', ['-checkFirstLaunchStatus'])
 if (!process.argv.includes('--prepared')) {
   run('pnpm', ['run', 'build:mobile-smoke'])
+  run(process.execPath, [
+    'scripts/packaging/mobile-tinyasr.mjs',
+    '--platform',
+    'ios',
+    '--sdk',
+    'iphonesimulator',
+  ])
   run('pnpm', ['exec', 'expo', 'prebuild', '--platform', 'ios', '--no-install'], mobile)
   run('pod', ['install'], resolve(mobile, 'ios'))
 }

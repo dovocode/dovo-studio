@@ -30,7 +30,7 @@ export const tinyAsrModelRevision = '0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239'
 
 // Fetch only the ~780 KB Rust crate (zero Cargo dependencies) instead of the 1.3 GB repo tarball
 // that bundles all 38 model files. Every source file is verified against its pinned SHA-256.
-const tinyAsrSourceFiles = [
+export const tinyAsrSourceFiles = [
   ['Cargo.toml', '5dab821465c3c5bdbdbc9ec7b6738b77385054771b2f769d0b907feeba013507'],
   ['LICENSE', 'cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30'],
   ['src/compat.rs', '614383a0ce7af31c866327faba418dab9911cd3c3124088af0a0e08b625fc3f0'],

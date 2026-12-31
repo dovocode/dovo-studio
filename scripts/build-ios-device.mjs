@@ -109,6 +109,13 @@ run('pnpm', [
   'build',
 ])
 run('pnpm', ['--filter', '@dovo/mobile', 'build'])
+run(process.execPath, [
+  'scripts/packaging/mobile-tinyasr.mjs',
+  '--platform',
+  'ios',
+  '--sdk',
+  'iphoneos',
+])
 // CNG regenerates the widget extension and its capabilities; CocoaPods installs native dependencies.
 run('pnpm', ['exec', 'expo', 'prebuild', '--platform', 'ios', '--no-install'], mobile)
 // Xcode normalizes /private/var -> /var in PROJECT_DIR, and with-node.sh overrides inherited

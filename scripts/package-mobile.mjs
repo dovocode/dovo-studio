@@ -65,6 +65,23 @@ run('pnpm', [
   'build',
 ])
 run('pnpm', ['--filter', '@dovo/mobile', 'build'])
+if (platform === 'ios') {
+  run(process.execPath, [
+    'scripts/packaging/mobile-tinyasr.mjs',
+    '--platform',
+    'ios',
+    '--sdk',
+    'iphoneos',
+  ])
+} else {
+  run(process.execPath, [
+    'scripts/packaging/mobile-tinyasr.mjs',
+    '--platform',
+    'android',
+    '--abis',
+    'arm64-v8a',
+  ])
+}
 run('pnpm', ['exec', 'expo', 'prebuild', '--platform', platform, '--no-install'], mobile)
 if (platform === 'ios') {
   if (env.DOVO_IOS_PROVISIONING_PROFILES) run(process.execPath, ['scripts/ci/ios-profiles.mjs'])

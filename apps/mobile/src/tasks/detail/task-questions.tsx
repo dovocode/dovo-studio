@@ -144,6 +144,8 @@ export function TaskQuestions({
       style={
         embedded
           ? {
+              flexShrink: 1,
+              minHeight: 0,
               gap: 6,
             }
           : {
@@ -181,7 +183,7 @@ export function TaskQuestions({
             question.taskId,
             question.id,
           ])}
-          style={{ gap: 4 }}
+          style={{ gap: 4, flexShrink: 1, minHeight: 0 }}
         >
           {question.taskId !== taskId && (
             <Text
