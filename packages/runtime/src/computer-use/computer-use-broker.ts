@@ -1,5 +1,6 @@
 import type { Commands } from '../storage/commands.js'
 import { BotDesktops } from './bot-desktop-sessions.js'
+import type { SessionDesktopManager } from './session-desktops.js'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import type {
@@ -47,6 +48,8 @@ type Turn = {
   owner: TurnOwner
   status?: ComputerUseTaskStatus
   release?: () => void | Promise<void>
+  sessionDesktopRelease?: () => void
+  sessionDesktopIsolated?: boolean
   target?: DesktopReadinessTarget
 }
 type Options = {
@@ -57,6 +60,7 @@ type Options = {
   readiness: ReadinessProbe
   displaySleep: DisplaySleepGuardAdapter
   privateDesktop: PrivateDesktopAdapter
+  sessionDesktops?: SessionDesktopManager
   lockedUseProvider: LockedUseProviderAdapter
   recovery(): CuaComputerUseStatus['recovery']
   onReleaseAgentViewer(taskId: string): Promise<unknown>
@@ -129,6 +133,15 @@ export class ComputerUseBroker {
     const turn = this.find(owner)
     if (!turn) throw new Error('Computer use turn ended')
     const url = this.loopbackUrl()
+    const sessionDesktops = this.options.sessionDesktops
+    if (sessionDesktops && sessionDesktops.capabilities().available) {
+      const lease = await sessionDesktops.acquireAgentTurn(owner.taskId)
+      turn.sessionDesktopRelease?.()
+      turn.sessionDesktopRelease = lease.release
+      turn.sessionDesktopIsolated = lease.info.isolation === 'isolated'
+      turn.target = turn.sessionDesktopIsolated ? 'private-desktop' : 'physical'
+      return { url: url.href, token: this.mintTurnToken(owner), env: lease.env }
+    }
     const requested = process.platform === 'linux' && this.options.settings().cuaPrivateDesktop
     if (requested) await this.options.privateDesktop.ensureStarted()
     const env = requested ? this.options.privateDesktop.launchEnv() : {}
@@ -281,6 +294,8 @@ export class ComputerUseBroker {
     const turn = this.turns.get(turnId)
     if (!turn) return
     this.turns.delete(turnId)
+    turn.sessionDesktopRelease?.()
+    turn.sessionDesktopRelease = undefined
     for (const [key, value] of this.tokens) if (value === turn) this.tokens.delete(key)
     this.options.changed()
     await Promise.all([
@@ -335,6 +350,34 @@ export class ComputerUseBroker {
       return { kind: 'unavailable' as const, reason }
     }
     if (!turn) return unavailable('Turn ended')
+    const sessionDesktops = this.options.sessionDesktops
+    if (sessionDesktops && turn.sessionDesktopRelease) {
+      const guarded = await sessionDesktops.runGuardedAgentOperation(
+        request.taskId,
+        request.operation,
+        async () => true,
+      )
+      if (!guarded.ok) {
+        if (guarded.pauseReason === 'human-takeover') {
+          await this.update(turn, { state: 'waiting_for_control', detail: guarded.reason })
+          return { kind: 'unavailable' as const, reason: guarded.reason }
+        }
+        return unavailable(guarded.reason)
+      }
+      if (turn.sessionDesktopIsolated) {
+        await this.update(turn, { state: 'active' })
+        const status = turn.status
+        return {
+          kind: 'allowed' as const,
+          lease: {
+            valid: () =>
+              this.find(request) === turn &&
+              turn.status === status &&
+              sessionDesktops.status(request.taskId).state === 'running',
+          },
+        }
+      }
+    }
     const physical = request.source === 'desktop_cua'
     const target = physical ? 'physical' : this.target()
     if (!physical && turn.target && target !== turn.target)

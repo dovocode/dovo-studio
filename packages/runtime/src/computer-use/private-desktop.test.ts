@@ -35,9 +35,16 @@ describe('private desktop detection', () => {
     expect(manager.launchEnv()).toBeNull()
   })
 
-  it('prefers openbox and stays available without a window manager', () => {
+  it('prefers openbox, supports xfwm4-only hosts, and stays available without a window manager', () => {
     const required = ['Xvfb', 'xauth', 'dbus-run-session']
-    expect(managerWith(tools(...required, 'twm', 'openbox')).status().windowManager).toBe('openbox')
+    expect(managerWith(tools(...required, 'twm', 'xfwm4', 'openbox')).status().windowManager).toBe(
+      'openbox',
+    )
+    expect(managerWith(tools(...required, 'xfwm4')).status()).toMatchObject({
+      available: true,
+      windowManager: 'xfwm4',
+      detail: null,
+    })
     expect(managerWith(tools(...required)).status()).toMatchObject({
       available: true,
       windowManager: null,

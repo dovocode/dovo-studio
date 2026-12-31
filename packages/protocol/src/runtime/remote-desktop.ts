@@ -123,10 +123,13 @@ const desktopStart = {
   displayId: Schema.optional(maxValue(minValue(Schema.String, 1), 120)),
 }
 const botId = maxValue(minValue(Schema.String, 1), 200)
+const taskId = maxValue(minValue(Schema.String, 1), 200)
 export const remoteDesktopRequestSchema = Schema.Union([
   mutableStruct({ action: Schema.Literal('start'), ...desktopStart }),
   // An older runtime must reject this request instead of opening the physical display.
   mutableStruct({ action: Schema.Literal('start-bot'), botId, ...desktopStart }),
+  // An older runtime must reject this request instead of opening the physical display.
+  mutableStruct({ action: Schema.Literal('start-session'), taskId, ...desktopStart }),
   mutableStruct({
     action: Schema.Literal('frame'),
     id: uuidSchema,
@@ -171,6 +174,8 @@ export const remoteDesktopRequestSchema = Schema.Union([
 export const remoteDesktopSessionSchema = mutableStruct({
   id: uuidSchema,
   botId: Schema.optional(botId),
+  taskId: Schema.optional(taskId),
+  isolation: Schema.optional(Schema.Literals(['isolated', 'shared', 'unavailable'])),
   viewer: Schema.String,
   control: Schema.Boolean,
   controlOwner: Schema.optional(Schema.Literals(['human', 'agent'])),

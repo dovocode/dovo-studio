@@ -156,6 +156,9 @@ const ReviewPane = lazy(() =>
 const TaskFiles = lazy(() =>
   import('./detail/task-files').then((mod) => ({ default: mod.TaskFiles })),
 )
+const SessionDesktopPane = lazy(() =>
+  import('./detail/session-desktop-pane').then((mod) => ({ default: mod.SessionDesktopPane })),
+)
 import { useLiveRefreshState } from './detail/live-refresh'
 import {
   BackgroundRefreshProvider,
@@ -347,6 +350,7 @@ export default function TasksView({
     hasArtifacts: !!snapshot?.artifactsEnabled,
     hasAgents: true,
     briefsSupported: !!snapshot?.briefsSupported,
+    sessionDesktopsSupported: !!snapshot?.sessionDesktopsSupported,
   })
   useEffect(() => {
     if (!entityId && storedTask && !deselected)
@@ -724,6 +728,7 @@ export default function TasksView({
     files: null,
     terminal: null,
     browser: null,
+    desktop: null,
     devices: null,
     agents: null,
     projects: null,
@@ -748,6 +753,7 @@ export default function TasksView({
       'files',
       'terminal',
       'browser',
+      'desktop',
       'devices',
       'agents',
       'projects',
@@ -2056,6 +2062,7 @@ export default function TasksView({
         onBottomTerminal={toggleBottomTerminal}
         artifactsEnabled={!!snapshot?.artifactsEnabled}
         briefsSupported={!!snapshot?.briefsSupported}
+        sessionDesktopsSupported={!!snapshot?.sessionDesktopsSupported}
         workspaceActions={workspaceActions}
       />
     )
@@ -2817,6 +2824,23 @@ export default function TasksView({
                           })
                           if (compact) selectSurface('chat', true)
                         }}
+                      />
+                    </Suspense>
+                  </div>
+                )}
+                {surface === 'desktop' && (
+                  <div
+                    ref={(element) => {
+                      panes.current.desktop = element
+                    }}
+                    tabIndex={-1}
+                    className="min-h-0 min-w-0 flex-1 overflow-hidden"
+                  >
+                    <Suspense fallback={null}>
+                      <SessionDesktopPane
+                        key={`${threadKey}:desktop`}
+                        taskId={task.id}
+                        onClose={compact ? () => selectSurface('chat', true) : undefined}
                       />
                     </Suspense>
                   </div>

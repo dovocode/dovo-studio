@@ -635,6 +635,8 @@ export function runtimeSnapshot(
       s.computerUseBroker.listPendingChallenges(),
     )
     const desktopLockSummary = markImmutableSnapshotValue(s.computerUseBroker.lockSummary())
+    const sessionDesktopCapabilities = markImmutableSnapshotValue(s.sessionDesktops.capabilities())
+    const sessionDesktops = markImmutableSnapshotValue(s.sessionDesktops.list())
     const activeSessionGrants = markImmutableSnapshotValue(s.sessionGrants.list())
     let publicDefaults = publicDefaultsCache.get(currentDefaults)
     if (!publicDefaults) {
@@ -1129,6 +1131,9 @@ export function runtimeSnapshot(
       ...(process.platform === 'darwin' ? { cuaLockedUseSupported: true as const } : {}),
       ...(process.platform === 'darwin' ? { cuaLockedUseSetupSupported: true as const } : {}),
       crossMachineUnlockSupported: true,
+      sessionDesktopsSupported: true,
+      sessionDesktopCapabilities,
+      ...(sessionDesktops.length ? { sessionDesktops } : {}),
       desktopLockSummary,
       directDeviceHostsSupported: true,
       deviceHubControlsV2Supported: true,
@@ -1290,6 +1295,8 @@ export function reprojectRuntimeSnapshot(
       computerUseTasks: _computerUseTasks,
       lockedUseChallenges: _lockedUseChallenges,
       desktopLockSummary: _desktopLockSummary,
+      sessionDesktopCapabilities: _sessionDesktopCapabilities,
+      sessionDesktops: _sessionDesktops,
       ...rest
     } = base
     s.computerUseBroker.refreshSummaryIfStale()
@@ -1298,12 +1305,17 @@ export function reprojectRuntimeSnapshot(
       s.computerUseBroker.listPendingChallenges(),
     )
     const desktopLockSummary = markImmutableSnapshotValue(s.computerUseBroker.lockSummary())
+    const sessionDesktopCapabilities = markImmutableSnapshotValue(s.sessionDesktops.capabilities())
+    const sessionDesktops = markImmutableSnapshotValue(s.sessionDesktops.list())
     const reprojected: RuntimeSnapshot = {
       ...rest,
       ...studioSnapshot(s),
       activeBarriers: s.threadBarriers.list({ status: 'waiting' }),
       revision,
       remoteDesktopSession: s.remoteDesktop.status(),
+      sessionDesktopsSupported: true,
+      sessionDesktopCapabilities,
+      ...(sessionDesktops.length ? { sessionDesktops } : {}),
       desktopLockSummary,
       ...(computerUseTasks.length ? { computerUseTasks } : {}),
       ...(lockedUseChallenges.length ? { lockedUseChallenges } : {}),

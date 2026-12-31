@@ -54,6 +54,7 @@ import {
   remoteDesktopRequestSchema,
   remoteDesktopStreamTicketSchema,
   remoteDesktopUnlockSchema,
+  sessionDesktopActionRequestSchema,
 } from '@dovo/protocol'
 import { serveRetrieval } from '../retrieval/host.js'
 import { retrievalRequestSchema } from '../retrieval/request.js'
@@ -614,6 +615,79 @@ export function route(
         (!peer || !s.peers.internet.authorized(device.id))
       )
         throw new HttpError(403, 'Account access requires an authorized Dovo Connect tunnel')
+      if (method === 'POST' && path === '/api/session-desktops/list') {
+        const capabilities = yield* serviceResult(s.sessionDesktops.refreshCapabilities())
+        return {
+          ok: true,
+          capabilities,
+          desktops: s.sessionDesktops.list(),
+        }
+      }
+      if (method === 'POST' && path === '/api/session-desktops/action') {
+        const input = decode(
+          sessionDesktopActionRequestSchema,
+          yield* serviceResult(body(request, 65_536)),
+        )
+        const isAgentCaller = Boolean(run || request.headers['x-dovo-agent-access'] === '1')
+        if (
+          isAgentCaller &&
+          (input.action === 'takeover' || input.action === 'handback' || input.action === 'resume')
+        ) {
+          throw new HttpError(
+            403,
+            'Session desktop takeover, handback, and resume are available only to paired human clients.',
+          )
+        }
+        const capabilities = yield* serviceResult(s.sessionDesktops.refreshCapabilities())
+        if (input.action === 'status') {
+          return { ok: true, capabilities, desktop: s.sessionDesktops.status(input.taskId) }
+        }
+        if (input.action === 'allocate') {
+          const desktop = yield* serviceResult(
+            s.sessionDesktops.ensure(input.taskId, { resolution: input.resolution }),
+          )
+          return { ok: true, capabilities: s.sessionDesktops.capabilities(), desktop }
+        }
+        if (input.action === 'release') {
+          const activeViewer = s.remoteDesktop.status()
+          if (activeViewer?.taskId === input.taskId) {
+            yield* serviceResult(s.remoteDesktop.stop())
+          }
+          yield* serviceResult(s.browsers.closeTask(input.taskId).catch(() => {}))
+          yield* serviceResult(
+            s.sessionDesktops.release(input.taskId, {
+              reason: input.reason ?? 'manual-release',
+            }),
+          )
+          return {
+            ok: true,
+            capabilities: s.sessionDesktops.capabilities(),
+            desktop: s.sessionDesktops.status(input.taskId),
+          }
+        }
+        if (input.action === 'takeover') {
+          const desktop = yield* serviceResult(
+            s.sessionDesktops.takeover(input.taskId, input.reason),
+          )
+          return { ok: true, capabilities: s.sessionDesktops.capabilities(), desktop }
+        }
+        if (input.action === 'handback') {
+          const desktop = s.sessionDesktops.handback(input.taskId)
+          return { ok: true, capabilities, desktop }
+        }
+        if (input.action === 'pause') {
+          const desktop = s.sessionDesktops.pause(input.taskId, 'manual', input.reason)
+          return { ok: true, capabilities, desktop }
+        }
+        if (input.action === 'resume') {
+          const desktop = s.sessionDesktops.resume(input.taskId)
+          return { ok: true, capabilities, desktop }
+        }
+        if (input.action === 'extend') {
+          const desktop = s.sessionDesktops.extend(input.taskId, input.extraMinutes)
+          return { ok: true, capabilities, desktop }
+        }
+      }
       if (
         method === 'POST' &&
         (path === '/api/remote-desktop' ||

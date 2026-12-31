@@ -38,6 +38,7 @@ import {
   GitPullRequest,
   MessageSquare,
   MessagesSquare,
+  Monitor,
   Smartphone,
   Terminal,
   FolderSymlink,
@@ -101,6 +102,7 @@ export type TaskSurface =
   | 'files'
   | 'terminal'
   | 'browser'
+  | 'desktop'
   | 'devices'
   | 'agents'
   | 'side-chats'
@@ -200,6 +202,7 @@ export function TaskHeader({
     acpInstallations,
     artifactsEnabled,
     briefsSupported,
+    sessionDesktopsSupported,
     runningSubagents,
     terminals,
     parentKey,
@@ -235,6 +238,7 @@ export function TaskHeader({
       acpInstallations: snap?.acpInstallations,
       artifactsEnabled: snap?.artifactsEnabled === true,
       briefsSupported: snap?.briefsSupported === true,
+      sessionDesktopsSupported: snap?.sessionDesktopsSupported === true,
       threadBehaviorSupported: snap?.threadBehaviorSupported === true,
       worktreeDeletionOverrideSupported: snap?.worktreeDeletionOverrideSupported === true,
       threadHandoffsSupported: snap?.threadHandoffsSupported === true,
@@ -420,6 +424,7 @@ export function TaskHeader({
     ['agents', 'Agents', Bot, task.subagents?.length ?? 0],
     ['terminal', 'Terminal', Terminal, terminals],
     ['browser', 'Preview', Globe, 0],
+    ...(sessionDesktopsSupported && !task.bot ? [['desktop', 'Desktop', Monitor, 0] as const] : []),
     ['devices', 'Devices', Smartphone, 0],
     [
       'side-chats',

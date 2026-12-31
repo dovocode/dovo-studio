@@ -10,7 +10,7 @@ import { errorMessage } from '../errors.js'
 import { processEnvironment } from '../process.js'
 
 const requiredTools = ['Xvfb', 'xauth', 'dbus-run-session'] as const
-const windowManagers = ['openbox', 'fluxbox', 'twm'] as const
+const windowManagers = ['openbox', 'xfwm4', 'fluxbox', 'twm'] as const
 const START_TIMEOUT_MS = 10_000
 const STOP_TIMEOUT_MS = 2000
 
@@ -19,6 +19,7 @@ const physicalSessionKeys = [
   'WAYLAND_DISPLAY',
   'WAYLAND_SOCKET',
   'XDG_SESSION_ID',
+  'SESSION_MANAGER',
   'AT_SPI_BUS_ADDRESS',
   'DBUS_SESSION_BUS_ADDRESS',
   'DISPLAY',
@@ -211,7 +212,7 @@ export class PrivateDesktopManager {
         : (this.error ??
           (windowManager
             ? null
-            : 'No window manager was found. Install openbox so windows can move and take focus.'))
+            : 'No window manager was found. Install xfwm4 or openbox so windows can move and take focus.'))
     return {
       supported,
       available: supported && missing.length === 0,
@@ -376,6 +377,7 @@ export class PrivateDesktopManager {
     const path = name && this.find(name)
     if (!path) return []
     if (name === 'openbox') return [path, '--sm-disable']
+    if (name === 'xfwm4') return [path, '--compositor=off', '--sm-client-disable']
     if (name !== 'twm') return [path]
     // Without RandomPlacement, twm waits for a person to click where each window belongs.
     const config = join(directory, 'twmrc')

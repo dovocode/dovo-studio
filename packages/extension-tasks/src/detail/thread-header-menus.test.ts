@@ -271,7 +271,18 @@ describe('Thread tools', () => {
     const html = render()
     expect(section(html, 'Review &amp; checks')).toBe('')
     expect(html).not.toContain('>Media<')
+    expect(html).not.toContain('>Desktop<')
     expect(html).toContain('>Files<')
+  })
+
+  it('shows the Desktop tool for non-bot threads when sessionDesktopsSupported is true', () => {
+    const supportedHtml = render(undefined, false, { sessionDesktopsSupported: true })
+    expect(section(supportedHtml, 'Previews')).toContain('>Desktop<')
+    const botHtml = render(undefined, false, {
+      sessionDesktopsSupported: true,
+      task: thread({ bot: { state: 'active' } as never }),
+    })
+    expect(botHtml).not.toContain('>Desktop<')
   })
 
   it('marks the button only while a tool, a watch or side-by-side view is on', () => {

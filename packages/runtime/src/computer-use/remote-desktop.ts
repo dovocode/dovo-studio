@@ -155,6 +155,8 @@ type StoredFrame = {
 type Session = {
   id: string
   botId?: string
+  taskId?: string
+  isolation?: 'isolated' | 'shared' | 'unavailable'
   deviceId: string
   viewer: string
   control: boolean
@@ -327,7 +329,8 @@ export class RemoteDesktop {
   private readonly expiry = setInterval(() => {
     if (
       this.session &&
-      (!this.allowed(this.session.botId) || Date.now() - this.session.seen > 30000)
+      (!this.allowed(this.session.botId, this.session.taskId) ||
+        Date.now() - this.session.seen > 30000)
     )
       void this.stop().catch((error) => this.report(error))
   }, 1000).unref()
@@ -344,9 +347,16 @@ export class RemoteDesktop {
       enabled(botId: string): boolean
       connect(botId: string): Promise<DesktopDriver>
     },
+    private sessionDesktops?: {
+      available(taskId: string): boolean
+      isolation(taskId: string): 'isolated' | 'shared' | 'unavailable'
+      connect(taskId: string): Promise<DesktopDriver>
+    },
   ) {}
-  private allowed(botId?: string) {
-    return botId === undefined ? this.enabled() : this.bots?.enabled(botId) === true
+  private allowed(botId?: string, taskId?: string) {
+    if (botId !== undefined) return this.bots?.enabled(botId) === true
+    if (taskId !== undefined) return this.sessionDesktops?.available(taskId) === true
+    return this.enabled()
   }
   async releaseAgentSession(taskId?: string) {
     const device = this.session?.deviceId
@@ -357,16 +367,19 @@ export class RemoteDesktop {
   }
   status() {
     const session = this.session
-    const reserved = !session?.botId && this.isLockedUseActive()
-    return session && this.allowed(session.botId)
+    const isolatedSession = Boolean(session?.botId) || session?.isolation === 'isolated'
+    const reserved = !isolatedSession && this.isLockedUseActive()
+    return session && this.allowed(session.botId, session.taskId)
       ? {
           id: session.id,
           ...(session.botId ? { botId: session.botId } : {}),
+          ...(session.taskId ? { taskId: session.taskId } : {}),
+          ...(session.isolation ? { isolation: session.isolation } : {}),
           viewer: session.viewer,
           controlOwner: session.deviceId.startsWith('agent:')
             ? ('agent' as const)
             : ('human' as const),
-          ...(!session.botId && this.agentWaitingForUnlock()
+          ...(!isolatedSession && this.agentWaitingForUnlock()
             ? { agentWaitingForUnlock: true }
             : {}),
           ...(reserved ? { lockedUseActive: true, locked: true, unlockSupported: false } : {}),
@@ -390,13 +403,14 @@ export class RemoteDesktop {
   }
   private assert(session: Session, authorize: () => void) {
     authorize()
-    if (this.disposed || !this.allowed(session.botId))
+    if (this.disposed || !this.allowed(session.botId, session.taskId))
       throw new HttpError(403, 'Experimental remote desktop is disabled on this computer.')
     if (this.session !== session)
       throw new HttpError(410, 'Desktop session ended. Start a new session.')
   }
   private async refreshLockState(session: Session, authorize: () => void) {
-    const locked = !session.botId && ((await this.isLocked()) || this.isLockedUseActive())
+    const isolatedSession = Boolean(session.botId) || session.isolation === 'isolated'
+    const locked = !isolatedSession && ((await this.isLocked()) || this.isLockedUseActive())
     this.assert(session, authorize)
     if (locked !== session.locked) {
       session.locked = locked
@@ -468,6 +482,10 @@ export class RemoteDesktop {
       if (session.botId) {
         if (!this.bots) throw new HttpError(409, 'Bot computer unavailable.')
         return this.bots.connect(session.botId)
+      }
+      if (session.taskId) {
+        if (!this.sessionDesktops) throw new HttpError(409, 'Session desktop unavailable.')
+        return this.sessionDesktops.connect(session.taskId)
       }
       return this.connect(this.command())
     }
@@ -954,17 +972,28 @@ export class RemoteDesktop {
       }
       return { session: null }
     }
-    const start = input.action === 'start' || input.action === 'start-bot'
+    const start =
+      input.action === 'start' || input.action === 'start-bot' || input.action === 'start-session'
     const botId = input.action === 'start-bot' ? input.botId : undefined
+    const taskId = input.action === 'start-session' ? input.taskId : undefined
     if (botId && deviceId.startsWith('agent:'))
       throw new HttpError(403, 'Only paired human clients can view a Bot computer.')
-    if (!this.allowed(start ? botId : this.session?.botId) || this.disposed)
+    if (taskId && deviceId.startsWith('agent:') && deviceId !== `agent:${taskId}`)
+      throw new HttpError(403, 'An agent can only access its own thread desktop.')
+    if (
+      !this.allowed(start ? botId : this.session?.botId, start ? taskId : this.session?.taskId) ||
+      this.disposed
+    )
       throw new HttpError(403, 'Experimental remote desktop is disabled on this computer.')
     if (start && !this.session) {
       // Reserve synchronously before connecting. Concurrent starts cannot create two drivers.
       const session: Session = {
         id: input.id,
         botId,
+        taskId,
+        ...(taskId && this.sessionDesktops
+          ? { isolation: this.sessionDesktops.isolation(taskId) }
+          : {}),
         deviceId,
         viewer,
         control: false,
@@ -982,7 +1011,11 @@ export class RemoteDesktop {
       this.changed()
     }
     const session = this.session
-    if (!session || session.id !== input.id || (start && botId !== session.botId))
+    if (
+      !session ||
+      session.id !== input.id ||
+      (start && (botId !== session.botId || taskId !== session.taskId))
+    )
       throw new HttpError(409, 'Another desktop session is active, or this session has ended.')
     if (session.deviceId !== deviceId)
       throw new HttpError(403, 'This desktop session belongs to another device.')

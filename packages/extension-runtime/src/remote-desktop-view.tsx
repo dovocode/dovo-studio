@@ -24,6 +24,7 @@ function selectRemoteDesktopWorkspace(store: WorkspaceContextValue) {
     connected: store.connected,
     connection: store.connection,
     botDesktopSupported: store.snapshot?.botDesktopSupported,
+    sessionDesktopsSupported: store.snapshot?.sessionDesktopsSupported,
     remoteDesktopEnabled: store.snapshot?.remoteDesktopEnabled,
     remoteDesktopStreamSupported: store.snapshot?.remoteDesktopStreamSupported,
     remoteDesktopMultiDisplaySupported: store.snapshot?.remoteDesktopMultiDisplaySupported,
@@ -87,10 +88,18 @@ export default function RemoteDesktopView({ entityId }: { entityId?: string }) {
 }
 export function RemoteDesktopViewer({
   botId,
+  taskId,
+  isolation,
+  enabledOverride,
+  onControlChange,
   takeover = false,
   mini = false,
 }: {
   botId?: string
+  taskId?: string
+  isolation?: 'isolated' | 'shared' | 'unavailable'
+  enabledOverride?: boolean
+  onControlChange?: (control: boolean) => void
   takeover?: boolean
   mini?: boolean
 }) {
@@ -101,6 +110,7 @@ export function RemoteDesktopViewer({
     connected,
     connection,
     botDesktopSupported,
+    sessionDesktopsSupported,
     remoteDesktopEnabled,
     remoteDesktopStreamSupported,
     remoteDesktopMultiDisplaySupported,
@@ -108,21 +118,34 @@ export function RemoteDesktopViewer({
   } = useSelectedWorkspace(selectRemoteDesktopWorkspace)
   const [hiDpi, setHiDpi] = useHiDpi()
   const thumbnail = useDesktopThumbnail(runtimeId, botId)
-  if (!botId && remoteDesktopEnabled === undefined) return null
+  if (!botId && !taskId && remoteDesktopEnabled === undefined) return null
+  const isIsolatedSession = Boolean(taskId && isolation === 'isolated')
   const viewer = (
     <DesktopViewer
       botId={botId}
+      taskId={taskId}
+      isolation={isolation}
+      onControlChange={onControlChange}
       hiDpi={!!botId && !mini && hiDpi}
       mini={mini}
-      takeover={!!botId && takeover}
+      takeover={(!!botId || !!taskId) && takeover}
       request={request}
       agentWaitingForUnlock={agentWaitingForUnlock}
       lockedUseActive={lockedUseActive}
       connected={connected}
-      enabled={botId ? botDesktopSupported === true : remoteDesktopEnabled === true}
-      multiDisplaySupported={!botId && remoteDesktopMultiDisplaySupported === true}
+      enabled={
+        enabledOverride ??
+        (botId
+          ? botDesktopSupported === true
+          : taskId
+            ? sessionDesktopsSupported === true
+            : remoteDesktopEnabled === true)
+      }
+      multiDisplaySupported={
+        !botId && !isIsolatedSession && remoteDesktopMultiDisplaySupported === true
+      }
       unlockUrl={
-        botId
+        botId || isIsolatedSession
           ? undefined
           : async (id) => {
               if (!connection) throw new Error('Computer offline')

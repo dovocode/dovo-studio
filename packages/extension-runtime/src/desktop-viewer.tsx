@@ -29,6 +29,9 @@ export type DesktopViewerProps = {
   lockedUseActive?: boolean
   enabled: boolean
   botId?: string
+  taskId?: string
+  isolation?: 'isolated' | 'shared' | 'unavailable'
+  onControlChange?: (control: boolean) => void
   unlockUrl?: (id: string) => Promise<string>
   streamUrl?: (id: string) => Promise<string>
   /** Gate the multi-display switcher on older runtimes without multi-display support. */
@@ -70,6 +73,9 @@ export function DesktopViewer({
   connected,
   enabled,
   botId,
+  taskId,
+  isolation,
+  onControlChange,
   unlockUrl,
   streamUrl,
   multiDisplaySupported = true,
@@ -82,6 +88,10 @@ export function DesktopViewer({
 }: DesktopViewerProps) {
   const uiText = useInterfaceText()
   const isBot = Boolean(botId)
+  const isSession = Boolean(taskId)
+  const isIsolatedDisplay = isBot || (isSession && isolation === 'isolated')
+  const onControlChangeRef = useRef(onControlChange)
+  onControlChangeRef.current = onControlChange
 
   const [id, setId] = useState<string | null>(null)
   const [control, setControl] = useState(false)
@@ -216,12 +226,13 @@ export function DesktopViewer({
     hasFrame: boolean,
   ) => {
     const state = live.current
-    setWaiting(!isBot && session?.agentWaitingForUnlock === true)
-    setReserved(!isBot && session?.lockedUseActive === true)
-    const isLocked = !isBot && (session?.locked === true || session?.lockedUseActive === true)
+    setWaiting(!isIsolatedDisplay && session?.agentWaitingForUnlock === true)
+    setReserved(!isIsolatedDisplay && session?.lockedUseActive === true)
+    const isLocked =
+      !isIsolatedDisplay && (session?.locked === true || session?.lockedUseActive === true)
     setLocked(isLocked)
-    setUnlockUsername(isBot ? undefined : session?.unlockUsername)
-    setUnlockSupported(!isBot && session?.unlockSupported !== false)
+    setUnlockUsername(isIsolatedDisplay ? undefined : session?.unlockUsername)
+    setUnlockSupported(!isIsolatedDisplay && session?.unlockSupported !== false)
     if (session?.capabilities) setCapabilities(session.capabilities)
     if (session?.displays?.length) setDisplays(session.displays)
     if (session?.displayId) setDisplayId(session.displayId)
@@ -232,6 +243,7 @@ export function DesktopViewer({
     if (!isLocked && hasFrame) setUnlocking(false)
     state.control = !isLocked && (session?.control ?? false)
     setControl(state.control)
+    onControlChangeRef.current?.(state.control)
     if (isLocked) {
       state.frame = null
       queue.current = []
@@ -348,7 +360,12 @@ export function DesktopViewer({
         if (!parsed.success) return
         const msg = parsed.data
         if (msg.type === 'session') {
-          if (msg.session && (msg.session.id !== sessionId || msg.session.botId !== botId)) {
+          if (
+            msg.session &&
+            (msg.session.id !== sessionId ||
+              msg.session.botId !== botId ||
+              msg.session.taskId !== taskId)
+          ) {
             closeStream()
             live.current.control = false
             live.current.error = true
@@ -519,11 +536,17 @@ export function DesktopViewer({
     state.busy = true
     setBusy(true)
     const version = state.generation
-    const isStart = input.action === 'start' || input.action === 'start-bot'
+    const isStart =
+      input.action === 'start' || input.action === 'start-bot' || input.action === 'start-session'
     try {
       const result = await request('/api/remote-desktop', input, remoteDesktopResponseSchema)
       if (version !== state.generation) return
-      if (result.session && (result.session.id !== input.id || result.session.botId !== botId))
+      if (
+        result.session &&
+        (result.session.id !== input.id ||
+          result.session.botId !== botId ||
+          result.session.taskId !== taskId)
+      )
         throw new Error('Unexpected desktop session. Stop sharing and reconnect.')
       const hasFrame = Boolean(result.frame || (result.unchanged && state.frame))
       applySession(result.session, hasFrame)
@@ -987,7 +1010,11 @@ export function DesktopViewer({
     setError('')
     setNotice('')
     void send({
-      ...(botId ? ({ action: 'start-bot', botId } as const) : ({ action: 'start' } as const)),
+      ...(botId
+        ? ({ action: 'start-bot', botId } as const)
+        : taskId
+          ? ({ action: 'start-session', taskId } as const)
+          : ({ action: 'start' } as const)),
       id: next,
       quality: live.current.quality,
       ...(displayId ? { displayId } : {}),
@@ -998,7 +1025,7 @@ export function DesktopViewer({
     if (!autoResume || autoResumed.current || !connected || !enabled || id || busy) return
     autoResumed.current = true
     start()
-  }, [autoResume, connected, enabled, id, busy, botId])
+  }, [autoResume, connected, enabled, id, busy, botId, taskId])
 
   const takeoverStep = useRef<'connect' | 'control' | 'done'>(takeover || mini ? 'connect' : 'done')
   useEffect(() => {
@@ -1053,16 +1080,27 @@ export function DesktopViewer({
       <p className="text-sm text-muted-foreground">
         {isBot
           ? 'Enable Dedicated computer in this Bot’s settings to open its desktop.'
-          : 'Enable experimental remote desktop above to connect. Set up Cua Driver and grant OS screen recording and input permissions in Computer use settings on the host.'}
+          : isSession
+            ? 'Session desktop streaming is unavailable on this computer right now. Check the status details above or use the Browser tab.'
+            : 'Enable experimental remote desktop above to connect. Set up Cua Driver and grant OS screen recording and input permissions in Computer use settings on the host.'}
       </p>
     )
   return (
-    <section aria-label={isBot ? 'Bot computer' : 'Remote desktop'} className="space-y-3">
+    <section
+      aria-label={isBot ? 'Bot computer' : isSession ? 'Session desktop' : 'Remote desktop'}
+      className="space-y-3"
+    >
       <p className="text-xs text-muted-foreground">
         {mini ? (
           uiText('The Bot cannot use its computer while this screen is open.')
         ) : isBot ? (
           'Connect within 10 minutes of the last turn. Connecting pauses Bot input. Enable control to sign in or complete verification. Switch back to view only and close to hand control back. Disconnecting during control keeps the Bot paused.'
+        ) : isSession ? (
+          isolation === 'isolated' ? (
+            'Isolated private display for this thread. Opens view-only by default. Enable control or take over to interact directly.'
+          ) : (
+            'Shared-input host session for this thread. Opens view-only by default. Enabling control pauses agent input until you hand control back.'
+          )
         ) : (
           <>
             Primary display · Shared desktop ·{' '}
@@ -1076,14 +1114,18 @@ export function DesktopViewer({
       <div className="flex flex-wrap items-center gap-2">
         {!id ? (
           <Button disabled={!connected || busy} onClick={start}>
-            {isBot ? 'Connect to Bot computer' : 'Connect to desktop'}
+            {isBot
+              ? 'Connect to Bot computer'
+              : isSession
+                ? 'Watch session desktop'
+                : 'Connect to desktop'}
           </Button>
         ) : (
           <>
             <span role="status" className="text-xs font-medium">
               {stopping
                 ? uiText('Stopping…')
-                : !isBot && locked
+                : !isIsolatedDisplay && locked
                   ? 'Desktop locked'
                   : !frame
                     ? busy
@@ -1370,7 +1412,7 @@ export function DesktopViewer({
           )}
         </div>
       )}
-      {!isBot &&
+      {!isIsolatedDisplay &&
         (lockedUseActive || reserved ? (
           <p role="status">Locked computer-use session in progress on this Mac</p>
         ) : (
@@ -1385,7 +1427,7 @@ export function DesktopViewer({
             </div>
           )
         ))}
-      {!isBot && locked && !(lockedUseActive || reserved) && (
+      {!isIsolatedDisplay && locked && !(lockedUseActive || reserved) && (
         <div className="space-y-2 rounded-md border bg-muted/30 p-3">
           <p role="status" className="text-sm">
             {unlockSupported && unlockUrl
@@ -1404,7 +1446,7 @@ export function DesktopViewer({
           )}
         </div>
       )}
-      {!isBot &&
+      {!isIsolatedDisplay &&
         unlockUrl &&
         unlocking &&
         !(lockedUseActive || reserved) &&

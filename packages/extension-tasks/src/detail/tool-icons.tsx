@@ -8,6 +8,7 @@ import {
   GitPullRequest,
   Globe,
   MessagesSquare,
+  Monitor,
   PanelBottom,
   Plug,
   ScrollText,
@@ -54,6 +55,7 @@ export const toolCatalogue = {
   'pull-preview': { label: 'Pull request', group: 'review', Icon: GitPullRequest },
   terminal: { label: 'Terminal', group: 'previews', Icon: PanelBottom },
   browser: { label: 'Browser', menuLabel: 'Browsers', group: 'previews', Icon: Globe },
+  desktop: { label: 'Desktop', group: 'previews', Icon: Monitor },
   devices: { label: 'Devices', group: 'previews', Icon: Smartphone },
 } as const satisfies Record<ToolId, ToolDefinition>
 
@@ -73,6 +75,7 @@ type ToolAvailability = {
   hasArtifacts: boolean
   hasAgents: boolean
   briefsSupported: boolean
+  sessionDesktopsSupported?: boolean
 }
 
 /** The tools that a thread can open. A pull request preview opens only from a pull request. */
@@ -83,6 +86,7 @@ export function threadTools({
   hasArtifacts,
   hasAgents,
   briefsSupported,
+  sessionDesktopsSupported = false,
 }: ToolAvailability): ToolId[] {
   const available: Record<ToolId, boolean> = {
     'bot-settings': bot,
@@ -101,6 +105,7 @@ export function threadTools({
     'pull-preview': false,
     terminal: true,
     browser: true,
+    desktop: sessionDesktopsSupported && !bot,
     devices: true,
   }
   return Object.keys(toolCatalogue)

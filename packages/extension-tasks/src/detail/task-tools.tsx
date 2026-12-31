@@ -139,6 +139,7 @@ export function TaskTools({
   onBottomTerminal,
   artifactsEnabled = false,
   briefsSupported = false,
+  sessionDesktopsSupported = false,
   workspaceActions = noActions,
 }: {
   task: Task
@@ -158,6 +159,7 @@ export function TaskTools({
   onBottomTerminal?: () => void
   artifactsEnabled?: boolean
   briefsSupported?: boolean
+  sessionDesktopsSupported?: boolean
   /** Shown only in the picker, beside the pane tools. */
   workspaceActions?: ThreadWorkspaceActions
 }) {
@@ -272,6 +274,7 @@ export function TaskTools({
     hasArtifacts,
     hasAgents,
     briefsSupported,
+    sessionDesktopsSupported,
   })
   const counts: Partial<Record<ToolId, number>> = {
     agents: agentCount,

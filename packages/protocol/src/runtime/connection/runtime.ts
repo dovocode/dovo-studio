@@ -7,6 +7,7 @@ import {
 import { sshAddressSchema } from './ssh-address.js'
 import { localCommitsSchema } from '../../scm/local-commits.js'
 import { remoteDesktopSessionSchema } from '../remote-desktop.js'
+import { sessionDesktopCapabilitiesSchema, sessionDesktopInfoSchema } from '../session-desktop.js'
 import {
   computerUseTaskStatusSchema,
   desktopLockSummarySchema,
@@ -1061,6 +1062,12 @@ export const snapshotSchema = mutableStruct({
   cuaUnlockRecoverySupported: Schema.optional(Schema.Literal(true)),
   /** Linux opt-in isolated private Xvfb desktop for running Cua while the physical screen is locked. */
   cuaPrivateDesktopSupported: Schema.optional(Schema.Literal(true)),
+  /** Per-session virtual desktops (Linux private Xvfb displays; macOS Spaces/virtual display guards). */
+  sessionDesktopsSupported: Schema.optional(Schema.Literal(true)),
+  /** Host virtual desktop capabilities and isolation status for per-session desktops. */
+  sessionDesktopCapabilities: Schema.optional(sessionDesktopCapabilitiesSchema),
+  /** Active or recently allocated per-session virtual desktops keyed by thread taskId. */
+  sessionDesktops: Schema.optional(mutableArray(sessionDesktopInfoSchema)),
   /** macOS opt-in device-signed unattended locked computer use with privacy overlay and HID re-lock. */
   cuaLockedUseSupported: Schema.optional(Schema.Literal(true)),
   /** Install/uninstall and device-key enrollment endpoints for locked computer use. */

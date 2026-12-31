@@ -902,6 +902,7 @@ class RuntimeSync {
       s.linearSettings.revision,
       s.preferences.revision,
       s.sessionLifecycle.revision,
+      s.sessionDesktops.revision,
     ])
   }
   private signatures() {
