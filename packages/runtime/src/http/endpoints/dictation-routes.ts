@@ -7,6 +7,9 @@ import {
   maxValue,
   minValue,
   runtimeDictationInputSchema,
+  runtimeDictationStreamFeedSchema,
+  runtimeDictationStreamFinishSchema,
+  runtimeDictationStreamStartSchema,
 } from '@dovo/protocol'
 import { RuntimeServices } from '../../runtime-services.js'
 import { HttpError } from '../../errors.js'
@@ -59,6 +62,56 @@ export function dictationRoute(request: IncomingMessage, path: string, token: st
             ),
           )
           return yield* serviceResult(s.dictation.engine.status(input.modelId))
+        }
+        if (path === '/api/dictation/stream/start') {
+          const input = decode(
+            runtimeDictationStreamStartSchema,
+            yield* serviceResult(body(request)),
+          )
+          if (input.taskId !== undefined) s.store.taskSummary(input.taskId)
+          let revokeUnsub: (() => void) | undefined
+          revokeUnsub = s.devices.subscribeRevoked((id) => {
+            if (id === device.id) void s.dictation.cancel(device.id, input.id)
+          })
+          try {
+            const result = yield* serviceResult(
+              s.dictation.startStream(
+                device.id,
+                input,
+                AbortSignal.any([controller.signal, AbortSignal.timeout(120000)]),
+                () => revokeUnsub?.(),
+              ),
+            )
+            s.devices.authenticate(token)
+            return result
+          } catch (cause) {
+            revokeUnsub?.()
+            throw cause
+          }
+        }
+        if (path === '/api/dictation/stream/feed') {
+          const input = decode(
+            runtimeDictationStreamFeedSchema,
+            yield* serviceResult(body(request, 1024 * 1024)),
+          )
+          const result = yield* serviceResult(s.dictation.feedStream(device.id, input))
+          s.devices.authenticate(token)
+          return result
+        }
+        if (path === '/api/dictation/stream/finish') {
+          const input = decode(
+            runtimeDictationStreamFinishSchema,
+            yield* serviceResult(body(request)),
+          )
+          const result = yield* serviceResult(
+            s.dictation.finishStream(
+              device.id,
+              input,
+              AbortSignal.any([controller.signal, AbortSignal.timeout(120000)]),
+            ),
+          )
+          s.devices.authenticate(token)
+          return result
         }
         if (path === '/api/dictation/transcribe') {
           const input = decode(

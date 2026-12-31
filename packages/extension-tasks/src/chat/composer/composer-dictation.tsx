@@ -131,11 +131,18 @@ export function ComposerDictation({
   )
 
   const remote = resolution.mode === 'runtime'
-  const targetProfile =
+  const targetOverview =
     remote && resolution.target
-      ? ((runtimes ?? []).find((entry) => entry.profile.id === resolution.target?.profileId)
-          ?.profile ?? null)
+      ? ((runtimes ?? []).find((entry) => entry.profile.id === resolution.target?.profileId) ??
+        null)
       : null
+  const targetProfile = targetOverview?.profile ?? null
+  const targetLivePreviewSupported =
+    remote &&
+    (targetOverview
+      ? targetOverview.snapshot?.runtimeDictationLivePreviewSupported === true
+      : resolution.sameComputer &&
+        workspaceRef.current.snapshot?.runtimeDictationLivePreviewSupported === true)
   const targetRequest = useMemo<WorkspaceContextValue['request']>(() => {
     if (remote && !resolution.sameComputer && targetProfile && readRuntime) {
       return (path, input, schema, method) =>
@@ -154,6 +161,7 @@ export function ComposerDictation({
     remote && resolution.target?.dictationModelSelectionSupported
       ? preferences.dictationModelId
       : undefined,
+    targetLivePreviewSupported,
   )
   const bridge = remote
     ? runtimeBridge

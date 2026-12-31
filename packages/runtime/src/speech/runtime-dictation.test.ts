@@ -413,3 +413,75 @@ it('unloads an active speech worker, discards late text and accepts a new record
     await service.dispose()
   }
 })
+
+it('streams PCM chunks over HTTP, returns live interim preview text, and enforces ownership and revocation', async () => {
+  const token = randomBytes(32).toString('base64url')
+  const runtime = await startRuntime({ databasePath: ':memory:', ownerToken: token, port: 0 })
+  const phoneToken = randomBytes(32).toString('base64url')
+  const otherToken = randomBytes(32).toString('base64url')
+  runtime.services.devices.add('Phone', phoneToken)
+  runtime.services.devices.add('Other', otherToken)
+  const received: number[] = []
+  const start = vi
+    .spyOn(runtime.services.dictation.engine, 'start')
+    .mockImplementation(async (_language, signal, onText) => {
+      let aborted = false
+      const done = new Promise<void>((resolve) => {
+        signal.addEventListener(
+          'abort',
+          () => {
+            aborted = true
+            resolve()
+          },
+          { once: true },
+        )
+      })
+      return {
+        feed: async (pcm) => {
+          received.push(pcm.byteLength)
+          onText(received.length === 1 ? 'Hello' : 'Hello world')
+        },
+        finish: async () => (aborted ? '' : 'Hello world!'),
+        done,
+      }
+    })
+  const post = (path: string, body: unknown, credential = phoneToken) =>
+    fetch(`http://127.0.0.1:${runtime.port}/api/dictation/${path}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${credential}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  try {
+    const started = await post('stream/start', { id: 'live-1', language: 'en-US' })
+    expect(started.status).toBe(200)
+    expect(await started.json()).toEqual({ ok: true })
+    expect(runtime.services.dictation.residency().loaded).toBe(true)
+
+    // Another paired device cannot feed or steal the active stream.
+    const stolen = await post('stream/feed', { id: 'live-1', data: 'AAAA' }, otherToken)
+    expect(stolen.status).toBe(409)
+
+    const chunk1 = await post('stream/feed', {
+      id: 'live-1',
+      data: Buffer.alloc(640).toString('base64'),
+    })
+    expect(chunk1.status).toBe(200)
+    expect(await chunk1.json()).toEqual({ text: 'Hello' })
+
+    const chunk2 = await post('stream/feed', {
+      id: 'live-1',
+      data: Buffer.alloc(640).toString('base64'),
+    })
+    expect(chunk2.status).toBe(200)
+    expect(await chunk2.json()).toEqual({ text: 'Hello world' })
+
+    const finished = await post('stream/finish', { id: 'live-1' })
+    expect(finished.status).toBe(200)
+    expect(await finished.json()).toEqual({ text: 'Hello world!' })
+    expect(received).toEqual([640, 640])
+    expect(runtime.services.dictation.residency().loaded).toBe(false)
+  } finally {
+    start.mockRestore()
+    await runtime.close()
+  }
+})

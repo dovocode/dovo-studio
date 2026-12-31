@@ -943,6 +943,7 @@ export function runtimeSnapshot(
       lockedUseSelfTestSupported: true,
       dictationUnloadSupported: true,
       dictationM4aSupported: true,
+      runtimeDictationLivePreviewSupported: true,
       storageCleanupSupported: true,
       bitbucketDataCenterSupported: true,
       threadProjectMoveSupported: true,

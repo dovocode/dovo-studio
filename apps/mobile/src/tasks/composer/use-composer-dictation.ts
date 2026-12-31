@@ -27,6 +27,9 @@ const selectDictationRuntime = (runtime: Runtime) => ({
   runtimeDictationSupported: !!runtime.snapshot?.runtimeDictationSupported,
   dictationModelSelectionSupported: !!runtime.snapshot?.dictationModelSelectionSupported,
   crossRuntimeDictationSupported: !!runtime.snapshot?.crossRuntimeDictationSupported,
+  dictationM4aSupported: runtime.snapshot?.dictationM4aSupported === true,
+  runtimeDictationLivePreviewSupported:
+    runtime.snapshot?.runtimeDictationLivePreviewSupported === true,
 })
 type Cleanup = {
   status: 'cleaning' | 'failed' | 'done'
@@ -70,6 +73,8 @@ export function useComposerDictation({
     runtimeDictationSupported,
     dictationModelSelectionSupported,
     crossRuntimeDictationSupported,
+    dictationM4aSupported,
+    runtimeDictationLivePreviewSupported,
   } = useSelectedRuntime(runtimeProvider, selectDictationRuntime)
   const preferences = useMobilePreferences()
   const candidates = useMemo<DictationRuntimeCandidate[]>(() => {
@@ -203,9 +208,14 @@ export function useComposerDictation({
     )
   }
   const resolvedTarget = resolution.mode === 'runtime' ? resolution.target : undefined
-  const m4aSupported =
-    overviews?.find(({ profile }) => profile.id === resolvedTarget?.profileId)?.snapshot
-      ?.dictationM4aSupported === true
+  const sameComputer = resolution.mode === 'runtime' && resolution.sameComputer
+  const targetOverview = overviews?.find(({ profile }) => profile.id === resolvedTarget?.profileId)
+  const m4aSupported = targetOverview
+    ? targetOverview.snapshot?.dictationM4aSupported === true
+    : sameComputer && dictationM4aSupported
+  const livePreviewSupported = targetOverview
+    ? targetOverview.snapshot?.runtimeDictationLivePreviewSupported === true
+    : sameComputer && runtimeDictationLivePreviewSupported
   const latestDestination = useRef({
     runtimeId: resolvedTarget?.runtimeId ?? runtimeId,
     computerName: resolvedTarget?.name ?? computerName,
@@ -292,6 +302,7 @@ export function useComposerDictation({
               originDraftKey: draftKey,
               retainOnInterrupt: preferences.retainInterruptedDictation,
               m4aSupported,
+              livePreviewSupported,
               getCurrentDestination: () => latestDestination.current,
               ...(resolution.target?.dictationModelSelectionSupported
                 ? { modelId: preferences.dictationModelId }

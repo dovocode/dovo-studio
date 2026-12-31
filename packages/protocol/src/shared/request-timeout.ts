@@ -15,6 +15,9 @@ export function runtimeRequestTimeout(path: string, input?: unknown) {
     return 120000
   if (path === '/api/dictation/install') return 1000000
   if (path === '/api/dictation/transcribe') return 300000
+  if (path === '/api/dictation/stream/start' || path === '/api/dictation/stream/finish')
+    return 120000
+  if (path === '/api/dictation/stream/feed') return 30000
   if (path === '/api/agents/model-mentions') return 120000
   if (path === '/api/tasks/prompt-suggestion') return 60000
   if (path === '/api/subagents/wait') return 75000

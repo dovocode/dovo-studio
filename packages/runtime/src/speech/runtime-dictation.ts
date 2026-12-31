@@ -2,9 +2,11 @@ import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { DictationEngine, maxDictationSamples } from './dictation-engine.js'
+import { DictationEngine, maxDictationSamples, type DictationSession } from './dictation-engine.js'
 import { HttpError } from '../errors.js'
 import type { DictationLanguage, DictationModelId } from '@dovo/protocol'
+
+const STREAM_IDLE_TIMEOUT_MS = 45_000
 
 export function runtimeDictationBinary(
   options: {
@@ -155,11 +157,45 @@ export class RuntimeDictation {
     controller: AbortController
     done: Promise<unknown>
   }
+  private stream?: {
+    owner: string
+    id: string
+    controller: AbortController
+    session?: DictationSession
+    preview: string
+    totalBytes: number
+    finishing: boolean
+    pending: Promise<unknown>
+    done: Promise<unknown>
+    idleTimer?: ReturnType<typeof setTimeout>
+    onClose?: () => void
+  }
   constructor(
     directory: string,
     engine = new DictationEngine(runtimeDictationBinary(), join(directory, 'dictation')),
   ) {
     this.engine = engine
+  }
+  private pruneCancelled(owner: string, id: string) {
+    const key = JSON.stringify([owner, id])
+    const now = Date.now()
+    for (const [entryKey, until] of this.cancelled) if (until < now) this.cancelled.delete(entryKey)
+    if (this.cancelled.has(key))
+      throw new HttpError(409, 'Speech operation was cancelled. Start a new recording.')
+  }
+  private resetStreamIdleTimer(stream: NonNullable<RuntimeDictation['stream']>) {
+    clearTimeout(stream.idleTimer)
+    stream.idleTimer = setTimeout(() => {
+      if (this.stream === stream && !stream.finishing) stream.controller.abort()
+    }, STREAM_IDLE_TIMEOUT_MS)
+  }
+  private clearStream(stream: NonNullable<RuntimeDictation['stream']>) {
+    clearTimeout(stream.idleTimer)
+    stream.idleTimer = undefined
+    if (this.stream === stream) this.stream = undefined
+    if (this.resident?.controller === stream.controller) this.resident = undefined
+    stream.onClose?.()
+    stream.onClose = undefined
   }
   async run<T>(
     owner: string,
@@ -167,12 +203,8 @@ export class RuntimeDictation {
     signal: AbortSignal,
     work: (signal: AbortSignal) => Promise<T>,
   ): Promise<T> {
-    const key = JSON.stringify([owner, id])
-    const now = Date.now()
-    for (const [key, until] of this.cancelled) if (until < now) this.cancelled.delete(key)
-    if (this.cancelled.has(key))
-      throw new HttpError(409, 'Speech operation was cancelled. Start a new recording.')
-    if (this.active)
+    this.pruneCancelled(owner, id)
+    if (this.active || this.stream)
       throw new HttpError(
         409,
         'This computer is busy with another speech operation. Try again after it finishes.',
@@ -205,9 +237,125 @@ export class RuntimeDictation {
     const worker = this.resident
     if (worker) {
       worker.controller.abort()
-      await this.active?.done.catch(() => {})
+      await Promise.all([this.active?.done.catch(() => {}), this.stream?.done.catch(() => {})])
     }
     return { ok: true, unloaded: !!worker, loaded: !!this.resident }
+  }
+  async startStream(
+    owner: string,
+    input: {
+      id: string
+      language: DictationLanguage
+      modelId?: DictationModelId
+    },
+    signal: AbortSignal,
+    onClose?: () => void,
+  ) {
+    this.pruneCancelled(owner, input.id)
+    if (this.active || this.stream)
+      throw new HttpError(
+        409,
+        'This computer is busy with another speech operation. Try again after it finishes.',
+      )
+    const controller = new AbortController()
+    const onStartupAbort = () => controller.abort()
+    signal.addEventListener('abort', onStartupAbort, { once: true })
+    if (signal.aborted) controller.abort()
+    let resolveDone!: () => void
+    const done = new Promise<void>((resolve) => {
+      resolveDone = resolve
+    })
+    const entry: NonNullable<RuntimeDictation['stream']> = {
+      owner,
+      id: input.id,
+      controller,
+      preview: '',
+      totalBytes: 0,
+      finishing: false,
+      pending: Promise.resolve(),
+      done,
+      onClose,
+    }
+    this.stream = entry
+    this.resident = { controller, modelId: input.modelId }
+    try {
+      const session = await this.engine.start(
+        input.language,
+        controller.signal,
+        (text) => {
+          if (this.stream === entry) entry.preview = text
+        },
+        input.modelId,
+      )
+      signal.removeEventListener('abort', onStartupAbort)
+      if (controller.signal.aborted || this.stream !== entry) {
+        controller.abort()
+        await session.done.catch(() => {})
+        throw new HttpError(409, 'Recording cancelled.')
+      }
+      entry.session = session
+      void session.done
+        .catch(() => {})
+        .finally(() => {
+          this.clearStream(entry)
+          resolveDone()
+        })
+      this.resetStreamIdleTimer(entry)
+      return { ok: true as const }
+    } catch (cause) {
+      signal.removeEventListener('abort', onStartupAbort)
+      this.clearStream(entry)
+      resolveDone()
+      throw cause
+    }
+  }
+  async feedStream(owner: string, input: { id: string; data: string }) {
+    const entry = this.stream
+    if (!entry || entry.owner !== owner || entry.id !== input.id || !entry.session)
+      throw new HttpError(409, 'No active dictation stream. Start a new recording.')
+    if (entry.finishing || entry.controller.signal.aborted)
+      throw new HttpError(409, 'Recording is already finishing or cancelled.')
+    const data = Buffer.from(input.data, 'base64')
+    if (data.toString('base64') !== input.data) throw new HttpError(400, 'Invalid audio encoding')
+    if (!data.length || data.length % 2 !== 0) throw new HttpError(400, 'Invalid PCM recording')
+    if (entry.totalBytes + data.length > maxDictationSamples * 2) {
+      entry.controller.abort()
+      throw new HttpError(413, 'Recording exceeds five minutes.')
+    }
+    entry.totalBytes += data.length
+    this.resetStreamIdleTimer(entry)
+    const pcm = Uint8Array.from(data).buffer
+    const next = entry.pending.then(() => entry.session!.feed(pcm))
+    entry.pending = next.catch(() => {})
+    await next
+    if (entry.controller.signal.aborted) throw new HttpError(409, 'Recording cancelled.')
+    return { text: entry.preview }
+  }
+  async finishStream(owner: string, input: { id: string }, signal: AbortSignal) {
+    const entry = this.stream
+    if (!entry || entry.owner !== owner || entry.id !== input.id || !entry.session)
+      throw new HttpError(409, 'No active dictation stream. Start a new recording.')
+    if (entry.finishing) throw new HttpError(409, 'Dictation is already finishing.')
+    entry.finishing = true
+    clearTimeout(entry.idleTimer)
+    const onAbort = () => entry.controller.abort()
+    signal.addEventListener('abort', onAbort, { once: true })
+    if (signal.aborted) entry.controller.abort()
+    try {
+      await entry.pending
+      const text = await entry.session.finish()
+      if (entry.controller.signal.aborted || signal.aborted)
+        throw new HttpError(409, 'Recording cancelled.')
+      return { text }
+    } finally {
+      signal.removeEventListener('abort', onAbort)
+      entry.controller.abort()
+      try {
+        await entry.session.done.catch(() => {})
+      } finally {
+        this.clearStream(entry)
+      }
+    }
   }
   async transcribe(
     owner: string,
@@ -260,12 +408,19 @@ export class RuntimeDictation {
     this.cancelled.set(JSON.stringify([owner, id]), Date.now() + 300000)
     if (this.cancelled.size > 256) this.cancelled.delete(this.cancelled.keys().next().value!)
     const entry = this.active
-    if (!entry || entry.owner !== owner || entry.id !== id) return
-    entry.controller.abort()
-    await entry.done.catch(() => {})
+    if (entry && entry.owner === owner && entry.id === id) {
+      entry.controller.abort()
+      await entry.done.catch(() => {})
+    }
+    const stream = this.stream
+    if (stream && stream.owner === owner && stream.id === id) {
+      stream.controller.abort()
+      await stream.done.catch(() => {})
+    }
   }
   async dispose() {
     this.active?.controller.abort()
-    await this.active?.done.catch(() => {})
+    this.stream?.controller.abort()
+    await Promise.all([this.active?.done.catch(() => {}), this.stream?.done.catch(() => {})])
   }
 }

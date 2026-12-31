@@ -195,11 +195,12 @@ function ComputerSpeech({
           value={activeModel.id}
           items={dictationModelList.map((entry) => {
             const installed = status?.installedModels?.includes(entry.id) === true
+            const detail = entry.streaming
+              ? `${uiText('Live preview')} · ${entry.sizeLabel}`
+              : entry.sizeLabel
             return {
               id: entry.id,
-              name: installed
-                ? `${entry.name} · ${entry.sizeLabel} ✓`
-                : `${entry.name} · ${entry.sizeLabel}`,
+              name: installed ? `${entry.name} · ${detail} ✓` : `${entry.name} · ${detail}`,
             }
           })}
           onChange={(value) => {

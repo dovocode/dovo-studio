@@ -830,6 +830,8 @@ export const snapshotSchema = mutableStruct({
   dictationUnloadSupported: Schema.optional(Schema.Literal(true)),
   /** Direct M4A (`audio/mp4`) remote dictation upload without client WAV re-encoding. */
   dictationM4aSupported: Schema.optional(Schema.Literal(true)),
+  /** Streaming PCM remote dictation with live interim preview (`/api/dictation/stream/*`). */
+  runtimeDictationLivePreviewSupported: Schema.optional(Schema.Literal(true)),
   /** Storage breakdown and opt-in aged tool-call payload pruner. */
   storageCleanupSupported: Schema.optional(Schema.Literal(true)),
   /** Self-hosted Bitbucket Data Center REST 1.0 forge adapter. */
