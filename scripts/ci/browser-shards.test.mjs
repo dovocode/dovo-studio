@@ -54,7 +54,13 @@ await test('measured shard plan covers the complete current browser registry exa
   const mobile = JSON.parse(
     readFileSync(new URL('../../apps/mobile/package.json', import.meta.url), 'utf8'),
   )
-  const generatedByBuild = mobile.scripts['prepare:assets'].replaceAll('../../', '').split(' && ')
+  const desktop = JSON.parse(
+    readFileSync(new URL('../../apps/desktop/package.json', import.meta.url), 'utf8'),
+  )
+  const generatedByBuild = [
+    ...mobile.scripts['prepare:assets'].replaceAll('../../', '').split(' && '),
+    ...desktop.scripts.build.replaceAll('../../', '').split(' && '),
+  ]
   assert.match(mobile.scripts.build, /(?:^| && )pnpm run prepare:assets(?:$| && )/)
   for (const suite of suites) {
     const commands = scripts[suite].split(' && ')

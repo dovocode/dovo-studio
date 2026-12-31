@@ -268,7 +268,7 @@ export function ArtifactCommentsPanel({
         <div className="flex items-center gap-1.5 text-xs font-semibold text-ink-primary">
           <MessageSquare className="size-3.5 text-ink-secondary" />
           <span>Comments</span>
-          <span className="rounded-full border border-border-hairline bg-surface-l3 px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-ink-secondary">
+          <span className="rounded-full border border-border-hairline bg-surface-l3 px-1.5 py-0.5 text-micro font-medium tabular-nums text-ink-secondary">
             v{artifact.revision}
           </span>
         </div>
@@ -290,14 +290,14 @@ export function ArtifactCommentsPanel({
             type="button"
             size="sm"
             variant={filter === item.value ? 'secondary' : 'ghost'}
-            className="h-6 px-2 text-[11px]"
+            className="h-6 px-2 text-micro"
             onClick={() => setFilter(item.value)}
           >
             {item.label}
           </Button>
         ))}
         {summary.orphanedCount > 0 && (
-          <span className="ml-auto inline-flex items-center gap-1 rounded-full border border-status-warning/30 bg-status-warning/10 px-2 py-0.5 text-[11px] font-medium text-status-warning">
+          <span className="ml-auto inline-flex items-center gap-1 rounded-full border border-status-warning/30 bg-status-warning/10 px-2 py-0.5 text-micro font-medium text-status-warning">
             <AlertTriangle className="size-2.5" />
             {summary.orphanedCount} orphaned
           </span>
@@ -315,8 +315,8 @@ export function ArtifactCommentsPanel({
 
       <div className="shrink-0 space-y-2 border-b border-border-hairline bg-surface-l1/60 p-3">
         {selectedAnchor ? (
-          <div className="rounded-[var(--radius-control)] border border-accent-primary/30 bg-accent-primary/[0.06] px-2.5 py-2">
-            <div className="mb-1 flex items-center justify-between gap-2 text-[11px] font-medium text-ink-secondary">
+          <div className="rounded-[var(--radius-control)] border border-primary/30 bg-primary/[0.06] px-2.5 py-2">
+            <div className="mb-1 flex items-center justify-between gap-2 text-micro font-medium text-ink-secondary">
               <span>
                 Selected quote
                 {selectedAnchor.section ? ` · #${selectedAnchor.section}` : ''}
@@ -329,7 +329,7 @@ export function ArtifactCommentsPanel({
                 Clear
               </button>
             </div>
-            <p className="line-clamp-3 font-mono text-[11px] text-ink-primary">
+            <p className="line-clamp-3 font-mono text-micro text-ink-primary">
               “{selectedAnchor.exact}”
             </p>
           </div>
@@ -337,7 +337,7 @@ export function ArtifactCommentsPanel({
           <div className="space-y-1">
             <label
               htmlFor="artifact-comment-quote-input"
-              className="block text-[11px] font-medium text-ink-secondary"
+              className="block text-micro font-medium text-ink-secondary"
             >
               Quote from artifact (or select text in the viewer)
             </label>
@@ -347,7 +347,7 @@ export function ArtifactCommentsPanel({
               value={manualQuote}
               onChange={(event) => setManualQuote(event.target.value)}
               placeholder="Paste exact passage to anchor…"
-              className="h-7 w-full rounded-[var(--radius-control)] border border-border-hairline bg-surface-l3 px-2.5 text-xs text-ink-primary placeholder:text-ink-tertiary focus:outline-none focus:ring-1 focus:ring-accent-primary"
+              className="h-7 w-full rounded-[var(--radius-control)] border border-border-hairline bg-surface-l3 px-2.5 text-xs text-ink-primary placeholder:text-ink-tertiary focus:outline-none focus:ring-1 focus:ring-ring"
             />
           </div>
         )}
@@ -366,7 +366,7 @@ export function ArtifactCommentsPanel({
           className="min-h-14 resize-none text-xs"
         />
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] text-ink-tertiary">Anchored by quote across revisions</span>
+          <span className="text-micro text-ink-tertiary">Anchored by quote across revisions</span>
           <Button
             type="button"
             size="sm"
@@ -413,22 +413,22 @@ export function ArtifactCommentsPanel({
               >
                 <div className="mb-2 flex flex-wrap items-center gap-1.5">
                   {orphaned ? (
-                    <span className="inline-flex items-center gap-1 rounded-full border border-status-warning/30 bg-status-warning/10 px-1.5 py-0.5 text-[11px] font-medium text-status-warning">
+                    <span className="inline-flex items-center gap-1 rounded-full border border-status-warning/30 bg-status-warning/10 px-1.5 py-0.5 text-micro font-medium text-status-warning">
                       <AlertTriangle className="size-2.5" />
                       Orphaned in v{artifact.revision}
                     </span>
                   ) : (
-                    <span className="inline-flex items-center gap-1 rounded-full border border-status-success/25 bg-status-success/10 px-1.5 py-0.5 text-[11px] font-medium text-status-success">
+                    <span className="inline-flex items-center gap-1 rounded-full border border-status-success/25 bg-status-success/10 px-1.5 py-0.5 text-micro font-medium text-status-success">
                       Anchored
                     </span>
                   )}
                   {section && (
-                    <span className="truncate rounded-full border border-border-hairline bg-surface-l2 px-1.5 py-0.5 font-mono text-[11px] text-ink-tertiary">
+                    <span className="truncate rounded-full border border-border-hairline bg-surface-l2 px-1.5 py-0.5 font-mono text-micro text-ink-tertiary">
                       #{section}
                     </span>
                   )}
                   {thread.status === 'resolved' && (
-                    <span className="inline-flex items-center gap-1 rounded-full border border-border-hairline bg-surface-l2 px-1.5 py-0.5 text-[11px] font-medium text-ink-secondary">
+                    <span className="inline-flex items-center gap-1 rounded-full border border-border-hairline bg-surface-l2 px-1.5 py-0.5 text-micro font-medium text-ink-secondary">
                       <CheckCircle2 className="size-2.5 text-status-success" />
                       Resolved
                       {thread.resolvedInRevision ? ` in v${thread.resolvedInRevision}` : ''}
@@ -441,10 +441,10 @@ export function ArtifactCommentsPanel({
                   disabled={orphaned || !onLocateAnchor}
                   onClick={() => onLocateAnchor?.(thread)}
                   className={cn(
-                    'mb-2 block w-full rounded-[var(--radius-sm)] border-l-2 px-2 py-1 text-left font-mono text-[11px] leading-relaxed',
+                    'mb-2 block w-full rounded-[var(--radius-sm)] border-l-2 px-2 py-1 text-left font-mono text-micro leading-relaxed',
                     orphaned
                       ? 'cursor-default border-status-warning bg-status-warning/[0.06] text-ink-secondary'
-                      : 'cursor-pointer border-accent-primary bg-surface-l2/80 text-ink-primary hover:bg-control-hover',
+                      : 'cursor-pointer border-primary bg-surface-l2/80 text-ink-primary hover:bg-control-hover',
                   )}
                   aria-label={
                     orphaned
@@ -465,14 +465,14 @@ export function ArtifactCommentsPanel({
                       )}
                     >
                       <div className="mb-0.5 flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-ink-secondary">
+                        <span className="inline-flex items-center gap-1 text-micro font-medium text-ink-secondary">
                           {comment.author.kind === 'agent' ? (
-                            <Bot className="size-3 text-accent-primary" />
+                            <Bot className="size-3 text-primary" />
                           ) : (
                             <User className="size-3 text-ink-tertiary" />
                           )}
                           <span>{comment.author.label}</span>
-                          <span className="text-[11px] font-normal text-ink-tertiary">
+                          <span className="text-micro font-normal text-ink-tertiary">
                             ·{' '}
                             {new Date(comment.createdAt).toLocaleTimeString([], {
                               hour: '2-digit',
@@ -519,7 +519,7 @@ export function ArtifactCommentsPanel({
                         type="button"
                         size="sm"
                         variant="ghost"
-                        className="h-6 px-2 text-[11px]"
+                        className="h-6 px-2 text-micro"
                         onClick={() => setReplyOpenId(null)}
                       >
                         Cancel
@@ -527,7 +527,7 @@ export function ArtifactCommentsPanel({
                       <Button
                         type="button"
                         size="sm"
-                        className="h-6 px-2 text-[11px]"
+                        className="h-6 px-2 text-micro"
                         disabled={!connected || isBusy || !(replyDrafts[thread.id] ?? '').trim()}
                         onClick={() => void handleReply(thread.id)}
                       >
@@ -542,7 +542,7 @@ export function ArtifactCommentsPanel({
                     type="button"
                     size="sm"
                     variant="ghost"
-                    className="h-6 gap-1 px-1.5 text-[11px] text-ink-secondary"
+                    className="h-6 gap-1 px-1.5 text-micro text-ink-secondary"
                     disabled={!connected || isBusy}
                     onClick={() =>
                       setReplyOpenId((current) => (current === thread.id ? null : thread.id))
@@ -555,7 +555,7 @@ export function ArtifactCommentsPanel({
                     type="button"
                     size="sm"
                     variant="ghost"
-                    className="h-6 gap-1 px-1.5 text-[11px] text-ink-secondary"
+                    className="h-6 gap-1 px-1.5 text-micro text-ink-secondary"
                     disabled={!connected || isBusy}
                     onClick={() => void handleToggleResolve(thread)}
                   >

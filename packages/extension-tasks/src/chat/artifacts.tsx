@@ -685,7 +685,7 @@ export function ArtifactBrowser({
                 <MessageSquare className="size-3.5" />
                 <span>Comments</span>
                 {commentSummary.openCount > 0 && (
-                  <span className="rounded-full bg-accent-primary/15 px-1.5 text-[11px] font-semibold tabular-nums text-accent-primary">
+                  <span className="rounded-full bg-primary/15 px-1.5 text-micro font-semibold tabular-nums text-primary">
                     {commentSummary.openCount}
                   </span>
                 )}
@@ -960,7 +960,7 @@ export function ArtifactBrowser({
         </p>
       )}
       {artifact && artifactCommentsSupported && selectedAnchor && !commentsOpen && (
-        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-accent-primary/25 bg-accent-primary/[0.06] px-3.5 py-1.5 text-xs">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-primary/25 bg-primary/[0.06] px-3.5 py-1.5 text-xs">
           <span className="min-w-0 truncate text-ink-primary">
             Selected quote: <span className="font-mono">“{selectedAnchor.exact}”</span>
           </span>
@@ -968,7 +968,7 @@ export function ArtifactBrowser({
             <Button
               type="button"
               size="sm"
-              className="h-6 px-2 text-[11px]"
+              className="h-6 px-2 text-micro"
               onClick={() => setCommentsOpen(true)}
             >
               Add comment
@@ -977,7 +977,7 @@ export function ArtifactBrowser({
               type="button"
               size="sm"
               variant="ghost"
-              className="h-6 px-1.5 text-[11px]"
+              className="h-6 px-1.5 text-micro"
               onClick={() => setSelectedAnchor(undefined)}
             >
               Clear
