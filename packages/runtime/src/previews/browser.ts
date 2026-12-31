@@ -72,6 +72,7 @@ import {
 } from '@dovo/protocol'
 import { ChromiumInstallation } from './chromium-installation.js'
 import { HttpError, errorMessage } from '../errors.js'
+import { processEnvironment } from '../process.js'
 // Keep Playwright out of the synchronous startup module graph; browser preparation
 // and browser requests load it asynchronously.
 let chromiumModule: typeof import('playwright').chromium | undefined
@@ -339,6 +340,14 @@ export class RemoteBrowsers {
   private importedCookiesProvider?: (profileId: string) => readonly ImportedCookieRecord[]
   private installation = new ChromiumInstallation()
   private downloadDirectories = new WeakMap<BrowserContext, Promise<string>>()
+  private sessionDesktopProfile?: (taskId: string) =>
+    | {
+        profileId: string
+        profileDir: string
+        env?: Record<string, string>
+        headed: boolean
+      }
+    | undefined
   constructor(
     private profileDirectory?: string,
     private browserProfiles: () => readonly BrowserProfile[] = () => [],
@@ -349,9 +358,18 @@ export class RemoteBrowsers {
     },
     importedCookiesProvider?: (profileId: string) => readonly ImportedCookieRecord[],
     private liveTools?: BrowserLiveTools,
+    sessionDesktopProfile?: (taskId: string) =>
+      | {
+          profileId: string
+          profileDir: string
+          env?: Record<string, string>
+          headed: boolean
+        }
+      | undefined,
   ) {
     this.sessionEnds = sessionHistory?.read().slice(-32) ?? []
     this.importedCookiesProvider = importedCookiesProvider
+    this.sessionDesktopProfile = sessionDesktopProfile
   }
   private rewindTabIds(session: Session): string[] {
     if (!this.liveTools) return []
@@ -828,10 +846,25 @@ export class RemoteBrowsers {
     if (!pending) {
       if (this.sessions.size >= 8)
         throw new HttpError(409, 'Close an unused host browser before opening another (maximum 8).')
-      if (!/^[a-zA-Z0-9_-]{1,100}$/.test(profileId))
+      const sessionDesktop =
+        owner !== STUDIO_BROWSER_SCOPE && !isolated
+          ? this.sessionDesktopProfile?.(owner)
+          : undefined
+      const effectiveProfileId = sessionDesktop?.profileId ?? profileId
+      if (!/^[a-zA-Z0-9_-]{1,100}$/.test(effectiveProfileId))
         throw new HttpError(400, 'Invalid browser profile')
       const target = initialUrl ? previewUrl(initialUrl) : undefined
-      pending = this.create(taskId, profileId, target, isolated, owner === STUDIO_BROWSER_SCOPE)
+      pending = sessionDesktop
+        ? this.create(
+            taskId,
+            effectiveProfileId,
+            target,
+            isolated,
+            owner === STUDIO_BROWSER_SCOPE,
+            undefined,
+            sessionDesktop,
+          )
+        : this.create(taskId, effectiveProfileId, target, isolated, owner === STUDIO_BROWSER_SCOPE)
       this.sessions.set(taskId, pending)
       this.owners.set(taskId, owner)
       void pending.catch(() => {
@@ -845,12 +878,24 @@ export class RemoteBrowsers {
     if (!session.listeners.size) this.scheduleClose(taskId, session)
     return opened
   }
-  private async profile(profileId: string, isolated = false, workspace = false) {
-    const key = isolated
-      ? `isolated:${profileId}`
-      : workspace
-        ? `workspace:${profileId}`
-        : profileId
+  private async profile(
+    profileId: string,
+    isolated = false,
+    workspace = false,
+    sessionDesktop?: {
+      profileId: string
+      profileDir: string
+      env?: Record<string, string>
+      headed: boolean
+    },
+  ) {
+    const key = sessionDesktop
+      ? `session-desktop:${sessionDesktop.profileId}`
+      : isolated
+        ? `isolated:${profileId}`
+        : workspace
+          ? `workspace:${profileId}`
+          : profileId
     await this.closingProfiles.get(key)
     let entry = this.profiles.get(key)
     if (!entry) {
@@ -877,8 +922,9 @@ export class RemoteBrowsers {
           hasTouch: true,
           ...(proxyConfig ? { proxy: proxyConfig } : {}),
         }
-        const directory =
-          this.profileDirectory && !isolated && !isPrivateBrowserProfile(profileId)
+        const directory = sessionDesktop
+          ? sessionDesktop.profileDir
+          : this.profileDirectory && !isolated && !isPrivateBrowserProfile(profileId)
             ? workspace
               ? join(this.profileDirectory, WORKSPACE_PROFILES, profileId)
               : join(this.profileDirectory, profileId)
@@ -886,11 +932,21 @@ export class RemoteBrowsers {
         let context: BrowserContext
         if (directory) {
           const { chromium, executablePath } = await this.executable()
+          const headed = Boolean(sessionDesktop?.headed && sessionDesktop.env?.DISPLAY)
+          const launchEnv = sessionDesktop?.env
+            ? Object.fromEntries(
+                Object.entries({ ...processEnvironment(), ...sessionDesktop.env }).filter(
+                  (entry): entry is [string, string] => typeof entry[1] === 'string',
+                ),
+              )
+            : undefined
           context = await chromium.launchPersistentContext(directory, {
             ...options,
             executablePath,
-            headless: true,
+            headless: !headed,
             chromiumSandbox: true,
+            ...(headed ? { args: ['--no-first-run', '--no-default-browser-check'] } : {}),
+            ...(launchEnv ? { env: launchEnv } : {}),
           })
         } else context = await this.sharedContext(options)
         try {
@@ -978,8 +1034,14 @@ export class RemoteBrowsers {
     isolated = false,
     workspace = false,
     existingPage?: Page,
+    sessionDesktop?: {
+      profileId: string
+      profileDir: string
+      env?: Record<string, string>
+      headed: boolean
+    },
   ) {
-    const { context, release } = await this.profile(profileId, isolated, workspace)
+    const { context, release } = await this.profile(profileId, isolated, workspace, sessionDesktop)
     let createdPage: Page | undefined
     try {
       const page = existingPage ?? (await context.newPage())

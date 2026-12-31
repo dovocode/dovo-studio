@@ -43,23 +43,25 @@ export function useRetainedPullState<T>(
   cache: ReturnType<typeof createPullStateCache<T>>,
   key: string,
   initial: T,
+  retain = true,
 ): readonly [T, Dispatch<SetStateAction<T>>] {
   const [state, setState] = useApplicationState(() => ({
     key,
-    value: cache.read(key) ?? initial,
+    value: retain ? (cache.read(key) ?? initial) : initial,
   }))
-  const value = state.key === key ? state.value : (cache.read(key) ?? initial)
+  const value = state.key === key ? state.value : retain ? (cache.read(key) ?? initial) : initial
   const set = useCallback<Dispatch<SetStateAction<T>>>(
     (update) => {
       setState((current) => {
-        const previous = current.key === key ? current.value : (cache.read(key) ?? initial)
+        const previous =
+          current.key === key ? current.value : retain ? (cache.read(key) ?? initial) : initial
         const next = typeof update === 'function' ? (update as (value: T) => T)(previous) : update
         if (Object.is(next, initial)) cache.delete(key)
         else cache.write(key, next)
         return { key, value: next }
       })
     },
-    [cache, key, initial, setState],
+    [cache, key, initial, retain, setState],
   )
   return [value, set]
 }

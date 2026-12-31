@@ -62,6 +62,17 @@ export async function stopSettledThreadServers(
     result.errors.push(error instanceof Error ? error.message : 'Failed listing thread terminals')
   }
 
+  try {
+    if (s.remoteDesktop.status()?.taskId === taskId) {
+      await s.remoteDesktop.stop()
+    }
+    await s.sessionDesktops.cleanupTask(taskId, 'thread-settled')
+  } catch (error) {
+    result.errors.push(
+      error instanceof Error ? error.message : `Failed cleaning up session desktop for ${taskId}`,
+    )
+  }
+
   if (result.stoppedServerPids.length > 0 || result.closedTerminalIds.length > 0) {
     s.activity.add('task', taskId, 'Stopped thread dev servers on settle', {
       stoppedServerPids: result.stoppedServerPids,

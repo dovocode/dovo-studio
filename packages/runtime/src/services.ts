@@ -33,12 +33,18 @@ import { ManagedPolicy } from './policy/managed-policy.js'
 import { indexTaskInputOwners, taskRemoteHumanInputs } from '@dovo/protocol'
 import { indexTaskFamilyWorking, taskIsWorking } from '@dovo/protocol'
 import { PeerConnections } from './http/peer-connections.js'
-import { RemoteDesktop } from './computer-use/remote-desktop.js'
+import { RemoteDesktop, openDesktopDriver } from './computer-use/remote-desktop.js'
 import { desktopReadiness } from './computer-use/desktop-lock.js'
 import { DisplaySleepGuard } from './computer-use/display-sleep-guard.js'
 import { PrivateDesktopManager } from './computer-use/private-desktop.js'
 import { LockedUseProvider } from './computer-use/locked-use-provider.js'
 import { bindTurnBroker, ComputerUseBroker } from './computer-use/computer-use-broker.js'
+import { checkCua, resolveCuaMcpLaunch } from './computer-use/cua.js'
+import {
+  SessionDesktopManager,
+  type PersistedSessionDesktopRecord,
+} from './computer-use/session-desktops.js'
+import { createDefaultMacOsSystemProbe } from './computer-use/session-desktop-macos.js'
 import { familyWatchCounts } from './studio/thread-snapshot.js'
 import type { ThreadWatchEntry } from '@dovo/protocol'
 import { ThreadWatch } from './studio/thread-watch.js'
@@ -503,6 +509,7 @@ export function createServices(
     repoConfigs,
   )
   const memoryReaddGuard = new BotMemoryReaddGuard(db)
+  let sessionDesktops!: SessionDesktopManager
   const terminals = new Terminals(
     () => commands.get(),
     activity,
@@ -510,12 +517,14 @@ export function createServices(
     db.name === ':memory:' ? undefined : new TerminalRecovery(db),
     {
       whenActive,
-      hostEnvironment: ({ taskId, checkoutId, repositoryId }) =>
-        clientVaults.shellEnvForRepository(
+      hostEnvironment: ({ taskId, checkoutId, repositoryId }) => ({
+        ...clientVaults.shellEnvForRepository(
           store.get().tasks.some((task) => task.id === taskId)
             ? (checkouts.findExecutionRepository(taskId, checkoutId)?.id ?? repositoryId)
             : repositoryId,
         ),
+        ...sessionDesktops?.launchEnvForTask(taskId),
+      }),
     },
   )
   const providerAccounts = new ProviderAccountStore(
@@ -1548,6 +1557,68 @@ export function createServices(
     saveDevices: saveLockedUseDevices,
     onChange: notifyComputerUseChanged,
   })
+  sessionDesktops = new SessionDesktopManager({
+    runtimeId,
+    baseDir:
+      db.name === ':memory:'
+        ? join(tmpdir(), `dovo-session-desktops-${runtimeId}`)
+        : join(dirname(resolve(db.name)), 'session-desktops'),
+    persistence: {
+      loadAll: () => {
+        if (!db.open) return []
+        const rows = db
+          .prepare("SELECT value FROM documents WHERE id LIKE 'session-desktop:%'")
+          .all() as { value: string }[]
+        const records: PersistedSessionDesktopRecord[] = []
+        for (const row of rows) {
+          try {
+            records.push(JSON.parse(row.value) as PersistedSessionDesktopRecord)
+          } catch {
+            // Skip corrupted persistence records; recoverOnStartup handles orphan dirs.
+          }
+        }
+        return records
+      },
+      save: (record) => {
+        if (!db.open) return
+        db.prepare(
+          'INSERT INTO documents VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET value=excluded.value',
+        ).run(`session-desktop:${record.taskId}`, JSON.stringify(record))
+      },
+      remove: (taskId) => {
+        if (!db.open) return
+        db.prepare('DELETE FROM documents WHERE id = ?').run(`session-desktop:${taskId}`)
+      },
+    },
+    macosProbe:
+      process.platform === 'darwin'
+        ? createDefaultMacOsSystemProbe({
+            readPermissions: async () => {
+              try {
+                const report = await checkCua(commands.get().cua)
+                const embedded = report.embeddedHost
+                if (embedded?.permissionsSupported) {
+                  return {
+                    accessibilityGranted: embedded.accessibility,
+                    screenRecordingGranted: embedded.screenRecording,
+                  }
+                }
+              } catch {
+                // Fall back to unknown permission state when Cua check fails.
+              }
+              return { accessibilityGranted: null, screenRecordingGranted: null }
+            },
+          })
+        : undefined,
+    onChange: notifyComputerUseChanged,
+    onActivity: (taskId, event, detail) => {
+      if (!db.open) return
+      activity.add('integration', 'session-desktop', event, {
+        actor: 'runtime',
+        detail: `${taskId}: ${JSON.stringify(detail)}`,
+      })
+    },
+  })
   let remoteDesktop!: RemoteDesktop
   const botDesktopApps = (botId: string) => {
     const bot = store
@@ -1585,6 +1656,7 @@ export function createServices(
       }),
     displaySleep: displaySleepGuard,
     privateDesktop,
+    sessionDesktops,
     lockedUseProvider,
     recovery: () => ({
       remoteDesktopEnabled: preferences.get().enableRemoteDesktop,
@@ -1594,7 +1666,7 @@ export function createServices(
     changed: notifyComputerUseChanged,
     humanViewerActive: () => {
       const session = remoteDesktop.status()
-      return session?.controlOwner === 'human' && !session.botId
+      return session?.controlOwner === 'human' && !session.botId && !session.taskId
     },
     proxyUrl: () => `${localHttpOrigin}/api/commands/cua/broker`,
   })
@@ -1621,6 +1693,25 @@ export function createServices(
       enabled: (botId) => botDesktopApps(botId) !== undefined,
       connect: (botId) => computerUseBroker.botDesktops.takeOver({ botId, runtimeId }),
     },
+    {
+      available: () => sessionDesktops.capabilities().available,
+      isolation: (taskId) => sessionDesktops.status(taskId).isolation,
+      connect: (taskId) =>
+        sessionDesktops.connectViewer(taskId, async (env) => {
+          const launch = await resolveCuaMcpLaunch(commands.get().cua, Boolean(env.DISPLAY))
+          if (!launch) {
+            throw new HttpError(
+              409,
+              'Set up Cua Driver in Computer use settings on this computer first.',
+            )
+          }
+          return openDesktopDriver({
+            command: launch.command,
+            args: launch.args,
+            env: { ...launch.env, ...env },
+          })
+        }),
+    },
   )
   const services: Services = {
     dictation: new RuntimeDictation(db.name === ':memory:' ? tmpdir() : dirname(resolve(db.name))),
@@ -1630,6 +1721,7 @@ export function createServices(
     threadWatch,
     displaySleepGuard,
     privateDesktop,
+    sessionDesktops,
     lockedUseProvider,
     computerUseBroker,
     setLocalHttpOrigin: (origin: string) => {
@@ -1830,6 +1922,7 @@ export function createServices(
       },
       (profileId) => browserCookieImports.listCookies(profileId),
       browserLiveTools,
+      (taskId) => sessionDesktops.browserProfileForTask(taskId),
     ),
     browserTickets: new SocketTickets(),
     desktopBrowsers: new DesktopBrowserStream(browserLiveTools),
@@ -1845,6 +1938,9 @@ export function createServices(
   }
   // Transition any pending MCP write receipts from a crashed run to outcome_unknown.
   mcpActionReceipts.reconcilePendingOnStartup()
+  // Clean up orphaned session desktop processes/dirs from crashed runs and probe capabilities.
+  void sessionDesktops.recoverOnStartup().catch(() => {})
+  void sessionDesktops.refreshCapabilities().catch(() => {})
   // Before any thread can run, apply the latest move decisions, including after a backup restore.
   reconcileTransferOwnership(db, store)
   // Periodic background reconciliation for Bot Item auto-waits, scheduled Look Around, enabled local connectors & idle session hibernation.
@@ -2133,6 +2229,7 @@ export interface Services {
   scheduledMoves: ScheduledMoves
   displaySleepGuard: DisplaySleepGuard
   privateDesktop: PrivateDesktopManager
+  sessionDesktops: SessionDesktopManager
   lockedUseProvider: LockedUseProvider
   computerUseBroker: ComputerUseBroker
   setLocalHttpOrigin: (origin: string) => void

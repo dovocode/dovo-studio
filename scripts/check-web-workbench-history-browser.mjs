@@ -511,11 +511,12 @@ try {
   await thread(page, pullComputer, 'PR computer')
   await page.goBack()
   await page.waitForURL((url) => url.searchParams.get('section') === 'pulls')
-  await changes.waitFor({ state: 'hidden' })
   await page
     .getByRole('button', { name: /Fixture PR 42/ })
     .first()
     .waitFor()
+  await changes.waitFor({ state: 'hidden' })
+  assert.equal(await selectedPull(42).count(), 0)
   console.log('PR Back and Forward restored PR 42 on Changes and PR 41 on Overview.')
 
   // A fresh browser has no device token. Even an identical thread ID must not open there.

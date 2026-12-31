@@ -111,6 +111,7 @@ export default function PullRequestsView({ entityId, pullTarget, navigationKey }
   // This is a merged collection, independent of the computer selected for task execution.
   const { pullProjectVisibility } = useAppPreferences()
   const listKey = 'merged-pulls'
+  const retainSelection = pullTarget !== null
   const [repositoryId, setRepository] = useRetainedPullState(
       filterCache,
       listKey + ':repository',
@@ -132,18 +133,29 @@ export default function PullRequestsView({ entityId, pullTarget, navigationKey }
     [connections, setConnections] = useApplicationState<RepositorySource | null>(null),
     [creating, setCreating] = useApplicationState<RepositorySource | null>(null),
     [openError, setOpenError] = useApplicationState(''),
-    [selected, setSelected] = useRetainedPullState(selectionCache, listKey, null)
-  const [urlSelection, setUrlSelection] = useRetainedPullState(urlCache, listKey + ':url', null)
+    [selected, setSelected] = useRetainedPullState(selectionCache, listKey, null, retainSelection)
+  const [urlSelection, setUrlSelection] = useRetainedPullState(
+    urlCache,
+    listKey + ':url',
+    null,
+    retainSelection,
+  )
   const [reviewSelection, setReviewSelection] = useApplicationState<{
     key: string
     intent: 'open' | 'configure' | 'run'
     claim?: () => boolean
   } | null>(null)
-  const [urlOwnerId, setUrlOwnerId] = useRetainedPullState(urlCache, listKey + ':owner', null)
+  const [urlOwnerId, setUrlOwnerId] = useRetainedPullState(
+    urlCache,
+    listKey + ':owner',
+    null,
+    retainSelection,
+  )
   const [selectedNavigation, setSelectedNavigation] = useRetainedPullState(
     urlCache,
     listKey + ':navigation',
     null,
+    retainSelection,
   )
   const [linkChoices, setLinkChoices] = useApplicationState<RepositorySource[] | null>(null)
   const [chooseRuntime, setChooseRuntime] = useApplicationState(false)
@@ -329,7 +341,7 @@ export default function PullRequestsView({ entityId, pullTarget, navigationKey }
     }
     if (!entityId && !pullTarget) {
       handledLink.current = navigation
-      if (previous.entityId || previous.pullTarget) {
+      if (previous.entityId || previous.pullTarget || pullTarget === null) {
         setSelected(null)
         setUrlSelection(null)
         setSelectedNavigation(null)

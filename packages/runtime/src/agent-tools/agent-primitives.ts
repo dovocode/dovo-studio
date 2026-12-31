@@ -2059,8 +2059,12 @@ export async function runDesktopCuaTool(
 
   if (command.action === 'status') {
     const computerUse = await broker?.inspect('physical')
+    const sessionDesktopCapabilities = s.sessionDesktops?.capabilities()
+    const sessionDesktop = s.sessionDesktops?.status(taskId)
     return {
       ...(computerUse ? { computerUse } : {}),
+      ...(sessionDesktopCapabilities ? { sessionDesktopCapabilities } : {}),
+      ...(sessionDesktop ? { sessionDesktop } : {}),
       enabled,
       hasSessionGrant: activeGrants.length > 0,
       grantIds: activeGrants.map((g) => g.id),
@@ -2069,7 +2073,11 @@ export async function runDesktopCuaTool(
     }
   }
 
-  if (!enabled) {
+  const sessionDesktopState = s.sessionDesktops?.status(taskId).state
+  const hasAllocatedSessionDesktop =
+    sessionDesktopState === 'running' || sessionDesktopState === 'paused'
+  const useSessionDesktop = Boolean(s.sessionDesktops?.capabilities().available)
+  if (!enabled && !hasAllocatedSessionDesktop) {
     throw new HttpError(
       403,
       '[FEATURE_DISABLED] Desktop computer use is off by default. Enable Remote Desktop in Settings first.',
@@ -2136,11 +2144,12 @@ export async function runDesktopCuaTool(
   const sessionId = `cua-${taskId}`
   const deviceId = `agent:${taskId}`
   const viewer = `Agent (${taskId.slice(0, 8)})`
+  const operation = command.action === 'screenshot' ? ('observe' as const) : ('input' as const)
   const owner = {
     taskId,
     turnId: broker ? (s.store.taskSummary(taskId).activeRunId ?? '') : '',
     source: 'desktop_cua',
-    operation: command.action === 'screenshot' ? ('observe' as const) : ('input' as const),
+    operation,
     purpose: command.action,
   }
   const lockedError = async (result?: {
@@ -2159,19 +2168,57 @@ export async function runDesktopCuaTool(
         }),
     )
   }
-  const access = await broker?.acquire(owner)
-  if (access?.kind === 'locked') return lockedError(access)
-  if (access?.kind === 'unavailable') throw new HttpError(409, '[RESOURCE_BUSY] ' + access.reason)
-  const readiness = broker ? (await broker.inspect('physical')).readiness : await desktopReadiness()
+  let sessionLease: { release: () => void; isolated: boolean } | undefined
+  if (useSessionDesktop && s.sessionDesktops) {
+    const acquired = await s.sessionDesktops.acquireAgentTurn(taskId)
+    sessionLease = {
+      release: acquired.release,
+      isolated: acquired.info.isolation === 'isolated',
+    }
+    const guard = await s.sessionDesktops.runGuardedAgentOperation(
+      taskId,
+      operation,
+      async () => true,
+    )
+    if (!guard.ok) {
+      sessionLease.release()
+      throw new HttpError(
+        409,
+        '[RESOURCE_BUSY] ' +
+          guard.reason +
+          (guard.pauseReason ? ` (pauseReason=${guard.pauseReason})` : ''),
+      )
+    }
+  }
+  const access = sessionLease?.isolated ? undefined : await broker?.acquire(owner)
+  if (access?.kind === 'locked') {
+    sessionLease?.release()
+    return lockedError(access)
+  }
+  if (access?.kind === 'unavailable') {
+    sessionLease?.release()
+    throw new HttpError(409, '[RESOURCE_BUSY] ' + access.reason)
+  }
+  const readiness = sessionLease?.isolated
+    ? { platform: process.platform, state: 'ready' as const, target: 'private-desktop' as const }
+    : broker
+      ? (await broker.inspect('physical')).readiness
+      : await desktopReadiness()
   const checkLock = async () => {
     const result = await broker?.handleDriverLockedError(owner)
     return lockedError(result?.kind === 'locked' ? result : undefined)
   }
-  if (readiness.state === 'locked') return checkLock()
+  if (!sessionLease?.isolated && readiness.state === 'locked') {
+    sessionLease?.release()
+    return checkLock()
+  }
   const grantId = command.grantId ?? activeGrants[0]?.id
   const authorize = () => {
+    const currentSessionState = s.sessionDesktops?.status(taskId).state
+    const sessionActive =
+      useSessionDesktop && (currentSessionState === 'running' || currentSessionState === 'paused')
     if (
-      !s.preferences.get().enableRemoteDesktop ||
+      (!sessionActive && !s.preferences.get().enableRemoteDesktop) ||
       (access && !access.lease.valid()) ||
       !s.sessionGrants
         .list(taskId)
@@ -2186,7 +2233,9 @@ export async function runDesktopCuaTool(
     let frameResult: { frame?: { id: string; image: string; width: number; height: number } }
     if (!existing) {
       frameResult = (await s.remoteDesktop.request(
-        { action: 'start', id: sessionId },
+        useSessionDesktop
+          ? { action: 'start-session', taskId, id: sessionId }
+          : { action: 'start', id: sessionId },
         deviceId,
         viewer,
         authorize,
@@ -2305,6 +2354,8 @@ export async function runDesktopCuaTool(
     })
     if (error instanceof HttpError) throw error
     throw new HttpError(502, `Desktop CUA driver failed: ${message}`)
+  } finally {
+    sessionLease?.release()
   }
 }
 

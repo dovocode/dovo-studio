@@ -479,7 +479,7 @@ describe('agent-primitives end-to-end', () => {
   it('gates desktop_cua behind remoteDesktopEnabled + human session grant and redacts proposal secrets', async () => {
     const { s, taskId, runId, post } = await setup()
 
-    // Off by default -> 403 FEATURE_DISABLED
+    // Off by default (even when session desktop capability is available, before allocation) -> 403 FEATURE_DISABLED
     const offRes = await post('/api/agent/desktop-cua', {
       taskId,
       parentRunId: runId,
@@ -487,6 +487,25 @@ describe('agent-primitives end-to-end', () => {
     })
     expect(offRes.status).toBe(403)
     expect(await offRes.text()).toContain('FEATURE_DISABLED')
+
+    // An explicitly allocated session desktop opts this thread in, but still requires a human session grant -> 403 APPROVAL_REQUIRED
+    const originalSessionDesktops = Object.getOwnPropertyDescriptor(s, 'sessionDesktops')
+    Object.assign(s, {
+      sessionDesktops: {
+        capabilities: () => ({ available: true }),
+        status: () => ({ state: 'running', isolation: 'isolated' }),
+      },
+    })
+    const allocatedNoGrantRes = await post('/api/agent/desktop-cua', {
+      taskId,
+      parentRunId: runId,
+      command: { action: 'click', x: 10, y: 20 },
+    })
+    expect(allocatedNoGrantRes.status).toBe(403)
+    expect(await allocatedNoGrantRes.text()).toContain('APPROVAL_REQUIRED')
+    if (originalSessionDesktops)
+      Object.defineProperty(s, 'sessionDesktops', originalSessionDesktops)
+    else Reflect.deleteProperty(s, 'sessionDesktops')
 
     // Enable Remote Desktop, still requires human session grant -> 403 APPROVAL_REQUIRED
     s.preferences.save({ enableRemoteDesktop: true })
@@ -501,6 +520,7 @@ describe('agent-primitives end-to-end', () => {
     s.sessionGrants.grantForSession({ taskId, toolPattern: 'desktop_cua', actionKind: 'ordinary' })
     const original = Object.getOwnPropertyDescriptor(s, 'computerUseBroker')
     Object.assign(s, {
+      sessionDesktops: undefined,
       computerUseBroker: {
         waitForReady: async ({ timeoutMs }: { timeoutMs: number }) => ({
           state: 'locked',
@@ -542,6 +562,9 @@ describe('agent-primitives end-to-end', () => {
     }
     if (original) Object.defineProperty(s, 'computerUseBroker', original)
     else Reflect.deleteProperty(s, 'computerUseBroker')
+    if (originalSessionDesktops)
+      Object.defineProperty(s, 'sessionDesktops', originalSessionDesktops)
+    else Reflect.deleteProperty(s, 'sessionDesktops')
     // Prepare proposal redacts secret keys
     const propRes = await post('/api/agent/prepare-proposal', {
       taskId,

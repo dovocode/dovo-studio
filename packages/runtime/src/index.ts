@@ -162,6 +162,7 @@ export const runtimeLayer = (options: RuntimeOptions) =>
         () => services.sharedThreads.dispose(),
         () => services.mcpApps.dispose(),
         () => services.computerUseBroker.dispose(),
+        () => services.sessionDesktops.dispose(),
         () => services.lockedUseProvider.dispose(),
         () => services.displaySleepGuard.dispose(),
         () => services.privateDesktop.dispose(),
@@ -264,6 +265,7 @@ export const runtimeLayer = (options: RuntimeOptions) =>
                         () => services.lockedUseProvider.dispose(),
                         () => services.displaySleepGuard.dispose(),
                         () => services.privateDesktop.dispose(),
+                        () => services.sessionDesktops.dispose(),
                         // Stops sandbox admission and drains startup cleanup before SQLite
                         // closes and a replacement runtime can start its own cleanup.
                         () => services.sandboxes.dispose(),

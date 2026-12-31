@@ -188,7 +188,13 @@ async function finishDesktopRemoval(s: Services, id: string) {
 
 export function removeDeletedThreadFiles(s: Services, deleted: readonly TaskSummary[]) {
   return Effect.gen(function* () {
-    for (const task of deleted) if (task.bot) yield* serviceResult(finishDesktopRemoval(s, task.id))
+    for (const task of deleted) {
+      if (s.remoteDesktop.status()?.taskId === task.id) {
+        yield* serviceResult(s.remoteDesktop.stop())
+      }
+      yield* serviceResult(s.sessionDesktops.cleanupTask(task.id, 'thread-deleted'))
+      if (task.bot) yield* serviceResult(finishDesktopRemoval(s, task.id))
+    }
     yield* serviceResult(removePiSessionCopies(piSessionStorage(s.db), deleted))
     yield* serviceResult(s.attachments.prune())
     yield* serviceResult(s.serverUploads.prune())
