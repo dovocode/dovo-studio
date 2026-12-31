@@ -56,13 +56,13 @@ function isolationBadge(isolation: SessionDesktopIsolation): {
   if (isolation === 'isolated') {
     return {
       label: 'Isolated',
-      className: 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+      className: 'border-status-success/35 bg-status-success/10 text-status-success',
     }
   }
   if (isolation === 'shared') {
     return {
       label: 'Shared input',
-      className: 'border-amber-500/35 bg-amber-500/10 text-amber-800 dark:text-amber-300',
+      className: 'border-status-warning/35 bg-status-warning/10 text-status-warning',
     }
   }
   return {
@@ -71,9 +71,7 @@ function isolationBadge(isolation: SessionDesktopIsolation): {
   }
 }
 
-function backendLabel(
-  backend: SessionDesktopCapabilities['backend'] | SessionDesktopInfo['backend'],
-): string {
+function backendLabel(backend: SessionDesktopCapabilities['backend']): string {
   switch (backend) {
     case 'linux-xvfb':
       return 'Linux private Xvfb'
@@ -363,7 +361,7 @@ export function SessionDesktopPane({ taskId, onClose }: { taskId: string; onClos
         {desktop?.recoveredFromCrash && (
           <div
             role="status"
-            className="flex items-start gap-2 rounded-md border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200"
+            className="flex items-start gap-2 rounded-md border border-status-warning/35 bg-status-warning/10 px-3 py-2 text-xs text-status-warning"
           >
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             <span>
@@ -398,7 +396,7 @@ export function SessionDesktopPane({ taskId, onClose }: { taskId: string; onClos
         )}
 
         {isolation === 'shared' && (
-          <div className="flex items-start gap-2 rounded-md border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+          <div className="flex items-start gap-2 rounded-md border border-status-warning/35 bg-status-warning/10 px-3 py-2 text-xs text-status-warning">
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             <div>
               <p className="font-medium">Shared macOS input model</p>
@@ -414,10 +412,10 @@ export function SessionDesktopPane({ taskId, onClose }: { taskId: string; onClos
         {isPaused && (
           <div
             role="status"
-            className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-status-warning/40 bg-status-warning/10 px-3 py-2 text-xs"
           >
             <div className="flex items-start gap-2">
-              <PauseCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+              <PauseCircle className="mt-0.5 h-4 w-4 shrink-0 text-status-warning" />
               <div>
                 <p className="font-medium">Agent desktop input is paused</p>
                 <p className="text-muted-foreground">{pauseReasonMessage(desktop?.pauseReason)}</p>

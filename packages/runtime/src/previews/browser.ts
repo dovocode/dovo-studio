@@ -850,15 +850,17 @@ export class RemoteBrowsers {
       if (!/^[a-zA-Z0-9_-]{1,100}$/.test(effectiveProfileId))
         throw new HttpError(400, 'Invalid browser profile')
       const target = initialUrl ? previewUrl(initialUrl) : undefined
-      pending = this.create(
-        taskId,
-        effectiveProfileId,
-        target,
-        isolated,
-        owner === STUDIO_BROWSER_SCOPE,
-        undefined,
-        sessionDesktop,
-      )
+      pending = sessionDesktop
+        ? this.create(
+            taskId,
+            effectiveProfileId,
+            target,
+            isolated,
+            owner === STUDIO_BROWSER_SCOPE,
+            undefined,
+            sessionDesktop,
+          )
+        : this.create(taskId, effectiveProfileId, target, isolated, owner === STUDIO_BROWSER_SCOPE)
       this.sessions.set(taskId, pending)
       this.owners.set(taskId, owner)
       void pending.catch(() => {

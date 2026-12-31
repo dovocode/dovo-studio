@@ -2073,8 +2073,11 @@ export async function runDesktopCuaTool(
     }
   }
 
+  const sessionDesktopState = s.sessionDesktops?.status(taskId).state
+  const hasAllocatedSessionDesktop =
+    sessionDesktopState === 'running' || sessionDesktopState === 'paused'
   const useSessionDesktop = Boolean(s.sessionDesktops?.capabilities().available)
-  if (!enabled && !useSessionDesktop) {
+  if (!enabled && !hasAllocatedSessionDesktop) {
     throw new HttpError(
       403,
       '[FEATURE_DISABLED] Desktop computer use is off by default. Enable Remote Desktop in Settings first.',
@@ -2211,8 +2214,11 @@ export async function runDesktopCuaTool(
   }
   const grantId = command.grantId ?? activeGrants[0]?.id
   const authorize = () => {
+    const currentSessionState = s.sessionDesktops?.status(taskId).state
+    const sessionActive =
+      useSessionDesktop && (currentSessionState === 'running' || currentSessionState === 'paused')
     if (
-      (!useSessionDesktop && !s.preferences.get().enableRemoteDesktop) ||
+      (!sessionActive && !s.preferences.get().enableRemoteDesktop) ||
       (access && !access.lease.valid()) ||
       !s.sessionGrants
         .list(taskId)
