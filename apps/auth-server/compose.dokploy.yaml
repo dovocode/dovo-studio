@@ -5,7 +5,6 @@ services:
       context: ../..
       dockerfile: apps/auth-server/Dockerfile
     restart: unless-stopped
-    init: true
     user: '1000:1000'
     read_only: true
     tmpfs:

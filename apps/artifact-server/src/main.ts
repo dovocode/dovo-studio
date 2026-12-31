@@ -17,9 +17,11 @@ const store = new ArtifactStore(
   quota('DOVO_ARTIFACTS_ACCOUNT_BYTES', 100 * 1024 * 1024),
   quota('DOVO_ARTIFACTS_TOTAL_BYTES', 5 * 1024 * 1024 * 1024),
 )
+const origin = process.env.DOVO_SHARING_ORIGIN ?? process.env.DOVO_ARTIFACTS_ORIGIN ?? ''
+if (!origin) throw new Error('Configure DOVO_ARTIFACTS_ORIGIN or DOVO_SHARING_ORIGIN')
 const { server, pruneOwners } = createArtifactServer({
   store,
-  origin: process.env.DOVO_SHARING_ORIGIN ?? process.env.DOVO_ARTIFACTS_ORIGIN ?? '',
+  origin,
   connectOrigin: process.env.DOVO_CONNECT_ORIGIN ?? 'https://connect.dovo.studio',
   serviceKey: process.env.DOVO_SHARING_SERVICE_KEY ?? process.env.DOVO_ARTIFACTS_SERVICE_KEY ?? '',
   trustedProxies: (process.env.DOVO_ARTIFACTS_TRUSTED_PROXIES ?? '')

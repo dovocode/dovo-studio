@@ -12,7 +12,7 @@
     "prestart": "pnpm --filter @dovo/design --filter @dovo/protocol --filter @dovo/client-runtime -r build && pnpm run build",
     "preios": "pnpm --filter @dovo/design --filter @dovo/protocol --filter @dovo/client-runtime -r build && pnpm run build",
     "preandroid": "pnpm --filter @dovo/design --filter @dovo/protocol --filter @dovo/client-runtime -r build && pnpm run build",
-    "prepare:assets": "node ../../scripts/build-mobile-icons.mjs && node ../../scripts/build-mcp-apps.mjs && node ../../scripts/build-browser-viewer.mjs && node ../../scripts/build-mobile-terminal.mjs && node ../../scripts/build-mobile-desktop.mjs && node ../../scripts/build-mobile-mermaid.mjs",
+    "prepare:assets": "node ../../scripts/build-mobile-icons.mjs && node ../../scripts/build-mcp-apps.mjs && node ../../scripts/build-browser-viewer.mjs --protocol-only && node ../../scripts/build-mobile-terminal.mjs && node ../../scripts/build-mobile-desktop.mjs && node ../../scripts/build-mobile-mermaid.mjs",
     "build": "node ../../scripts/prepare-mobile-markdown.mjs && pnpm run prepare:assets",
     "storybook": "sb-rn-get-stories --config-path .rnstorybook && EXPO_PUBLIC_DOVO_STORYBOOK=1 expo start --clear",
     "storybook:ios": "sb-rn-get-stories --config-path .rnstorybook && EXPO_PUBLIC_DOVO_STORYBOOK=1 expo run:ios",

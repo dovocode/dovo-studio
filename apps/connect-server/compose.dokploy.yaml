@@ -5,7 +5,6 @@ services:
       context: ../..
       dockerfile: apps/connect-server/Dockerfile
     restart: unless-stopped
-    init: true
     user: '1000:1000'
     read_only: true
     tmpfs:
@@ -33,7 +32,6 @@ services:
       context: ../..
       dockerfile: apps/notification-relay/Dockerfile
     restart: unless-stopped
-    init: true
     user: '1000:1000'
     read_only: true
     tmpfs:

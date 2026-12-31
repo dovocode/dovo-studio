@@ -81,7 +81,7 @@
     }
   },
   "scripts": {
-    "build": "node ../../scripts/build-browser-viewer.mjs && tsc -p tsconfig.build.json",
+    "build": "node ../../scripts/build-browser-viewer.mjs --protocol-only && tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
