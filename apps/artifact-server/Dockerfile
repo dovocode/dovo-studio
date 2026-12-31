@@ -7,7 +7,7 @@ RUN pnpm fetch --config.ignore-scripts=true
 COPY . .
 RUN pnpm install --frozen-lockfile --offline --ignore-scripts
 RUN pnpm --filter @dovo/artifact-server... -r build
-RUN pnpm --filter @dovo/artifact-server deploy --prod --offline --ignore-scripts /out
+RUN pnpm --filter @dovo/artifact-server deploy --prod --prefer-offline --ignore-scripts /out
 
 FROM node:26-slim
 ENV NODE_ENV=production PORT=8080
