@@ -6,7 +6,7 @@ const root = fileURLToPath(new URL('../', import.meta.url)).replace(/\/$/, '')
 // Exercise native input identity and imperative updates; RN Web replacements are covered by Storybook.
 const mocks = {
   'react-native-reanimated': `const transition={duration:()=>transition,easing:()=>transition,reduceMotion:()=>transition};export const Easing={bezier:()=>undefined},LinearTransition=transition,ReduceMotion={Always:'always',System:'system'};export default {View:({children,style})=><div style={style}>{children}</div>};`,
-  'react-native': `export const Keyboard={dismiss(){}};export const Platform={OS:'ios'};export const AppState={currentState:'active',addEventListener:()=>({remove(){}})};`,
+  'react-native': `export const Keyboard={dismiss(){}};export const Platform={OS:'ios'};export const AppState={currentState:'active',addEventListener:()=>({remove(){}})};export const useWindowDimensions=()=>({width:innerWidth,height:innerHeight,fontScale:1});`,
   '@react-native-async-storage/async-storage': `export default {getItem:async key=>localStorage.getItem(key),setItem:async(key,value)=>localStorage.setItem(key,value),removeItem:async key=>localStorage.removeItem(key)};`,
   '../../runtime/connection/provider': `export const useRuntime=()=>({activeId:window.runtimeId??'computer',legacyDraftRuntimeId:null});export const useRuntimeSelector=(select)=>select(useRuntime());export const sameRuntimeFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));`,
   '../../runtime/state/application-state': `export {useState as useApplicationState} from 'react';`,
@@ -171,7 +171,7 @@ try {
       minHeight: window.composerLayout.minHeight,
       maxHeight: window.composerLayout.maxHeight,
     })),
-    { height: null, minHeight: 64, maxHeight: 144 },
+    { height: null, minHeight: 64, maxHeight: 220 },
   )
   assert.equal(await input.getAttribute('data-scroll-enabled'), 'true')
   assert.equal(await input.getAttribute('data-submit-behavior'), 'newline')

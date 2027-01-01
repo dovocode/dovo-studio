@@ -50,7 +50,7 @@ function App(){const[current,setFile]=useState(file);const[split,setSplit]=useSt
     },
     {
       path: '@dovo/studio-core',
-      contents: `export const useWorkspace=()=>({connection:{address:'http://runtime',token:'test'},workspace:{repositories:[]}});export * from '${root}/packages/studio-core/src/preferences.ts';export * from '${root}/packages/studio-core/src/themes.ts';`,
+      contents: `export const useWorkspace=()=>({connection:{address:'http://runtime',token:'test'},workspace:{repositories:[]}});export const shortcutMac=()=>false;export const useStudioHost=()=>({});export * from '${root}/packages/studio-core/src/preferences.ts';export * from '${root}/packages/studio-core/src/themes.ts';`,
     },
     {
       path: '@dovo/studio-ui',
