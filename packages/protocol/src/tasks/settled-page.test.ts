@@ -149,7 +149,7 @@ it('matches the list fallback for legacy prompt timestamps, with deterministic t
   expect(settledSummaryPage(tasks, 1).tasks.map((task) => task.id)).toEqual(['2'])
 })
 
-it('keeps feedback, snoozes and subagent families available across page boundaries', () => {
+it('keeps feedback, snoozes and active or retained subagent families together across page boundaries', () => {
   const tasks: Task[] = [
     { ...task('0'), waitingForFeedback: true },
     { ...task('1'), snoozedUntil: '2026-10-26T00:00:00Z' },
@@ -172,13 +172,24 @@ it('keeps feedback, snoozes and subagent families available across page boundari
     task('5'),
   ]
   const page = settledSummaryPage(tasks, 1, [], Date.parse('2026-10-25T00:00:00Z'))
-  expect(page.tasks.map((task) => task.id)).toEqual(['0', '1', '2', '3', '5'])
-  expect(page.omitted).toBe(1)
+  expect(page.tasks.map((task) => task.id)).toEqual(['0', '1', '5'])
+  expect(page.omitted).toBe(2)
+  expect(page.omittedTasks.map((task) => task.id)).toEqual(['2', '4'])
+  expect(
+    settledSummaryPage(tasks, 1, ['2'], Date.parse('2026-10-25T00:00:00Z')).tasks.map(
+      (task) => task.id,
+    ),
+  ).toEqual(['0', '1', '2', '3', '5'])
+  expect(
+    settledSummaryPage(tasks, 3, [], Date.parse('2026-10-25T00:00:00Z')).tasks.map(
+      (task) => task.id,
+    ),
+  ).toEqual(['0', '1', '2', '3', '4', '5'])
   expect(
     settledSummaryPage(tasks, 1, [], Date.parse('2026-10-27T00:00:00Z')).tasks.map(
       (task) => task.id,
     ),
-  ).toEqual(['0', '2', '3', '5'])
+  ).toEqual(['0', '5'])
 })
 
 it('matches complete sorting for shuffled pages, ties and boundary limits', () => {
@@ -200,7 +211,7 @@ it('matches complete sorting for shuffled pages, ties and boundary limits', () =
   }
 })
 
-it('keeps hidden samples, side chats and explicit thread families out of the omitted root count', () => {
+it('keeps hidden samples, draft side chats and counts only omitted roots across explicit thread families', () => {
   const tasks: Task[] = [
     task('0'),
     { ...task('1'), example: true },
@@ -225,9 +236,19 @@ it('keeps hidden samples, side chats and explicit thread families out of the omi
     task('8'),
   ]
   const page = settledSummaryPage(tasks, 1)
-  expect(page.tasks.map((task) => task.id)).toEqual(['0', '1', '2', '3', '4', '5', '6', '8'])
-  expect(page.omittedTasks.map((task) => task.id)).toEqual(['7'])
-  expect(page.omitted).toBe(1)
+  expect(page.tasks.map((task) => task.id)).toEqual(['0', '1', '2', '8'])
+  expect(page.omittedTasks.map((task) => task.id)).toEqual(['3', '5', '7'])
+  expect(page.omitted).toBe(3)
+  expect(settledSummaryPage(tasks, 1, ['3', '5']).tasks.map((task) => task.id)).toEqual([
+    '0',
+    '1',
+    '2',
+    '3',
+    '4',
+    '5',
+    '6',
+    '8',
+  ])
 })
 
 it('keeps spawned watch targets with their parent, including replica targets', () => {
@@ -340,7 +361,7 @@ it('excludes a spawned remote child from omitted roots when its parent is on ano
   ).toBe(1)
 })
 
-it('counts only omitted parents while retaining settled children and local parent context', () => {
+it('pages settled parents together with finished children and counts only omitted roots', () => {
   const tasks: Task[] = Array.from({ length: 12 }, (_, index) => task(String(index)))
   tasks.push(
     ...Array.from({ length: 40 }, (_, index) => ({
@@ -350,11 +371,44 @@ it('counts only omitted parents while retaining settled children and local paren
   )
   tasks.push({ ...task('remote-child'), spawnParent: { runtimeId: 'other', threadId: 'parent' } })
   const page = settledSummaryPage(tasks, 2)
-  expect(page.omitted).toBe(9)
+  expect(page.omitted).toBe(10)
   expect(
     page.tasks.filter((item) => !item.delegation && !item.spawnParent).map((item) => item.id),
+  ).toEqual(['10', '11'])
+  expect(page.tasks.filter((item) => !!item.delegation)).toHaveLength(0)
+  expect(page.tasks.filter((item) => !!item.spawnParent)).toHaveLength(1)
+  const selected = settledSummaryPage(tasks, 2, ['0'])
+  expect(selected.omitted).toBe(9)
+  expect(
+    selected.tasks.filter((item) => !item.delegation && !item.spawnParent).map((item) => item.id),
   ).toEqual(['0', '10', '11'])
-  expect(page.tasks.filter((item) => !!item.delegation || !!item.spawnParent)).toHaveLength(41)
-  expect(settledSummaryPage(tasks, 0).omitted).toBe(11)
+  expect(selected.tasks.filter((item) => !!item.delegation || !!item.spawnParent)).toHaveLength(41)
+  expect(settledSummaryPage(tasks, 0).omitted).toBe(12)
   expect(settledSummaryPage(tasks, 100).omitted).toBe(0)
+})
+
+it('keeps archived roots visible while omitting their finished delegated children until selected', () => {
+  const archivedRoot: Task = { ...task('archived'), archivedAt: '2026-10-25T00:00:00Z' }
+  const finishedChild: Task = {
+    ...task('archived-child'),
+    archivedAt: '2026-10-25T00:00:00Z',
+    status: 'done',
+    delegation: { parentTaskId: 'archived', parentRunId: 'run', key: 'done' },
+  }
+  const runningChild: Task = {
+    ...task('archived-running'),
+    archivedAt: '2026-10-25T00:00:00Z',
+    status: 'running',
+    delegation: { parentTaskId: 'archived', parentRunId: 'run', key: 'running' },
+  }
+  const tasks = [archivedRoot, finishedChild, runningChild]
+  expect(settledSummaryPage(tasks, 25).tasks.map((item) => item.id)).toEqual([
+    'archived',
+    'archived-running',
+  ])
+  expect(settledSummaryPage(tasks, 25, ['archived']).tasks.map((item) => item.id)).toEqual([
+    'archived',
+    'archived-child',
+    'archived-running',
+  ])
 })

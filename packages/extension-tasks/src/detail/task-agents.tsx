@@ -27,7 +27,7 @@ import { taskRowPatch } from '../list/task-row-actions'
 import { NestedThreads } from '../list/nested-threads'
 import { WorkerProgressCheck } from './worker-progress'
 import { useApplicationState } from '@dovo/studio-core/state'
-import { useEffect, useMemo } from 'react'
+import { useCallback, useEffect, useMemo } from 'react'
 import { subagentElapsed, subagentMetadata } from '@dovo/studio-core'
 import {
   type Task,
@@ -322,7 +322,17 @@ export function TaskAgents({
     }
   }
   const [now, setNow] = useApplicationState(Date.now)
+  const [openKeys, setOpenKeys] = useApplicationState<Record<string, boolean>>({})
   const indexed = useMemo(() => indexTaskSubagents(workspace.tasks), [workspace.tasks])
+  const { tasksById, ownerByAgent } = useMemo(() => {
+    const byId = new Map<string, Task>()
+    const byAgent = new WeakMap<Subagent, Task>()
+    for (const item of workspace.tasks) {
+      byId.set(item.id, item)
+      for (const record of item.subagents ?? []) byAgent.set(record, item)
+    }
+    return { tasksById: byId, ownerByAgent: byAgent }
+  }, [workspace.tasks])
   const tree = useMemo(() => {
     const repoMap = new Map(workspace.repositories.map((repo) => [repo.id, repo]))
     return buildThreadTree(
@@ -354,39 +364,55 @@ export function TaskAgents({
     [workspace.tasks, activeRuntimeId, snapshot?.subagentPermissionMetadataSupported],
   )
   const thread = tree.nodes.get(JSON.stringify([activeRuntimeId, task.id]))
-  const agents = indexed(task)
-  const listed = new Set(
-    [
-      task.id,
-      ...agents.filter((agent) => agent.source === 'dovo').map((agent) => agent.taskId ?? agent.id),
-    ].map((id) => JSON.stringify([activeRuntimeId, id])),
+  const agents = useMemo(() => indexed(task), [indexed, task])
+  const { remote, visibleBranches, visibleRemote } = useMemo(() => {
+    const listed = new Set(
+      [
+        task.id,
+        ...agents
+          .filter((agent) => agent.source === 'dovo')
+          .map((agent) => agent.taskId ?? agent.id),
+      ].map((id) => JSON.stringify([activeRuntimeId, id])),
+    )
+    const nextBranches = thread ? unlistedThreadBranches(thread, listed) : []
+    const nextRemote = nextBranches.flatMap((branch) => threadDescendants(branch.children))
+    const nextVisibleBranches = nextBranches.map((branch) => ({
+      ...branch,
+      children: visibleThreadChildren(
+        branch.children,
+        hideFinishedSubagents,
+        task.acknowledgedSubagentFailures,
+      ),
+    }))
+    const nextVisibleRemote = nextVisibleBranches.flatMap((branch) =>
+      threadDescendants(branch.children),
+    )
+    return {
+      remote: nextRemote,
+      visibleBranches: nextVisibleBranches,
+      visibleRemote: nextVisibleRemote,
+    }
+  }, [
+    task.id,
+    task.acknowledgedSubagentFailures,
+    agents,
+    activeRuntimeId,
+    thread,
+    hideFinishedSubagents,
+  ])
+  const failureKey = useCallback(
+    (agent: Subagent) => {
+      const child = agent.source === 'dovo' ? tasksById.get(agent.taskId ?? agent.id) : undefined
+      return child
+        ? threadFailureKey(
+            snapshot?.runtimeId ?? activeRuntimeId,
+            child.id,
+            taskFailureVersion(child),
+          )
+        : nativeFailureKey(ownerByAgent.get(agent)?.id ?? task.id, agent)
+    },
+    [tasksById, ownerByAgent, snapshot?.runtimeId, activeRuntimeId, task.id],
   )
-  const branches = thread ? unlistedThreadBranches(thread, listed) : []
-  const remote = branches.flatMap((branch) => threadDescendants(branch.children))
-  const visibleBranches = branches.map((branch) => ({
-    ...branch,
-    children: visibleThreadChildren(
-      branch.children,
-      hideFinishedSubagents,
-      task.acknowledgedSubagentFailures,
-    ),
-  }))
-  const visibleRemote = visibleBranches.flatMap((branch) => threadDescendants(branch.children))
-  const ownerFor = (agent: Subagent) =>
-    workspace.tasks.find((item) => item.subagents?.includes(agent))
-  const failureKey = (agent: Subagent) => {
-    const child =
-      agent.source === 'dovo'
-        ? workspace.tasks.find((item) => item.id === (agent.taskId ?? agent.id))
-        : undefined
-    return child
-      ? threadFailureKey(
-          snapshot?.runtimeId ?? activeRuntimeId,
-          child.id,
-          taskFailureVersion(child),
-        )
-      : nativeFailureKey(ownerFor(agent)?.id ?? task.id, agent)
-  }
   const visibleAgents = useMemo(() => {
     const filtered = agents.filter((agent) =>
       subagentVisible(
@@ -413,13 +439,23 @@ export function TaskAgents({
       .map((agent, index) => ({ agent, index, tier: attentionTier(agent) }))
       .sort((a, b) => a.tier - b.tier || a.index - b.index)
       .map(({ agent }) => agent)
-  }, [agents, hideFinishedSubagents, task.acknowledgedSubagentFailures, connected, snapshot])
+  }, [
+    agents,
+    hideFinishedSubagents,
+    task.acknowledgedSubagentFailures,
+    failureKey,
+    connected,
+    snapshot,
+  ])
   const hidden = agents.length - visibleAgents.length + remote.length - visibleRemote.length
-  const activeAgents = new Set(connected ? indexed(task, true) : [])
-  const family = taskFamilyIds(workspace.tasks, task.id)
-  const canStopRemote =
-    connected &&
-    workspace.tasks.some(
+  const activeAgents = useMemo(
+    () => new Set(connected ? indexed(task, true) : []),
+    [connected, indexed, task],
+  )
+  const canStopRemote = useMemo(() => {
+    if (!connected) return false
+    const family = taskFamilyIds(workspace.tasks, task.id)
+    return workspace.tasks.some(
       (item) =>
         family.has(item.id) &&
         item.threadWatches?.some(
@@ -427,6 +463,7 @@ export function TaskAgents({
             watch.delegated && !watch.stopRequested && watch.snapshot?.phase !== 'completed',
         ),
     )
+  }, [connected, workspace.tasks, task.id])
   const acknowledgeFailure = async (key: string) => {
     setStopping(true)
     setError('')
@@ -745,8 +782,10 @@ export function TaskAgents({
         {visibleAgents.map((agent, index) => {
           const active = live && activeAgents.has(agent)
           const childId = agent.source === 'dovo' ? (agent.taskId ?? agent.id) : undefined
-          const child = childId ? workspace.tasks.find((item) => item.id === childId) : undefined
-          const owner = workspace.tasks.find((item) => item.subagents?.includes(agent))
+          const child = childId ? tasksById.get(childId) : undefined
+          const owner = ownerByAgent.get(agent)
+          const rowKey = `${owner?.id ?? task.id}:${agent.provider}:${agent.id}:${index}`
+          const isOpen = Boolean(openKeys[rowKey])
           const access = child && childAccessLabel(child, workspace.agents)
           const attention =
             connected && childId
@@ -762,7 +801,14 @@ export function TaskAgents({
                   : agent.status
           return (
             <details
-              key={`${agent.provider}:${agent.id}:${index}`}
+              key={rowKey}
+              open={isOpen}
+              onToggle={(event) => {
+                const next = event.currentTarget.open
+                setOpenKeys((prev) =>
+                  Boolean(prev[rowKey]) === next ? prev : { ...prev, [rowKey]: next },
+                )
+              }}
               className="group rounded-[var(--radius-control)] px-2 py-2 transition-colors hover:bg-control-hover/65"
             >
               <summary className="flex cursor-pointer list-none items-start gap-2">
@@ -812,178 +858,180 @@ export function TaskAgents({
                 </div>
                 <ChevronRight className="mt-0.5 size-3 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
               </summary>
-              <div className="ml-3.5 mt-3 space-y-2 break-words text-xs text-muted-foreground">
-                {agent.status === 'failed' &&
-                  !task.acknowledgedSubagentFailures?.includes(failureKey(agent)) && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={stopping}
-                      onClick={() => acknowledgeFailure(failureKey(agent))}
-                    >
-                      Acknowledge failure
-                    </Button>
-                  )}
-                {agent.prompt && <p className="whitespace-pre-wrap">{agent.prompt}</p>}
-                {agent.result && (
-                  <div className="rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset/60 px-2.5 py-2 text-foreground">
-                    <MessageResponse>{agent.result}</MessageResponse>
-                  </div>
-                )}
-                {agent.activity && <p className="whitespace-pre-wrap">{agent.activity}</p>}
-                {child && (
-                  <ChildThreadName
-                    key={child.id}
-                    child={child}
-                    runtimeId={activeRuntimeId}
-                    runtimeIdentity={snapshot?.runtimeId}
-                  />
-                )}
-                {child?.delegation?.isolatedWorktree && child.checkoutBranch && (
-                  <p className="font-mono text-micro text-muted-foreground">
-                    Worktree branch: {child.checkoutBranch}
-                    {child.files.length > 0 ? ` · ${child.files.length} changed files` : ''}
-                  </p>
-                )}
-                <div className="flex flex-wrap gap-1.5">
-                  {onInsertResult &&
-                    !active &&
-                    (agent.result?.trim() ||
-                      child?.messages
-                        .filter((message) => message.role === 'assistant')
-                        .at(-1)
-                        ?.text.trim()) && (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => {
-                          const summary =
-                            agent.result?.trim() ||
-                            child?.messages
-                              .filter((message) => message.role === 'assistant')
-                              .at(-1)
-                              ?.text.trim() ||
-                            ''
-                          onInsertResult(
-                            formatSubagentHandoff(
-                              child?.title ?? agent.name,
-                              summary,
-                              child?.checkoutBranch,
-                            ),
-                          )
-                        }}
-                      >
-                        Insert into parent
-                      </Button>
-                    )}
-                  {child?.delegation?.isolatedWorktree && child.checkoutBranch && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => {
-                        window.dispatchEvent(
-                          new CustomEvent('dovo:open-thread-surface', {
-                            detail: { taskId: child.id, surface: 'changes' },
-                          }),
-                        )
-                      }}
-                    >
-                      Review changes
-                    </Button>
-                  )}
-                  {onInsertResult &&
-                    !active &&
-                    child?.delegation?.isolatedWorktree &&
-                    child.checkoutBranch && (
+              {isOpen && (
+                <div className="ml-3.5 mt-3 space-y-2 break-words text-xs text-muted-foreground">
+                  {agent.status === 'failed' &&
+                    !task.acknowledgedSubagentFailures?.includes(failureKey(agent)) && (
                       <Button
                         size="sm"
                         variant="outline"
-                        onClick={() =>
-                          onInsertResult(
-                            `Review and apply the relevant changes from subagent "${child.title}" on branch \`${child.checkoutBranch}\` into this checkout.`,
-                          )
-                        }
+                        disabled={stopping}
+                        onClick={() => acknowledgeFailure(failureKey(agent))}
                       >
-                        Ask parent to apply changes
+                        Acknowledge failure
                       </Button>
                     )}
-                  {childId && (
+                  {agent.prompt && <p className="whitespace-pre-wrap">{agent.prompt}</p>}
+                  {agent.result && (
+                    <div className="rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset/60 px-2.5 py-2 text-foreground">
+                      <MessageResponse>{agent.result}</MessageResponse>
+                    </div>
+                  )}
+                  {agent.activity && <p className="whitespace-pre-wrap">{agent.activity}</p>}
+                  {child && (
+                    <ChildThreadName
+                      key={child.id}
+                      child={child}
+                      runtimeId={activeRuntimeId}
+                      runtimeIdentity={snapshot?.runtimeId}
+                    />
+                  )}
+                  {child?.delegation?.isolatedWorktree && child.checkoutBranch && (
+                    <p className="font-mono text-micro text-muted-foreground">
+                      Worktree branch: {child.checkoutBranch}
+                      {child.files.length > 0 ? ` · ${child.files.length} changed files` : ''}
+                    </p>
+                  )}
+                  <div className="flex flex-wrap gap-1.5">
+                    {onInsertResult &&
+                      !active &&
+                      (agent.result?.trim() ||
+                        child?.messages
+                          .filter((message) => message.role === 'assistant')
+                          .at(-1)
+                          ?.text.trim()) && (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => {
+                            const summary =
+                              agent.result?.trim() ||
+                              child?.messages
+                                .filter((message) => message.role === 'assistant')
+                                .at(-1)
+                                ?.text.trim() ||
+                              ''
+                            onInsertResult(
+                              formatSubagentHandoff(
+                                child?.title ?? agent.name,
+                                summary,
+                                child?.checkoutBranch,
+                              ),
+                            )
+                          }}
+                        >
+                          Insert into parent
+                        </Button>
+                      )}
+                    {child?.delegation?.isolatedWorktree && child.checkoutBranch && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          window.dispatchEvent(
+                            new CustomEvent('dovo:open-thread-surface', {
+                              detail: { taskId: child.id, surface: 'changes' },
+                            }),
+                          )
+                        }}
+                      >
+                        Review changes
+                      </Button>
+                    )}
+                    {onInsertResult &&
+                      !active &&
+                      child?.delegation?.isolatedWorktree &&
+                      child.checkoutBranch && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() =>
+                            onInsertResult(
+                              `Review and apply the relevant changes from subagent "${child.title}" on branch \`${child.checkoutBranch}\` into this checkout.`,
+                            )
+                          }
+                        >
+                          Ask parent to apply changes
+                        </Button>
+                      )}
+                    {childId && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => host.navigate({ viewId: 'tasks', entityId: childId })}
+                      >
+                        Open child thread · {agent.provider}
+                      </Button>
+                    )}
+                  </div>
+                  {child && (
                     <Button
                       size="sm"
                       variant="outline"
-                      onClick={() => host.navigate({ viewId: 'tasks', entityId: childId })}
+                      disabled={
+                        !connected ||
+                        stopping ||
+                        !!child.activeRunId ||
+                        child.status === 'running' ||
+                        indexed(child, true).length > 0
+                      }
+                      onClick={() => void completeChild(child)}
                     >
-                      Open child thread · {agent.provider}
+                      {child.archived ? 'Reopen child' : 'Mark completed'}
                     </Button>
                   )}
-                </div>
-                {child && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={
-                      !connected ||
-                      stopping ||
-                      !!child.activeRunId ||
-                      child.status === 'running' ||
-                      indexed(child, true).length > 0
-                    }
-                    onClick={() => void completeChild(child)}
-                  >
-                    {child.archived ? 'Reopen child' : 'Mark completed'}
-                  </Button>
-                )}
-                {agent.source !== 'dovo' && owner && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => onOpenThread({ taskId: owner.id, agent })}
-                  >
-                    View native thread · {agent.provider}
-                  </Button>
-                )}
-                {agent.status === 'working' && owner && (
-                  <WorkerProgressCheck
-                    taskId={owner.id}
-                    worker={
-                      childId
-                        ? { kind: 'thread', threadId: childId }
-                        : { kind: 'native', agentId: agent.id }
-                    }
-                    onFollowUp={
-                      childId
-                        ? () => host.navigate({ viewId: 'tasks', entityId: childId })
-                        : undefined
-                    }
-                  />
-                )}
-                {active &&
-                  agent.source !== 'dovo' &&
-                  agent.canStopIndividual !== false &&
-                  owner && (
+                  {agent.source !== 'dovo' && owner && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => onOpenThread({ taskId: owner.id, agent })}
+                    >
+                      View native thread · {agent.provider}
+                    </Button>
+                  )}
+                  {agent.status === 'working' && owner && (
+                    <WorkerProgressCheck
+                      taskId={owner.id}
+                      worker={
+                        childId
+                          ? { kind: 'thread', threadId: childId }
+                          : { kind: 'native', agentId: agent.id }
+                      }
+                      onFollowUp={
+                        childId
+                          ? () => host.navigate({ viewId: 'tasks', entityId: childId })
+                          : undefined
+                      }
+                    />
+                  )}
+                  {active &&
+                    agent.source !== 'dovo' &&
+                    agent.canStopIndividual !== false &&
+                    owner && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={stopping}
+                        onClick={() => stopAgents(owner, false, agent.id)}
+                      >
+                        Stop child
+                      </Button>
+                    )}
+                  {active && child?.activeRunId && (
                     <Button
                       size="sm"
                       variant="outline"
                       disabled={stopping}
-                      onClick={() => stopAgents(owner, false, agent.id)}
+                      onClick={() => stopAgents(child, true)}
                     >
                       Stop child
                     </Button>
                   )}
-                {active && child?.activeRunId && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={stopping}
-                    onClick={() => stopAgents(child, true)}
-                  >
-                    Stop child
-                  </Button>
-                )}
-                <p className="text-micro">
-                  {agent.source === 'dovo' ? 'Dovo child agent' : agent.id}
-                </p>
-              </div>
+                  <p className="text-micro">
+                    {agent.source === 'dovo' ? 'Dovo child agent' : agent.id}
+                  </p>
+                </div>
+              )}
             </details>
           )
         })}

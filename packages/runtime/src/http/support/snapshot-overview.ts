@@ -1,5 +1,8 @@
 import {
   checkpointFileCount,
+  compactSummaryFiles,
+  compactSummarySubagents,
+  isFinishedDelegatedTask,
   undoBackupTurn,
   taskMetadata,
   scopedTaskSummary,
@@ -98,9 +101,11 @@ function wireSummary(summary: TaskSummary, overview: boolean): Task {
   let variants = wireSummaries.get(summary)
   const cached = overview ? variants?.overview : variants?.scoped
   if (cached) return cached
+  const metadata = taskMetadata(summary)
   const task: Task = {
-    ...taskMetadata(summary),
+    ...metadata,
     messages: [],
+    subagents: compactSummarySubagents(metadata.subagents),
     turns:
       summary.history.turns === undefined
         ? undefined
@@ -109,7 +114,7 @@ function wireSummary(summary: TaskSummary, overview: boolean): Task {
           : [],
     historyTotals: summary.history.earlier,
     sideChats: summary.sideChats?.map((chat) => ({ ...chat, messages: [] })),
-    files: summary.files.map(({ path, viewed }) => ({ path, viewed, before: '', after: '' })),
+    files: compactSummaryFiles(summary),
     ...(overview ? { draftAttachments: undefined } : {}),
     forkedFrom: summary.forkedFrom ? { ...summary.forkedFrom, snapshot: undefined } : undefined,
   }
@@ -120,11 +125,7 @@ function wireSummary(summary: TaskSummary, overview: boolean): Task {
 }
 
 function isFinishedDelegatedSubagent(summary: TaskSummary): boolean {
-  return (
-    summary.delegation !== undefined &&
-    (summary.status === 'done' || summary.status === 'failed' || summary.status === 'cancelled') &&
-    !summary.queue?.length
-  )
+  return isFinishedDelegatedTask(summary)
 }
 
 /** Project summaries without hydrating unrelated histories. Legacy full snapshots materialize

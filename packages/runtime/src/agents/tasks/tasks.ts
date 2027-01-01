@@ -5669,7 +5669,13 @@ export class Tasks {
       }))
     }
     for (const owner of this.store.get().tasks) {
-      if (owner.archivedAt || owner.archived || owner.status === 'done') continue
+      if (
+        owner.archivedAt ||
+        owner.archived ||
+        owner.status === 'done' ||
+        owner.status === 'cancelled'
+      )
+        continue
       if (owner.subagentInbox?.length) parents.add(owner.id)
       for (const agent of owner.subagents ?? []) {
         if (agent.source === 'dovo' || agent.completion !== 'pending' || !agent.completionId)
@@ -7261,6 +7267,11 @@ export class Tasks {
         queuePaused: true,
         queue: current.queue?.filter((message) => !message.subagentResultId),
         subagentInbox: current.subagentInbox?.filter((message) => !message.subagentResultId),
+        subagents: current.subagents?.map((agent) =>
+          agent.source !== 'dovo' && agent.completion === 'pending'
+            ? { ...agent, completion: 'disposed' as const }
+            : agent,
+        ),
         delegation:
           current.delegation && interruptedChildren.has(current.delegation.parentTaskId)
             ? { ...current.delegation, completion: 'read' }

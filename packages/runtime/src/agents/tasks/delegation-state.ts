@@ -11,6 +11,11 @@ import { isDeepStrictEqual } from 'node:util'
 function ownedBy(record: Subagent) {
   return record.source === 'dovo' ? (record.taskId ?? record.id) : undefined
 }
+const DELEGATED_SUBAGENT_PROMPT_PREVIEW_LIMIT = 500
+function subagentPromptPreview(prompt: string | undefined) {
+  if (!prompt || prompt.length <= DELEGATED_SUBAGENT_PROMPT_PREVIEW_LIMIT) return prompt
+  return `${prompt.slice(0, DELEGATED_SUBAGENT_PROMPT_PREVIEW_LIMIT - 1).trimEnd()}…`
+}
 /** Derived metadata only; the child's conversation remains the authoritative result.
  * Records for children that no longer exist are dropped so parents never link to a
  * missing task. */
@@ -63,7 +68,7 @@ export function projectDelegatedAgents(tasks: TaskSummary[], agents: Agent[]) {
         provider: child.history.latestTurn?.provider ?? agent?.provider ?? 'unknown',
         name: child.title,
         status,
-        prompt: child.history.firstUserText,
+        prompt: subagentPromptPreview(child.history.firstUserText),
         queued: child.status === 'draft' && !child.activeRunId ? true : undefined,
         model:
           child.history.latestTurn?.requestedModel ??

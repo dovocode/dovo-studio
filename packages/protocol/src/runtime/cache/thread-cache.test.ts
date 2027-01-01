@@ -854,3 +854,40 @@ it('does not let an in-flight snapshot write overwrite a newer live recent threa
     await cache.close()
   }
 })
+
+it('strips subagent prompts and inactive file lists on non-kept cached tasks while restoring them from cache', () => {
+  const rich: Task = {
+    ...task('kept'),
+    subagents: [
+      {
+        id: 'child',
+        provider: 'codex',
+        name: 'Worker',
+        status: 'completed',
+        prompt: 'Long prompt',
+        result: 'Long result',
+        startedAt: '2026-10-02T00:00:00Z',
+        updatedAt: '2026-10-02T00:01:00Z',
+      },
+    ],
+  }
+  const archived: Task = {
+    ...rich,
+    id: 'archived',
+    archivedAt: '2026-10-02T00:05:00Z',
+  }
+  const bounded = boundedSnapshotCache(snapshot([rich, archived], ['kept']))
+  expect(bounded.workspace.tasks[0]?.subagents?.[0]).toMatchObject({
+    prompt: 'Long prompt',
+    result: 'Long result',
+  })
+  expect(bounded.workspace.tasks[1]?.subagents?.[0]?.prompt).toBeUndefined()
+  expect(bounded.workspace.tasks[1]?.subagents?.[0]?.result).toBeUndefined()
+  expect(bounded.workspace.tasks[1]?.files).toEqual([])
+  const restored = cachedThread(bounded.workspace.tasks[1]!, archived)
+  expect(restored.subagents?.[0]).toMatchObject({
+    prompt: 'Long prompt',
+    result: 'Long result',
+  })
+  expect(restored.files).toEqual(archived.files)
+})

@@ -48,6 +48,34 @@ export type TaskHistorySummary = Schema.Schema.Type<typeof taskHistorySummarySch
 export type TaskSummary = TaskMetadata & { history: TaskHistorySummary }
 export type WorkspaceSummary = Omit<Workspace, 'tasks'> & { tasks: TaskSummary[] }
 
+export function isFinishedDelegatedTask(
+  task: Pick<TaskMetadata, 'delegation' | 'status' | 'activeRunId' | 'queue'>,
+) {
+  return (
+    task.delegation !== undefined &&
+    (task.status === 'done' || task.status === 'failed' || task.status === 'cancelled') &&
+    !task.activeRunId &&
+    !task.queue?.length
+  )
+}
+
+export function compactSummarySubagents(subagents: Task['subagents']): Task['subagents'] {
+  if (!subagents?.length) return subagents
+  if (!subagents.some((agent) => agent.prompt !== undefined || agent.result !== undefined))
+    return subagents
+  return subagents.map(({ prompt: _prompt, result: _result, ...agent }) => agent)
+}
+
+export function compactSummaryFiles(
+  task: Pick<
+    TaskMetadata,
+    'archivedAt' | 'delegation' | 'status' | 'activeRunId' | 'queue' | 'files'
+  >,
+): Task['files'] {
+  if (task.archivedAt || isFinishedDelegatedTask(task)) return []
+  return task.files.map(({ path, viewed }) => ({ path, viewed, before: '', after: '' }))
+}
+
 const scopedTasks = new WeakMap<Task, Task>()
 /** Keep editable metadata and turn totals while excluding conversation and diff bodies.
  * A projection can also receive a paged task, so preserve its existing history totals. */
@@ -57,8 +85,9 @@ export function scopedTaskSummary(task: Task): Task {
   const summary: Task = {
     ...task,
     messages: [],
+    subagents: compactSummarySubagents(task.subagents),
     sideChats: task.sideChats?.map((chat) => ({ ...chat, messages: [] })),
-    files: task.files.map(({ path, viewed }) => ({ path, viewed, before: '', after: '' })),
+    files: compactSummaryFiles(task),
     forkedFrom: task.forkedFrom ? { ...task.forkedFrom, snapshot: undefined } : undefined,
     turns: task.turns?.map((turn) => ({ ...turn, checkpoint: undefined })),
   }

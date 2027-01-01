@@ -2,6 +2,11 @@ import { Effect, Semaphore } from 'effect'
 import { copyRuntimeSnapshotTag, getRuntimeSnapshotTag } from '../../shared/client.js'
 import type { Task } from '../../workspace.js'
 import { taskBudgetUsage } from '../../tasks/task-budget.js'
+import {
+  compactSummaryFiles,
+  compactSummarySubagents,
+  isFinishedDelegatedTask,
+} from '../../tasks/task-summary.js'
 import { changedFileFingerprint } from '../../scm/review.js'
 import {
   filePreviewSchema,
@@ -74,18 +79,53 @@ export function cachedThread(summary: Task, cached: Task): Task {
     for (const file of cached.files)
       if (!filesByPath.has(file.path)) filesByPath.set(file.path, file)
   }
+  const cachedSubagents =
+    summary.subagents?.length && cached.subagents?.length
+      ? new Map(
+          cached.subagents.map((agent) => [
+            `${agent.source ?? ''}:${agent.provider}:${agent.id}`,
+            agent,
+          ]),
+        )
+      : undefined
+  const files =
+    summary.files.length > 0
+      ? summary.files.map((file) => {
+          const previous = filesByPath.get(file.path)
+          return previous ? { ...file, before: previous.before, after: previous.after } : file
+        })
+      : summary.archivedAt || isFinishedDelegatedTask(summary)
+        ? cached.files
+        : summary.files
   return {
     ...summary,
     messages: cached.messages,
     historyBefore: cached.historyBefore,
+    subagents:
+      cachedSubagents && summary.subagents
+        ? summary.subagents.map((agent) => {
+            if (agent.prompt !== undefined && agent.result !== undefined) return agent
+            const previous = cachedSubagents.get(
+              `${agent.source ?? ''}:${agent.provider}:${agent.id}`,
+            )
+            if (!previous || (previous.prompt === undefined && previous.result === undefined))
+              return agent
+            return {
+              ...agent,
+              ...(agent.prompt === undefined && previous.prompt !== undefined
+                ? { prompt: previous.prompt }
+                : {}),
+              ...(agent.result === undefined && previous.result !== undefined
+                ? { result: previous.result }
+                : {}),
+            }
+          })
+        : summary.subagents,
     sideChats: summary.sideChats?.map((chat) => ({
       ...chat,
       messages: cached.sideChats?.find((entry) => entry.id === chat.id)?.messages ?? [],
     })),
-    files: summary.files.map((file) => {
-      const previous = filesByPath.get(file.path)
-      return previous ? { ...file, before: previous.before, after: previous.after } : file
-    }),
+    files,
     turns:
       summary.turns === undefined && cached.turns === undefined ? undefined : [...turns.values()],
     historyTotals: summary.historyTotals
@@ -174,13 +214,9 @@ export function boundedSnapshotCache(snapshot: RuntimeSnapshot): RuntimeSnapshot
               ...task,
               messages: [],
               historyBefore: undefined,
+              subagents: compactSummarySubagents(task.subagents),
               sideChats: task.sideChats?.map((chat) => ({ ...chat, messages: [] })),
-              files: task.files.map((file) => ({
-                ...file,
-                before: '',
-                after: '',
-                diskContents: undefined,
-              })),
+              files: compactSummaryFiles(task),
               turns: task.turns?.map((turn) => ({ ...turn, checkpoint: undefined })),
               forkedFrom: task.forkedFrom ? { ...task.forkedFrom, snapshot: undefined } : undefined,
             },

@@ -363,3 +363,40 @@ it('routes remote human review through a directly paired child and excludes paus
   ])
     expect(taskRemoteHumanInputs({ threadWatches: [changed] })).toEqual([])
 })
+
+it('does not keep a cancelled delegated child working for stale inbox items or pending native completions', () => {
+  const parent = { ...task('parent'), status: 'review' as const }
+  const child: Task = {
+    ...task('child', 'parent'),
+    status: 'cancelled',
+    subagentInbox: [
+      {
+        id: 'native-result:1',
+        role: 'user',
+        text: 'Stopped',
+        subagentResultId: 'native-result:1',
+        createdAt: '',
+      },
+    ],
+    subagents: [
+      {
+        ...agent('native', 'stopped'),
+        source: undefined,
+        taskId: undefined,
+        sessionLive: false,
+        finishedAt: '2026-10-29T12:00:00Z',
+        completion: 'pending',
+        completionId: 'native-result:1',
+      },
+    ],
+  }
+  expect(taskFamilyWorking([parent, child], child.id)).toBe(false)
+  expect(taskFamilyWorking([parent, child], parent.id)).toBe(false)
+  const withRunningNested = [
+    parent,
+    child,
+    { ...task('nested', child.id), status: 'running' as const },
+  ]
+  expect(taskFamilyWorking(withRunningNested, child.id)).toBe(true)
+  expect(taskFamilyWorking(withRunningNested, parent.id)).toBe(true)
+})

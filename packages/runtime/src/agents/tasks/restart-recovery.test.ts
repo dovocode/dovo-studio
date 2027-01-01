@@ -1371,3 +1371,74 @@ it('recovers the interrupted turn with its saved model choices while leaving thr
   ).done
   expect(runs.at(-1)?.agent.model).toBe('')
 })
+
+it('disposes pending native completions on interrupted delegated children instead of leaving them stuck working', async () => {
+  const f = await fixture()
+  cleanups.push(f.cleanup)
+  const path = join(f.directory, '.git', 'native-child-restart.sqlite')
+  const token = 'synthetic-owner-token-for-restart-test'
+  const db = openDatabase(path)
+  const first = createServices(db, token)
+  first.store.update(() => f.workspace)
+  const parent = first.tasks.create({
+    title: 'Parent',
+    repositoryId: 'repo',
+    agentId: 'agent',
+    objective: 'Coordinate',
+  })
+  const child = first.tasks.create({
+    title: 'Interrupted child',
+    repositoryId: 'repo',
+    agentId: 'agent',
+    objective: 'Inspect',
+  })
+  first.store.updateTask(parent.id, (task) => ({
+    ...task,
+    status: 'review',
+  }))
+  first.store.updateTask(child.id, (task) => ({
+    ...task,
+    status: 'running',
+    activeRunId: 'interrupted-child-run',
+    delegation: {
+      parentTaskId: parent.id,
+      parentRunId: 'old-parent-run',
+      key: 'inspect',
+      completion: 'pending',
+    },
+    subagents: [
+      {
+        id: 'native-worker',
+        name: 'Native worker',
+        provider: 'claude',
+        status: 'stopped',
+        sessionLive: false,
+        startedAt: '2026-10-01T00:00:00Z',
+        updatedAt: '2026-10-01T00:01:00Z',
+        finishedAt: '2026-10-01T00:01:00Z',
+        completion: 'pending',
+        completionId: 'native-result:native-worker',
+      },
+    ],
+  }))
+  await first.tasks.dispose()
+  db.close()
+
+  const reopened = openDatabase(path)
+  const runtime = createServices(reopened, token)
+  cleanups.push(async () => {
+    await runtime.tasks.dispose()
+    if (reopened.open) reopened.close()
+  })
+  runtime.tasks.continueAfterRestart(() => false)
+  const settledChild = runtime.store.task(child.id)
+  expect(settledChild.status).toBe('cancelled')
+  expect(settledChild.subagentInbox ?? []).toEqual([])
+  expect(settledChild.subagents?.[0]?.completion).toBe('disposed')
+  expect(settledChild.delegation?.completion).toBe('queued')
+  expect(runtime.tasks.hasWorkingFamily(child.id)).toBe(false)
+  expect(runtime.store.task(parent.id).subagents?.[0]).toMatchObject({
+    id: child.id,
+    status: 'stopped',
+  })
+})

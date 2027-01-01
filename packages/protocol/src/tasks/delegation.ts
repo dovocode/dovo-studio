@@ -210,12 +210,14 @@ export function indexTaskFamilyWorking(tasks: readonly TaskMetadata[]) {
     }
   }
   for (const task of tasks) {
+    const acceptsInbox =
+      !task.archivedAt && !task.archived && task.status !== 'done' && task.status !== 'cancelled'
     if (
       task.activeRunId ||
       task.status === 'running' ||
       task.status === 'draft' ||
       task.subagents?.some(
-        (agent) => nativeAgentWorking(agent) || agent.completion === 'pending',
+        (agent) => nativeAgentWorking(agent) || (acceptsInbox && agent.completion === 'pending'),
       ) ||
       task.threadWatches?.some(
         (watch) =>
@@ -224,8 +226,8 @@ export function indexTaskFamilyWorking(tasks: readonly TaskMetadata[]) {
           !watch.paused &&
           (watch.offline || watch.snapshot?.phase !== 'completed'),
       ) ||
-      !!task.subagentInbox?.length ||
-      task.queue?.some((message) => message.subagentResultId)
+      (acceptsInbox &&
+        (!!task.subagentInbox?.length || task.queue?.some((message) => message.subagentResultId)))
     )
       mark(task)
     if (task.delegation?.completion === 'pending') mark(owners.get(task.delegation.parentTaskId))

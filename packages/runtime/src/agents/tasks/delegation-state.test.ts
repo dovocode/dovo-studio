@@ -126,3 +126,42 @@ it('does not claim an executed model from a configured preset', () => {
   expect(record).toMatchObject({ model: 'default' })
   expect(record?.executedModel).toBeUndefined()
 })
+
+it('projects a cancelled child with stale subagentInbox as stopped instead of working', () => {
+  const child: TaskSummary = {
+    ...task('child', 'parent'),
+    status: 'cancelled',
+    subagentInbox: [
+      {
+        id: 'native-result:1',
+        role: 'user',
+        text: 'Stopped',
+        subagentResultId: 'native-result:1',
+        createdAt: '',
+      },
+    ],
+    subagents: [
+      {
+        ...native,
+        status: 'stopped',
+        sessionLive: false,
+        finishedAt: '2026-10-01T00:01:00Z',
+        completion: 'queued',
+        completionId: 'native-result:1',
+      },
+    ],
+  }
+  const parent = projectDelegatedAgents([task('parent'), child], agents)[0]
+  expect(parent.subagents?.[0]).toMatchObject({ id: 'child', status: 'stopped' })
+  expect(parent.subagents?.[0]?.finishedAt).toBeDefined()
+})
+
+it('caps projected Dovo child prompts to a bounded preview', () => {
+  const longPrompt = 'A'.repeat(2500)
+  const child = task('child', 'parent')
+  child.history = { ...child.history, firstUserText: longPrompt }
+  const projected = projectDelegatedAgents([task('parent'), child], agents)[0].subagents?.[0]
+  expect(projected?.prompt).toBeDefined()
+  expect(projected!.prompt!.length).toBeLessThanOrEqual(500)
+  expect(projected!.prompt!.endsWith('…')).toBe(true)
+})

@@ -4,8 +4,13 @@ import type { TaskMetadata } from './task-summary.js'
 
 /** Display activity across a thread's children without changing its own execution status. */
 export function taskIsWorking(
-  task: Pick<TaskMetadata, 'status' | 'subagents' | 'threadWatches' | 'subagentInbox' | 'queue'>,
+  task: Pick<
+    TaskMetadata,
+    'status' | 'archived' | 'archivedAt' | 'subagents' | 'threadWatches' | 'subagentInbox' | 'queue'
+  >,
 ) {
+  const acceptsInbox =
+    !task.archivedAt && !task.archived && task.status !== 'done' && task.status !== 'cancelled'
   return (
     task.status === 'running' ||
     task.subagents?.some(
@@ -14,7 +19,7 @@ export function taskIsWorking(
         ((agent.source === 'dovo'
           ? agent.status === 'working' && !agent.finishedAt
           : nativeAgentWorking(agent)) ||
-          agent.completion === 'pending'),
+          (acceptsInbox && agent.completion === 'pending')),
     ) === true ||
     task.threadWatches?.some(
       (watch) =>
@@ -23,8 +28,9 @@ export function taskIsWorking(
         !watch.paused &&
         (watch.offline || watch.snapshot?.phase !== 'completed'),
     ) === true ||
-    !!task.subagentInbox?.length ||
-    task.queue?.some((message) => !!message.subagentResultId) === true
+    (acceptsInbox &&
+      (!!task.subagentInbox?.length ||
+        task.queue?.some((message) => !!message.subagentResultId) === true))
   )
 }
 

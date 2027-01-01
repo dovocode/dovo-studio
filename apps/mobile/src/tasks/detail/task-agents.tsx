@@ -30,7 +30,7 @@ import { useForegroundInterval, useScreenActive } from '../../runtime/state/app-
 import { usePowerConstrained } from '../../runtime/state/power'
 import { useApplicationState } from '../../runtime/state/application-state'
 import { Alert, View, Pressable } from 'react-native'
-import { AppScrollView as ScrollView } from '../../ui/layout/scroll'
+import { AppFlatList as FlatList } from '../../ui/layout/scroll'
 import { designTokens } from '@dovo/design'
 import {
   subagentElapsed,
@@ -44,7 +44,7 @@ import {
   type Task,
   type Subagent,
 } from '@dovo/protocol'
-import { useEffect, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { useHarnessAvailability } from '../../agents/use-harness-availability'
 import { useModelCatalog } from '../../agents/use-model-catalog'
 import { Text } from '../../ui/content/text'
@@ -277,65 +277,107 @@ export function TaskAgents({
   ])
   const thread = tree.nodes.get(JSON.stringify([profile?.id ?? null, task.id]))
   const agents = indexed(task)
-  const listed = new Set(
-    [
-      task.id,
-      ...agents.filter((agent) => agent.source === 'dovo').map((agent) => agent.taskId ?? agent.id),
-    ].map((id) => JSON.stringify([profile?.id ?? null, id])),
-  )
-  const branches = thread ? unlistedThreadBranches(thread, listed) : []
-  const remote = branches.flatMap((branch) => threadDescendants(branch.children))
+  const workspaceTasks = snapshot?.workspace.tasks
+  const { tasksById, ownerByAgent } = useMemo(() => {
+    const byId = new Map<string, Task>()
+    const byAgent = new WeakMap<Subagent, Task>()
+    for (const item of workspaceTasks ?? []) {
+      byId.set(item.id, item)
+      for (const record of item.subagents ?? []) byAgent.set(record, item)
+    }
+    return { tasksById: byId, ownerByAgent: byAgent }
+  }, [workspaceTasks])
   const remoteFacts = useMemo(
     () =>
       remoteChildFacts(
-        snapshot?.workspace.tasks ?? [],
+        workspaceTasks ?? [],
         profile?.id ?? null,
         snapshot?.subagentPermissionMetadataSupported === true,
       ),
-    [snapshot?.workspace.tasks, profile?.id, snapshot?.subagentPermissionMetadataSupported],
+    [workspaceTasks, profile?.id, snapshot?.subagentPermissionMetadataSupported],
   )
-  const visibleBranches = branches.map((branch) => ({
-    ...branch,
-    children: withRemoteFacts(
-      visibleThreadChildren(
-        branch.children,
-        hideFinishedSubagents,
-        task.acknowledgedSubagentFailures,
+  const { remote, visibleBranches, visibleRemote } = useMemo(() => {
+    const listed = new Set(
+      [
+        task.id,
+        ...agents
+          .filter((agent) => agent.source === 'dovo')
+          .map((agent) => agent.taskId ?? agent.id),
+      ].map((id) => JSON.stringify([profile?.id ?? null, id])),
+    )
+    const nextBranches = thread ? unlistedThreadBranches(thread, listed) : []
+    const nextRemote = nextBranches.flatMap((branch) => threadDescendants(branch.children))
+    const nextVisibleBranches = nextBranches.map((branch) => ({
+      ...branch,
+      children: withRemoteFacts(
+        visibleThreadChildren(
+          branch.children,
+          hideFinishedSubagents,
+          task.acknowledgedSubagentFailures,
+        ),
+        remoteFacts,
+        uiText,
       ),
-      remoteFacts,
-      uiText,
-    ),
-  }))
-  const visibleRemote = visibleBranches.flatMap((branch) => threadDescendants(branch.children))
-  const ownerFor = (agent: Subagent) =>
-    (snapshot?.workspace.tasks ?? []).find((item) => item.subagents?.includes(agent))
-  const failureKey = (agent: Subagent) => {
-    const child =
-      agent.source === 'dovo'
-        ? (snapshot?.workspace.tasks ?? []).find((item) => item.id === (agent.taskId ?? agent.id))
-        : undefined
-    return child
-      ? threadFailureKey(
-          snapshot?.runtimeId ?? profile?.id ?? null,
-          child.id,
-          taskFailureVersion(child),
-        )
-      : nativeFailureKey(ownerFor(agent)?.id ?? task.id, agent)
-  }
-  const attentionFor = (agent: Subagent) =>
-    connected
-      ? childAttention(taskThreadInputSummary(snapshot, agent.taskId ?? agent.id))
-      : undefined
-  const visibleAgents = agentRows(
-    agents.filter((agent) =>
-      subagentVisible(
-        agent,
-        hideFinishedSubagents,
-        task.acknowledgedSubagentFailures?.includes(failureKey(agent)),
+    }))
+    const nextVisibleRemote = nextVisibleBranches.flatMap((branch) =>
+      threadDescendants(branch.children),
+    )
+    return {
+      remote: nextRemote,
+      visibleBranches: nextVisibleBranches,
+      visibleRemote: nextVisibleRemote,
+    }
+  }, [
+    task.id,
+    task.acknowledgedSubagentFailures,
+    agents,
+    profile?.id,
+    thread,
+    hideFinishedSubagents,
+    remoteFacts,
+    uiText,
+  ])
+  const failureKey = useCallback(
+    (agent: Subagent) => {
+      const child = agent.source === 'dovo' ? tasksById.get(agent.taskId ?? agent.id) : undefined
+      return child
+        ? threadFailureKey(
+            snapshot?.runtimeId ?? profile?.id ?? null,
+            child.id,
+            taskFailureVersion(child),
+          )
+        : nativeFailureKey(ownerByAgent.get(agent)?.id ?? task.id, agent)
+    },
+    [tasksById, ownerByAgent, snapshot?.runtimeId, profile?.id, task.id],
+  )
+  const attentionFor = useCallback(
+    (agent: Subagent) =>
+      connected
+        ? childAttention(taskThreadInputSummary(snapshot, agent.taskId ?? agent.id))
+        : undefined,
+    [connected, snapshot],
+  )
+  const visibleAgents = useMemo(
+    () =>
+      agentRows(
+        agents.filter((agent) =>
+          subagentVisible(
+            agent,
+            hideFinishedSubagents,
+            task.acknowledgedSubagentFailures?.includes(failureKey(agent)),
+          ),
+        ),
+        (agent) => ownerByAgent.get(agent)?.id,
+        attentionFor,
       ),
-    ),
-    (agent) => ownerFor(agent)?.id,
-    attentionFor,
+    [
+      agents,
+      hideFinishedSubagents,
+      task.acknowledgedSubagentFailures,
+      failureKey,
+      ownerByAgent,
+      attentionFor,
+    ],
   )
   const activeTerminals = useMemo(
     () => (snapshot?.terminals ?? []).filter((term) => term.taskId === task.id && !term.exited),
@@ -387,11 +429,14 @@ export function TaskAgents({
       })
   }
   const hidden = agents.length - visibleAgents.length + remote.length - visibleRemote.length
-  const activeAgents = new Set(connected ? indexed(task, true) : [])
-  const family = taskFamilyIds(snapshot?.workspace.tasks ?? [], task.id)
-  const canStopRemote =
-    connected &&
-    (snapshot?.workspace.tasks ?? []).some(
+  const activeAgents = useMemo(
+    () => new Set(connected ? indexed(task, true) : []),
+    [connected, indexed, task],
+  )
+  const canStopRemote = useMemo(() => {
+    if (!connected || !workspaceTasks?.length) return false
+    const family = taskFamilyIds(workspaceTasks, task.id)
+    return workspaceTasks.some(
       (item) =>
         family.has(item.id) &&
         item.threadWatches?.some(
@@ -399,10 +444,14 @@ export function TaskAgents({
             watch.delegated && !watch.stopRequested && watch.snapshot?.phase !== 'completed',
         ),
     )
-  const acknowledgeFailure = (key: string) =>
-    cancellation.act(() =>
-      callEffect('/api/tasks/acknowledge-subagent-failure', { id: task.id, key }, responses.ok),
-    )
+  }, [connected, workspaceTasks, task.id])
+  const acknowledgeFailure = useCallback(
+    (key: string) =>
+      cancellation.act(() =>
+        callEffect('/api/tasks/acknowledge-subagent-failure', { id: task.id, key }, responses.ok),
+      ),
+    [cancellation, callEffect, task.id],
+  )
   const screenActive = useScreenActive()
   const powerConstrained = usePowerConstrained()
   const live = connected
@@ -413,139 +462,144 @@ export function TaskAgents({
     () => setNow(Date.now()),
     !working || !screenActive ? null : powerConstrained ? 15_000 : 1000,
   )
-  return (
-    <View
-      style={{
-        flex: 1,
-      }}
-    >
-      <ScrollView
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-        contentContainerStyle={{
-          padding: 16,
-          gap: 4,
+  const listHeader = (
+    <>
+      <TaskWorkflows task={task} onOpenThread={onOpenThread} onOpenChild={onOpenChild} />
+      <View
+        style={{
+          flexDirection: 'row',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 12,
+          marginBottom: 12,
         }}
       >
-        <TaskWorkflows task={task} onOpenThread={onOpenThread} onOpenChild={onOpenChild} />
-        <View
-          style={{
-            flexDirection: 'row',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 12,
-            marginBottom: 12,
-          }}
-        >
-          <Text accessibilityRole="header" style={styles.caption}>
-            <InterfaceText>{'Agents'}</InterfaceText>
+        <Text accessibilityRole="header" style={styles.caption}>
+          <InterfaceText>{'Agents'}</InterfaceText>
+        </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          {canManualSpawn && (
+            <Action secondary label={uiText('Add')} onPress={() => setSpawnOpen(!spawnOpen)} />
+          )}
+          <Text style={[styles.muted, { fontSize: 12 }]}>
+            <InterfaceText>{'Hide finished'}</InterfaceText>
           </Text>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            {canManualSpawn && (
-              <Action secondary label={uiText('Add')} onPress={() => setSpawnOpen(!spawnOpen)} />
-            )}
-            <Text style={[styles.muted, { fontSize: 12 }]}>
-              <InterfaceText>{'Hide finished'}</InterfaceText>
-            </Text>
-            <Switch
-              accessibilityLabel={uiText('Hide finished')}
-              value={hideFinishedSubagents}
-              onValueChange={(hideFinishedSubagents) =>
-                updateMobilePreferences({ hideFinishedSubagents })
-              }
-            />
-          </View>
+          <Switch
+            accessibilityLabel={uiText('Hide finished')}
+            value={hideFinishedSubagents}
+            onValueChange={(hideFinishedSubagents) =>
+              updateMobilePreferences({ hideFinishedSubagents })
+            }
+          />
         </View>
-        {canManualSpawn && spawnOpen && (
-          <Sheet
-            title={uiText('Add subagent')}
-            busy={spawnAction.busy}
-            onClose={() => setSpawnOpen(false)}
-          >
-            <View style={{ padding: 16, gap: 12 }}>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-                {MOBILE_SUBAGENT_PRESETS.map((preset) => (
-                  <Action
-                    key={preset.id}
-                    compact
-                    secondary
-                    label={uiText(preset.label)}
-                    onPress={() => {
-                      setSpawnName(preset.name)
-                      setSpawnReadOnly(preset.permission === 'read-only')
-                      if (canSpawnWorktree) setSpawnWorktree(preset.id === 'helper')
-                      const isEmptyOrPreset =
-                        !spawnPrompt.trim() ||
-                        MOBILE_SUBAGENT_PRESETS.some(
-                          (item) => item.prompt && item.prompt === spawnPrompt,
-                        )
-                      if (preset.prompt && isEmptyOrPreset) setSpawnPrompt(preset.prompt)
-                    }}
-                  />
-                ))}
-              </View>
-              <Field
-                label={uiText('Name')}
-                value={spawnName}
-                editable={!spawnAction.busy}
-                onChangeText={setSpawnName}
-              />
+      </View>
+      {canManualSpawn && spawnOpen && (
+        <Sheet
+          title={uiText('Add subagent')}
+          busy={spawnAction.busy}
+          onClose={() => setSpawnOpen(false)}
+        >
+          <View style={{ padding: 16, gap: 12 }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+              {MOBILE_SUBAGENT_PRESETS.map((preset) => (
+                <Action
+                  key={preset.id}
+                  compact
+                  secondary
+                  label={uiText(preset.label)}
+                  onPress={() => {
+                    setSpawnName(preset.name)
+                    setSpawnReadOnly(preset.permission === 'read-only')
+                    if (canSpawnWorktree) setSpawnWorktree(preset.id === 'helper')
+                    const isEmptyOrPreset =
+                      !spawnPrompt.trim() ||
+                      MOBILE_SUBAGENT_PRESETS.some(
+                        (item) => item.prompt && item.prompt === spawnPrompt,
+                      )
+                    if (preset.prompt && isEmptyOrPreset) setSpawnPrompt(preset.prompt)
+                  }}
+                />
+              ))}
+            </View>
+            <Field
+              label={uiText('Name')}
+              value={spawnName}
+              editable={!spawnAction.busy}
+              onChangeText={setSpawnName}
+            />
+            <Choice
+              label={uiText('Harness / Agent')}
+              value={spawnTarget}
+              disabled={spawnAction.busy}
+              items={targetOptions.map((option) => ({
+                id: option.value,
+                name: option.label,
+              }))}
+              onChange={handleTargetChange}
+            />
+            {visibleModels.length > 0 ? (
               <Choice
-                label={uiText('Harness / Agent')}
-                value={spawnTarget}
+                label={uiText('Model')}
+                value={spawnModel}
                 disabled={spawnAction.busy}
-                items={targetOptions.map((option) => ({
-                  id: option.value,
-                  name: option.label,
-                }))}
-                onChange={handleTargetChange}
+                items={[
+                  { id: '', name: uiText('Default model') },
+                  ...visibleModels.map((model) => ({
+                    id: model.id,
+                    name: model.name || model.id,
+                  })),
+                ]}
+                onChange={handleModelChange}
               />
-              {visibleModels.length > 0 ? (
-                <Choice
-                  label={uiText('Model')}
-                  value={spawnModel}
-                  disabled={spawnAction.busy}
-                  items={[
-                    { id: '', name: uiText('Default model') },
-                    ...visibleModels.map((model) => ({
-                      id: model.id,
-                      name: model.name || model.id,
-                    })),
-                  ]}
-                  onChange={handleModelChange}
-                />
-              ) : (
-                <Field
-                  label={uiText('Model (optional)')}
-                  placeholder={uiText('Default model')}
-                  value={spawnModel}
-                  editable={!spawnAction.busy}
-                  onChangeText={handleModelChange}
-                />
-              )}
-              {reasoningOptions.length > 0 && (
-                <Choice
-                  label={uiText('Reasoning')}
-                  value={spawnReasoning}
-                  disabled={spawnAction.busy}
-                  items={[
-                    { id: '', name: uiText('Default') },
-                    ...reasoningOptions.map((option) => ({
-                      id: option.id,
-                      name: option.name || option.id,
-                    })),
-                  ]}
-                  onChange={setSpawnReasoning}
-                />
-              )}
+            ) : (
               <Field
-                label={uiText('Prompt')}
-                value={spawnPrompt}
+                label={uiText('Model (optional)')}
+                placeholder={uiText('Default model')}
+                value={spawnModel}
                 editable={!spawnAction.busy}
-                multiline
-                onChangeText={setSpawnPrompt}
+                onChangeText={handleModelChange}
               />
+            )}
+            {reasoningOptions.length > 0 && (
+              <Choice
+                label={uiText('Reasoning')}
+                value={spawnReasoning}
+                disabled={spawnAction.busy}
+                items={[
+                  { id: '', name: uiText('Default') },
+                  ...reasoningOptions.map((option) => ({
+                    id: option.id,
+                    name: option.name || option.id,
+                  })),
+                ]}
+                onChange={setSpawnReasoning}
+              />
+            )}
+            <Field
+              label={uiText('Prompt')}
+              value={spawnPrompt}
+              editable={!spawnAction.busy}
+              multiline
+              onChangeText={setSpawnPrompt}
+            />
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+              }}
+            >
+              <Text style={styles.muted}>
+                <InterfaceText>{'Read only'}</InterfaceText>
+              </Text>
+              <Switch
+                accessibilityLabel={uiText('Read only')}
+                value={spawnReadOnly}
+                onValueChange={setSpawnReadOnly}
+              />
+            </View>
+            {canSpawnWorktree && (
               <View
                 style={{
                   flexDirection: 'row',
@@ -554,357 +608,125 @@ export function TaskAgents({
                 }}
               >
                 <Text style={styles.muted}>
-                  <InterfaceText>{'Read only'}</InterfaceText>
+                  <InterfaceText>{'Worktree'}</InterfaceText>
                 </Text>
                 <Switch
-                  accessibilityLabel={uiText('Read only')}
-                  value={spawnReadOnly}
-                  onValueChange={setSpawnReadOnly}
+                  accessibilityLabel={uiText('Worktree')}
+                  value={spawnWorktree}
+                  onValueChange={setSpawnWorktree}
                 />
               </View>
-              {canSpawnWorktree && (
-                <View
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                  }}
-                >
-                  <Text style={styles.muted}>
-                    <InterfaceText>{'Worktree'}</InterfaceText>
-                  </Text>
-                  <Switch
-                    accessibilityLabel={uiText('Worktree')}
-                    value={spawnWorktree}
-                    onValueChange={setSpawnWorktree}
-                  />
-                </View>
-              )}
-              {!!spawnAction.error && (
-                <Text style={{ color: colors.error }}>{spawnAction.error}</Text>
-              )}
-              <View style={{ flexDirection: 'row', gap: 8 }}>
-                <Action
-                  secondary
-                  label={uiText('Cancel')}
-                  disabled={spawnAction.busy}
-                  onPress={() => setSpawnOpen(false)}
-                />
-                <Action
-                  label={uiText('Start')}
-                  disabled={spawnAction.busy || !spawnName.trim() || !spawnPrompt.trim()}
-                  onPress={() =>
-                    spawnAction.act(() =>
-                      callEffect(
-                        '/api/tasks/subagent-spawn',
-                        {
-                          taskId: task.id,
-                          name: spawnName.trim(),
-                          prompt: spawnPrompt.trim(),
-                          ...(spawnTarget.startsWith('agent:')
-                            ? { agentId: spawnTarget.slice('agent:'.length) }
-                            : spawnTarget.startsWith('harness:')
-                              ? { provider: spawnTarget.slice('harness:'.length) }
-                              : {}),
-                          ...(spawnModel.trim() ? { model: spawnModel.trim() } : {}),
-                          ...(spawnReasoning.trim() ? { reasoning: spawnReasoning.trim() } : {}),
-                          ...(spawnReadOnly ? { permission: 'read-only' } : {}),
-                          ...(canSpawnWorktree && spawnWorktree ? { execution: 'worktree' } : {}),
-                        },
-                        manualSpawnResponseSchema,
-                      ).pipe(
-                        Effect.tap(() =>
-                          Effect.sync(() => {
-                            setSpawnPrompt('')
-                            setSpawnOpen(false)
-                          }),
-                        ),
-                      ),
-                    )
-                  }
-                />
-              </View>
-            </View>
-          </Sheet>
-        )}
-        {(activeAgents.size > 0 || canStopRemote) && (
-          <Action
-            secondary
-            label={cancellation.busy ? uiText('Stopping…') : uiText('Stop all subagents')}
-            disabled={cancellation.busy}
-            onPress={() =>
-              Alert.alert(
-                uiText('Stop all subagents in {thread}?', { thread: task.title }),
-                uiText(
-                  'This stops child agents and their descendants and clears pending subagent messages.',
-                ),
-                [
-                  { text: uiText('Cancel'), style: 'cancel' },
-                  {
-                    text: uiText('Stop all subagents'),
-                    style: 'destructive',
-                    onPress: () =>
-                      cancellation.act(() =>
-                        callEffect(
-                          '/api/tasks/stop-agents',
-                          {
-                            id: task.id,
-                            runToken: taskFamilyRunToken(snapshot?.workspace.tasks ?? [], task.id),
-                          },
-                          responses.ok,
-                        ),
-                      ),
-                  },
-                ],
-              )
-            }
-          />
-        )}
-        {!!cancellation.error && <Text style={{ color: colors.error }}>{cancellation.error}</Text>}
-        {!agents.length && !remote.length && (
-          <Text style={styles.muted}>
-            <InterfaceText>
-              {'No subagents yet. Agents spawned by a supported harness appear here as they work.'}
-            </InterfaceText>
-          </Text>
-        )}
-        {(!!agents.length || !!remote.length) && !visibleAgents.length && !visibleRemote.length && (
-          <Text style={styles.muted}>
-            <InterfaceText>
-              {'All subagents have finished. Turn off Hide finished to view them.'}
-            </InterfaceText>
-          </Text>
-        )}
-        {visibleBranches.map((branch) => (
-          <NestedThreads
-            key={branch.key}
-            thread={branch}
-            disabled={cancellation.busy}
-            acknowledgedFailures={task.acknowledgedSubagentFailures}
-            onAcknowledgeFailure={acknowledgeFailure}
-            onOpenChild={onOpenChild}
-          />
-        ))}
-        {visibleAgents.map(({ agent, depth }) => {
-          const owner = ownerFor(agent)
-          const key = JSON.stringify([owner?.id, agent.provider, agent.id])
-          const open = expanded === key
-          const active = live && activeAgents.has(agent)
-          const childId = agent.source === 'dovo' ? (agent.taskId ?? agent.id) : undefined
-          const child = childId
-            ? snapshot?.workspace.tasks.find((item) => item.id === childId)
-            : undefined
-          const status = uiText(subagentListStatus(agent, active))
-          const access = child && childAccessLabel(child, snapshot?.workspace.agents ?? [])
-          const attention = childId ? attentionFor(agent) : undefined
-          return (
-            <View key={key} style={{ paddingLeft: Math.min(depth, 4) * 16 }}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityState={{ expanded: open }}
-                onPress={() => setExpanded(open ? null : key)}
-                style={({ pressed }) => ({
-                  minHeight: designTokens.touchTarget,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 10,
-                  // The fill reaches past the text so rows stay aligned with the headings.
-                  marginHorizontal: -8,
-                  paddingHorizontal: 8,
-                  paddingVertical: 10,
-                  borderRadius: designTokens.radius.control,
-                  backgroundColor: pressed ? colors.selection : 'transparent',
-                })}
-              >
-                <View
-                  style={{
-                    alignSelf: 'flex-start',
-                    marginTop: 6,
-                    width: 8,
-                    height: 8,
-                    borderRadius: 4,
-                    backgroundColor: active
-                      ? colors.accent
-                      : agent.status === 'failed'
-                        ? colors.error
-                        : colors.muted,
-                  }}
-                />
-                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                    <Text
-                      numberOfLines={1}
-                      style={{ flex: 1, fontSize: 15, lineHeight: 20, fontWeight: '600' }}
-                    >
-                      {child?.title ?? agent.name}
-                    </Text>
-                    <Text style={[styles.muted, { fontSize: 12, fontVariant: ['tabular-nums'] }]}>
-                      {subagentElapsed(
-                        active
-                          ? agent
-                          : {
-                              ...agent,
-                              status: agent.status === 'working' ? 'unknown' : agent.status,
-                            },
-                        now,
-                      )}
-                    </Text>
-                  </View>
-                  <Text
-                    numberOfLines={open ? undefined : 1}
-                    style={[styles.muted, agent.status === 'failed' && { color: colors.error }]}
-                  >
-                    {attention && (
-                      <Text style={{ color: colors.warning, fontWeight: '600' }}>
-                        {`${uiText(attention)} · `}
-                      </Text>
-                    )}
-                    {active && !agent.queued ? agent.activity || status : status}
-                  </Text>
-                  <Text numberOfLines={1} style={[styles.muted, { fontSize: 12, lineHeight: 16 }]}>
-                    {[
-                      subagentMetadata(agent) || providerLabel(agent.provider),
-                      access && uiText(access),
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </Text>
-                </View>
-                <Icon name={open ? 'down' : 'next'} size={14} color={colors.muted} />
-              </Pressable>
-              {open && (
-                <View
-                  style={{
-                    gap: 8,
-                    paddingLeft: 18,
-                    paddingBottom: 12,
-                  }}
-                >
-                  {agent.status === 'failed' &&
-                    !task.acknowledgedSubagentFailures?.includes(failureKey(agent)) && (
-                      <Action
-                        secondary
-                        label={uiText('Acknowledge failure')}
-                        disabled={cancellation.busy}
-                        onPress={() => acknowledgeFailure(failureKey(agent))}
-                      />
-                    )}
-                  {!!agent.prompt && (
-                    <Text selectable style={styles.muted}>
-                      {agent.prompt}
-                    </Text>
-                  )}
-                  {!!agent.result && (
-                    <Text selectable style={styles.muted}>
-                      {agent.result}
-                    </Text>
-                  )}
-                  {!active && !!agent.activity && (
-                    <Text selectable style={styles.muted}>
-                      {agent.activity}
-                    </Text>
-                  )}
-                  {child && (
-                    <ChildThreadName
-                      key={child.id}
-                      child={child}
-                      runtimeId={profile?.id ?? null}
-                      runtimeIdentity={snapshot?.runtimeId}
-                    />
-                  )}
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 20 }}>
-                    {childId && (
-                      <Action
-                        secondary
-                        label={uiText('Open child thread · {value0}', { value0: agent.provider })}
-                        onPress={() => {
-                          if (
-                            profile &&
-                            onOpenChild?.(
-                              taskHref(
-                                profile.id,
-                                childId,
-                                undefined,
-                                undefined,
-                                snapshot?.runtimeId,
-                              ),
-                            )
-                          )
-                            return
-                          navigate('tasks', childId, profile?.id)
-                        }}
-                      />
-                    )}
-                    {agent.source !== 'dovo' && owner && (
-                      <Action
-                        secondary
-                        label={uiText('View native thread · {value0}', { value0: agent.provider })}
-                        onPress={() => onOpenThread({ taskId: owner.id, agent })}
-                      />
-                    )}
-                    {active &&
-                      agent.source !== 'dovo' &&
-                      agent.canStopIndividual !== false &&
-                      owner && (
-                        <Action
-                          secondary
-                          label={uiText('Stop child')}
-                          disabled={cancellation.busy}
-                          onPress={() =>
-                            cancellation.act(() =>
-                              callEffect(
-                                '/api/tasks/stop-agents',
-                                {
-                                  id: owner.id,
-                                  childId: agent.id,
-                                  runToken: taskFamilyRunToken(
-                                    snapshot?.workspace.tasks ?? [],
-                                    owner.id,
-                                  ),
-                                },
-                                responses.ok,
-                              ),
-                            )
-                          }
-                        />
-                      )}
-                    {active && child?.activeRunId && (
-                      <Action
-                        secondary
-                        label={uiText('Stop child')}
-                        disabled={cancellation.busy}
-                        onPress={() =>
-                          cancellation.act(() =>
-                            callEffect(
-                              '/api/tasks/cancel',
-                              {
-                                id: child.id,
-                                runId: child.activeRunId,
-                              },
-                              responses.ok,
-                            ),
-                          )
-                        }
-                      />
-                    )}
-                  </View>
-                  <Text
-                    selectable
-                    style={[
-                      styles.muted,
-                      { fontSize: 12, lineHeight: 16 },
-                      agent.source !== 'dovo' && {
-                        fontFamily: typography?.monospaceFontFamily,
+            )}
+            {!!spawnAction.error && (
+              <Text style={{ color: colors.error }}>{spawnAction.error}</Text>
+            )}
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <Action
+                secondary
+                label={uiText('Cancel')}
+                disabled={spawnAction.busy}
+                onPress={() => setSpawnOpen(false)}
+              />
+              <Action
+                label={uiText('Start')}
+                disabled={spawnAction.busy || !spawnName.trim() || !spawnPrompt.trim()}
+                onPress={() =>
+                  spawnAction.act(() =>
+                    callEffect(
+                      '/api/tasks/subagent-spawn',
+                      {
+                        taskId: task.id,
+                        name: spawnName.trim(),
+                        prompt: spawnPrompt.trim(),
+                        ...(spawnTarget.startsWith('agent:')
+                          ? { agentId: spawnTarget.slice('agent:'.length) }
+                          : spawnTarget.startsWith('harness:')
+                            ? { provider: spawnTarget.slice('harness:'.length) }
+                            : {}),
+                        ...(spawnModel.trim() ? { model: spawnModel.trim() } : {}),
+                        ...(spawnReasoning.trim() ? { reasoning: spawnReasoning.trim() } : {}),
+                        ...(spawnReadOnly ? { permission: 'read-only' } : {}),
+                        ...(canSpawnWorktree && spawnWorktree ? { execution: 'worktree' } : {}),
                       },
-                    ]}
-                  >
-                    {agent.source === 'dovo' ? uiText('Dovo child agent') : agent.id}
-                  </Text>
-                </View>
-              )}
+                      manualSpawnResponseSchema,
+                    ).pipe(
+                      Effect.tap(() =>
+                        Effect.sync(() => {
+                          setSpawnPrompt('')
+                          setSpawnOpen(false)
+                        }),
+                      ),
+                    ),
+                  )
+                }
+              />
             </View>
-          )
-        })}
+          </View>
+        </Sheet>
+      )}
+      {(activeAgents.size > 0 || canStopRemote) && (
+        <Action
+          secondary
+          label={cancellation.busy ? uiText('Stopping…') : uiText('Stop all subagents')}
+          disabled={cancellation.busy}
+          onPress={() =>
+            Alert.alert(
+              uiText('Stop all subagents in {thread}?', { thread: task.title }),
+              uiText(
+                'This stops child agents and their descendants and clears pending subagent messages.',
+              ),
+              [
+                { text: uiText('Cancel'), style: 'cancel' },
+                {
+                  text: uiText('Stop all subagents'),
+                  style: 'destructive',
+                  onPress: () =>
+                    cancellation.act(() =>
+                      callEffect(
+                        '/api/tasks/stop-agents',
+                        {
+                          id: task.id,
+                          runToken: taskFamilyRunToken(snapshot?.workspace.tasks ?? [], task.id),
+                        },
+                        responses.ok,
+                      ),
+                    ),
+                },
+              ],
+            )
+          }
+        />
+      )}
+      {!!cancellation.error && <Text style={{ color: colors.error }}>{cancellation.error}</Text>}
+      {!agents.length && !remote.length && (
+        <Text style={styles.muted}>
+          <InterfaceText>
+            {'No subagents yet. Agents spawned by a supported harness appear here as they work.'}
+          </InterfaceText>
+        </Text>
+      )}
+      {(!!agents.length || !!remote.length) && !visibleAgents.length && !visibleRemote.length && (
+        <Text style={styles.muted}>
+          <InterfaceText>
+            {'All subagents have finished. Turn off Hide finished to view them.'}
+          </InterfaceText>
+        </Text>
+      )}
+      {visibleBranches.map((branch) => (
+        <NestedThreads
+          key={branch.key}
+          thread={branch}
+          disabled={cancellation.busy}
+          acknowledgedFailures={task.acknowledgedSubagentFailures}
+          onAcknowledgeFailure={acknowledgeFailure}
+          onOpenChild={onOpenChild}
+        />
+      ))}
+    </>
+  )
+  const listFooter =
+    activeTerminals.length > 0 || watchedPulls.length > 0 ? (
+      <>
         {activeTerminals.length > 0 && (
           <View style={{ gap: 8, paddingTop: 20 }}>
             <Text accessibilityRole="header" style={styles.caption}>
@@ -983,7 +805,269 @@ export function TaskAgents({
             ))}
           </View>
         )}
-      </ScrollView>
+      </>
+    ) : undefined
+  const renderAgentItem = useCallback(
+    ({ item: { agent, depth } }: { item: (typeof visibleAgents)[number] }) => {
+      const owner = ownerByAgent.get(agent)
+      const key = JSON.stringify([owner?.id, agent.provider, agent.id])
+      const open = expanded === key
+      const active = live && activeAgents.has(agent)
+      const childId = agent.source === 'dovo' ? (agent.taskId ?? agent.id) : undefined
+      const child = childId ? tasksById.get(childId) : undefined
+      const status = uiText(subagentListStatus(agent, active))
+      const access = child && childAccessLabel(child, snapshot?.workspace.agents ?? [])
+      const attention = childId ? attentionFor(agent) : undefined
+      return (
+        <View style={{ paddingLeft: Math.min(depth, 4) * 16 }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: open }}
+            onPress={() => setExpanded(open ? null : key)}
+            style={({ pressed }) => ({
+              minHeight: designTokens.touchTarget,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 10,
+              // The fill reaches past the text so rows stay aligned with the headings.
+              marginHorizontal: -8,
+              paddingHorizontal: 8,
+              paddingVertical: 10,
+              borderRadius: designTokens.radius.control,
+              backgroundColor: pressed ? colors.selection : 'transparent',
+            })}
+          >
+            <View
+              style={{
+                alignSelf: 'flex-start',
+                marginTop: 6,
+                width: 8,
+                height: 8,
+                borderRadius: 4,
+                backgroundColor: active
+                  ? colors.accent
+                  : agent.status === 'failed'
+                    ? colors.error
+                    : colors.muted,
+              }}
+            />
+            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <Text
+                  numberOfLines={1}
+                  style={{ flex: 1, fontSize: 15, lineHeight: 20, fontWeight: '600' }}
+                >
+                  {child?.title ?? agent.name}
+                </Text>
+                <Text style={[styles.muted, { fontSize: 12, fontVariant: ['tabular-nums'] }]}>
+                  {subagentElapsed(
+                    active
+                      ? agent
+                      : {
+                          ...agent,
+                          status: agent.status === 'working' ? 'unknown' : agent.status,
+                        },
+                    now,
+                  )}
+                </Text>
+              </View>
+              <Text
+                numberOfLines={open ? undefined : 1}
+                style={[styles.muted, agent.status === 'failed' && { color: colors.error }]}
+              >
+                {attention && (
+                  <Text style={{ color: colors.warning, fontWeight: '600' }}>
+                    {`${uiText(attention)} · `}
+                  </Text>
+                )}
+                {active && !agent.queued ? agent.activity || status : status}
+              </Text>
+              <Text numberOfLines={1} style={[styles.muted, { fontSize: 12, lineHeight: 16 }]}>
+                {[
+                  subagentMetadata(agent) || providerLabel(agent.provider),
+                  access && uiText(access),
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </Text>
+            </View>
+            <Icon name={open ? 'down' : 'next'} size={14} color={colors.muted} />
+          </Pressable>
+          {open && (
+            <View
+              style={{
+                gap: 8,
+                paddingLeft: 18,
+                paddingBottom: 12,
+              }}
+            >
+              {agent.status === 'failed' &&
+                !task.acknowledgedSubagentFailures?.includes(failureKey(agent)) && (
+                  <Action
+                    secondary
+                    label={uiText('Acknowledge failure')}
+                    disabled={cancellation.busy}
+                    onPress={() => acknowledgeFailure(failureKey(agent))}
+                  />
+                )}
+              {!!agent.prompt && (
+                <Text selectable style={styles.muted}>
+                  {agent.prompt}
+                </Text>
+              )}
+              {!!agent.result && (
+                <Text selectable style={styles.muted}>
+                  {agent.result}
+                </Text>
+              )}
+              {!active && !!agent.activity && (
+                <Text selectable style={styles.muted}>
+                  {agent.activity}
+                </Text>
+              )}
+              {child && (
+                <ChildThreadName
+                  key={child.id}
+                  child={child}
+                  runtimeId={profile?.id ?? null}
+                  runtimeIdentity={snapshot?.runtimeId}
+                />
+              )}
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 20 }}>
+                {childId && (
+                  <Action
+                    secondary
+                    label={uiText('Open child thread · {value0}', { value0: agent.provider })}
+                    onPress={() => {
+                      if (
+                        profile &&
+                        onOpenChild?.(
+                          taskHref(profile.id, childId, undefined, undefined, snapshot?.runtimeId),
+                        )
+                      )
+                        return
+                      navigate('tasks', childId, profile?.id)
+                    }}
+                  />
+                )}
+                {agent.source !== 'dovo' && owner && (
+                  <Action
+                    secondary
+                    label={uiText('View native thread · {value0}', { value0: agent.provider })}
+                    onPress={() => onOpenThread({ taskId: owner.id, agent })}
+                  />
+                )}
+                {active &&
+                  agent.source !== 'dovo' &&
+                  agent.canStopIndividual !== false &&
+                  owner && (
+                    <Action
+                      secondary
+                      label={uiText('Stop child')}
+                      disabled={cancellation.busy}
+                      onPress={() =>
+                        cancellation.act(() =>
+                          callEffect(
+                            '/api/tasks/stop-agents',
+                            {
+                              id: owner.id,
+                              childId: agent.id,
+                              runToken: taskFamilyRunToken(
+                                snapshot?.workspace.tasks ?? [],
+                                owner.id,
+                              ),
+                            },
+                            responses.ok,
+                          ),
+                        )
+                      }
+                    />
+                  )}
+                {active && child?.activeRunId && (
+                  <Action
+                    secondary
+                    label={uiText('Stop child')}
+                    disabled={cancellation.busy}
+                    onPress={() =>
+                      cancellation.act(() =>
+                        callEffect(
+                          '/api/tasks/cancel',
+                          {
+                            id: child.id,
+                            runId: child.activeRunId,
+                          },
+                          responses.ok,
+                        ),
+                      )
+                    }
+                  />
+                )}
+              </View>
+              <Text
+                selectable
+                style={[
+                  styles.muted,
+                  { fontSize: 12, lineHeight: 16 },
+                  agent.source !== 'dovo' && {
+                    fontFamily: typography?.monospaceFontFamily,
+                  },
+                ]}
+              >
+                {agent.source === 'dovo' ? uiText('Dovo child agent') : agent.id}
+              </Text>
+            </View>
+          )}
+        </View>
+      )
+    },
+    [
+      ownerByAgent,
+      expanded,
+      live,
+      activeAgents,
+      tasksById,
+      uiText,
+      snapshot,
+      attentionFor,
+      colors,
+      styles.muted,
+      now,
+      task.acknowledgedSubagentFailures,
+      failureKey,
+      cancellation,
+      acknowledgeFailure,
+      profile,
+      onOpenChild,
+      navigate,
+      onOpenThread,
+      callEffect,
+      typography?.monospaceFontFamily,
+    ],
+  )
+  return (
+    <View
+      style={{
+        flex: 1,
+      }}
+    >
+      <FlatList
+        data={visibleAgents}
+        keyExtractor={({ agent }) =>
+          JSON.stringify([ownerByAgent.get(agent)?.id, agent.provider, agent.id])
+        }
+        renderItem={renderAgentItem}
+        ListHeaderComponent={listHeader}
+        ListFooterComponent={listFooter}
+        initialNumToRender={16}
+        maxToRenderPerBatch={12}
+        windowSize={7}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        contentContainerStyle={{
+          padding: 16,
+          gap: 4,
+        }}
+      />
       <Text
         style={[
           styles.muted,

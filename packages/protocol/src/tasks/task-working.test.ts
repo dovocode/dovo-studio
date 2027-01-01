@@ -109,3 +109,29 @@ it('counts running workers independently of queued, completed, and terminal work
   expect(taskBackgroundTerminalCount({ subagents: agents })).toBe(1)
   expect(taskRunningSubagentCount({})).toBe(0)
 })
+
+it('does not keep cancelled or done threads working for unread subagent inbox or pending completions', () => {
+  const inbox = [
+    {
+      id: 'native-result:1',
+      role: 'user' as const,
+      text: 'Result',
+      subagentResultId: 'native-result:1',
+      createdAt: '',
+    },
+  ]
+  const pendingNative: Subagent = {
+    ...child,
+    status: 'stopped',
+    sessionLive: false,
+    finishedAt: '2026-10-29T12:00:00Z',
+    completion: 'pending',
+    completionId: 'native-result:1',
+  }
+  expect(taskIsWorking({ ...parent, status: 'review', subagentInbox: inbox })).toBe(true)
+  expect(taskIsWorking({ ...parent, status: 'cancelled', subagentInbox: inbox })).toBe(false)
+  expect(taskIsWorking({ ...parent, status: 'done', subagentInbox: inbox })).toBe(false)
+  expect(taskIsWorking({ ...parent, status: 'cancelled', subagents: [pendingNative] })).toBe(false)
+  expect(taskIsWorking({ ...parent, status: 'cancelled', queue: inbox })).toBe(false)
+  expect(taskIsWorking({ ...parent, status: 'cancelled', subagents: [child] })).toBe(true)
+})

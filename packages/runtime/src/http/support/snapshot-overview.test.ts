@@ -356,3 +356,58 @@ it('auto-hydrates linked agentThreadId when a Main Thread is subscribed in scope
   )
   expect(scopedSummary.tasks.find((t) => t.id === unrelated.id)?.messages).toEqual([])
 })
+
+it('strips subagent prompt/result and inactive file lists on unselected wire summaries while preserving selected details', () => {
+  const withSubagent: Task = {
+    ...task,
+    id: 'selected',
+    files: [{ path: 'active.ts', viewed: false, before: 'old', after: 'new' }],
+    subagents: [
+      {
+        id: 'w1',
+        provider: 'codex',
+        name: 'Worker',
+        status: 'completed',
+        prompt: 'Detailed prompt text',
+        result: 'Detailed result text',
+        startedAt: '2026-10-01T00:00:00Z',
+        updatedAt: '2026-10-01T00:01:00Z',
+      },
+    ],
+  }
+  const unselectedActive: Task = {
+    ...withSubagent,
+    id: 'unselected-active',
+  }
+  const unselectedArchived: Task = {
+    ...withSubagent,
+    id: 'unselected-archived',
+    archivedAt: '2026-10-02T00:00:00Z',
+  }
+  const finishedChild: Task = {
+    ...withSubagent,
+    id: 'finished-child',
+    status: 'done',
+    delegation: { parentTaskId: 'selected', parentRunId: 'run', key: 'child' },
+  }
+  const all = [withSubagent, unselectedActive, unselectedArchived, finishedChild]
+  const host = { ...workspace, tasks: all.map(summarizeTask) }
+  const histories = {
+    publicTask: (id: string) => all.find((item) => item.id === id)!,
+    *publicCompleteTasks() {
+      for (const [index, summary] of host.tasks.entries()) yield { summary, task: all[index]! }
+    },
+  }
+  const scoped = snapshotWorkspace(host, histories, { taskIds: ['selected'], pagedHistory: true })
+  expect(scoped.tasks[0]?.subagents?.[0]).toMatchObject({
+    prompt: 'Detailed prompt text',
+    result: 'Detailed result text',
+  })
+  expect(scoped.tasks[1]?.subagents?.[0]?.prompt).toBeUndefined()
+  expect(scoped.tasks[1]?.subagents?.[0]?.result).toBeUndefined()
+  expect(scoped.tasks[1]?.files).toEqual([
+    { path: 'active.ts', viewed: false, before: '', after: '' },
+  ])
+  expect(scoped.tasks[2]?.files).toEqual([])
+  expect(scoped.tasks[3]?.files).toEqual([])
+})
