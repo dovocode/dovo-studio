@@ -232,7 +232,9 @@ try {
   )
 
   // Choosing a row in the tree selects that file and keeps navigation in sync.
-  await list.getByRole('button', { name: 'README.md', exact: true }).click()
+  await list
+    .getByRole('button', { name: 'README.md, Docs, 2 additions, 0 deletions', exact: true })
+    .click()
   await rendered('More text')
   assert.equal(await position.textContent(), '4 of 4')
   assert.equal(await next.isDisabled(), true)

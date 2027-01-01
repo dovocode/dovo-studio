@@ -81,7 +81,7 @@ try {
   await page.addScriptTag({ content: bundle.outputFiles[0].text })
   const project = page.locator('[data-client="project"]')
   const selected = project.getByRole('button', {
-    name: 'src/components/TaskCard.tsx, unviewed',
+    name: 'src/components/TaskCard.tsx, 42 additions, 18 deletions, unviewed',
     exact: true,
   })
   await selected.waitFor()
@@ -104,7 +104,7 @@ try {
   await page.keyboard.press('ArrowLeft')
   assert.equal(
     await page.evaluate(() => document.activeElement.getAttribute('aria-label')),
-    'src/components',
+    'src/components, 60 additions, 24 deletions',
   )
   await page.keyboard.press('ArrowLeft')
   assert.equal(await selected.count(), 0)
@@ -112,12 +112,20 @@ try {
   await selected.waitFor()
   await project.getByRole('searchbox', { name: 'Search project files' }).fill('ui/input')
   await project
-    .getByRole('button', { name: 'src/components/ui/input.tsx, unviewed', exact: true })
+    .getByRole('button', {
+      name: 'src/components/ui/input.tsx, 6 additions, 2 deletions, unviewed',
+      exact: true,
+    })
     .waitFor()
-  await project.getByRole('button', { name: 'src/components/ui', exact: true }).click()
+  await project
+    .getByRole('button', { name: 'src/components/ui, 6 additions, 2 deletions', exact: true })
+    .click()
   assert.equal(
     await project
-      .getByRole('button', { name: 'src/components/ui/input.tsx, unviewed', exact: true })
+      .getByRole('button', {
+        name: 'src/components/ui/input.tsx, 6 additions, 2 deletions, unviewed',
+        exact: true,
+      })
       .count(),
     0,
   )
