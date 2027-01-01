@@ -1502,7 +1502,7 @@ try {
         { id: 'working', status: 'running', waitingForFeedback: true },
         {
           id: 'pending',
-          status: 'done',
+          status: 'review',
           queue: [
             {
               id: 'result',
