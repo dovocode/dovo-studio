@@ -24,6 +24,7 @@ const nativeStyle=style=>{const result={...flat(style)};for(const[key,axes]of Ob
 export const View=({children,style,accessibilityLabel})=><div aria-label={accessibilityLabel} style={{display:'flex',flexDirection:'column',minWidth:0,...nativeStyle(style)}}>{children}</div>;
 export const ScrollView=({children,style,contentContainerStyle,accessibilityLabel})=><div aria-label={accessibilityLabel} style={{display:'flex',flexDirection:'column',overflow:'auto',...nativeStyle(style),...nativeStyle(contentContainerStyle)}}>{children}</div>;
 export const Platform={OS:'web'};
+export const useWindowDimensions=()=>({width:innerWidth,height:innerHeight,fontScale:1});
 export const StyleSheet={create:s=>s,flatten:flat,hairlineWidth:1};
 export const PanResponder={create:()=>({panHandlers:{}})};
 export const SectionList=({sections=[],renderItem,renderSectionHeader,ListHeaderComponent,ListFooterComponent,ListEmptyComponent,contentContainerStyle})=><div style={nativeStyle(contentContainerStyle)}>{ListHeaderComponent}{sections.length?sections.map((section,si)=><div key={si}>{renderSectionHeader?.({section})}{(section.data??[]).map((item,index)=><div key={index}>{renderItem({item,index,section})}</div>)}</div>):ListEmptyComponent}{ListFooterComponent}</div>;
@@ -85,7 +86,7 @@ async function bundle(isMobile) {
     : {
         '@dovo/studio-core/state': `export {useState as useApplicationState} from 'react';`,
         '@dovo/studio-core': `export const readAppPreferences=()=>window.prPreferences;export const useAppPreferences=readAppPreferences;export const updateAppPreferences=changes=>{window.prPreferences={...window.prPreferences,...changes};window.render()};export * from '@dovo/protocol';export const useStudioHost=()=>({navigate:target=>window.opened=target});export const useWorkspace=()=>({activeRuntimeId:'mac',runtimes:window.sources.map(source=>({profile:source.profile})),workspace:{repositories:[],tasks:[]}});export const useWorkspaceSelector=(select)=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));export const WorkspaceRuntimeScope=({children})=>children;export const repositorySourceKey=()=>'';export const formatDateTime=value=>'Oct 23';`,
-        '@dovo/studio-ui': `export const MessageResponse=()=>null;export {PageHeader} from '${ui}page-header';export * from '${ui}sidebar-header';export const useSidebarKeyboard=()=>({searchRef:{current:null},onKeyDown:()=>{}});export {Button} from '${ui}components/ui/button';export {Input} from '${ui}components/ui/input';export {Badge} from '${ui}components/ui/badge';export {Disclosure} from '${ui}disclosure';export * from '${ui}components/ui/dialog';export * from '${ui}components/ui/select';export {ChoicePicker} from '${ui}choice-picker';export * as ContextMenu from '${ui}components/ui/context-menu';export * as DropdownMenu from '${ui}components/ui/dropdown-menu';`,
+        '@dovo/studio-ui': `export const MessageResponse=()=>null;export {PageHeader} from '${ui}page-header';export * from '${ui}sidebar-header';export const useSidebarKeyboard=()=>({searchRef:{current:null},onKeyDown:()=>{}});export {Button} from '${ui}components/ui/button';export {Input} from '${ui}components/ui/input';export {Badge} from '${ui}components/ui/badge';export {Disclosure} from '${ui}disclosure';export * from '${ui}components/ui/dialog';export * from '${ui}components/ui/select';export {ChoicePicker} from '${ui}choice-picker';export * as ContextMenu from '${ui}components/ui/context-menu';export * as DropdownMenu from '${ui}components/ui/dropdown-menu';export {Tooltip,TooltipTrigger,TooltipContent,TooltipProvider} from '${ui}components/ui/tooltip';`,
         './use-pulls': `export const usePulls=()=>({sources:window.sources,pages:window.pages(),busy:!!window.refreshing,connected:window.sources.some(source=>source.connected),refresh:()=>{window.refreshed=true},more:async key=>{window.retried=key}});`,
         './add-to-thread': `export const AddPullsToThread=()=>null;`,
         '../detail/detail': `export const PullDetail=()=>null;`,
@@ -99,7 +100,7 @@ async function bundle(isMobile) {
     stdin: {
       resolveDir: root,
       loader: 'tsx',
-      contents: `import {createRoot} from 'react-dom/client';import {useState} from 'react';import Screen from '${isMobile ? mobile + 'screens/pulls' : root + 'packages/extension-scm/src/pulls/list/view'}';${data}function App(){const[revision,setRevision]=useState(0);window.render=()=>setRevision(value=>value+1);return <Screen/>}createRoot(document.getElementById('app')).render(<App/>);`,
+      contents: `import {createRoot} from 'react-dom/client';import {useState} from 'react';${isMobile ? '' : `import {TooltipProvider} from '@dovo/studio-ui';`}import Screen from '${isMobile ? mobile + 'screens/pulls' : root + 'packages/extension-scm/src/pulls/list/view'}';${data}function App(){const[revision,setRevision]=useState(0);window.render=()=>setRevision(value=>value+1);return ${isMobile ? '<Screen/>' : '<TooltipProvider delayDuration={0}><Screen/></TooltipProvider>'}}createRoot(document.getElementById('app')).render(<App/>);`,
     },
     bundle: true,
     write: false,
@@ -216,14 +217,14 @@ try {
             .locator(
               '[aria-label="Pull request rows"] button[aria-current], [aria-label="Pull request rows"] button',
             )
-            .filter({ has: page.locator('p[title]') })
+            .filter({ has: page.locator('p.studio-collection-title') })
       const expectRows = async (count, message) => {
         await page.waitForFunction(
           ({ native, count }) =>
             document.querySelectorAll(
               native
                 ? '[data-rows] > div > div > button'
-                : '[aria-label="Pull request rows"] button:has(p[title])',
+                : '[aria-label="Pull request rows"] button:has(p.studio-collection-title)',
             ).length === count,
           { native: isMobile, count },
         )
@@ -273,7 +274,9 @@ try {
       }
       const first = rows.filter({ hasText: 'Fix connection' }).first()
       if (isMobile) {
-        const review = page.getByRole('button', { name: 'Review changes', exact: true })
+        const review = page
+          .locator('[data-rows]')
+          .getByRole('button', { name: 'Review changes', exact: true })
         await review.click()
         assert.equal(await page.evaluate(() => window.opened), '/mac/pull/1')
         assert.equal(await page.evaluate(() => window.pullDestination.tab), 'changes')
@@ -334,15 +337,22 @@ try {
               'Readiness stacks below context in a narrow pane',
             )
           }
-          const branch = first.locator(
-            '[title="fix/runtime-reconnection-and-queued-thread-continuity-with-a-long-qualified-branch → feature/preserve-active-thread-context"]',
-          )
+          const branch = first.locator('span:has(> [data-pull-branch-head])')
           assert.ok(
             await branch
               .locator('[data-pull-branch-head]')
               .evaluate((node) => node.scrollWidth > node.clientWidth),
             'Long branches truncate with complete hover context',
           )
+          await branch.hover()
+          await page
+            .getByRole('tooltip')
+            .getByText(
+              'fix/runtime-reconnection-and-queued-thread-continuity-with-a-long-qualified-branch → feature/preserve-active-thread-context',
+              { exact: true },
+            )
+            .waitFor()
+          await page.mouse.move(0, 0)
           const destination = await branch.locator('[data-pull-branch-base]').boundingBox()
           const branchBounds = await branch.boundingBox()
           assert.ok(destination.width > 16, 'Target branch remains independently visible')
@@ -494,7 +504,10 @@ try {
           1,
           'Closed states appear once',
         )
-        await page.getByRole('button', { name: 'Open', exact: true }).click()
+        await page
+          .locator('button[aria-pressed]')
+          .filter({ hasText: /^Open$/ })
+          .click()
         await page.getByRole('button', { name: 'PR filters', exact: true }).click()
         const visibility = page.getByRole('combobox', {
           name: 'PR visibility for Dovo Studio · Mac Studio',

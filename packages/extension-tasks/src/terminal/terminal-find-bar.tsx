@@ -10,8 +10,8 @@ const FIND_HISTORY_STORAGE_KEY = 'dovo.terminal.findHistory.v1'
 const MAX_FIND_HISTORY = 10
 
 export function readTerminalFindHistory(): string[] {
-  if (typeof localStorage === 'undefined') return []
   try {
+    if (typeof localStorage === 'undefined') return []
     const parsed: unknown = JSON.parse(localStorage.getItem(FIND_HISTORY_STORAGE_KEY) ?? '[]')
     if (!Array.isArray(parsed)) return []
     return parsed

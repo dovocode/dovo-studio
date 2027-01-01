@@ -134,7 +134,7 @@ try {
   const imageWidth = await draftImage.evaluate((image) => image.getBoundingClientRect().width)
   assert.ok(imageWidth >= 56 && imageWidth <= 68, `Expected ~64px image preview, got ${imageWidth}`)
   assert.ok((await draft.boundingBox()).height <= 80)
-  await draft.getByText('2 files', { exact: true }).waitFor({ state: 'attached' })
+  await draft.getByText(/^2 files\b/).waitFor({ state: 'attached' })
   for (const width of [390, 768, 1440]) {
     await page.setViewportSize({ width, height: 900 })
     const tile = await draftImage.evaluate((image) => {
@@ -165,7 +165,7 @@ try {
     0,
   )
   assert.equal(
-    await draft.getByText('1 file', { exact: true }).getAttribute('class'),
+    await draft.getByText(/^1 file\b/).getAttribute('class'),
     'sr-only',
     'Draft attachment count stays available to screen readers without cluttering the thumbnail strip',
   )

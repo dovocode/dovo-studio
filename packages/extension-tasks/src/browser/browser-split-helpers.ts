@@ -22,11 +22,20 @@ export function clampBrowserSplitRatio(ratio: number): number {
   return Math.min(0.8, Math.max(0.2, Math.round(ratio * 1000) / 1000))
 }
 
+function safeLocalStorage(): Storage | undefined {
+  try {
+    return typeof localStorage === 'undefined' ? undefined : localStorage
+  } catch {
+    return undefined
+  }
+}
+
 /** Restore a persisted split-view ratio (left pane fraction, 0.2..0.8) for the given scope. */
 export function readPersistedSplitRatio(scope: string): number {
-  if (typeof localStorage === 'undefined' || !scope) return 0.5
+  const storage = scope ? safeLocalStorage() : undefined
+  if (!storage) return 0.5
   try {
-    const raw = localStorage.getItem(splitRatioStorageKey(scope))
+    const raw = storage.getItem(splitRatioStorageKey(scope))
     if (!raw) return 0.5
     return clampBrowserSplitRatio(Number(raw))
   } catch {
@@ -36,9 +45,10 @@ export function readPersistedSplitRatio(scope: string): number {
 
 /** Persist the split-view ratio for the given browser scope. */
 export function savePersistedSplitRatio(scope: string, ratio: number): void {
-  if (typeof localStorage === 'undefined' || !scope) return
+  const storage = scope ? safeLocalStorage() : undefined
+  if (!storage) return
   try {
-    localStorage.setItem(splitRatioStorageKey(scope), String(clampBrowserSplitRatio(ratio)))
+    storage.setItem(splitRatioStorageKey(scope), String(clampBrowserSplitRatio(ratio)))
   } catch {
     // Ignore storage quota or private-mode failures.
   }
@@ -46,9 +56,10 @@ export function savePersistedSplitRatio(scope: string, ratio: number): void {
 
 /** Restore a persisted split-view tab pair for the given browser scope. */
 export function readPersistedSplitPair(scope: string): BrowserSplitPair | undefined {
-  if (typeof localStorage === 'undefined' || !scope) return undefined
+  const storage = scope ? safeLocalStorage() : undefined
+  if (!storage) return undefined
   try {
-    const raw = localStorage.getItem(splitStorageKey(scope))
+    const raw = storage.getItem(splitStorageKey(scope))
     if (!raw) return undefined
     const parsed = JSON.parse(raw) as Partial<BrowserSplitPair> | null
     if (
@@ -69,12 +80,13 @@ export function readPersistedSplitPair(scope: string): BrowserSplitPair | undefi
 
 /** Persist or clear the split-view tab pair for the given browser scope. */
 export function savePersistedSplitPair(scope: string, pair: BrowserSplitPair | undefined): void {
-  if (typeof localStorage === 'undefined' || !scope) return
+  const storage = scope ? safeLocalStorage() : undefined
+  if (!storage) return
   try {
     if (!pair || !pair.left || !pair.right || pair.left === pair.right) {
-      localStorage.removeItem(splitStorageKey(scope))
+      storage.removeItem(splitStorageKey(scope))
     } else {
-      localStorage.setItem(splitStorageKey(scope), JSON.stringify(pair))
+      storage.setItem(splitStorageKey(scope), JSON.stringify(pair))
     }
   } catch {
     // Ignore private-mode or quota storage errors.

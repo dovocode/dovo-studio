@@ -5,7 +5,9 @@ import {
   filterBrowserTabsByQuery,
   formatBrowserMemoryBadge,
   readPersistedSplitPair,
+  readPersistedSplitRatio,
   savePersistedSplitPair,
+  savePersistedSplitRatio,
 } from './browser-split-helpers'
 
 function makeTab(id: string, title: string, url: string): BrowserTab {
@@ -68,6 +70,24 @@ describe('browser-split-helpers', () => {
     expect(filterBrowserTabsByQuery(tabs, 'reconnect pr', stateMap).map((t) => t.id)).toEqual(['2'])
     expect(filterBrowserTabsByQuery(tabs, 'docs.dovo', stateMap).map((t) => t.id)).toEqual(['1'])
     expect(filterBrowserTabsByQuery(tabs, '   ', stateMap)).toHaveLength(2)
+  })
+
+  it('falls back cleanly when localStorage throws SecurityError on opaque origins', () => {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      get() {
+        throw new Error('Access is denied for this document.')
+      },
+    })
+    try {
+      expect(readPersistedSplitRatio('shared')).toBe(0.5)
+      expect(() => savePersistedSplitRatio('shared', 0.4)).not.toThrow()
+      expect(readPersistedSplitPair('shared')).toBeUndefined()
+      expect(() => savePersistedSplitPair('shared', { left: 'a', right: 'b' })).not.toThrow()
+    } finally {
+      if (previous) Object.defineProperty(globalThis, 'localStorage', previous)
+    }
   })
 
   it('formats memory badges with threshold severity levels', () => {

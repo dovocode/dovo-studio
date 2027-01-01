@@ -3068,17 +3068,6 @@ function WorkbenchContent({
                           },
                         ]
                       : []),
-                    {
-                      id: 'dovo.shortcuts.cheatsheet',
-                      title: uiText('Keyboard shortcuts cheat sheet'),
-                      category: uiText('Help'),
-                      shortcut: applicationShortcutLabel(
-                        'shortcuts',
-                        readAppPreferences().shortcutOverrides,
-                      ),
-                      aliases: ['keys', 'hotkeys', 'cheatsheet', 'help', 'shortcuts'],
-                      run: () => setShortcutsCheatsheetOpen(true),
-                    },
                     ...(
                       [
                         ['general', 'General settings', ['preferences', 'language']],
@@ -3097,6 +3086,17 @@ function WorkbenchContent({
                       aliases,
                       run: () => navigate({ viewId: sectionId }),
                     })),
+                    {
+                      id: 'dovo.shortcuts.cheatsheet',
+                      title: uiText('Keyboard shortcuts cheat sheet'),
+                      category: uiText('Help'),
+                      shortcut: applicationShortcutLabel(
+                        'shortcuts',
+                        readAppPreferences().shortcutOverrides,
+                      ),
+                      aliases: ['keys', 'hotkeys', 'cheatsheet', 'help', 'shortcuts'],
+                      run: () => setShortcutsCheatsheetOpen(true),
+                    },
                     {
                       id: 'dovo.open.pair-phone',
                       title: uiText('Pair phone (QR code)'),

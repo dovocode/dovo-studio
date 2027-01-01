@@ -198,39 +198,10 @@ export function PullRow({
                   <p className="studio-collection-title line-clamp-2">{pull.title}</p>
                   <div className="studio-collection-context">
                     <span className="inline-flex min-w-0 max-w-full flex-[1_1_13rem] items-center gap-3">
-                      {onFilterAuthor && pull.author ? (
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <span
-                              role="button"
-                              tabIndex={0}
-                              aria-label={`Filter pull requests by ${pull.author}`}
-                              className="inline-flex min-w-0 max-w-32 shrink-0 cursor-pointer items-center gap-1.5 rounded px-0.5 hover:bg-accent/60 hover:text-ink-primary hover:underline"
-                              onClick={(event) => {
-                                event.stopPropagation()
-                                event.preventDefault()
-                                onFilterAuthor(pull.author)
-                              }}
-                              onKeyDown={(event) => {
-                                if (event.key === 'Enter' || event.key === ' ') {
-                                  event.stopPropagation()
-                                  event.preventDefault()
-                                  onFilterAuthor(pull.author)
-                                }
-                              }}
-                            >
-                              <AuthorAvatar author={pull.author} url={pull.authorAvatarUrl} />
-                              <span className="truncate">{pull.author}</span>
-                            </span>
-                          </TooltipTrigger>
-                          <TooltipContent>{`Filter by author:@${pull.author}`}</TooltipContent>
-                        </Tooltip>
-                      ) : (
-                        <span className="inline-flex min-w-0 max-w-32 shrink-0 items-center gap-1.5">
-                          <AuthorAvatar author={pull.author} url={pull.authorAvatarUrl} />
-                          <span className="truncate">{pull.author}</span>
-                        </span>
-                      )}
+                      <span className="inline-flex min-w-0 max-w-32 shrink-0 items-center gap-1.5">
+                        <AuthorAvatar author={pull.author} url={pull.authorAvatarUrl} />
+                        <span className="truncate">{pull.author}</span>
+                      </span>
                       <Tooltip>
                         <TooltipTrigger asChild>
                           <span className="inline-flex min-w-0 flex-1 items-center gap-1 font-mono">

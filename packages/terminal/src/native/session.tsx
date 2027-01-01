@@ -97,7 +97,7 @@ export type NativeTerminalSessionProps = {
    * function identity reconnects, which is how hosts react to connection/auth changes.
    */
   openSocket: (signal: AbortSignal) => Promise<string>
-  /** Integer 8 to 32; other values use 12. Updates in place on both iOS and Android without remounting. */
+  /** Integer 8 to 32; other values use 12. iOS remounts and replays on change. */
   fontSize?: number
   font?: NativeTerminalFont
   theme?: TerminalTheme
@@ -159,9 +159,10 @@ export function NativeTerminalSession({
       ? requestedFontSize
       : 12
   const fontFamily = nativeTerminalFontFamily(platform, font)
-  // Keep a stable view key across font size changes on both iOS and Android so Ghostty
-  // reflows in place instead of remounting and replaying scrollback.
-  const viewKey = 'terminal'
+  // iOS rebuilds the Ghostty surface (and clears its grid) when the font size changes, so a
+  // size change remounts the view and reconnects to receive the runtime replay. Android
+  // reflows in place. Family changes are a live config update on both platforms.
+  const viewKey = platform === 'ios' ? `font-${fontSize}` : 'terminal'
   const [status, setStatus] = useState('Loading terminal…')
   const [error, setError] = useState('')
   const surface = theme.background ?? defaultTerminalTheme.background

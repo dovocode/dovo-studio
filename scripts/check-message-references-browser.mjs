@@ -14,6 +14,7 @@ const built = await bundleBrowser(
 import {createRoot} from 'react-dom/client';
 import {useState} from 'react';
 import {decode,taskSchema,defaultTaskHarness,runtimeDefaultsSchema} from '@dovo/protocol';
+import {TooltipProvider} from '@dovo/studio-ui';
 import {TaskMessageResponse} from './packages/extension-tasks/src/chat/thread/task-message-response';
 import {UserMessageText} from './apps/mobile/src/tasks/conversation/components/user-message-text';
 const resources={skills:[{name:'review',enabled:true,description:'Review',content:'Review'}],mcpServers:[{name:'docs',enabled:true,transport:'stdio',command:'docs',args:[],env:{},headerEnv:{},url:'',bearerTokenEnv:''}]};
@@ -24,7 +25,7 @@ const workspace={tasks:[window.task,doryTask],repositories:[{id:'project',name:'
 const defaults=decode(runtimeDefaultsSchema,{scopedSettings:{environment:{resources,agents:[{...defaultTaskHarness('claude'),id:'custom',name:'Custom'}]},shared:[]}});
 window.runtime={workspace,snapshot:{runtimeId:'host-a',runtimeIcon:'desktop',workspace,defaults},connected:false,connection:null,runtimes:[{profile:{id:'mac-profile',name:'mac-studio-van-dominic',connection:{address:'http://mac-studio.local:5235',runtimeId:'fb0156f2-5369-4f49-ba26-d23fd7277896'}},connected:true,snapshot:{runtimeId:'fb0156f2-5369-4f49-ba26-d23fd7277896',runtimeHost:'mac-studio-van-dominic',runtimeIcon:'desktop',workspace:{tasks:[]}}}]};
 window.opened=[];window.source='';
-function App(){const [text,setText]=useState('');window.show=value=>{window.source=value;setText(value)};return <><section id="desktop"><TaskMessageResponse taskId="thread" userMessage preserveLineBreaks>{text}</TaskMessageResponse></section><section id="assistant"><TaskMessageResponse taskId="thread">{text}</TaskMessageResponse></section><section id="mobile"><UserMessageText text={text} onLink={url=>window.opened.push(url)}/></section></>};
+function App(){const [text,setText]=useState('');window.show=value=>{window.source=value;setText(value)};return <TooltipProvider delayDuration={0}><section id="desktop"><TaskMessageResponse taskId="thread" userMessage preserveLineBreaks>{text}</TaskMessageResponse></section><section id="assistant"><TaskMessageResponse taskId="thread">{text}</TaskMessageResponse></section><section id="mobile"><UserMessageText text={text} onLink={url=>window.opened.push(url)}/></section></TooltipProvider>};
 createRoot(document.getElementById('app')).render(<App/>);`,
     },
     bundle: true,
@@ -43,7 +44,7 @@ createRoot(document.getElementById('app')).render(<App/>);`,
   [
     {
       path: '@dovo/studio-ui',
-      contents: `export {cn} from '${ui}/lib/utils';export {IconButton} from '${ui}/components/icon-button';export {MessageResponse} from '${ui}/components/ai-elements/message';export {FileTypeIcon} from '${ui}/file-tree';export {Button} from '${ui}/components/ui/button';export * as DropdownMenu from '${ui}/components/ui/dropdown-menu';export {RepositoryOpenItems} from '${ui}/repository-open-items';export {Dialog,DialogContent,DialogTitle} from '${ui}/components/ui/dialog';export {Tooltip,TooltipTrigger,TooltipContent} from '${ui}/components/ui/tooltip';`,
+      contents: `export {cn} from '${ui}/lib/utils';export {IconButton} from '${ui}/components/icon-button';export {MessageResponse} from '${ui}/components/ai-elements/message';export {FileTypeIcon} from '${ui}/file-tree';export {Button} from '${ui}/components/ui/button';export * as DropdownMenu from '${ui}/components/ui/dropdown-menu';export {RepositoryOpenItems} from '${ui}/repository-open-items';export {Dialog,DialogContent,DialogTitle} from '${ui}/components/ui/dialog';export {Tooltip,TooltipTrigger,TooltipContent,TooltipProvider} from '${ui}/components/ui/tooltip';`,
     },
     {
       path: '@dovo/studio-core',
@@ -223,10 +224,16 @@ try {
     '@Dory van 🌷',
     '@Dory',
   ])
+  const firstBot = desktop.locator('[data-reference-kind="bot"]').first()
   assert.equal(
-    await desktop.locator('[data-reference-kind="bot"]').first().getAttribute('title'),
-    '@Dory van 🌷 (`studio:host-a:thread:dory`)',
+    await firstBot.getAttribute('aria-label'),
+    'bot: @Dory van 🌷 (`studio:host-a:thread:dory`)',
   )
+  await firstBot.hover()
+  await page
+    .getByRole('tooltip')
+    .getByText('@Dory van 🌷 (`studio:host-a:thread:dory`)', { exact: true })
+    .waitFor()
   assert.equal(
     await desktop.locator('[data-reference-kind="bot"] img[data-reference-avatar="bot"]').count(),
     2,

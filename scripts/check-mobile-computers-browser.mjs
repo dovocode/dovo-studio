@@ -6,7 +6,7 @@ const root = fileURLToPath(new URL('../', import.meta.url))
 const mobile = root + 'apps/mobile/src/'
 const native = `
 export const View=({children,accessibilityLabel})=><div aria-label={accessibilityLabel}>{children}</div>;
-export const ScrollView=View;
+export const ScrollView=View;export const RefreshControl=()=>null;
 export const Pressable=({children,onPress,accessibilityLabel,disabled})=><button aria-label={accessibilityLabel} disabled={disabled} onClick={onPress}>{children}</button>;
 export const Platform={OS:'ios'};export const Alert={alert(){}};
 export const AppState={currentState:'active',addEventListener:()=>({remove(){}})};
