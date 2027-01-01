@@ -7,9 +7,11 @@ import {
   parseSparseWorktreePatterns,
 } from './worktree-include.js'
 import {
+  addExcludedPath,
   cloneWorktreeCaches,
   cloneWorktreeTreeCoW,
   copyFileWithReflink,
+  parseDiffNameStatus,
   parseStatusExclusions,
   probeCopyOnWrite,
   type LockfileHashes,
@@ -739,7 +741,11 @@ export class GitService {
     private worktreeCreated?: (common: string, directory: string) => void,
     private repositoryProvider?: (identity: string) => 'github' | undefined,
     private dataDir?: string,
+    private worktreeCopyOnWriteEnabled: () => boolean = () => true,
   ) {}
+  isWorktreeCopyOnWriteEnabled() {
+    return this.worktreeCopyOnWriteEnabled()
+  }
   async githubEnvironment(cwd: string) {
     return this.repositoryGithubEnvironment?.(cwd) ?? {}
   }
@@ -957,6 +963,7 @@ export class GitService {
     signal?: AbortSignal,
     env: NodeJS.ProcessEnv = this.nonInteractive(),
     timeoutMs = 300000,
+    input?: string,
   ) {
     const changesIdentity = changesRepositoryIdentity(args)
     if (changesIdentity) this.identities.clear()
@@ -971,6 +978,7 @@ export class GitService {
         signal,
         call.env,
         timeoutMs,
+        input,
       )
     } finally {
       await call.dispose()
@@ -986,18 +994,26 @@ export class GitService {
     signal?: AbortSignal,
     env = processEnvironment(),
     timeoutMs = 300000,
+    input?: string,
   ) {
     signal?.throwIfAborted()
     const ownedPath = await realpath(cwd)
     await this.assertCheckoutAvailable(ownedPath)
     this.audit?.(cwd, [command, ...args])
-    const child = spawn(command, args, {
+    const spawnBase = {
       windowsHide: true,
       cwd,
       env,
       detached: process.platform !== 'win32',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    })
+    }
+    const child =
+      input !== undefined
+        ? spawn(command, args, { ...spawnBase, stdio: ['pipe', 'pipe', 'pipe'] })
+        : spawn(command, args, { ...spawnBase, stdio: ['ignore', 'pipe', 'pipe'] })
+    if (input !== undefined && child.stdin) {
+      child.stdin.on('error', () => undefined)
+      child.stdin.end(input)
+    }
     let failure: Error | undefined
     let cleanup: Promise<void> | undefined
     let bytes = 0
@@ -1400,6 +1416,7 @@ export class GitService {
       }
     }
     await verified
+    const cowEnabled = this.worktreeCopyOnWriteEnabled()
     const files = await this.measureCheckout(root, 'include-files', () =>
       includedWorktreeFiles(root, signal),
     )
@@ -1451,39 +1468,47 @@ export class GitService {
               }),
             )
           }
-          // Full-tree CoW checkout is only faster than parallel `git worktree add` when the OS
-          // provides true O(1) directory cloning (macOS APFS `clonefile(2)`). On Linux XFS/Btrfs,
-          // `cp --reflink` walks every inode sequentially and is slower than `checkout.workers=0`.
+          // Prefer Copy-on-Write reflinks (macOS APFS clonefile or Linux Btrfs/XFS FICLONE)
+          // by default across all CoW-capable filesystems, including small repos, dirty sources,
+          // and target commits that differ from the source checkout's HEAD (cloned via CoW + Git delta).
           let cowPlan:
             | {
                 excludedPaths: Set<string>
                 excludedAncestors: Set<string>
                 sourceGitDir: string
+                exactMatch: boolean
+                deltaCheckoutPaths: string[]
+                dirtyTrackedPaths: Set<string>
               }
             | undefined
           const resolvedRoot = resolve(root)
           const resolvedDir = resolve(directory)
           const targetInsideRoot =
             resolvedDir === resolvedRoot || resolvedDir.startsWith(`${resolvedRoot}/`)
-          if (!sparse.length && !targetInsideRoot) {
+          if (cowEnabled && !sparse.length && !targetInsideRoot) {
             const cowCap = await probeCopyOnWrite(root, dirname(directory))
-            if (cowCap.directoryClone) {
-              const [sourceHead, sourceGitDir, hookPath, customHooksPath] = await Promise.all([
-                this.readCommand(root, ['rev-parse', '--verify', '--quiet', 'HEAD'], {
-                  signal,
-                }).catch(() => ''),
-                this.readCommand(root, ['rev-parse', '--path-format=absolute', '--git-dir'], {
-                  signal,
-                }).catch(() => ''),
-                this.readCommand(
-                  root,
-                  ['rev-parse', '--path-format=absolute', '--git-path', 'hooks/post-checkout'],
-                  { signal },
-                ).catch(() => ''),
-                this.readCommand(root, ['config', '--get', 'core.hooksPath'], { signal }).catch(
-                  () => '',
-                ),
-              ])
+            if (cowCap.supported) {
+              const [sourceHead, sourceGitDir, hookPath, customHooksPath, sparseCheckoutConfig] =
+                await Promise.all([
+                  this.readCommand(root, ['rev-parse', '--verify', '--quiet', 'HEAD'], {
+                    signal,
+                  }).catch(() => ''),
+                  this.readCommand(root, ['rev-parse', '--path-format=absolute', '--git-dir'], {
+                    signal,
+                  }).catch(() => ''),
+                  this.readCommand(
+                    root,
+                    ['rev-parse', '--path-format=absolute', '--git-path', 'hooks/post-checkout'],
+                    { signal },
+                  ).catch(() => ''),
+                  this.readCommand(root, ['config', '--get', 'core.hooksPath'], { signal }).catch(
+                    () => '',
+                  ),
+                  this.readCommand(root, ['config', '--bool', '--get', 'core.sparseCheckout'], {
+                    signal,
+                  }).catch(() => ''),
+                ])
+              const sourceHeadTrimmed = sourceHead.trim()
               const gitDirTrimmed = sourceGitDir.trim()
               const hookPathTrimmed = hookPath.trim()
               const [indexStat, hookStat] = await Promise.all([
@@ -1492,34 +1517,51 @@ export class GitService {
               ])
               const hasPostCheckoutHook =
                 !!customHooksPath.trim() || !!(hookStat?.isFile() && (hookStat.mode & 0o111) !== 0)
-              // Standard `git worktree add` is already instant for tiny repos (< ~300 tracked files).
-              const worthCowTree = (indexStat?.size ?? 0) >= 32 * 1024
+              const sourceIsSparse = sparseCheckoutConfig.trim() === 'true'
               if (
-                sourceHead.trim() === commit &&
+                sourceHeadTrimmed &&
                 gitDirTrimmed &&
-                worthCowTree &&
-                !hasPostCheckoutHook
+                indexStat &&
+                !hasPostCheckoutHook &&
+                !sourceIsSparse
               ) {
-                const [submodulesEntry, statusZ] = await Promise.all([
+                const sameCommit = sourceHeadTrimmed === commit
+                const [submodulesEntry, statusZ, diffZ] = await Promise.all([
                   this.readCommand(root, ['ls-tree', '-rz', commit], {
                     signal,
+                    timeout: 15_000,
+                    maxBuffer: 16 * 1024 * 1024,
                   })
                     .then((tree) => (/(?:^|\0)160000 |\t\.gitmodules\0/.test(tree) ? 'skip' : ''))
                     .catch(() => 'skip'),
                   this.readCommand(
                     root,
                     ['--no-optional-locks', 'status', '--porcelain=v1', '--ignored=matching', '-z'],
-                    { signal },
+                    { signal, timeout: 15_000, maxBuffer: 16 * 1024 * 1024 },
                   ).catch(() => null),
+                  sameCommit
+                    ? Promise.resolve('')
+                    : this.readCommand(
+                        root,
+                        ['diff', '--name-status', '-z', '--no-renames', sourceHeadTrimmed, commit],
+                        { signal, timeout: 15_000, maxBuffer: 16 * 1024 * 1024 },
+                      ).catch(() => null),
                 ])
-                if (!submodulesEntry.trim() && statusZ !== null) {
+                if (!submodulesEntry.trim() && statusZ !== null && diffZ !== null) {
                   const parsed = parseStatusExclusions(statusZ)
-                  if (parsed.cleanTracked) {
-                    cowPlan = {
-                      excludedPaths: parsed.excludedPaths,
-                      excludedAncestors: parsed.excludedAncestors,
-                      sourceGitDir: gitDirTrimmed,
-                    }
+                  const diff = sameCommit
+                    ? { changedPaths: new Set<string>(), checkoutPaths: [] as string[] }
+                    : parseDiffNameStatus(diffZ)
+                  for (const changed of diff.changedPaths) {
+                    addExcludedPath(changed, parsed.excludedPaths, parsed.excludedAncestors)
+                  }
+                  cowPlan = {
+                    excludedPaths: parsed.excludedPaths,
+                    excludedAncestors: parsed.excludedAncestors,
+                    sourceGitDir: gitDirTrimmed,
+                    exactMatch: sameCommit && parsed.cleanTracked,
+                    deltaCheckoutPaths: diff.checkoutPaths,
+                    dirtyTrackedPaths: parsed.dirtyTrackedPaths,
                   }
                 }
               }
@@ -1594,15 +1636,44 @@ export class GitService {
               let cowVerified = false
               try {
                 await this.measureCheckout(root, 'cow-tree', () =>
-                  cloneWorktreeTreeCoW(root, checkout, { ...cowPlan, signal }),
+                  cloneWorktreeTreeCoW(root, checkout, {
+                    excludedPaths: cowPlan.excludedPaths,
+                    excludedAncestors: cowPlan.excludedAncestors,
+                    sourceGitDir: cowPlan.sourceGitDir,
+                    seedIndex: cowPlan.exactMatch,
+                    signal,
+                  }),
                 )
-                await this.readCommand(checkout, ['update-index', '-q', '--refresh'], {
-                  signal,
-                }).catch(() => undefined)
-                const postStatus = await this.readCommand(
+                if (!cowPlan.exactMatch) {
+                  await this.checkoutCommand(checkout, ['read-tree', 'HEAD'], signal)
+                  let pathsToCheckout = cowPlan.deltaCheckoutPaths
+                  if (cowPlan.dirtyTrackedPaths.size > 0) {
+                    const indexFiles = new Set(
+                      (await this.checkoutCommand(checkout, ['ls-files', '-z'], signal))
+                        .split('\0')
+                        .filter(Boolean),
+                    )
+                    const combined = new Set(pathsToCheckout)
+                    for (const dirtyPath of cowPlan.dirtyTrackedPaths) {
+                      if (indexFiles.has(dirtyPath)) combined.add(dirtyPath)
+                    }
+                    pathsToCheckout = [...combined]
+                  }
+                  if (pathsToCheckout.length > 0) {
+                    await this.checkoutCommand(
+                      checkout,
+                      ['checkout-index', '-f', '-q', '-z', '--stdin'],
+                      signal,
+                      this.parallelCheckoutEnv(),
+                      300_000,
+                      `${pathsToCheckout.join('\0')}\0`,
+                    )
+                  }
+                }
+                const postStatus = await this.checkoutCommand(
                   checkout,
-                  ['--no-optional-locks', 'status', '--porcelain=v1', '-z'],
-                  { signal },
+                  ['status', '--porcelain=v1', '--untracked-files=normal', '-z'],
+                  signal,
                 )
                 cowVerified = postStatus.length === 0
               } catch (error) {
@@ -1619,7 +1690,7 @@ export class GitService {
                 )
                 await this.checkoutCommand(
                   checkout,
-                  ['read-tree', '-mu', 'HEAD'],
+                  ['read-tree', '--reset', '-u', 'HEAD'],
                   signal,
                   this.parallelCheckoutEnv(),
                 )
@@ -1634,16 +1705,18 @@ export class GitService {
       if (!canonical) throw new Error('Missing newly created worktree path')
       const checkout = canonical
       await this.measureCheckout(root, 'copy', () =>
-        copyWorktreeFiles(root, checkout, files, signal),
+        copyWorktreeFiles(root, checkout, files, signal, cowEnabled),
       )
-      const cacheResult = await this.measureCheckout(root, 'cow-caches', () =>
-        cloneWorktreeCaches(root, checkout, signal),
-      )
-      if (cacheResult.cloned.length) {
-        this.clonedWorktreeCaches.set(resolve(checkout), {
-          cloned: cacheResult.cloned,
-          lockfiles: cacheResult.lockfiles,
-        })
+      if (cowEnabled) {
+        const cacheResult = await this.measureCheckout(root, 'cow-caches', () =>
+          cloneWorktreeCaches(root, checkout, signal),
+        )
+        if (cacheResult.cloned.length) {
+          this.clonedWorktreeCaches.set(resolve(checkout), {
+            cloned: cacheResult.cloned,
+            lockfiles: cacheResult.lockfiles,
+          })
+        }
       }
       await this.withSharedConfig(
         root,

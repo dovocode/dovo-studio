@@ -1006,9 +1006,16 @@ export const snapshotSchema = mutableStruct({
   linearIssueActionsSupported: Schema.optional(Schema.Literal(true)),
   /** Copy-on-Write worktree cloning and standby worktree preferences. */
   worktreeCowSupported: Schema.optional(Schema.Literal(true)),
-  /** Projects located on a different filesystem volume than the configured worktrees folder. */
+  /** Runtime supports the reversible `enableWorktreeCopyOnWrite` preference and filesystem CoW capability reporting. */
+  worktreeCopyOnWriteSupported: Schema.optional(Schema.Literal(true)),
+  /** Projects located on a different filesystem volume than the configured worktrees folder, plus detected CoW capability. */
   worktreeCowStatus: Schema.optional(
-    mutableStruct({ mismatchedProjects: mutableArray(Schema.String) }),
+    mutableStruct({
+      mismatchedProjects: mutableArray(Schema.String),
+      supported: Schema.optional(Schema.Boolean),
+      method: Schema.optional(Schema.Literals(['apfs', 'reflink', 'none'])),
+      reason: Schema.optional(Schema.String),
+    }),
   ),
   /** Multi-step ordered backup failover chains (`backupAgentIds`) on projects and Bots. */
   orderedBackupChainSupported: Schema.optional(Schema.Literal(true)),
@@ -1765,6 +1772,10 @@ export const runtimePreferencesSchema = mutableStruct({
     Schema.check(Schema.isMaxLength(4096)),
     Schema.check(Schema.isPattern(/^[^\0]*$/)),
     Schema.withDecodingDefaultType(Effect.sync(() => '')),
+  ),
+  /** Prefer Copy-on-Write reflinks (APFS clonefile or Linux Btrfs/XFS FICLONE) when creating new worktrees, falling back to standard Git checkout when unsupported. */
+  enableWorktreeCopyOnWrite: Schema.Boolean.pipe(
+    Schema.withDecodingDefaultType(Effect.sync(() => true)),
   ),
   /** Keep a pre-warmed standby worktree and warm agent worker ready for sub-500ms new threads. */
   enableStandbyWorktrees: Schema.Boolean.pipe(

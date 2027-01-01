@@ -1068,6 +1068,46 @@ export function RuntimePreferences({ section }: { section?: RuntimePreferencesSe
                   </InterfaceText>
                 </Text>
               </View>
+              <View style={{ gap: 6 }}>
+                <SettingsSwitchRow
+                  first
+                  label={uiText('Copy-on-Write worktrees')}
+                  value={value?.enableWorktreeCopyOnWrite ?? true}
+                  disabled={disabled || !snapshot?.worktreeCopyOnWriteSupported}
+                  onValueChange={(enableWorktreeCopyOnWrite) => save({ enableWorktreeCopyOnWrite })}
+                />
+                <View style={{ paddingHorizontal: 16, paddingBottom: 12, gap: 4 }}>
+                  <Text style={styles.muted}>
+                    {snapshot?.worktreeCopyOnWriteSupported
+                      ? uiText(
+                          'Clone tracked files and dependency caches with filesystem reflinks instead of full copies when possible. Falls back to standard Git checkout if unsupported.',
+                        )
+                      : uiText(
+                          "Update this runtime to configure Copy-on-Write worktrees. New worktrees continue using this computer's default checkout.",
+                        )}
+                  </Text>
+                  {snapshot?.worktreeCopyOnWriteSupported &&
+                    snapshot.worktreeCowStatus?.supported !== undefined &&
+                    (snapshot.worktreeCowStatus.supported
+                      ? snapshot.worktreeCowStatus.method === 'apfs' ||
+                        snapshot.worktreeCowStatus.method === 'reflink'
+                      : true) && (
+                      <Text style={styles.muted}>
+                        {snapshot.worktreeCowStatus.supported
+                          ? snapshot.worktreeCowStatus.method === 'apfs'
+                            ? uiText('Detected on worktree volume: APFS Copy-on-Write.')
+                            : uiText('Detected on worktree volume: Linux reflink Copy-on-Write.')
+                          : snapshot.worktreeCowStatus.reason === 'platform-unsupported'
+                            ? uiText(
+                                'Detected on worktree volume: unsupported on this platform. New worktrees use standard Git checkout.',
+                              )
+                            : uiText(
+                                'Detected on worktree volume: reflinks are unsupported on this filesystem. New worktrees use standard Git checkout.',
+                              )}
+                      </Text>
+                    )}
+                </View>
+              </View>
               {snapshot?.worktreeCowSupported && (
                 <View style={{ gap: 6 }}>
                   <SettingsSwitchRow

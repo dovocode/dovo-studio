@@ -224,3 +224,18 @@ it('keeps save records in the shared settings file when two runtimes write it', 
     rmSync(directory, { recursive: true, force: true })
   }
 })
+
+it('defaults enableWorktreeCopyOnWrite to true and preserves reversible toggles across partial saves', () => {
+  const db = openDatabase(':memory:')
+  try {
+    const preferences = new RuntimePreferences(db)
+    expect(preferences.get().enableWorktreeCopyOnWrite).toBe(true)
+    preferences.save({ enableWorktreeCopyOnWrite: false })
+    preferences.save({ autoArchiveDays: 7 })
+    expect(new RuntimePreferences(db).get().enableWorktreeCopyOnWrite).toBe(false)
+    preferences.save({ enableWorktreeCopyOnWrite: true })
+    expect(new RuntimePreferences(db).get().enableWorktreeCopyOnWrite).toBe(true)
+  } finally {
+    db.close()
+  }
+})

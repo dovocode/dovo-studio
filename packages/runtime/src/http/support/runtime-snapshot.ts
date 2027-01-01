@@ -27,6 +27,7 @@ import { serviceResult } from './effect.js'
 import { markImmutableSnapshotValue } from './body.js'
 import { snapshotWorkspace, pagedSummaryTask } from './snapshot-overview.js'
 import { discoverProjectIcon, peekProjectIcon } from '../../scm/repositories/project-icon.js'
+import { probeFilesystemCopyOnWriteSync } from '../../scm/git/cow-clone.js'
 import { desktopAppUpdateInfo, canUpdateDesktop } from '../desktop-updates.js'
 import { canUpdateServer } from '../server-updates.js'
 import { readLastCrash } from '../../storage/last-crash.js'
@@ -174,9 +175,8 @@ function pagedWorkspace(
   }
   return value
 }
-let cowVolumeCache:
-  | { key: string; checkedAt: number; status: { mismatchedProjects: string[] } }
-  | undefined
+type WorktreeCowStatus = NonNullable<RuntimeSnapshot['worktreeCowStatus']>
+let cowVolumeCache: { key: string; checkedAt: number; status: WorktreeCowStatus } | undefined
 const publicDefaultsCache = new WeakMap<
   object,
   ReturnType<typeof decode<typeof runtimeDefaultsSchema>>
@@ -267,12 +267,11 @@ const buildEnvironment = markImmutableSnapshotValue({
     ].some((root) => root && existsSync(`${root}/usr/bin/xcodebuild`)),
 } satisfies NonNullable<RuntimeSnapshot['buildEnvironment']>)
 
-function detectCrossVolumeProjects(
+function detectWorktreeCowStatus(
   worktreesRoot: string,
   repositories: readonly { name: string; path: string; archived?: boolean; kind?: string }[],
-): { mismatchedProjects: string[] } {
+): WorktreeCowStatus {
   const active = repositories.filter((repo) => !repo.archived && !repo.kind && repo.path)
-  if (!active.length) return emptyCowStatus
   const key = `${worktreesRoot}\0${active.map((repo) => `${repo.name}=${repo.path}`).join('\0')}`
   const now = Date.now()
   if (cowVolumeCache && cowVolumeCache.key === key && now - cowVolumeCache.checkedAt < 30_000) {
@@ -299,11 +298,20 @@ function detectCrossVolumeProjects(
       if (repoDev !== undefined && repoDev !== rootDev) mismatchedProjects.push(repo.name)
     }
   }
-  const status = markImmutableSnapshotValue({ mismatchedProjects })
+  const capability = probeFilesystemCopyOnWriteSync(worktreesRoot)
+  const status = markImmutableSnapshotValue({
+    mismatchedProjects: markImmutableSnapshotValue(mismatchedProjects),
+    ...(capability
+      ? {
+          supported: capability.supported,
+          method: capability.method,
+          ...(capability.reason ? { reason: capability.reason } : {}),
+        }
+      : {}),
+  })
   cowVolumeCache = { key, checkedAt: now, status }
   return status
 }
-const emptyCowStatus = markImmutableSnapshotValue({ mismatchedProjects: [] as string[] })
 
 function studioSnapshot(s: Services) {
   const now = Date.now()
@@ -1053,7 +1061,8 @@ export function runtimeSnapshot(
         linearKeySource !== 'none' || linearConnections.connections.length > 0 ? true : undefined,
       linearIssueActionsSupported: true,
       worktreeCowSupported: true,
-      worktreeCowStatus: detectCrossVolumeProjects(
+      worktreeCopyOnWriteSupported: true,
+      worktreeCowStatus: detectWorktreeCowStatus(
         s.preferences.worktreesRoot(),
         workspace.repositories,
       ),

@@ -1,4 +1,5 @@
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { chmod, mkdtemp, mkdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vite-plus/test'
@@ -10,8 +11,10 @@ import {
   isPurePackageInstallCommand,
   lockfileHashes,
   lockfilesMatch,
+  parseDiffNameStatus,
   parseStatusExclusions,
   probeCopyOnWrite,
+  probeFilesystemCopyOnWriteSync,
 } from './cow-clone.js'
 import { StandbyWorktreePool } from '../tasks/standby-worktrees.js'
 
@@ -377,6 +380,254 @@ it('StandbyWorktreePool prevents double-claiming a single non-matching slot and 
     releaseWarm?.()
     await warming
     await waitPool.dispose()
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+it('parses dirty tracked paths, renames, and git diff --name-status deltas accurately', () => {
+  const dirty = parseStatusExclusions(
+    ' M src/a.ts\0A  src/staged.ts\0 D gone.txt\0R  dst/new.ts\0src/old.ts\0?? scratch.tmp\0',
+  )
+  expect(dirty.cleanTracked).toBe(false)
+  expect([...dirty.dirtyTrackedPaths].sort()).toEqual([
+    'dst/new.ts',
+    'gone.txt',
+    'src/a.ts',
+    'src/old.ts',
+    'src/staged.ts',
+  ])
+  expect(dirty.excludedPaths.has('src/a.ts')).toBe(true)
+  expect(dirty.excludedPaths.has('dst/new.ts')).toBe(true)
+  expect(dirty.excludedPaths.has('src/old.ts')).toBe(true)
+  expect(dirty.excludedPaths.has('scratch.tmp')).toBe(true)
+  expect(dirty.excludedAncestors.has('src')).toBe(true)
+  expect(dirty.excludedAncestors.has('dst')).toBe(true)
+
+  const diff = parseDiffNameStatus(
+    'M\0src/app.ts\0A\0src/new.ts\0D\0legacy/old.ts\0T\0bin/link\0R100\0a.txt\0b.txt\0',
+  )
+  expect([...diff.changedPaths].sort()).toEqual([
+    'a.txt',
+    'b.txt',
+    'bin/link',
+    'legacy/old.ts',
+    'src/app.ts',
+    'src/new.ts',
+  ])
+  expect([...diff.checkoutPaths].sort()).toEqual(['b.txt', 'bin/link', 'src/app.ts', 'src/new.ts'])
+})
+
+it('probes filesystem CoW synchronously without creating missing directories', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dovo-cow-sync-probe-'))
+  try {
+    const nonexistent = join(root, 'nested', 'not-created-yet')
+    const status = probeFilesystemCopyOnWriteSync(nonexistent)
+    expect(existsSync(nonexistent)).toBe(false)
+    expect(
+      process.platform !== 'win32' ||
+        (status?.supported === false &&
+          status.method === 'none' &&
+          status.reason === 'platform-unsupported'),
+    ).toBe(true)
+    expect(
+      status === undefined ||
+        (typeof status.supported === 'boolean' &&
+          ['apfs', 'reflink', 'none'].includes(status.method)),
+    ).toBe(true)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+it('uses CoW by default on small repos, dirty checkouts, delta commits, and caches, and respects opt-out', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dovo-cow-e2e-'))
+  try {
+    const repo = join(root, 'repo')
+    const worktrees = join(root, 'worktrees')
+    await mkdir(join(repo, 'scripts'), { recursive: true })
+    await mkdir(worktrees, { recursive: true })
+    const git = await initRepo(repo)
+    await writeFile(join(repo, '.gitignore'), '.env\nnode_modules/\n', 'utf8')
+    await writeFile(join(repo, 'keep.txt'), 'v1\n', 'utf8')
+    await writeFile(join(repo, 'deleted-in-source.txt'), 'original\n', 'utf8')
+    await writeFile(join(repo, 'flip'), 'file-content\n', 'utf8')
+    await writeFile(join(repo, 'scripts', 'run.sh'), '#!/bin/sh\necho ok\n', 'utf8')
+    await chmod(join(repo, 'scripts', 'run.sh'), 0o755)
+    await git.command(repo, ['add', '.'])
+    await git.command(repo, ['commit', '-m', 'c1'])
+    const c1 = (await git.command(repo, ['rev-parse', 'HEAD'])).trim()
+
+    // Second commit modifies a file, deletes one, adds one, and flips a file into a directory.
+    await writeFile(join(repo, 'keep.txt'), 'v2\n', 'utf8')
+    await writeFile(join(repo, 'added-in-c2.txt'), 'second\n', 'utf8')
+    await rm(join(repo, 'flip'))
+    await mkdir(join(repo, 'flip'), { recursive: true })
+    await writeFile(join(repo, 'flip', 'nested.txt'), 'dir-content\n', 'utf8')
+    await git.command(repo, ['add', '-A'])
+    await git.command(repo, ['commit', '-m', 'c2'])
+    const c2 = (await git.command(repo, ['rev-parse', 'HEAD'])).trim()
+
+    // Add untracked, secret ignored, and cache directory in the source checkout.
+    await writeFile(join(repo, '.env'), 'SECRET=stay-in-source\n', 'utf8')
+    await writeFile(join(repo, 'scratch.tmp'), 'untracked\n', 'utf8')
+    await mkdir(join(repo, 'node_modules', 'demo-pkg'), { recursive: true })
+    await writeFile(
+      join(repo, 'node_modules', 'demo-pkg', 'index.js'),
+      'module.exports = 42\n',
+      'utf8',
+    )
+
+    // Dirty the source checkout (modify, stage, delete tracked files).
+    await writeFile(join(repo, 'README.md'), '# dirty source\n', 'utf8')
+    await writeFile(join(repo, 'staged-only.txt'), 'not committed\n', 'utf8')
+    await git.command(repo, ['add', 'staged-only.txt'])
+    await rm(join(repo, 'deleted-in-source.txt'))
+
+    const cap = await probeCopyOnWrite(repo, worktrees)
+    const checkoutSpy = vi.spyOn(git, 'checkoutCommand')
+
+    // 1. Default CoW from dirty source checkout at c2.
+    const dirtyTarget = join(worktrees, 'wt-dirty-c2')
+    await git.addWorktree(repo, dirtyTarget, ['-b', 'dovo/cow-dirty-c2', dirtyTarget, c2])
+    expect(await readFile(join(dirtyTarget, 'README.md'), 'utf8')).toBe('# demo\n')
+    expect(await readFile(join(dirtyTarget, 'deleted-in-source.txt'), 'utf8')).toBe('original\n')
+    expect(await readFile(join(dirtyTarget, 'flip', 'nested.txt'), 'utf8')).toBe('dir-content\n')
+    expect((await stat(join(dirtyTarget, 'scripts', 'run.sh'))).mode & 0o111).not.toBe(0)
+    expect(existsSync(join(dirtyTarget, 'staged-only.txt'))).toBe(false)
+    expect(existsSync(join(dirtyTarget, '.env'))).toBe(false)
+    expect(existsSync(join(dirtyTarget, 'scratch.tmp'))).toBe(false)
+    expect(await git.command(dirtyTarget, ['status', '--porcelain=v1', '-z'])).toBe('')
+    const clonedPkg = cap.supported
+      ? await readFile(join(dirtyTarget, 'node_modules', 'demo-pkg', 'index.js'), 'utf8')
+      : null
+    expect(clonedPkg).toBe(cap.supported ? 'module.exports = 42\n' : null)
+    expect(
+      cap.supported &&
+        checkoutSpy.mock.calls.some(
+          ([, args]) => args[0] === 'read-tree' && args.includes('--reset'),
+        ),
+    ).toBe(false)
+
+    // 2. Default CoW targeting a different commit (c1 while source HEAD is c2, dir -> file transition).
+    checkoutSpy.mockClear()
+    const deltaTarget = join(worktrees, 'wt-delta-c1')
+    await git.addWorktree(repo, deltaTarget, ['-b', 'dovo/cow-delta-c1', deltaTarget, c1])
+    expect(await readFile(join(deltaTarget, 'keep.txt'), 'utf8')).toBe('v1\n')
+    expect(await readFile(join(deltaTarget, 'flip'), 'utf8')).toBe('file-content\n')
+    expect(await readFile(join(deltaTarget, 'deleted-in-source.txt'), 'utf8')).toBe('original\n')
+    expect(existsSync(join(deltaTarget, 'added-in-c2.txt'))).toBe(false)
+    expect(await git.command(deltaTarget, ['status', '--porcelain=v1', '-z'])).toBe('')
+    expect(
+      cap.supported &&
+        checkoutSpy.mock.calls.some(
+          ([, args]) => args[0] === 'read-tree' && args.includes('--reset'),
+        ),
+    ).toBe(false)
+
+    // 3. Opt-out via preference callback skips CoW tree and cache cloning.
+    const noCowGit = new GitService(
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      () => false,
+    )
+    const noCowTarget = join(worktrees, 'wt-no-cow')
+    await noCowGit.addWorktree(repo, noCowTarget, ['-b', 'dovo/no-cow-c2', noCowTarget, c2])
+    expect(await readFile(join(noCowTarget, 'keep.txt'), 'utf8')).toBe('v2\n')
+    expect(await git.command(noCowTarget, ['status', '--porcelain=v1', '-z'])).toBe('')
+    expect(existsSync(join(noCowTarget, 'node_modules', 'demo-pkg', 'index.js'))).toBe(false)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+it('recovers a complete clean worktree via read-tree --reset when post-CoW verification fails', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dovo-cow-fallback-'))
+  try {
+    const repo = join(root, 'repo')
+    const worktrees = join(root, 'worktrees')
+    await mkdir(repo, { recursive: true })
+    await mkdir(worktrees, { recursive: true })
+    const git = await initRepo(repo)
+    const head = (await git.command(repo, ['rev-parse', 'HEAD'])).trim()
+    const cap = await probeCopyOnWrite(repo, worktrees)
+
+    const originalCheckout = git.checkoutCommand.bind(git)
+    let forcedMismatch = false
+    let resetCalled = false
+    vi.spyOn(git, 'checkoutCommand').mockImplementation(
+      (cwd, args, signal, env, timeout, input) => {
+        if (!forcedMismatch && args[0] === 'status' && args.includes('--porcelain=v1')) {
+          forcedMismatch = true
+          return Promise.resolve(' M README.md\0')
+        }
+        if (args[0] === 'read-tree' && args.includes('--reset')) resetCalled = true
+        return originalCheckout(cwd, args, signal, env, timeout, input)
+      },
+    )
+
+    const target = join(worktrees, 'wt-fallback')
+    await git.addWorktree(repo, target, ['-b', 'dovo/fallback-reset', target, head])
+    expect(forcedMismatch).toBe(cap.supported)
+    expect(resetCalled).toBe(cap.supported)
+    expect(await readFile(join(target, 'README.md'), 'utf8')).toBe('# demo\n')
+    expect(await git.command(target, ['status', '--porcelain=v1', '-z'])).toBe('')
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+it('StandbyWorktreePool ignores and disposes slots warmed under a different CoW preference', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dovo-standby-cow-pref-'))
+  try {
+    const repo = join(root, 'repo')
+    const worktrees = join(root, 'worktrees')
+    await mkdir(repo, { recursive: true })
+    let cowEnabled = true
+    const git = new GitService(
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      () => cowEnabled,
+    )
+    await git.command(repo, ['init', '-b', 'main'])
+    await git.command(repo, ['config', 'user.email', 'test@dovo.test'])
+    await git.command(repo, ['config', 'user.name', 'Dovo Test'])
+    await writeFile(join(repo, 'README.md'), '# standby\n', 'utf8')
+    await git.command(repo, ['add', 'README.md'])
+    await git.command(repo, ['commit', '-m', 'init'])
+    const commonDir = (
+      await git.command(repo, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
+    ).trim()
+    const head = (await git.command(repo, ['rev-parse', 'HEAD'])).trim()
+
+    const pool = new StandbyWorktreePool(git, () => worktrees)
+    await pool.warm(commonDir, repo, head)
+    expect(pool.has(commonDir)).toBe(true)
+    expect(pool.size()).toBe(1)
+
+    // Flipping the preference invalidates slots warmed under the old mode.
+    cowEnabled = false
+    expect(pool.has(commonDir)).toBe(false)
+    const claimed = await pool.claim(
+      commonDir,
+      repo,
+      join(worktrees, 'wt-after-toggle'),
+      'dovo/after-toggle',
+      head,
+    )
+    expect(claimed).toBe(false)
+    expect(pool.size()).toBe(0)
+    await pool.dispose()
   } finally {
     await rm(root, { recursive: true, force: true })
   }

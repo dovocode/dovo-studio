@@ -110,6 +110,7 @@ const selectFreezeProfilesSupported = (store: WorkspaceContextValue) =>
 function selectWorktreeCapabilities(store: WorkspaceContextValue) {
   return {
     worktreeCowSupported: store.snapshot?.worktreeCowSupported === true,
+    worktreeCopyOnWriteSupported: store.snapshot?.worktreeCopyOnWriteSupported === true,
     worktreeCowStatus: store.snapshot?.worktreeCowStatus,
   }
 }
@@ -1001,10 +1002,26 @@ export function WorktreePreferences({
   const uiText = useInterfaceText()
 
   const { value, save, error, busy, connected, disabled } = useRuntimePreferences(onSaved)
-  const { worktreeCowSupported, worktreeCowStatus } = useSelectedWorkspace(
-    selectWorktreeCapabilities,
-  )
+  const { worktreeCowSupported, worktreeCopyOnWriteSupported, worktreeCowStatus } =
+    useSelectedWorkspace(selectWorktreeCapabilities)
   const mismatchedProjects = worktreeCowStatus?.mismatchedProjects ?? []
+  const cowFilesystemStatus = !worktreeCopyOnWriteSupported
+    ? undefined
+    : worktreeCowStatus?.supported === true
+      ? worktreeCowStatus.method === 'apfs'
+        ? uiText('Detected on worktree volume: APFS Copy-on-Write.')
+        : worktreeCowStatus.method === 'reflink'
+          ? uiText('Detected on worktree volume: Linux reflink Copy-on-Write.')
+          : undefined
+      : worktreeCowStatus?.supported === false
+        ? worktreeCowStatus.reason === 'platform-unsupported'
+          ? uiText(
+              'Detected on worktree volume: unsupported on this platform. New worktrees use standard Git checkout.',
+            )
+          : uiText(
+              'Detected on worktree volume: reflinks are unsupported on this filesystem. New worktrees use standard Git checkout.',
+            )
+        : undefined
   return (
     <>
       <PreferencesStatus
@@ -1034,6 +1051,49 @@ export function WorktreePreferences({
           disabled={disabled}
           onSave={(branchPrefix) => save({ branchPrefix })}
         />
+        <SettingRow
+          label={uiText('Copy-on-Write worktrees')}
+          source={
+            <PreferenceLayers
+              field="enableWorktreeCopyOnWrite"
+              label={uiText('Copy-on-Write worktrees')}
+            />
+          }
+          description={
+            worktreeCopyOnWriteSupported ? (
+              <>
+                <span>
+                  {uiText(
+                    'Clone tracked files and dependency caches with filesystem reflinks instead of full copies when possible. Falls back to standard Git checkout if unsupported.',
+                  )}
+                </span>
+                {cowFilesystemStatus && (
+                  <span
+                    role="status"
+                    className={`mt-1 block text-xs ${
+                      worktreeCowStatus?.supported === false
+                        ? 'text-status-warning'
+                        : 'text-muted-foreground'
+                    }`}
+                  >
+                    {cowFilesystemStatus}
+                  </span>
+                )}
+              </>
+            ) : (
+              uiText(
+                "Update this runtime to configure Copy-on-Write worktrees. New worktrees continue using this computer's default checkout.",
+              )
+            )
+          }
+        >
+          <Toggle
+            label={uiText('Copy-on-Write worktrees')}
+            checked={value?.enableWorktreeCopyOnWrite ?? true}
+            disabled={disabled || !worktreeCopyOnWriteSupported}
+            onChange={(enableWorktreeCopyOnWrite) => save({ enableWorktreeCopyOnWrite })}
+          />
+        </SettingRow>
         {worktreeCowSupported && (
           <SettingRow
             label={uiText('Pre-warm standby worktrees')}

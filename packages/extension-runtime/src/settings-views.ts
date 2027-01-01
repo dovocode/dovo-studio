@@ -187,6 +187,8 @@ export const runtimeSettings: readonly StudioView[] = [
     settingsFields: [
       'Worktree folder location',
       'Branch prefix',
+      'Copy-on-Write worktrees',
+      'Pre-warm standby worktrees',
       'Remove worktrees of archived threads',
       'Remove worktrees when deleting their last thread',
     ],
@@ -197,7 +199,7 @@ export const runtimeSettings: readonly StudioView[] = [
     order: 3.7,
     settingsSection: 'coding',
     keywords:
-      'worktree cleanup storage disk remove delete checkouts branches archived automatic branch prefix name',
+      'worktree cleanup storage disk remove delete checkouts branches archived automatic branch prefix name copy on write cow reflink apfs standby',
     load: () => import('./worktrees-view'),
   },
   {

@@ -439,6 +439,63 @@ try {
   )
   assert.equal(runtime.services.preferences.get().settledArtifactRetention, '7-days')
   await page.evaluate(() => window.show('worktrees'))
+  const cowToggle = page.getByRole('switch', {
+    name: 'Copy-on-Write worktrees',
+    exact: true,
+  })
+  await cowToggle.waitFor()
+  await page.waitForFunction(() =>
+    [...document.querySelectorAll('[role="switch"]')].some(
+      (el) =>
+        el.getAttribute('aria-label') === 'Copy-on-Write worktrees' &&
+        el.getAttribute('aria-checked') === 'true' &&
+        !el.disabled,
+    ),
+  )
+  assert.equal(runtime.services.preferences.get().enableWorktreeCopyOnWrite, true)
+  if (snapshot.worktreeCowStatus?.supported !== undefined) {
+    await page.getByText('Detected on worktree volume:', { exact: false }).waitFor()
+  }
+  await cowToggle.click()
+  await page.waitForFunction(() =>
+    [...document.querySelectorAll('[role="switch"]')].some(
+      (el) =>
+        el.getAttribute('aria-label') === 'Copy-on-Write worktrees' &&
+        el.getAttribute('aria-checked') === 'false' &&
+        !el.disabled,
+    ),
+  )
+  assert.equal(runtime.services.preferences.get().enableWorktreeCopyOnWrite, false)
+  await cowToggle.click()
+  await page.waitForFunction(() =>
+    [...document.querySelectorAll('[role="switch"]')].some(
+      (el) =>
+        el.getAttribute('aria-label') === 'Copy-on-Write worktrees' &&
+        el.getAttribute('aria-checked') === 'true' &&
+        !el.disabled,
+    ),
+  )
+  assert.equal(runtime.services.preferences.get().enableWorktreeCopyOnWrite, true)
+  await page.evaluate(() => {
+    window.runtime.snapshot = { ...window.initialSnapshot, worktreeCopyOnWriteSupported: undefined }
+    window.show('artifacts')
+    window.show('worktrees')
+  })
+  await page
+    .getByText(
+      "Update this runtime to configure Copy-on-Write worktrees. New worktrees continue using this computer's default checkout.",
+      { exact: true },
+    )
+    .waitFor()
+  assert.equal(
+    await page.getByRole('switch', { name: 'Copy-on-Write worktrees', exact: true }).isDisabled(),
+    true,
+  )
+  await page.evaluate(() => {
+    window.runtime.snapshot = window.initialSnapshot
+    window.show('artifacts')
+    window.show('worktrees')
+  })
   await page.getByRole('checkbox', { name: 'Show orphaned only', exact: true }).click()
   await page.getByText('No orphaned worktrees on this computer.', { exact: true }).waitFor()
   await page.evaluate(() => window.showSegmented())

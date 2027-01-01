@@ -21,6 +21,7 @@ export function isStandbyWorktreePath(path: string, worktreesRoot?: string): boo
 interface StandbyEntry {
   directory: string
   baseCommit: string
+  copyOnWrite: boolean
   createdAt: number
 }
 
@@ -61,24 +62,40 @@ export class StandbyWorktreePool {
   }
 
   has(commonDir: string): boolean {
-    return (this.slots.get(commonDir)?.length ?? 0) > 0
+    const wantCopyOnWrite = this.git.isWorktreeCopyOnWriteEnabled()
+    return (
+      this.slots.get(commonDir)?.some((entry) => entry.copyOnWrite === wantCopyOnWrite) ?? false
+    )
   }
 
   private countFor(commonDir: string): number {
-    return (this.slots.get(commonDir)?.length ?? 0) + (this.warming.get(commonDir)?.size ?? 0)
+    const wantCopyOnWrite = this.git.isWorktreeCopyOnWriteEnabled()
+    const ready =
+      this.slots.get(commonDir)?.filter((entry) => entry.copyOnWrite === wantCopyOnWrite).length ??
+      0
+    return ready + (this.warming.get(commonDir)?.size ?? 0)
+  }
+
+  private discardSlot(repoRoot: string, directory: string): void {
+    void this.git
+      .command(repoRoot, ['worktree', 'remove', '--force', directory])
+      .catch(async () => {
+        await rename(directory, `${directory}.stale`).catch(() => undefined)
+        await rm(`${directory}.stale`, { recursive: true, force: true }).catch(() => undefined)
+      })
   }
 
   /** Pre-warm a detached standby worktree for `repoRoot` at `baseCommit` up to `maxSlots`. */
   async warm(commonDir: string, repoRoot: string, baseCommit: string): Promise<void> {
     if (this.disposed) return
-    const ready = this.slots.get(commonDir)?.length ?? 0
     const inflight = this.warming.get(commonDir)
-    if (ready + (inflight?.size ?? 0) >= this.maxSlots) {
+    if (this.countFor(commonDir) >= this.maxSlots) {
       if (inflight?.size) await Promise.allSettled([...inflight])
       return
     }
     const set = inflight ?? new Set<Promise<void>>()
     this.warming.set(commonDir, set)
+    const copyOnWrite = this.git.isWorktreeCopyOnWriteEnabled()
     const task = (async () => {
       const root = join(this.worktreesRoot(), '.standby')
       await mkdir(root, { recursive: true })
@@ -93,7 +110,7 @@ export class StandbyWorktreePool {
           return
         }
         const entries = this.slots.get(commonDir) ?? []
-        entries.push({ directory, baseCommit, createdAt: Date.now() })
+        entries.push({ directory, baseCommit, copyOnWrite, createdAt: Date.now() })
         this.slots.set(commonDir, entries)
       } catch {
         await rm(directory, { recursive: true, force: true }).catch(() => undefined)
@@ -134,7 +151,23 @@ export class StandbyWorktreePool {
     expectedCommit: string,
     signal?: AbortSignal,
   ): Promise<boolean> {
-    let entries = this.slots.get(commonDir)
+    const wantCopyOnWrite = this.git.isWorktreeCopyOnWriteEnabled()
+    const takeMatchingEntries = () => {
+      const list = this.slots.get(commonDir)
+      if (!list?.length) return undefined
+      const matching: StandbyEntry[] = []
+      for (const entry of list) {
+        if (entry.copyOnWrite === wantCopyOnWrite) matching.push(entry)
+        else this.discardSlot(repoRoot, entry.directory)
+      }
+      if (!matching.length) {
+        this.slots.delete(commonDir)
+        return undefined
+      }
+      this.slots.set(commonDir, matching)
+      return matching
+    }
+    let entries = takeMatchingEntries()
     if (!entries?.length) {
       const inflight = this.warming.get(commonDir)
       if (inflight?.size && !signal?.aborted) {
@@ -157,7 +190,7 @@ export class StandbyWorktreePool {
           signal?.removeEventListener('abort', onAbort)
         }
         signal?.throwIfAborted()
-        entries = this.slots.get(commonDir)
+        entries = takeMatchingEntries()
       }
     }
     if (!entries?.length) return false
@@ -169,7 +202,7 @@ export class StandbyWorktreePool {
         .command(repoRoot, ['ls-tree', expectedCommit, '--', '.worktreesparse'])
         .catch(() => 'skip')
       if (sparseEntry.trim()) return false
-      entries = this.slots.get(commonDir)
+      entries = takeMatchingEntries()
       if (!entries?.length) return false
       const nextExact = entries.findIndex((entry) => entry.baseCommit === expectedCommit)
       slotIndex = nextExact >= 0 ? nextExact : 0

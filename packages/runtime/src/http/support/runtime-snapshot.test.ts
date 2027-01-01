@@ -305,3 +305,22 @@ it('opts into bounded settled summaries, keeps selected old threads and leaves l
       .map((task) => JSON.stringify([runtime.services.runtimeId, task.id])),
   })
 })
+
+it('advertises worktreeCopyOnWriteSupported, detected filesystem status, and live GitService preference', async () => {
+  const { runtime } = await setup()
+  const snap = await Effect.runPromise(
+    runtimeSnapshot(runtime.services, { id: 'owner', owner: true }),
+  )
+  expect(snap.worktreeCowSupported).toBe(true)
+  expect(snap.worktreeCopyOnWriteSupported).toBe(true)
+  expect(snap.worktreeCowStatus?.mismatchedProjects).toEqual([])
+  expect(
+    snap.worktreeCowStatus?.supported === undefined ||
+      ['apfs', 'reflink', 'none'].includes(snap.worktreeCowStatus.method ?? ''),
+  ).toBe(true)
+  expect(runtime.services.git.isWorktreeCopyOnWriteEnabled()).toBe(true)
+  runtime.services.preferences.save({ enableWorktreeCopyOnWrite: false })
+  expect(runtime.services.git.isWorktreeCopyOnWriteEnabled()).toBe(false)
+  runtime.services.preferences.save({ enableWorktreeCopyOnWrite: true })
+  expect(runtime.services.git.isWorktreeCopyOnWriteEnabled()).toBe(true)
+})

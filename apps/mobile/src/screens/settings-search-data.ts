@@ -138,6 +138,8 @@ export const mobileSettingsFields: Readonly<Record<string, readonly string[]>> =
   '/settings/memory': ['Memory'],
   '/settings/worktrees': [
     'Branch prefix',
+    'Copy-on-Write worktrees',
+    'Pre-warm standby worktrees',
     'Remove worktrees of archived tasks',
     'Remove worktrees when deleting their last thread',
   ],

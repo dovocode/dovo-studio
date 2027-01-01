@@ -72,6 +72,7 @@ export async function copyWorktreeFiles(
   directory: string,
   files: string[],
   signal?: AbortSignal,
+  preferReflink = true,
 ) {
   async function copy(path: string) {
     signal?.throwIfAborted()
@@ -85,7 +86,7 @@ export async function copyWorktreeFiles(
     }
     const destination = await safeFile(directory, path)
     await mkdir(dirname(destination), { recursive: true })
-    await copyFileWithReflink(await safeFile(root, path), destination, true)
+    await copyFileWithReflink(await safeFile(root, path), destination, true, preferReflink)
   }
   const pending = [...new Set(files)]
   let next = 0

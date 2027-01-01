@@ -361,6 +361,7 @@ export function createServices(
           : undefined
       },
       db.memory ? undefined : dirname(resolve(db.name)),
+      () => preferences.get().enableWorktreeCopyOnWrite,
     ),
     pulls: ForgePullRequests = new ForgePullRequests(git, forges, store),
     agents = new AgentRegistry(
