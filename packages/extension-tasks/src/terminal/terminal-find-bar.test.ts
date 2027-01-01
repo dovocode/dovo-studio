@@ -31,4 +31,19 @@ describe('isTerminalFindShortcut', () => {
       ),
     ).toBe(false)
   })
+
+  it('falls back to event.code === KeyF for non-Latin keyboard layouts', () => {
+    expect(
+      isTerminalFindShortcut(
+        { key: 'а', code: 'KeyF', metaKey: true, ctrlKey: false, altKey: false, shiftKey: false },
+        true,
+      ),
+    ).toBe(true)
+    expect(
+      isTerminalFindShortcut(
+        { key: 'А', code: 'KeyF', metaKey: false, ctrlKey: true, altKey: false, shiftKey: true },
+        false,
+      ),
+    ).toBe(true)
+  })
 })

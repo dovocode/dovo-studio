@@ -400,17 +400,37 @@ export class DeviceHosts {
         })
         return { ok: false, checks }
       }
+      const startedAt = performance.now()
       const result = decode(
         previewDevicesSchema,
         await client.request(host, '/api/device-host/devices', { taskId: 'readiness' }),
       )
+      const rttMs = Math.max(1, Math.round(performance.now() - startedAt))
+      const sdks = Array.from(
+        new Set(
+          [
+            ...result.devices.map((device) =>
+              device.osVersion ? `${device.platform} ${device.osVersion}` : device.platform,
+            ),
+            ...result.diagnostics
+              .map((line) => {
+                const xcode = /Xcode\s+[0-9.]+/i.exec(line)?.[0]
+                if (xcode) return xcode
+                const adb = /Android Debug Bridge\s+version\s+[0-9.]+/i.exec(line)?.[0]
+                if (adb) return adb
+                return null
+              })
+              .filter((value): value is string => Boolean(value)),
+          ].filter(Boolean),
+        ),
+      ).slice(0, 8)
       checks.push({
         name: 'runtime',
         ok: true,
         message:
           transport === 'direct'
-            ? 'Paired runtime is reachable directly over the network and accepted the pairing token.'
-            : 'Existing runtime is reachable and accepted the pairing token through SSH.',
+            ? `Paired runtime is reachable directly over the network (${rttMs} ms) and accepted the pairing token.`
+            : `Existing runtime is reachable through SSH (${rttMs} ms) and accepted the pairing token.`,
       })
       checks.push({
         name: 'devices',
@@ -421,6 +441,8 @@ export class DeviceHosts {
       })
       return {
         ok: checks.filter((check) => check.name !== 'devices').every((check) => check.ok),
+        rttMs,
+        ...(sdks.length ? { sdks } : {}),
         checks,
       }
     } catch (error) {

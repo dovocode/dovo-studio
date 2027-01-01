@@ -577,7 +577,7 @@ export function BotWakeupsSection({ task }: { task: Task }) {
                 {wakeup.lastOutcome && (
                   <Text style={styles.muted}>
                     {outcomeText(uiText, wakeup.lastOutcome)}
-                    {wakeup.lastOutcomeReason ? ` — ${wakeup.lastOutcomeReason}` : ''}
+                    {wakeup.lastOutcomeReason ? `: ${wakeup.lastOutcomeReason}` : ''}
                   </Text>
                 )}
                 {wakeup.lastError && <Text style={styles.error}>{wakeup.lastError}</Text>}

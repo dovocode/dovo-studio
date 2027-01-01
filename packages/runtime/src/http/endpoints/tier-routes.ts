@@ -117,7 +117,7 @@ export function buildBotDigestPreview(s: Services): BotDigestPreview {
   }
 
   if (!entries.length) {
-    lines.push('', 'All Bots are quiet — no open suggestions or waiting work items.')
+    lines.push('', 'All Bots are quiet. No open suggestions or waiting work items.')
   }
 
   return {
@@ -228,9 +228,11 @@ export function tierFeaturesRoute(
         const input = decode(browserTakeoverReq, raw)
         if (input.active) {
           const entry = s.browserTakeover.takeControl(input.resourceId, deviceId, input.reason)
+          s.store.bumpRevision()
           return { active: true, takeover: entry }
         }
         s.browserTakeover.handBack(input.resourceId)
+        s.store.bumpRevision()
         return { active: false }
       }
 

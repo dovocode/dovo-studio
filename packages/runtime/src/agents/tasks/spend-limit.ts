@@ -1,6 +1,13 @@
 import type Database from 'better-sqlite3'
 import { Schema } from 'effect'
-import { decode, mutableArray, mutableStruct, type SpendPause } from '@dovo/protocol'
+import {
+  decode,
+  mutableArray,
+  mutableStruct,
+  resolveScopedSpendLimit,
+  type SpendPause,
+  type UsageRecord,
+} from '@dovo/protocol'
 import type { TaskMetadata } from '@dovo/protocol'
 import type { WorkspaceStore } from '../../storage/workspace.js'
 
@@ -9,7 +16,27 @@ const enabledKey = 'unattended-spend-enabled-at'
 /** Owner messages that may still wait in a queue. Older ones have started long ago. */
 const ownerMessageLimit = 20
 
-type FamilyTask = Pick<TaskMetadata, 'id' | 'delegation' | 'botJob' | 'spawnParent'>
+const LOCAL_ZERO_COST_MODEL_PATTERN =
+  /^(?:ollama[:/]|lmstudio[:/]|llamacpp[:/]|vllm[:/]|local[:/]|mlx-community\/)/i
+
+export interface UnattendedSpendConfig {
+  globalLimitUsd: number | null
+  overrides?: Readonly<Record<string, number | null>>
+  exemptLocalModels?: boolean
+}
+
+type FamilyTask = Pick<
+  TaskMetadata,
+  'id' | 'delegation' | 'botJob' | 'spawnParent' | 'repositoryId' | 'bot'
+>
+
+/** Returns true when a turn ran on an explicitly zero-cost local model or provider endpoint. */
+export function isLocalZeroCostTurn(record: UsageRecord): boolean {
+  const model = record.turn.model?.trim() ?? ''
+  if (LOCAL_ZERO_COST_MODEL_PATTERN.test(model)) return true
+  const provider = String(record.turn.provider ?? '').toLowerCase()
+  return provider === 'ollama' || provider === 'lmstudio' || provider === 'local'
+}
 
 /** The thread that owns a family: follow child agents, Bot workers and local spawned threads up
  * to the top-level thread or Bot. A parent on another computer leaves this thread as the root. */
@@ -30,23 +57,36 @@ function spendFamilyRoot(tasks: ReadonlyMap<string, FamilyTask>, id: string) {
  *
  * The counter covers every finished turn in the family that started after the latest reset: an
  * owner message to any thread in the family, Continue, or the moment the limit was turned on.
- * Turns use the same pricing as Settings → Usage, including custom prices. A finished turn
- * without a price makes the total unknown, so it holds new unattended work like a reached limit. */
+ * Turns use the same pricing as Settings -> Usage, including custom prices. A finished turn
+ * without a price makes the total unknown, so it holds new unattended work like a reached limit,
+ * except when local zero-cost model exemption is enabled and the turn used a local model. */
 export class UnattendedSpend {
+  private readonly readConfig: () => UnattendedSpendConfig
   constructor(
     private readonly db: Database.Database,
     private readonly store: WorkspaceStore,
-    private readonly configured: () => number | null,
+    configured: (() => number | null) | (() => UnattendedSpendConfig),
   ) {
+    this.readConfig = () => {
+      const value = configured()
+      if (value === null || typeof value === 'number') {
+        return { globalLimitUsd: value, exemptLocalModels: true }
+      }
+      return value
+    }
     db.exec(
       'CREATE TABLE IF NOT EXISTS unattended_spend_families (root_id TEXT PRIMARY KEY, reset_at TEXT NOT NULL, owner_messages TEXT NOT NULL)',
     )
   }
-  /** The limit in USD, or undefined when off. Turning it on starts every counter at zero. */
-  limitUsd(): number | undefined {
-    const limit = this.configured()
+  /** The effective limit in USD for the computer (or specific thread family when `id` is passed),
+   * or undefined when off. Turning any limit on starts every counter at zero. */
+  limitUsd(id?: string): number | undefined {
+    const config = this.readConfig()
+    const hasAnyLimit =
+      config.globalLimitUsd !== null ||
+      Object.values(config.overrides ?? {}).some((value) => typeof value === 'number')
     const saved = this.db.prepare('SELECT 1 FROM documents WHERE id = ?').get(enabledKey)
-    if (limit === null) {
+    if (!hasAnyLimit) {
       if (saved) this.db.prepare('DELETE FROM documents WHERE id = ?').run(enabledKey)
       return undefined
     }
@@ -54,7 +94,17 @@ export class UnattendedSpend {
       this.db
         .prepare('INSERT INTO documents VALUES (?, ?)')
         .run(enabledKey, new Date().toISOString())
-    return limit
+    if (!id) return config.globalLimitUsd ?? undefined
+    const tasks = this.tasks()
+    const rootId = spendFamilyRoot(tasks, id)
+    const rootTask = tasks.get(rootId) ?? tasks.get(id)
+    const effective = resolveScopedSpendLimit({
+      globalLimitUsd: config.globalLimitUsd,
+      overrides: config.overrides,
+      botId: rootTask?.bot ? rootId : rootTask?.botJob?.botId,
+      repositoryId: rootTask?.repositoryId,
+    })
+    return effective ?? undefined
   }
   private enabledAt() {
     const row = this.db.prepare('SELECT value FROM documents WHERE id = ?').get(enabledKey)
@@ -103,6 +153,8 @@ export class UnattendedSpend {
   }
   /** Estimated cost and unpriced turns since the family's latest reset. */
   spend(id: string) {
+    const config = this.readConfig()
+    const exemptLocal = config.exemptLocalModels !== false
     const family = this.family(id)
     const since = [this.saved(this.root(id))?.resetAt, this.enabledAt()]
       .filter((value): value is string => !!value)
@@ -112,14 +164,18 @@ export class UnattendedSpend {
     let unpricedTurns = 0
     for (const record of this.store.usage.turns(family, since ?? new Date(0).toISOString())) {
       const cost = this.store.usagePricing.price(record).turn.estimatedCostUsd
-      if (cost === undefined) unpricedTurns++
-      else spentUsd += cost
+      if (cost === undefined) {
+        if (exemptLocal && isLocalZeroCostTurn(record)) continue
+        unpricedTurns++
+      } else {
+        spentUsd += cost
+      }
     }
     return { spentUsd, unpricedTurns }
   }
   /** The pause to show when the limit holds new unattended work of this thread. */
   reached(id: string, now = new Date()): SpendPause | undefined {
-    const limitUsd = this.limitUsd()
+    const limitUsd = this.limitUsd(id)
     if (limitUsd === undefined) return undefined
     const { spentUsd, unpricedTurns } = this.spend(id)
     if (spentUsd < limitUsd && !unpricedTurns) return undefined

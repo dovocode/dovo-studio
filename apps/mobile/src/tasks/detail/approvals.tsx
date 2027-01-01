@@ -25,12 +25,17 @@ import { responses } from '@dovo/protocol'
 import * as runtimeProvider from '../../runtime/connection/provider'
 import { useRuntimeLiveRef, useSelectedRuntime } from '../../runtime/connection/selector'
 import { Action } from '../../ui/controls/action'
-import { triggerImpactHaptic } from '../../ui/haptics'
+import { copyText } from '../../ui/content/clipboard'
+import { triggerImpactHaptic, triggerNotificationHaptic } from '../../ui/haptics'
 import { withOutcomeHaptic } from '../../ui/outcome-haptic'
 import { useTheme } from '../../ui/theme'
 import { useAction } from '../../ui/controls/use-action'
 import { ApprovalDetails } from './approval-details'
-import { useContext, useEffect, useMemo, useState } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  clampApprovalStepperIndex,
+  shouldTriggerUrgentApprovalHaptic,
+} from '../../screens/mobile-refinements'
 import { clientScopeKey, runClientEffect } from '@dovo/client-runtime'
 import {
   recordedApprovalOutcome,
@@ -186,7 +191,16 @@ export function TaskApprovals({
     if (!lookup || !approvalId) return
     const controller = new AbortController()
     setReceipt(undefined)
-    const familyIds: string[] = familyKey ? (JSON.parse(familyKey) as string[]) : [taskId]
+    let familyIds: string[] = [taskId]
+    if (familyKey) {
+      try {
+        const parsed: unknown = JSON.parse(familyKey)
+        if (Array.isArray(parsed))
+          familyIds = parsed.filter((id): id is string => typeof id === 'string')
+      } catch {
+        familyIds = [taskId]
+      }
+    }
     void runClientEffect(
       readEffect('/api/activity', { kind: 'approval', query: approvalId }, activitySchema),
       controller.signal,
@@ -263,12 +277,92 @@ export function TaskApprovals({
     () => setCountdownNow(Date.now()),
     hasApprovalCountdown ? (hasUrgentCountdown ? 1_000 : 15_000) : null,
   )
+  const [stepperIndex, setStepperIndex] = useState(0)
+  const [showAllApprovals, setShowAllApprovals] = useState(false)
+  const [copiedApprovalId, setCopiedApprovalId] = useState<string | null>(null)
+  const urgentWarnedRef = useRef<Set<string>>(new Set())
+  useEffect(() => {
+    for (const item of approvals) {
+      const remaining = approvalRemainingMs(item, countdownNow)
+      if (shouldTriggerUrgentApprovalHaptic(item.id, remaining, urgentWarnedRef.current)) {
+        urgentWarnedRef.current.add(item.id)
+        triggerNotificationHaptic('warning')
+      }
+    }
+  }, [approvals, countdownNow])
+  useEffect(() => {
+    if (!copiedApprovalId) return
+    const timer = setTimeout(() => setCopiedApprovalId(null), 1500)
+    return () => clearTimeout(timer)
+  }, [copiedApprovalId])
+  const clampedStepperIndex = clampApprovalStepperIndex(stepperIndex, approvals.length)
+  const displayedApprovals =
+    approvals.length > 1 && !showAllApprovals
+      ? approvals.slice(clampedStepperIndex, clampedStepperIndex + 1)
+      : approvals
   return (
     <>
       {pendingCount > 1 && (
-        <Text style={styles.caption}>
-          {uiText('{value0} requests waiting', { value0: pendingCount })}
-        </Text>
+        <View style={{ gap: 6 }}>
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: 6,
+            }}
+          >
+            <Text style={styles.caption}>
+              {approvals.length > 1 && !showAllApprovals
+                ? uiText('{value0} of {value1}', {
+                    value0: clampedStepperIndex + 1,
+                    value1: approvals.length,
+                  })
+                : uiText('{value0} requests waiting', { value0: pendingCount })}
+            </Text>
+            {approvals.length > 1 && (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                {!showAllApprovals && (
+                  <>
+                    <Action
+                      compact
+                      secondary
+                      label={uiText('Previous')}
+                      disabled={clampedStepperIndex <= 0}
+                      onPress={() =>
+                        setStepperIndex((current) =>
+                          clampApprovalStepperIndex(current - 1, approvals.length),
+                        )
+                      }
+                    />
+                    <Action
+                      compact
+                      secondary
+                      label={uiText('Next')}
+                      disabled={clampedStepperIndex >= approvals.length - 1}
+                      onPress={() =>
+                        setStepperIndex((current) =>
+                          clampApprovalStepperIndex(current + 1, approvals.length),
+                        )
+                      }
+                    />
+                  </>
+                )}
+                <Action
+                  compact
+                  secondary
+                  label={
+                    showAllApprovals
+                      ? uiText('Collapse')
+                      : uiText('Show all {count}', { count: approvals.length })
+                  }
+                  onPress={() => setShowAllApprovals((current) => !current)}
+                />
+              </View>
+            )}
+          </View>
+        </View>
       )}
       {!!approvalId && !approvals.length && (
         <View style={styles.card}>
@@ -289,7 +383,7 @@ export function TaskApprovals({
           />
         </View>
       )}
-      {approvals.map((item) => {
+      {displayedApprovals.map((item) => {
         const actions = approvalActions(item)
         const countdown = formatApprovalCountdown(item, countdownNow)
         const riskClass = actionApprovalsSupported
@@ -374,36 +468,49 @@ export function TaskApprovals({
                   </Text>
                 )}
               </View>
-              {editableFields.length > 0 && (
-                <Action
-                  compact
-                  variant="ghost"
-                  disabled={busy}
-                  label={editingThis ? uiText('Hide edits') : uiText('Edit args')}
-                  onPress={() => {
-                    if (editingThis) {
-                      setEditingApprovalId(null)
-                      return
-                    }
-                    setDraftValues((prev) =>
-                      prev[item.id]
-                        ? prev
-                        : {
-                            ...prev,
-                            [item.id]: Object.fromEntries(
-                              editableFields.map((field) => [
-                                field.key,
-                                field.kind === 'boolean'
-                                  ? Boolean(field.value)
-                                  : String(field.value),
-                              ]),
-                            ),
-                          },
-                    )
-                    setEditingApprovalId(item.id)
-                  }}
-                />
-              )}
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                {!!item.detail.trim() && (
+                  <Action
+                    compact
+                    variant="ghost"
+                    disabled={busy}
+                    label={copiedApprovalId === item.id ? uiText('Copied') : uiText('Copy')}
+                    onPress={() => {
+                      void copyText(item.detail).then(() => setCopiedApprovalId(item.id))
+                    }}
+                  />
+                )}
+                {editableFields.length > 0 && (
+                  <Action
+                    compact
+                    variant="ghost"
+                    disabled={busy}
+                    label={editingThis ? uiText('Hide edits') : uiText('Edit args')}
+                    onPress={() => {
+                      if (editingThis) {
+                        setEditingApprovalId(null)
+                        return
+                      }
+                      setDraftValues((prev) =>
+                        prev[item.id]
+                          ? prev
+                          : {
+                              ...prev,
+                              [item.id]: Object.fromEntries(
+                                editableFields.map((field) => [
+                                  field.key,
+                                  field.kind === 'boolean'
+                                    ? Boolean(field.value)
+                                    : String(field.value),
+                                ]),
+                              ),
+                            },
+                      )
+                      setEditingApprovalId(item.id)
+                    }}
+                  />
+                )}
+              </View>
             </View>
             <View style={{ gap: 2 }}>
               <Text style={styles.muted}>

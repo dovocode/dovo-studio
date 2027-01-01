@@ -1,11 +1,15 @@
-import type { ReactNode } from 'react'
-import { ChevronDown, Info, Play, RotateCw, Square } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
+import { ChevronDown, Copy, Info, Play, RotateCw, Square } from 'lucide-react'
 import { useConfirmation } from '@dovo/studio-core'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Button, Popover } from '@dovo/studio-ui'
+import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 import {
+  BOT_COMPUTER_EXTEND_MINUTES,
   botComputerGauges,
+  botComputerGaugeWarning,
   botComputerIdle,
+  filterBotComputerErrorLogs,
   formatRemaining,
   phaseLabels,
   resolutionLabel,
@@ -125,14 +129,23 @@ function IdlePill({ computer }: { computer: BotComputer }) {
           ? uiText('Sleeps in {value0}', { value0 })
           : uiText('Stays awake while in use · {value0} left after', { value0 })}
       </span>
-      <button
-        type="button"
-        disabled={!connected || !!busy}
-        className="shrink-0 font-medium text-foreground underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"
-        onClick={() => void computer.control('extend-idle', { extraMinutes: 10 })}
+      <span
+        className="inline-flex shrink-0 items-center gap-1"
+        role="group"
+        aria-label={uiText('Extend idle timeout')}
       >
-        {uiText('Extend +10m')}
-      </button>
+        {BOT_COMPUTER_EXTEND_MINUTES.map((minutes) => (
+          <button
+            key={minutes}
+            type="button"
+            disabled={!connected || !!busy}
+            className="shrink-0 font-medium text-foreground underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"
+            onClick={() => void computer.control('extend-idle', { extraMinutes: minutes })}
+          >
+            {minutes === 60 ? '+1h' : `+${minutes}m`}
+          </button>
+        ))}
+      </span>
     </span>
   )
 }
@@ -142,14 +155,20 @@ function GaugesPopover({ computer }: { computer: BotComputer }) {
   const { status } = computer
   if (!status?.running) return null
   const gauges = botComputerGauges(status)
+  const warning = botComputerGaugeWarning(status)
   const facts = [
-    ...gauges.map((gauge) => ({ ...gauge, label: uiText(gauge.label) })),
+    ...gauges.map((gauge) => ({
+      ...gauge,
+      label: uiText(gauge.label),
+      high: warning.highIds.includes(gauge.id),
+    })),
     ...(status.resolution
       ? [
           {
             id: 'resolution',
             label: uiText('Resolution'),
             value: resolutionLabel(status.resolution),
+            high: false,
           },
         ]
       : []),
@@ -159,6 +178,7 @@ function GaugesPopover({ computer }: { computer: BotComputer }) {
             id: 'image',
             label: uiText('Image built'),
             value: new Date(status.imageBuiltAt).toLocaleDateString(),
+            high: false,
           },
         ]
       : []),
@@ -170,9 +190,23 @@ function GaugesPopover({ computer }: { computer: BotComputer }) {
           type="button"
           size="icon-xs"
           variant="ghost"
-          aria-label={uiText('Bot computer details')}
+          className="relative"
+          title={warning.reasons.length ? warning.reasons.join(' · ') : undefined}
+          aria-label={
+            warning.level !== 'normal'
+              ? `${uiText('Bot computer details')} (${warning.reasons.join(', ')})`
+              : uiText('Bot computer details')
+          }
         >
           <Info aria-hidden="true" className="size-3.5" />
+          {warning.level !== 'normal' && (
+            <span
+              aria-hidden="true"
+              className={`absolute right-0.5 top-0.5 size-1.5 rounded-full ${
+                warning.level === 'critical' ? 'bg-destructive' : 'bg-status-warning'
+              }`}
+            />
+          )}
         </Button>
       </Popover.Trigger>
       <Popover.Content
@@ -184,7 +218,17 @@ function GaugesPopover({ computer }: { computer: BotComputer }) {
           {facts.map((fact) => (
             <div key={fact.id} className="contents">
               <dt className="text-muted-foreground">{fact.label}</dt>
-              <dd className="text-right font-medium tabular-nums">{fact.value}</dd>
+              <dd
+                className={`text-right font-medium tabular-nums ${
+                  fact.high
+                    ? warning.level === 'critical'
+                      ? 'text-destructive'
+                      : 'text-status-warning'
+                    : ''
+                }`}
+              >
+                {fact.value}
+              </dd>
             </div>
           ))}
         </dl>
@@ -197,6 +241,10 @@ function GaugesPopover({ computer }: { computer: BotComputer }) {
 export function BotComputerLog({ computer }: { computer: BotComputer }) {
   const uiText = useInterfaceText()
   const { error, logs } = computer
+  const [errorsOnly, setErrorsOnly] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const errorLogs = filterBotComputerErrorLogs(logs)
+  const visibleLogs = errorsOnly ? errorLogs : logs
   return (
     <>
       {error && (
@@ -210,9 +258,38 @@ export function BotComputerLog({ computer }: { computer: BotComputer }) {
             <ChevronDown aria-hidden="true" />
             <span>{uiText('Build log · {value0} lines', { value0: logs.length })}</span>
           </summary>
+          <div className="mb-1.5 mt-1 flex flex-wrap items-center justify-end gap-1.5">
+            <Button
+              type="button"
+              size="xs"
+              variant={errorsOnly ? 'secondary' : 'ghost'}
+              aria-pressed={errorsOnly}
+              onClick={() => setErrorsOnly((prev) => !prev)}
+            >
+              {uiText('Errors only')} ({errorLogs.length})
+            </Button>
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost"
+              onClick={() => {
+                void copyTextToClipboard(visibleLogs.join('\n'))
+                  .then(() => {
+                    setCopied(true)
+                    setTimeout(() => setCopied(false), 1600)
+                  })
+                  .catch(() => {})
+              }}
+            >
+              <Copy aria-hidden="true" className="mr-1 size-3" />
+              {copied ? uiText('Copied') : uiText('Copy log')}
+            </Button>
+          </div>
           <div className="flex max-h-[min(12rem,30dvh)] flex-col-reverse overflow-y-auto overscroll-contain rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset">
             <pre className="whitespace-pre-wrap break-all p-2 font-mono text-micro">
-              {logs.join('\n')}
+              {visibleLogs.length > 0
+                ? visibleLogs.join('\n')
+                : uiText('No error lines in build log.')}
             </pre>
           </div>
         </details>

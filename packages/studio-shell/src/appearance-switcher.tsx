@@ -262,39 +262,42 @@ export function AppearanceSwitcher({ compact = false }: { compact?: boolean }) {
                 const colors = palette[mode]
                 const active = themePalette === id
                 return (
-                  <button
-                    key={id}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    aria-label={palette.name}
-                    title={`${palette.name} — ${palette.description}`}
-                    onClick={() => updateAppPreferences({ themePalette: id })}
-                    className={`group relative flex h-7 items-center justify-center overflow-hidden rounded-[var(--radius-control)] border transition-transform duration-[var(--motion-instant)] motion-safe:active:scale-[var(--skin-press-scale)] focus-visible:outline-[length:var(--focus-ring-width)] focus-visible:outline-offset-1 focus-visible:outline-border-focus ${
-                      active
-                        ? 'border-border-focus ring-2 ring-border-focus/30'
-                        : 'border-border-default hover:border-border-strong'
-                    }`}
-                    style={{ backgroundColor: colors.background }}
-                  >
-                    <span
-                      aria-hidden="true"
-                      className="h-3.5 w-3.5 rounded-full border"
-                      style={{
-                        backgroundColor: colors.action,
-                        borderColor: colors.border,
-                      }}
-                    />
-                    {active && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute inset-0 flex items-center justify-center"
-                        style={{ color: colors['action-foreground'] }}
+                  <Tooltip key={id}>
+                    <TooltipTrigger asChild>
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        aria-label={palette.name}
+                        onClick={() => updateAppPreferences({ themePalette: id })}
+                        className={`group relative flex h-7 items-center justify-center overflow-hidden rounded-[var(--radius-control)] border transition-transform duration-[var(--motion-instant)] motion-safe:active:scale-[var(--skin-press-scale)] focus-visible:outline-[length:var(--focus-ring-width)] focus-visible:outline-offset-1 focus-visible:outline-border-focus ${
+                          active
+                            ? 'border-border-focus ring-2 ring-border-focus/30'
+                            : 'border-border-default hover:border-border-strong'
+                        }`}
+                        style={{ backgroundColor: colors.background }}
                       >
-                        <Check className="size-2.5 stroke-[3]" />
-                      </span>
-                    )}
-                  </button>
+                        <span
+                          aria-hidden="true"
+                          className="h-3.5 w-3.5 rounded-full border"
+                          style={{
+                            backgroundColor: colors.action,
+                            borderColor: colors.border,
+                          }}
+                        />
+                        {active && (
+                          <span
+                            aria-hidden="true"
+                            className="absolute inset-0 flex items-center justify-center"
+                            style={{ color: colors['action-foreground'] }}
+                          >
+                            <Check className="size-2.5 stroke-[3]" />
+                          </span>
+                        )}
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent>{`${palette.name}: ${palette.description}`}</TooltipContent>
+                  </Tooltip>
                 )
               })}
             </div>

@@ -146,6 +146,20 @@ export default createLiveActivity(
               />
             </Link>
           )}
+          {waiting && !props.approvalId && !!props.taskId && (
+            <Link destination={`dovo://task?${query}`}>
+              <Label
+                title="Answer"
+                systemImage="bubble.left.and.text.bubble.right.fill"
+                modifiers={[
+                  font({ size: 12, weight: 'semibold' }),
+                  foregroundStyle(reduced ? palette.accent : palette.onAccent),
+                  padding({ horizontal: 10, vertical: 6 }),
+                  ...pill(palette.accent),
+                ]}
+              />
+            </Link>
+          )}
         </HStack>
         {approvals(false)}
       </VStack>

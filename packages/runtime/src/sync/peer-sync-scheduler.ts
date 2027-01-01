@@ -62,7 +62,8 @@ const CONFIG_KEY = 'default'
 export class PeerSyncScheduler {
   private readonly configs
   private timer?: NodeJS.Timeout
-  private syncing = false
+  private closed = false
+  private inFlight?: Promise<PeerSyncRunSummary>
   private totalRuns = 0
   private lastRun?: PeerSyncRunSummary
 
@@ -179,78 +180,85 @@ export class PeerSyncScheduler {
   }
 
   async syncOnce(): Promise<PeerSyncRunSummary> {
-    if (this.syncing && this.lastRun) return this.lastRun
-    this.syncing = true
+    if (this.inFlight) return this.inFlight
+    if (this.closed && this.lastRun) return this.lastRun
+    const runPromise = this.executeSyncOnce().finally(() => {
+      if (this.inFlight === runPromise) this.inFlight = undefined
+    })
+    this.inFlight = runPromise
+    return runPromise
+  }
+
+  private async executeSyncOnce(): Promise<PeerSyncRunSummary> {
     const config = this.getConfig()
     const errors: string[] = []
     let syncedChannels = 0
     let syncedTacticPeers = 0
     const discovered = config.autoDiscoverPairedPeers ? this.safeDiscoveredPeers() : []
 
-    try {
-      for (const sub of config.meshwareSubscriptions) {
-        if (!sub.peerToken) {
-          errors.push(`meshware(${sub.channelId}): missing scoped peerGrantToken`)
-          continue
-        }
+    for (const sub of config.meshwareSubscriptions) {
+      if (this.closed) break
+      if (!sub.peerToken) {
+        errors.push(`meshware(${sub.channelId}): missing scoped peerGrantToken`)
+        continue
+      }
+      try {
+        await this.meshware.syncWithPeer({
+          channelId: sub.channelId,
+          peerUrl: sub.peerUrl,
+          peerGrantToken: sub.peerToken,
+          peerId: sub.actorId,
+        })
+        syncedChannels += 1
+      } catch (error) {
+        errors.push(
+          `meshware(${sub.channelId}): ${error instanceof Error ? error.message : String(error)}`,
+        )
+      }
+    }
+
+    if (config.syncTactics && !this.closed) {
+      const syncedUrls = new Set<string>()
+      for (const mirror of config.tacticMirrorUrls ?? []) {
+        if (this.closed) break
+        const normalized = mirror.url.replace(/\/+$/, '')
+        syncedUrls.add(normalized)
         try {
-          await this.meshware.syncWithPeer({
-            channelId: sub.channelId,
-            peerUrl: sub.peerUrl,
-            peerGrantToken: sub.peerToken,
-            peerId: sub.actorId,
+          await this.tactics.syncPeerBundle(mirror.url, {
+            bearerToken: mirror.bearerToken,
           })
-          syncedChannels += 1
+          syncedTacticPeers += 1
         } catch (error) {
           errors.push(
-            `meshware(${sub.channelId}): ${error instanceof Error ? error.message : String(error)}`,
+            `tactics(${mirror.label ?? mirror.url}): ${error instanceof Error ? error.message : String(error)}`,
           )
         }
       }
-
-      if (config.syncTactics) {
-        const syncedUrls = new Set<string>()
-        for (const mirror of config.tacticMirrorUrls ?? []) {
-          const normalized = mirror.url.replace(/\/+$/, '')
-          syncedUrls.add(normalized)
-          try {
-            await this.tactics.syncPeerBundle(mirror.url, {
-              bearerToken: mirror.bearerToken,
-            })
-            syncedTacticPeers += 1
-          } catch (error) {
-            errors.push(
-              `tactics(${mirror.label ?? mirror.url}): ${error instanceof Error ? error.message : String(error)}`,
-            )
-          }
-        }
-        // Also try discovered paired LAN/Tailscale Studio peers if their public key is already trusted.
-        for (const peer of discovered) {
-          const bundleUrl = `${peer.address.replace(/\/+$/, '')}/api/tactic-commons/bundle`
-          if (syncedUrls.has(bundleUrl)) continue
-          try {
-            await this.tactics.syncPeerBundle(bundleUrl, {
-              bearerToken: peer.token,
-            })
-            syncedTacticPeers += 1
-          } catch {
-            // Untrusted or offline discovered peer; skip silently so local work stays uninterrupted.
-          }
+      // Also try discovered paired LAN/Tailscale Studio peers if their public key is already trusted.
+      for (const peer of discovered) {
+        if (this.closed) break
+        const bundleUrl = `${peer.address.replace(/\/+$/, '')}/api/tactic-commons/bundle`
+        if (syncedUrls.has(bundleUrl)) continue
+        try {
+          await this.tactics.syncPeerBundle(bundleUrl, {
+            bearerToken: peer.token,
+          })
+          syncedTacticPeers += 1
+        } catch {
+          // Untrusted or offline discovered peer; skip silently so local work stays uninterrupted.
         }
       }
-
-      this.totalRuns += 1
-      this.lastRun = {
-        ranAt: now(),
-        syncedChannels,
-        syncedTacticPeers,
-        discoveredPeers: discovered.length,
-        errors: errors.slice(0, 10),
-      }
-      return this.lastRun
-    } finally {
-      this.syncing = false
     }
+
+    this.totalRuns += 1
+    this.lastRun = {
+      ranAt: now(),
+      syncedChannels,
+      syncedTacticPeers,
+      discoveredPeers: discovered.length,
+      errors: errors.slice(0, 10),
+    }
+    return this.lastRun
   }
 
   private scheduleTimer() {
@@ -269,7 +277,9 @@ export class PeerSyncScheduler {
     }
   }
 
-  close() {
+  async close(): Promise<void> {
+    this.closed = true
     this.clearTimer()
+    await this.inFlight?.catch(() => undefined)
   }
 }

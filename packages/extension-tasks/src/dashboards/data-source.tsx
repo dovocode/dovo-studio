@@ -1,7 +1,8 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react'
-import { RefreshCw, Timer } from 'lucide-react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Download, RefreshCw, Timer } from 'lucide-react'
 import { SCRATCH_PROJECT_ID, type dashboardReadResultSchema } from '@dovo/protocol'
 import {
+  dashboardDataRows,
   studioReadingKey,
   useConfirmation,
   useStudioDataSource,
@@ -14,10 +15,39 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Button } from '@dovo/studio-ui'
 import { DataView } from './data-view'
 
+function escapeCsvCell(value: string): string {
+  if (/[",\r\n]/.test(value)) return `"${value.replaceAll('"', '""')}"`
+  return value
+}
+
+export function serializeDashboardCsv(value: unknown): string {
+  const { columns, rows } = dashboardDataRows(value)
+  const header = columns.map(escapeCsvCell).join(',')
+  const body = rows.map((row) => row.map(escapeCsvCell).join(','))
+  return [header, ...body].join('\n')
+}
+
+function downloadCsvFile(title: string, csv: string) {
+  const slug =
+    title
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'dashboard-tile'
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `${slug}.csv`
+  link.click()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
 type Props = {
   source: StudioReadingSource
   owner: StudioReadingOwner
   revision?: number
+  refreshTick?: number
+  livePaused?: boolean
   read: (automatic?: boolean) => Promise<typeof dashboardReadResultSchema.Type>
   onData?: (value: unknown) => void
 }
@@ -51,6 +81,8 @@ function DataSourceView({
   source,
   owner,
   revision,
+  refreshTick = 0,
+  livePaused = false,
   read,
   onData,
   identity,
@@ -73,16 +105,24 @@ function DataSourceView({
     revision,
     source.id,
   )
-  const autoLoad = !!policy.policy?.autoLoad
+  const autoLoad = !!policy.policy?.autoLoad && !livePaused
   const state = useStudioDataSource(
     identity,
     source,
-    connected && supported && visible,
+    connected && supported && visible && !livePaused,
     read,
     onData,
     canRead,
     autoLoad,
   )
+  const lastRefreshTick = useRef(refreshTick)
+  useEffect(() => {
+    if (refreshTick === lastRefreshTick.current) return
+    lastRefreshTick.current = refreshTick
+    if (supported && connected && source.kind !== 'cli') {
+      void state.refresh()
+    }
+  }, [refreshTick, supported, connected, source.kind, state])
   const project =
     source.kind === 'cli'
       ? (projectName ??
@@ -189,6 +229,17 @@ function DataSourceView({
             {state.running
               ? uiText('Stop auto refresh')
               : uiText('Start auto refresh ({seconds}s)', { seconds })}
+          </Button>
+        )}
+        {state.data && (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-7 gap-1 rounded-[var(--radius-control)] px-2 text-xs text-ink-secondary hover:text-ink-primary"
+            onClick={() => downloadCsvFile(source.title, serializeDashboardCsv(state.data!.data))}
+          >
+            <Download className="size-3 shrink-0" aria-hidden="true" />
+            {uiText('Export CSV')}
           </Button>
         )}
         {state.data && (

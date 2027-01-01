@@ -32,6 +32,7 @@ import { IconButton } from '../../../ui/controls/icon-button'
 import { Icon, type IconName } from '../../../ui/controls/icon'
 import { useTheme } from '../../../ui/theme'
 import { ConversationVisibilityContext } from '../../../ui/content/conversation-visibility'
+import { useWebViewRecovery } from '../../../ui/content/use-webview-recovery'
 import { Markdown } from '../../../ui/content/markdown'
 export function MessageAttachments({
   taskId,
@@ -561,34 +562,51 @@ function PreviewLifecycle({ onDeactivate }: { onDeactivate: () => void }) {
   return null
 }
 
+const MAX_INLINE_MEDIA_BASE64_CHARS = 20 * 1024 * 1024
+
 function AttachmentMedia({ attachment, data }: { attachment: Attachment; data: string }) {
   const uiText = useInterfaceText()
 
   const { colors, styles } = useTheme()
   const [status, setStatus] = useApplicationState<'loading' | 'ready' | 'error'>('loading')
+  const recovery = useWebViewRecovery(attachment.id, {
+    onAutoReload: () => setStatus('loading'),
+    onGiveUp: () => setStatus('error'),
+  })
+  const tooLargeForInlinePlayback = data.length > MAX_INLINE_MEDIA_BASE64_CHARS
   const tag = attachment.mime.startsWith('video/') ? 'video' : 'audio'
-  const encoded = JSON.stringify(data).replace(/</g, '\\u003c')
+  const encoded = tooLargeForInlinePlayback ? '""' : JSON.stringify(data).replace(/</g, '\\u003c')
   const mime = JSON.stringify(attachment.mime).replace(/</g, '\\u003c')
   const html = `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body style="margin:0;background:${colors.background};display:flex;align-items:center;justify-content:center;height:100vh"><${tag} controls playsinline preload="metadata" aria-label="Media playback" style="width:100%;max-height:100%"></${tag}><script>
 const media=document.querySelector('${tag}');
 const notify=state=>window.ReactNativeWebView.postMessage(state);
-let timer;
+let timer;let objectUrl='';
 const clear=()=>clearTimeout(timer);
 const ready=()=>{clear();notify('ready')};
 const failed=()=>{clear();notify('error')};
 const waiting=()=>{clear();notify('loading');timer=setTimeout(failed,10000)};
 media.onloadedmetadata=ready;media.onplaying=ready;media.onpause=ready;
 media.onerror=failed;media.onwaiting=waiting;media.onstalled=waiting;
-try{
-  const data=atob(${encoded});const bytes=Uint8Array.from(data,c=>c.charCodeAt(0));
-  const url=URL.createObjectURL(new Blob([bytes],{type:${mime}}));
-  waiting();media.src=url;
-  window.addEventListener('pagehide',()=>{clear();media.pause();URL.revokeObjectURL(url)},{once:true});
-}catch{failed()}
+window.addEventListener('pagehide',()=>{clear();media.pause();if(objectUrl){URL.revokeObjectURL(objectUrl);objectUrl=''}},{once:true});
+waiting();
+fetch('data:'+${mime}+';base64,'+${encoded}).then(r=>r.blob()).then(blob=>{
+  objectUrl=URL.createObjectURL(blob);
+  media.src=objectUrl;
+}).catch(failed);
 </script></body></html>`
+  if (tooLargeForInlinePlayback || recovery.failed) {
+    return (
+      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24 }}>
+        <Text accessibilityRole="alert" style={styles.error}>
+          <InterfaceText>{'Unable to play this file. Share it to open elsewhere.'}</InterfaceText>
+        </Text>
+      </View>
+    )
+  }
   return (
     <View style={{ flex: 1 }}>
       <WebView
+        key={recovery.generation}
         accessibilityLabel={uiText('Play {value0}', { value0: attachment.name })}
         source={{ html }}
         originWhitelist={['about:blank']}
@@ -607,6 +625,7 @@ try{
         }}
         onError={() => setStatus('error')}
         onHttpError={() => setStatus('error')}
+        {...recovery.webViewProps}
       />
       {status === 'loading' && (
         <Text accessibilityRole="status">

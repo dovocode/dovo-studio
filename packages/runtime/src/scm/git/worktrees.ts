@@ -6,8 +6,8 @@ import {
   type CleanupManifest,
 } from './locked-worktree.js'
 import { worktreeChanged } from './worktree-changes.js'
-import { readdir, rmdir } from 'node:fs/promises'
-import { basename, dirname } from 'node:path'
+import { lstat, readdir, rmdir } from 'node:fs/promises'
+import { basename, dirname, join } from 'node:path'
 import type { Services } from '../../services.js'
 import { HttpError, runtimeOperation, runtimeProgram } from '../../errors.js'
 import { isTaskWorktree, taskWorktreeKeys } from '../tasks/task-checkout.js'
@@ -106,6 +106,71 @@ export function worktreeChoicesEffect(s: Pick<Services, 'git' | 'store'>, reposi
   )
 }
 
+const MAX_SIZE_WALK_ENTRIES = 6000
+const MAX_DIRTY_FILE_SAMPLES = 25
+
+/** Bounded directory size walk skipping heavy dependency caches so worktree listing stays fast. */
+async function measureWorktreeSizeBytes(rootPath: string): Promise<number | undefined> {
+  try {
+    let total = 0
+    let visited = 0
+    const stack: string[] = [rootPath]
+    while (stack.length > 0 && visited < MAX_SIZE_WALK_ENTRIES) {
+      const current = stack.pop()!
+      let entries
+      try {
+        entries = await readdir(current, { withFileTypes: true })
+      } catch {
+        continue
+      }
+      for (const entry of entries) {
+        if (visited >= MAX_SIZE_WALK_ENTRIES) break
+        visited++
+        if (entry.name === '.git') continue
+        const full = join(current, entry.name)
+        if (entry.isDirectory()) {
+          stack.push(full)
+        } else if (entry.isFile()) {
+          try {
+            const info = await lstat(full)
+            total += info.size
+          } catch {
+            // Skip transient files.
+          }
+        }
+      }
+    }
+    return total
+  } catch {
+    return undefined
+  }
+}
+
+async function inspectDirtyFiles(
+  git: WorktreeServices['git'],
+  path: string,
+): Promise<{ files: string[]; count: number } | undefined> {
+  try {
+    const raw = await git.command(path, ['status', '--porcelain', '-z', '-uall'])
+    if (!raw) return { files: [], count: 0 }
+    const tokens = raw.split('\0').filter(Boolean)
+    const files: string[] = []
+    let count = 0
+    for (let i = 0; i < tokens.length; i++) {
+      const entry = tokens[i]!
+      if (entry.length < 4) continue
+      const code = entry.slice(0, 2)
+      const filePath = entry.slice(3)
+      if (code.includes('R') || code.includes('C')) i++
+      count++
+      if (files.length < MAX_DIRTY_FILE_SAMPLES) files.push(filePath)
+    }
+    return { files, count }
+  } catch {
+    return undefined
+  }
+}
+
 /** Dovo-created task worktrees across registered projects (Settings → Coding → Worktrees). */
 export function listWorktreesEffect(s: WorktreeServices) {
   return runtimeProgram(
@@ -193,7 +258,7 @@ export function listWorktreesEffect(s: WorktreeServices) {
           candidates.map(async ({ repository, path, branch, owners, prunable, cleanup }) => {
             const owner = owners.find((task) => !task.archivedAt) ?? owners[0]
             // A live standalone shell holds the checkout without becoming a task owner.
-            const [shells, dirty] = await Promise.all([
+            const [shells, dirty, sizeBytes] = await Promise.all([
               liveShellTitles(s, path),
               // Prunable registrations may still have files on disk. Inspect those too.
               // Unreadable status counts as changed: never offer to delete what we can't inspect.
@@ -203,7 +268,10 @@ export function listWorktreesEffect(s: WorktreeServices) {
                     () => true,
                   )
                 : worktreeChanged(s.git, path).catch(() => true),
+              prunable ? Promise.resolve(undefined) : measureWorktreeSizeBytes(path),
             ])
+            const dirtySummary =
+              dirty && !prunable && !cleanup ? await inspectDirtyFiles(s.git, path) : undefined
             const state: Worktree['state'] =
               shells.length || (owner && !owner.archivedAt)
                 ? 'active'
@@ -220,6 +288,10 @@ export function listWorktreesEffect(s: WorktreeServices) {
               threadIds: owners.map((task) => task.id),
               state,
               dirty,
+              ...(sizeBytes !== undefined ? { sizeBytes } : {}),
+              ...(dirtySummary && dirtySummary.count > 0
+                ? { dirtyFiles: dirtySummary.files, dirtyCount: dirtySummary.count }
+                : {}),
               prunable,
               retainedLocation: !withinWorktrees(path, root),
             } satisfies Worktree

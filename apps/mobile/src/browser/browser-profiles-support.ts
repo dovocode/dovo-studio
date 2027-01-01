@@ -3,8 +3,12 @@ import type { BrowserStatus } from '../../modules/dovo-webkit-browser'
 
 const LOCAL_PROFILE_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/
 
+export const ANDROID_WEBVIEW_MARKET_URL = 'market://details?id=com.google.android.webview'
+export const ANDROID_WEBVIEW_PLAY_STORE_URL =
+  'https://play.google.com/store/apps/details?id=com.google.android.webview'
+
 export const localProfileCopy = {
-  invalidProfileId: 'Profile ID must be 1–64 letters, digits, underscores or hyphens.',
+  invalidProfileId: 'Profile ID must be 1-64 letters, digits, underscores or hyphens.',
   privateProfileImmutable: 'Private tabs keep their temporary profile until closed.',
   separateProfilesUnavailableIos: 'Separate local profiles require the native WebKit browser.',
   separateProfilesUnavailableAndroid:
@@ -14,6 +18,9 @@ export const localProfileCopy = {
   fallbackSummaryIos: 'This device · one shared device session (no separate local profiles)',
   fallbackSummaryAndroid:
     'This Android WebView does not support separate persistent profiles. Using one shared device session.',
+  upgradeAndroidWebViewGuidance:
+    'Update Android System WebView from Google Play (version 119 or newer) to enable separate local browser profiles.',
+  upgradeAndroidWebViewAction: 'Update Android System WebView',
   privateUnavailableAndroid: 'Private temporary tabs are not available on Android WebView.',
   blockedProfileIos:
     'This tab requires its native WebKit profile. It will not be opened in the shared device session.',
@@ -37,6 +44,8 @@ export type LocalBrowserProfileCapability = {
   engineSummary: string
   fallbackSummary: string
   privateUnavailableNote: string | null
+  upgradeWebViewGuidance: string | null
+  upgradeWebViewUrl: string | null
   blockedProfileMessage: (profileId: string) => string
   blockedNavigateError: string
   separateProfilesUnavailableError: string
@@ -79,6 +88,8 @@ export function resolveLocalBrowserProfileCapability({
       privateUnavailableNote: supportsPrivateProfiles
         ? null
         : localProfileCopy.privateUnavailableAndroid,
+      upgradeWebViewGuidance: null,
+      upgradeWebViewUrl: null,
       blockedProfileMessage: (profileId) =>
         isAndroid
           ? localProfileCopy.blockedProfileAndroid(profileId)
@@ -105,6 +116,8 @@ export function resolveLocalBrowserProfileCapability({
     engineSummary: '',
     fallbackSummary,
     privateUnavailableNote: null,
+    upgradeWebViewGuidance: isAndroid ? localProfileCopy.upgradeAndroidWebViewGuidance : null,
+    upgradeWebViewUrl: isAndroid ? ANDROID_WEBVIEW_PLAY_STORE_URL : null,
     blockedProfileMessage: (profileId) =>
       isAndroid
         ? localProfileCopy.blockedProfileAndroid(profileId)

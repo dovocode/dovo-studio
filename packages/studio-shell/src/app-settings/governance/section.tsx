@@ -6,11 +6,13 @@ import { Button, Card, Disclosure } from '@dovo/studio-ui'
 
 /** A closed section with its live count. Settings search and the page index find it by `label`. */
 export function ToolSection({
+  id,
   label,
   count,
   onOpen,
   children,
 }: {
+  id?: string
   label: string
   count?: number
   onOpen?: () => void
@@ -18,6 +20,7 @@ export function ToolSection({
 }) {
   return (
     <Disclosure
+      id={id}
       className="studio-settings-group"
       data-setting-label={label}
       title={count ? `${label} (${count})` : label}

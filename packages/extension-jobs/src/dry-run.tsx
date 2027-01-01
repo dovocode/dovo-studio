@@ -15,11 +15,13 @@ import {
   type Automation,
   type AutomationDryRun,
   type AutomationDryRunStepStatus,
+  type AutomationDryRunFields,
   type AutomationDryRunRequest,
   type DryRunScenario,
 } from '@dovo/protocol'
 import { useDryRunScenarios } from '@dovo/studio-core'
 import { Button, ChoicePicker, cn, FormField, Input, Textarea } from '@dovo/studio-ui'
+import { validateJsonText } from './automation-refinements'
 import { useSelectedWorkspace } from './workspace-selector'
 
 const statusIcons = { ran: Check, simulated: FlaskConical, 'not-reached': Circle }
@@ -30,7 +32,13 @@ const statusTone: Record<AutomationDryRunStepStatus, string> = {
 }
 
 /** Test a flow with sample data. The runtime runs no external step and saves nothing. */
-export function DryRunPanel({ flow }: { flow: Automation }) {
+export function DryRunPanel({
+  flow,
+  initialFields,
+}: {
+  flow: Automation
+  initialFields?: AutomationDryRunFields
+}) {
   const uiText = useInterfaceText()
 
   const { request, connection, connected, scenariosSupported, savedAutomation } =
@@ -41,7 +49,9 @@ export function DryRunPanel({ flow }: { flow: Automation }) {
       scenariosSupported: !!store.snapshot?.automationDryRunScenariosSupported,
       savedAutomation: !!store.snapshot?.workspace.automations.some((item) => item.id === flow.id),
     }))
-  const [fields, setFields] = useState(() => automationDryRunFields(flow))
+  const [fields, setFields] = useState(() => initialFields ?? automationDryRunFields(flow))
+  const payloadValidation = validateJsonText(fields.payload, true)
+  const stepResultsValidation = validateJsonText(fields.stepResults, true)
   const [result, setResult] = useState<AutomationDryRun>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -97,22 +107,61 @@ export function DryRunPanel({ flow }: { flow: Automation }) {
         <FormField label="Sample trigger data (JSON)">
           <Textarea
             aria-label="Sample trigger data (JSON)"
+            aria-invalid={!payloadValidation.valid || undefined}
             className="min-h-28 font-mono text-xs"
             value={fields.payload}
             onChange={(event) => setFields((value) => ({ ...value, payload: event.target.value }))}
           />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {!payloadValidation.valid ? (
+              <p role="alert" className="text-micro text-destructive">
+                {payloadValidation.error}
+              </p>
+            ) : (
+              <span className="text-micro text-muted-foreground">
+                {fields.payload.trim() ? 'Valid JSON' : 'Optional JSON payload'}
+              </span>
+            )}
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-6 px-2 text-micro"
+              disabled={!payloadValidation.valid || !fields.payload.trim()}
+              onClick={() => {
+                if (payloadValidation.valid) {
+                  setFields((value) => ({ ...value, payload: payloadValidation.formatted }))
+                }
+              }}
+            >
+              Format JSON
+            </Button>
+          </div>
         </FormField>
       )}
       {use.scheduledFor && (
         <FormField label="Sample due time">
-          <Input
-            aria-label="Sample due time"
-            placeholder="2026-11-16T09:00:00Z"
-            value={fields.scheduledFor}
-            onChange={(event) =>
-              setFields((value) => ({ ...value, scheduledFor: event.target.value }))
-            }
-          />
+          <div className="flex items-center gap-1.5">
+            <Input
+              aria-label="Sample due time"
+              placeholder="2026-11-16T09:00:00Z"
+              className="flex-1"
+              value={fields.scheduledFor}
+              onChange={(event) =>
+                setFields((value) => ({ ...value, scheduledFor: event.target.value }))
+              }
+            />
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() =>
+                setFields((value) => ({ ...value, scheduledFor: new Date().toISOString() }))
+              }
+            >
+              Now
+            </Button>
+          </div>
         </FormField>
       )}
       {use.source && (
@@ -146,6 +195,7 @@ export function DryRunPanel({ flow }: { flow: Automation }) {
         <FormField label="Sample step results (JSON)">
           <Textarea
             aria-label="Sample step results (JSON)"
+            aria-invalid={!stepResultsValidation.valid || undefined}
             className="min-h-24 font-mono text-xs"
             maxLength={16384}
             value={fields.stepResults}
@@ -153,10 +203,35 @@ export function DryRunPanel({ flow }: { flow: Automation }) {
               setFields((value) => ({ ...value, stepResults: event.target.value }))
             }
           />
-          <p className="text-muted-foreground">
-            Use the step ID as the JSON key.{' '}
-            {use.results.map(({ id, label }) => `${label} (${id})`).join(', ')}
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {!stepResultsValidation.valid ? (
+              <p role="alert" className="text-micro text-destructive">
+                {stepResultsValidation.error}
+              </p>
+            ) : (
+              <p className="text-muted-foreground">
+                Use the step ID as the JSON key.{' '}
+                {use.results.map(({ id, label }) => `${label} (${id})`).join(', ')}
+              </p>
+            )}
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-6 px-2 text-micro"
+              disabled={!stepResultsValidation.valid || !fields.stepResults.trim()}
+              onClick={() => {
+                if (stepResultsValidation.valid) {
+                  setFields((value) => ({
+                    ...value,
+                    stepResults: stepResultsValidation.formatted,
+                  }))
+                }
+              }}
+            >
+              Format JSON
+            </Button>
+          </div>
         </FormField>
       )}
       {use.stops.length > 0 && (

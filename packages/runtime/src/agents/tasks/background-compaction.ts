@@ -31,6 +31,8 @@ export interface BackgroundCompactionTrigger {
 export class BackgroundCompactionCoordinator {
   private readonly states = new Map<string, BackgroundCompactionState>()
   private readonly inFlight = new Map<string, Promise<void>>()
+  /** Track the last native compaction attempt per `(taskId, sessionId)` so Codex/OpenCode cannot loop inside one turn. */
+  private readonly nativeAttemptCooldown = new Map<string, string>()
 
   getState(taskId: string): BackgroundCompactionState {
     return this.states.get(taskId) ?? { phase: 'idle' }
@@ -40,6 +42,9 @@ export class BackgroundCompactionCoordinator {
   reset(taskId: string): void {
     this.states.delete(taskId)
     this.inFlight.delete(taskId)
+    for (const key of this.nativeAttemptCooldown.keys()) {
+      if (key.startsWith(`${taskId}\0`)) this.nativeAttemptCooldown.delete(key)
+    }
   }
 
   /**
@@ -65,6 +70,16 @@ export class BackgroundCompactionCoordinator {
     }
     const decision = decideBackgroundCompactionStart(input)
     if (decision === 'skip') return 'skip'
+    const nativeCooldownKey = `${trigger.taskId}\0${trigger.sessionId}`
+    if (
+      decision === 'start-native' &&
+      this.nativeAttemptCooldown.get(nativeCooldownKey) === trigger.attemptId
+    ) {
+      return 'skip'
+    }
+    if (decision === 'start-native') {
+      this.nativeAttemptCooldown.set(nativeCooldownKey, trigger.attemptId)
+    }
 
     const startedAt = new Date().toISOString()
     const startingState: BackgroundCompactionState = {

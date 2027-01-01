@@ -4,7 +4,8 @@ import {
   stripMachineOwnedMcpServerFields,
   type Repository,
 } from '@dovo/protocol'
-import { useWorkspace, type McpServer } from '@dovo/studio-core'
+import type { McpServer, WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
   Button,
@@ -25,6 +26,7 @@ import { Plus } from 'lucide-react'
 import { useState } from 'react'
 import { resourceError } from './error'
 import { McpEditor } from './mcp-editor'
+import { McpServerProbePanel } from './mcp-probe'
 import { ResourceRow, ResourceSection } from './resource-rows'
 import {
   inheritedProjectServers,
@@ -47,7 +49,15 @@ const newServer = 'new'
 export function ProjectMcpServers({ pageScope }: { pageScope: 'global' | 'environment' }) {
   const uiText = useInterfaceText()
   const { workspace, snapshot, request, connected, refreshRuntime, runtimes, activeRuntimeId } =
-    useWorkspace()
+    useSelectedWorkspace((store: WorkspaceContextValue) => ({
+      workspace: store.workspace,
+      snapshot: store.snapshot,
+      request: store.request,
+      connected: store.connected,
+      refreshRuntime: store.refreshRuntime,
+      runtimes: store.runtimes,
+      activeRuntimeId: store.activeRuntimeId,
+    }))
   const [choosing, setChoosing] = useState(false)
   const [editing, setEditing] = useState<Editing | null>(null)
   const [busy, setBusy] = useState(false)
@@ -139,6 +149,7 @@ export function ProjectMcpServers({ pageScope }: { pageScope: 'global' | 'enviro
               source={scope}
               overrides={overrides}
               disabled={disabled}
+              extraContent={<McpServerProbePanel server={server} disabled={disabled} />}
               onToggle={(enabled) => act(target, { ...server, enabled })}
               onEdit={() => setEditing({ ...target, server })}
               onRemove={() => act(target, null)}
@@ -185,7 +196,7 @@ function ProjectServerPicker({
   onClose: () => void
 }) {
   const uiText = useInterfaceText()
-  const { snapshot } = useWorkspace()
+  const snapshot = useSelectedWorkspace((store: WorkspaceContextValue) => store.snapshot)
   const [projectId, setProjectId] = useState(projects[0]?.id ?? '')
   const [serverName, setServerName] = useState('')
   const repository = projects.find((project) => project.id === projectId)

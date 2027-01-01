@@ -2,11 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { taskSearchSchema, type Task } from '@dovo/protocol'
 import { useWorkspaceSelector, sameWorkspaceFields } from '@dovo/studio-core'
 import { selectConversationConnection } from './workspace-selection'
-import { searchThread } from './thread-search'
+import { searchThread, type ThreadSearchOptions } from './thread-search'
 /** Search stored history as well as the live window; offline search uses cached messages. */
 export function useThreadSearch(
   task: Pick<Task, 'id' | 'messages' | 'historyBefore' | 'historyRevision'>,
   query: string,
+  options?: ThreadSearchOptions,
 ) {
   const { connection, request, connected } = useWorkspaceSelector(
     selectConversationConnection,
@@ -107,15 +108,23 @@ export function useThreadSearch(
       )
     }
   }
+  const roleFilter = options?.role ?? 'all'
+  const matchCase = options?.matchCase === true
+  const trimmedQuery = query.trim()
   const matches = useMemo(() => {
-    const current = searchThread(task.messages, query)
+    const current = searchThread(task.messages, query, { role: roleFilter, matchCase })
     const loaded = new Set(task.messages.map((message) => message.id))
     const values = new Map<string, ReturnType<typeof searchThread>[number]>()
     if (remote?.scope === scope)
-      for (const match of remote.matches) if (!loaded.has(match.id)) values.set(match.id, match)
+      for (const match of remote.matches) {
+        if (loaded.has(match.id)) continue
+        if (roleFilter !== 'all' && match.role !== roleFilter) continue
+        if (matchCase && trimmedQuery && !match.preview.includes(trimmedQuery)) continue
+        values.set(match.id, match)
+      }
     for (const match of current) values.set(match.id, match)
     return [...values.values()]
-  }, [task.messages, query, remote, scope])
+  }, [task.messages, query, roleFilter, matchCase, trimmedQuery, remote, scope])
   return {
     matches,
     error: remote?.scope === scope ? remote.error : '',

@@ -241,7 +241,7 @@ export function BrowserClientCertDialog({
                 <div className="font-medium">{cert.subjectName}</div>
                 <div className="text-muted-foreground">Issued by {cert.issuerName}</div>
                 <div className="mt-1 font-mono text-micro text-muted-foreground">
-                  Serial {cert.serialNumber || '—'} · Valid {formatCertEpoch(cert.validStart)} –{' '}
+                  Serial {cert.serialNumber || '-'} · Valid {formatCertEpoch(cert.validStart)} to{' '}
                   {formatCertEpoch(cert.validExpiry)}
                 </div>
               </button>

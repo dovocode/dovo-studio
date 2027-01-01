@@ -225,7 +225,7 @@ try {
       const parentRow = page
         .locator('.studio-thread-row')
         .filter({ has: page.getByText('Main thread', { exact: true }) })
-      const indicator = parentRow.locator('[title="Subthreads for Main thread, 7"]')
+      const indicator = parentRow.locator('[data-subthread-label="Subthreads for Main thread, 7"]')
       await indicator.getByText('7', { exact: true }).waitFor()
       assert.match(
         await parentRow.locator('.studio-thread-card').getAttribute('aria-description'),
@@ -235,7 +235,7 @@ try {
       const secondRow = page
         .locator('.studio-thread-row')
         .filter({ hasText: 'Another main thread' })
-      assert.equal(await secondRow.locator('[title^="Subthreads for"]').count(), 0)
+      assert.equal(await secondRow.locator('[data-subthread-label^="Subthreads for"]').count(), 0)
     }
     const search = page.getByRole('textbox', { name: 'Search threads', exact: true })
     for (const title of ['Independent nested title', 'Independent ended title']) {

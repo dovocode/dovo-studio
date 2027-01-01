@@ -34,7 +34,7 @@ const built = await bundleBrowser(
  import {MobileExternalSecretPicker} from './apps/mobile/src/resources/external-secret-picker'
  import {MobileBotRoomsPanel} from './apps/mobile/src/bots/bot-rooms-and-trust'
  const request=async(path,input,schema)=>decode(schema,await window.post(path,input))
- window.runtime={request,call:request,connected:true,snapshot:{localConnectorsSupported:true,connectorReviewSupported:true,connectorDeliveryReportSupported:true,telegramConnectorSupported:true,workspace:{tasks:[]}}}
+ window.runtime={request,call:request,connected:true,runtimes:[],snapshot:{localConnectorsSupported:true,connectorReviewSupported:true,connectorDeliveryReportSupported:true,telegramConnectorSupported:true,workspace:{tasks:[]}}}
  const root=createRoot(document.getElementById('app'))
  window.updateRequests=rows=>{
   window.runtime.snapshot.botAccessRequests=rows
@@ -68,7 +68,11 @@ const built = await bundleBrowser(
   },
   [
     { path: '@dovo/studio-ui', contents: controls },
-    { path: '@dovo/studio-core', contents: 'export const useWorkspace=()=>window.runtime' },
+    {
+      path: '@dovo/studio-core',
+      contents:
+        'export const useWorkspace=()=>window.runtime;export const useWorkspaceSelector=(select)=>select(window.runtime);export const sameWorkspaceFields=(a,b)=>Object.keys(b).every(key=>Object.is(a[key],b[key]));',
+    },
     {
       path: '@dovo/studio-core/interface-language',
       contents: 'export const useInterfaceText=()=>text=>text',

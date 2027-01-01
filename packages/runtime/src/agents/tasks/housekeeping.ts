@@ -10,6 +10,7 @@ import {
 } from '@dovo/protocol'
 import type { Services } from '../../services.js'
 import { compactRuntimeDatabase } from '../../storage/database-compaction.js'
+import { storageMaintenance } from '../../storage/storage-cleanup.js'
 import { getTelemetryDatabase } from '../../storage/telemetry-db.js'
 import { removeThreadSandboxes } from './thread-deletion.js'
 import { listWorktreesEffect, removeWorktreeEffect } from '../../scm/git/worktrees.js'
@@ -208,6 +209,7 @@ export class Housekeeping {
   private archiver?: ReturnType<typeof startPolling>
   private waker?: ReturnType<typeof startPolling>
   private caffeinate?: ChildProcess
+  private lastOptimizeAt = 0
   constructor(
     private s: Pick<
       Services,
@@ -255,11 +257,13 @@ export class Housekeeping {
           step('prune expired artifacts', () => this.s.artifacts.prune()),
           step('prune unreferenced attachments', () => this.s.attachments.prune()),
           step('compact storage blobs', () => this.compactStorage()),
+          step('run scheduled storage cleanup', () => this.runScheduledStorageCleanup()),
           step('prune uploaded server files', () => this.s.serverUploads?.prune()),
           step('prune deleted thread review guides', () => this.s.reviewMarks.pruneGuides()),
           step('create and retain verified backups', () => this.s.backups.automatic()),
           step('prune automation runs', () => this.s.jobs.prune()),
           step('remove archived worktrees', () => this.removeArchivedWorktrees()),
+          step('optimize SQLite query planner', () => this.optimizeDatabase()),
         ],
         { discard: true },
       ),
@@ -275,6 +279,38 @@ export class Housekeeping {
         onError: (error) => console.error('Could not update keep-awake', error),
       },
     )
+  }
+  optimizeDatabase(now = Date.now()) {
+    // Run PRAGMA optimize at most once every 6 hours on long-lived runtimes.
+    if (this.s.db.memory || !this.s.db.open) return
+    if (this.lastOptimizeAt > 0 && now - this.lastOptimizeAt < 6 * 60 * 60_000) return
+    this.s.db.pragma('optimize')
+    this.lastOptimizeAt = now
+  }
+  runScheduledStorageCleanup(now = Date.now()) {
+    const schedule = this.s.preferences.get().scheduledStorageCleanup
+    if (!schedule?.enabled || !this.s.db.open) return undefined
+    const key = 'scheduled-storage-cleanup-last-at'
+    const row = this.s.db.prepare('SELECT value FROM documents WHERE id = ?').get(key) as
+      | { value: string }
+      | undefined
+    const lastMs = row ? Date.parse(row.value) : Number.NaN
+    const intervalMs = schedule.intervalDays * 86_400_000
+    if (Number.isFinite(lastMs) && now - lastMs < intervalMs) return undefined
+    const result = storageMaintenance(
+      this.s.db,
+      'cleanup',
+      {
+        dryRun: false,
+        pruneToolPayloadsOlderThanDays: schedule.pruneToolPayloadsOlderThanDays,
+        vacuum: schedule.vacuum,
+      },
+      now,
+    )
+    this.s.db
+      .prepare('INSERT OR REPLACE INTO documents VALUES (?, ?)')
+      .run(key, new Date(now).toISOString())
+    return result
   }
   async archiveInactive(now = Date.now()) {
     const { autoArchiveDays } = this.s.preferences.get()

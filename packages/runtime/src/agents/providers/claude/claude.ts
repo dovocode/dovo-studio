@@ -29,6 +29,7 @@ import {
 } from '../../configuration/claude-settings.js'
 import { ClaudePrewarmer, type ClaudeBinding } from './claude-prewarm.js'
 import { IdleProviders, releaseIdleProvider } from '../../execution/warm-processes.js'
+import { serializeWarmConfigKey } from '../../execution/secret-scrubber.js'
 import { updateSubagents } from '../../execution/subagents.js'
 import { nativeAgentWorking, type Subagent } from '@dovo/protocol'
 import { readClaudeThread } from './claude-thread.js'
@@ -632,10 +633,9 @@ export function createClaudeAdapter(): AgentAdapter {
     permissionMode: Options['permissionMode'],
   ) => {
     if (!run.taskId) throw new Error('Warm Claude turn needs a task')
-    const config = JSON.stringify(
+    const config = serializeWarmConfigKey(
       [run.agent, run.tools, run.linkedDirectories, run.claudePlugins, permissionMode],
-      (key, value: unknown) =>
-        key === 'DOVO_TASK_RUN_ID' || key === 'X-Dovo-Run-Id' ? undefined : value,
+      new Set(['DOVO_TASK_RUN_ID', 'X-Dovo-Run-Id']),
     )
     const mcpServers = claudeMcpServers(run.agent.resources?.mcpServers ?? [])
     const mcpBinding = JSON.stringify(mcpServers)

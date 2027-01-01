@@ -9,7 +9,9 @@ export function sandboxInstructions(cwd: string, sandbox: ContainerSandbox | und
     'mise manages tools. The project mise.toml, .tool-versions and version files such as .nvmrc are trusted and installed. If a command or language version is missing, install it with `mise use <tool>@<version>` (for example `mise use python@3.12`); add it to the project mise.toml only when the project should keep it.',
     sandbox?.network === 'none'
       ? 'The sandbox has no network access. Package downloads and web requests fail; tools already installed in the shared mise cache still work.'
-      : '',
+      : sandbox?.network === 'filtered'
+        ? 'The sandbox uses filtered network egress through the runtime egress proxy. Only allowlisted hosts are reachable; direct outbound internet connections are blocked.'
+        : '',
   ]
     .filter(Boolean)
     .join(' ')

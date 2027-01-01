@@ -6,12 +6,7 @@ import {
   type WorkspaceIdentityComputer,
   type WorkspaceIdentitySources,
 } from './workspace-identity'
-import {
-  openWorkspaceTab,
-  reconcileWorkspaceTabs,
-  workspaceTabKey,
-  type WorkspaceTabs,
-} from './workspace-tabs'
+import { openWorkspaceTab, reconcileWorkspaceTabs, type WorkspaceTabs } from './workspace-tabs'
 import type { BrowserTab } from '../browser/shared-browser-tabs'
 
 const task = decode(taskSchema, {

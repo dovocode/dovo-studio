@@ -1,7 +1,8 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { BotMemoryLearning } from './bot-memory-learning'
 import { botScope } from './bot-scope'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Download } from 'lucide-react'
 import {
   memoryEntrySchema,
   memoryListSchema,
@@ -11,6 +12,12 @@ import {
 } from '@dovo/protocol'
 import { responses, useConfirmation, useWorkspace } from '@dovo/studio-core'
 import { Button, FormField, Input, Textarea } from '@dovo/studio-ui'
+import {
+  formatBotMemoryMarkdown,
+  groupMemoryEntriesByPrefix,
+  readBotMemoryDraft,
+  writeBotMemoryDraft,
+} from './bot-refinements'
 
 type NoteDraft = { key: string; content: string; revision?: string; expiresAt?: string }
 const drafts = new Map<string, NoteDraft>()
@@ -19,15 +26,25 @@ const blank: NoteDraft = { key: '', content: '' }
 export function BotMemory({ taskId }: { taskId: string }) {
   const uiText = useInterfaceText()
 
-  const { request, connected, snapshot, activeRuntimeId, connection } = useWorkspace()
+  const { request, connected, snapshot, activeRuntimeId, connection, workspace } = useWorkspace()
   const scope = JSON.stringify([
     botScope(snapshot?.runtimeId ?? activeRuntimeId, connection),
     taskId,
   ])
-  const [draft, setDraft] = useState(() => drafts.get(scope) ?? blank)
+  const storage = (() => {
+    try {
+      return typeof localStorage !== 'undefined' ? localStorage : undefined
+    } catch {
+      return undefined
+    }
+  })()
+  const [draft, setDraft] = useState<NoteDraft>(
+    () => drafts.get(scope) ?? readBotMemoryDraft(storage, scope) ?? blank,
+  )
   const [notes, setNotes] = useState<MemoryEntry[]>([])
   const [total, setTotal] = useState(0)
   const [query, setQuery] = useState('')
+  const [groupByPrefix, setGroupByPrefix] = useState(false)
   const [versions, setVersions] = useState<MemoryEntry[]>([])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -37,14 +54,21 @@ export function BotMemory({ taskId }: { taskId: string }) {
   const confirm = useConfirmation()
   const supported = snapshot?.botsSupported === true
   const disabled = !connected || !supported || busy
+  const botTitle = workspace.tasks.find((t) => t.id === taskId)?.title ?? 'Bot'
   const load = useCallback(
-    async (offset = 0) => {
+    async (offset = 0, searchQuery = query) => {
       const current = ++generation.current
       setLoading(true)
       try {
+        const trimmedQuery = searchQuery.trim()
         const result = await request(
           '/api/memory/list',
-          { scope: 'bot', botId: taskId, offset },
+          {
+            scope: 'bot',
+            botId: taskId,
+            offset,
+            ...(trimmedQuery ? { query: trimmedQuery } : {}),
+          },
           memoryListSchema,
         )
         if (current !== generation.current) return
@@ -58,26 +82,36 @@ export function BotMemory({ taskId }: { taskId: string }) {
         if (current === generation.current) setLoading(false)
       }
     },
-    [request, taskId],
+    [request, taskId, query],
   )
   useEffect(() => {
-    if (connected && supported) void load()
+    if (!connected || !supported) return
+    const timer = setTimeout(
+      () => {
+        void load(0, query)
+      },
+      query ? 180 : 0,
+    )
     return () => {
+      clearTimeout(timer)
       generation.current++
     }
-  }, [load, connected, supported])
+  }, [load, connected, supported, query])
   const change = (value: NoteDraft) => {
     drafts.set(scope, value)
+    writeBotMemoryDraft(storage, scope, value)
     setDraft(value)
   }
   const clear = () => {
     drafts.delete(scope)
+    writeBotMemoryDraft(storage, scope, null)
     setDraft(blank)
     setVersions([])
   }
+  const hasPersistedDraft = drafts.has(scope) || Boolean(readBotMemoryDraft(storage, scope))
   const choose = async (note?: MemoryEntry) => {
     if (
-      drafts.has(scope) &&
+      hasPersistedDraft &&
       !(await confirm({
         title: 'Replace memory draft?',
         description: 'Your unsaved memory note will be replaced.',
@@ -88,6 +122,7 @@ export function BotMemory({ taskId }: { taskId: string }) {
       return
     if (note) {
       drafts.delete(scope)
+      writeBotMemoryDraft(storage, scope, null)
       setDraft({
         key: note.key,
         content: note.content,
@@ -97,6 +132,27 @@ export function BotMemory({ taskId }: { taskId: string }) {
       setVersions([])
     } else clear()
   }
+  const exportMarkdown = () => {
+    if (!notes.length) return
+    const md = formatBotMemoryMarkdown(botTitle, notes)
+    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    const slug = botTitle.toLowerCase().replace(/[^a-z0-9-_]+/g, '-') || 'bot'
+    link.download = `${slug}-memory.md`
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+  const visibleNotes = useMemo(() => {
+    const trimmed = query.trim().toLowerCase()
+    if (!trimmed) return notes
+    return notes.filter(
+      (note) =>
+        note.key.toLowerCase().includes(trimmed) || note.content.toLowerCase().includes(trimmed),
+    )
+  }, [notes, query])
+  const groupedNotes = useMemo(() => groupMemoryEntriesByPrefix(visibleNotes), [visibleNotes])
   const run = async (operation: () => Promise<void>) => {
     if (disabled || lock.current) return
     lock.current = true
@@ -129,17 +185,29 @@ export function BotMemory({ taskId }: { taskId: string }) {
           <BotMemoryLearning key={scope} taskId={taskId} onChanged={() => void load()} />
         </div>
       </details>
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <Button
           size="sm"
           variant="outline"
           disabled={disabled || loading}
-          onClick={() => void load()}
+          onClick={() => void load(0, query)}
         >
           Refresh memory
         </Button>
         <Button size="sm" variant="ghost" disabled={busy} onClick={() => void choose()}>
           New note
+        </Button>
+        <Button
+          size="sm"
+          variant={groupByPrefix ? 'secondary' : 'ghost'}
+          aria-pressed={groupByPrefix}
+          onClick={() => setGroupByPrefix((prev) => !prev)}
+        >
+          Group by prefix
+        </Button>
+        <Button size="sm" variant="ghost" disabled={!notes.length} onClick={exportMarkdown}>
+          <Download aria-hidden="true" className="mr-1 size-3.5" />
+          Export Markdown
         </Button>
       </div>
       {loading && (
@@ -147,34 +215,20 @@ export function BotMemory({ taskId }: { taskId: string }) {
           Loading memory…
         </p>
       )}
-      {!loading && !notes.length && (
-        <p className="text-xs text-muted-foreground">No saved notes yet.</p>
+      {!loading && !visibleNotes.length && (
+        <p className="text-xs text-muted-foreground">
+          {query.trim() ? 'No notes match this search.' : 'No saved notes yet.'}
+        </p>
       )}
       <Input
-        aria-label="Search loaded notes"
-        placeholder="Search loaded notes…"
+        aria-label="Search Bot memory notes"
+        placeholder="Search all notes in this Bot’s memory…"
         value={query}
         onChange={(event) => setQuery(event.target.value)}
       />
-      {query.trim() && notes.length < total ? (
-        <p className="text-xs text-muted-foreground">
-          Search covers {notes.length} loaded notes. Load more to search the rest.
-        </p>
-      ) : null}
-      {!!query.trim() &&
-        !notes.some((note) =>
-          `${note.key} ${note.content}`
-            .toLocaleLowerCase()
-            .includes(query.trim().toLocaleLowerCase()),
-        ) && <p className="text-xs text-muted-foreground">No matching loaded notes.</p>}
       <div aria-label="Saved memory notes" className="space-y-2">
-        {notes
-          .filter((note) =>
-            `${note.key} ${note.content}`
-              .toLocaleLowerCase()
-              .includes(query.trim().toLocaleLowerCase()),
-          )
-          .map((note) => (
+        {(() => {
+          const renderNoteCard = (note: MemoryEntry) => (
             <div
               key={note.key}
               className={`grid gap-2 rounded-xl border p-3 ${draft.revision && draft.key === note.key ? 'border-primary bg-primary/5' : 'bg-card'}`}
@@ -216,7 +270,7 @@ export function BotMemory({ taskId }: { taskId: string }) {
                         responses.ok,
                       )
                       if (draft.key === note.key) clear()
-                      await load()
+                      await load(0, query)
                     })
                   }
                 >
@@ -257,13 +311,32 @@ export function BotMemory({ taskId }: { taskId: string }) {
                 </details>
               )}
             </div>
-          ))}
+          )
+          if (groupByPrefix) {
+            return groupedNotes.map((group) => (
+              <details
+                key={group.prefix}
+                open
+                className="space-y-2 rounded-xl border border-border-hairline p-2"
+              >
+                <summary className="cursor-pointer text-xs font-medium text-foreground">
+                  {group.prefix}{' '}
+                  <span className="font-normal text-muted-foreground tabular-nums">
+                    ({group.entries.length})
+                  </span>
+                </summary>
+                <div className="mt-2 space-y-2">{group.entries.map(renderNoteCard)}</div>
+              </details>
+            ))
+          }
+          return visibleNotes.map(renderNoteCard)
+        })()}
         {notes.length < total && (
           <Button
             size="sm"
             variant="outline"
             disabled={disabled || loading}
-            onClick={() => void load(notes.length)}
+            onClick={() => void load(notes.length, query)}
           >
             More notes
           </Button>
@@ -296,7 +369,7 @@ export function BotMemory({ taskId }: { taskId: string }) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-medium">{draft.revision ? 'Edit note' : 'New note'}</h3>
           <span className="text-xs text-muted-foreground">
-            {drafts.has(scope) ? 'Draft kept on this device' : 'Ready to write'}
+            {hasPersistedDraft ? 'Draft saved across reloads' : 'Ready to write'}
           </span>
         </div>
         <fieldset disabled={disabled} className="grid min-w-0 gap-3">

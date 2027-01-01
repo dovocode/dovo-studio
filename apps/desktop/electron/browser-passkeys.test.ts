@@ -1,5 +1,20 @@
-import { expect, it } from 'vite-plus/test'
-import { macAuthenticators } from './browser-passkeys.js'
+import { expect, it, vi } from 'vite-plus/test'
+import {
+  configurePlatformPasskeys,
+  macAuthenticators,
+  platformPasskeyOptions,
+} from './browser-passkeys.js'
+
+it('enables Windows Hello and Linux FIDO2 platform passkey mediation', async () => {
+  expect(platformPasskeyOptions('win32')).toEqual({ platformPasskeys: true })
+  expect(platformPasskeyOptions('linux')).toEqual({ platformPasskeys: true })
+  const configureWebAuthn = vi.fn<(...args: unknown[]) => void>()
+  await configurePlatformPasskeys({ configureWebAuthn } as unknown as Electron.App, 'win32')
+  await configurePlatformPasskeys({ configureWebAuthn } as unknown as Electron.App, 'linux')
+  expect(configureWebAuthn).toHaveBeenCalledTimes(2)
+  expect(configureWebAuthn).toHaveBeenNthCalledWith(1, { platformPasskeys: true })
+  expect(configureWebAuthn).toHaveBeenNthCalledWith(2, { platformPasskeys: true })
+})
 it('requires a matching signed identifier, access group and associated-domain provisioning for the respective authenticators', () => {
   const id = 'TEST123456.com.dovo.studio.nightly'
   const signed = {

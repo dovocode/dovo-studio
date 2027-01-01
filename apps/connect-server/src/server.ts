@@ -73,6 +73,7 @@ export function createConnectServer(
   const limit = rateLimit(options.store.now)
   const artifactLimit = rateLimit(options.store.now, 3000)
   const address = clientAddress(options.trustedProxies ?? [])
+  const startedAt = options.store.now()
   let active = 0
   const handle = async (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? '/', origin)
@@ -138,17 +139,45 @@ export function createConnectServer(
     )
     // A busy service is still alive. Its health check must not restart it and drop every socket.
     if (req.method === 'GET' && req.url?.split('?', 1)[0] === '/health') {
-      json(res, 200, { ok: true, service: 'dovo-connect', accountRequired: false })
+      const url = new URL(req.url ?? '/health', origin)
+      const wantsDetail = url.searchParams.get('detail') === '1'
+      const clientIp = address(req)
+      const token = bearerToken(req)
+      const detailAuthorized =
+        wantsDetail &&
+        (clientIp === '127.0.0.1' ||
+          clientIp === '::1' ||
+          Boolean(options.store.sessionUser(token, true)) ||
+          artifactServiceToken(token, options.artifacts) ||
+          artifactServiceToken(token, options.sharing ?? options.artifacts))
+      json(res, 200, {
+        ok: true,
+        service: 'dovo-connect',
+        accountRequired: false,
+        ...(detailAuthorized
+          ? {
+              detail: {
+                uptimeSeconds: Math.max(0, Math.floor((options.store.now() - startedAt) / 1000)),
+                activeRequests: active,
+                maxRequests: 64,
+                ready: active < 64,
+              },
+            }
+          : {}),
+      })
       return
     }
     if (active >= 64) {
+      res.setHeader('Retry-After', '5')
       json(res, 503, { error: 'Service is busy' })
       return
     }
     active++
     void handle(req, res)
       .catch((error) => {
-        if (!res.headersSent)
+        if (!res.headersSent) {
+          if (error instanceof RequestError && error.retryAfterSeconds)
+            res.setHeader('Retry-After', String(error.retryAfterSeconds))
           json(
             res,
             error instanceof RequestError
@@ -165,7 +194,7 @@ export function createConnectServer(
                     : 'Account service could not complete this request. Try again.',
             },
           )
-        else res.destroy()
+        } else res.destroy()
       })
       .then(() => (res.statusCode === 413 ? drainUpload(req) : undefined))
       .finally(() => active--)

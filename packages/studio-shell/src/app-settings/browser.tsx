@@ -6,18 +6,27 @@ import {
   decodeResult,
   normalizeBrowserLinkDomain,
   browserProfilesSchema,
+  browserSearchBangs,
+  browserSearchBangTriggerPattern,
   browserSearchProviders,
   browserSearchEngineSchema,
+  customBrowserSearchBangSchema,
+  customBrowserSearchBangsSchema,
+  normalizeBrowserSearchBangTrigger,
+  validBrowserSearchTemplate,
   type BrowserSearchEngine,
+  type CustomBrowserSearchBang,
 } from '@dovo/protocol'
 import { randomUUID } from '@dovo/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import {
+  resetPreferenceSection,
   useAppPreferences,
   updateAppPreferences,
   useRemoteBrowserProfiles,
   useWorkspace,
   useStudioHost,
+  type AppPreferences,
   type RuntimeProfile,
 } from '@dovo/studio-core'
 import type { BrowserProfile } from '@dovo/protocol'
@@ -664,10 +673,296 @@ function RemoteProfiles({
     </div>
   )
 }
+function SearchBangsSettings({
+  customBangs = [],
+  onSave,
+}: {
+  customBangs?: readonly CustomBrowserSearchBang[]
+  onSave: (next: CustomBrowserSearchBang[]) => boolean
+}) {
+  const uiText = useInterfaceText()
+  const [rawTrigger, setRawTrigger] = useState('')
+  const [name, setName] = useState('')
+  const [url, setUrl] = useState('')
+  const [error, setError] = useState('')
+  const [showBuiltIn, setShowBuiltIn] = useState(false)
+  const [filter, setFilter] = useState('')
+
+  const trigger = normalizeBrowserSearchBangTrigger(rawTrigger)
+  const trimmedName = name.trim()
+  const trimmedUrl = url.trim()
+  const dirty = Boolean(rawTrigger.trim() || trimmedName || trimmedUrl)
+  useSettingsDraft(dirty, false)
+
+  const validTrigger = !rawTrigger.trim() || browserSearchBangTriggerPattern.test(trigger)
+  const duplicateCustom = Boolean(trigger && customBangs.some((bang) => bang.trigger === trigger))
+  const overridesBuiltIn = Boolean(
+    trigger &&
+    browserSearchBangs.some((bang) => bang.trigger === trigger || bang.aliases?.includes(trigger)),
+  )
+  const validUrl = !trimmedUrl || validBrowserSearchTemplate(trimmedUrl)
+  const candidate = { trigger, name: trimmedName, url: trimmedUrl }
+  const canAdd =
+    customBangs.length < 128 &&
+    !duplicateCustom &&
+    decodeResult(customBrowserSearchBangSchema, candidate).success
+
+  const save = (next: CustomBrowserSearchBang[]) => {
+    const parsed = decodeResult(customBrowserSearchBangsSchema, next)
+    if (!parsed.success) {
+      setError('Check the bang shortcut, name, and search URL.')
+      return false
+    }
+    if (!onSave(parsed.data)) {
+      setError('Could not save search bangs on this device. Retry saving settings.')
+      return false
+    }
+    setError('')
+    return true
+  }
+
+  const query = filter.trim().toLowerCase().replace(/^!+/, '')
+  const visibleBuiltIns = query
+    ? browserSearchBangs.filter(
+        (bang) =>
+          bang.trigger.includes(query) ||
+          bang.name.toLowerCase().includes(query) ||
+          bang.aliases?.some((alias) => alias.includes(query)),
+      )
+    : browserSearchBangs
+  const popularTriggers = new Set([
+    'g',
+    'ddg',
+    'gh',
+    'mdn',
+    'npm',
+    'so',
+    'w',
+    'yt',
+    'r',
+    'hn',
+    'm',
+    'tr',
+  ])
+  const popularBuiltIns = browserSearchBangs.filter((bang) => popularTriggers.has(bang.trigger))
+
+  return (
+    <SettingsGroup
+      title={uiText('Search bangs')}
+      description="Type a shortcut such as !gh react, !mdn fetch, or react !g in the Browser address bar to search a site directly. Type ! to browse shortcuts."
+    >
+      <div className="space-y-4 p-4">
+        {customBangs.length > 0 && (
+          <div className="divide-y divide-border-hairline rounded-lg border border-border-hairline px-3">
+            {customBangs.map((bang) => {
+              const overrides = browserSearchBangs.some(
+                (item) => item.trigger === bang.trigger || item.aliases?.includes(bang.trigger),
+              )
+              return (
+                <div key={bang.trigger} className="flex items-center gap-3 py-2.5 text-xs">
+                  <span className="shrink-0 rounded bg-primary/10 px-2 py-0.5 font-mono text-micro font-medium text-primary">
+                    !{bang.trigger}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-medium text-foreground">
+                      {bang.name}
+                      {overrides && (
+                        <span className="ml-1.5 text-micro font-normal text-muted-foreground">
+                          Overrides built-in
+                        </span>
+                      )}
+                    </p>
+                    <p className="truncate font-mono text-micro text-muted-foreground">
+                      {bang.url}
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    title={`Remove !${bang.trigger}`}
+                    onClick={() => {
+                      save(customBangs.filter((item) => item.trigger !== bang.trigger))
+                    }}
+                  >
+                    {uiText('Remove')}
+                  </Button>
+                </div>
+              )
+            })}
+          </div>
+        )}
+
+        <form
+          aria-label="Add custom search bang"
+          className="space-y-2.5"
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (!canAdd) return
+            if (save([...customBangs, candidate])) {
+              setRawTrigger('')
+              setName('')
+              setUrl('')
+            }
+          }}
+        >
+          <div className="flex flex-wrap items-end gap-2.5">
+            <label className="flex w-32 flex-col gap-1 text-xs text-muted-foreground">
+              Shortcut
+              <Input
+                aria-label="Custom bang shortcut"
+                placeholder="!docs"
+                value={rawTrigger}
+                maxLength={33}
+                aria-invalid={!validTrigger || duplicateCustom}
+                onChange={(event) => {
+                  setRawTrigger(event.target.value)
+                  setError('')
+                }}
+              />
+            </label>
+            <label className="flex min-w-0 flex-1 basis-36 flex-col gap-1 text-xs text-muted-foreground">
+              Site name
+              <Input
+                aria-label="Custom bang name"
+                placeholder="Internal Docs"
+                value={name}
+                maxLength={64}
+                onChange={(event) => {
+                  setName(event.target.value)
+                  setError('')
+                }}
+              />
+            </label>
+            <label className="flex min-w-0 flex-[2] basis-56 flex-col gap-1 text-xs text-muted-foreground">
+              Search URL · use %s for the search term
+              <Input
+                aria-label="Custom bang search URL"
+                placeholder="https://docs.example.com/search?q=%s"
+                value={url}
+                maxLength={4096}
+                aria-invalid={!validUrl}
+                onChange={(event) => {
+                  setUrl(event.target.value)
+                  setError('')
+                }}
+              />
+            </label>
+            <Button type="submit" size="sm" disabled={!canAdd}>
+              Add bang
+            </Button>
+          </div>
+          {!validTrigger && (
+            <p role="alert" className="text-xs text-destructive">
+              Use 1 to 32 letters, numbers, hyphens, or underscores for the shortcut.
+            </p>
+          )}
+          {duplicateCustom && (
+            <p role="alert" className="text-xs text-destructive">
+              Custom shortcut !{trigger} already exists. Remove it first to replace it.
+            </p>
+          )}
+          {!duplicateCustom && validTrigger && overridesBuiltIn && (
+            <p className="text-xs text-muted-foreground">
+              Adding !{trigger} will override the built-in shortcut until removed.
+            </p>
+          )}
+          {!validUrl && (
+            <p role="alert" className="text-xs text-destructive">
+              Enter an HTTP or HTTPS URL containing %s, without credentials.
+            </p>
+          )}
+          {error && (
+            <p role="alert" className="text-xs text-destructive">
+              {error}
+            </p>
+          )}
+        </form>
+
+        <div className="space-y-2 border-t border-border-hairline pt-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-medium text-muted-foreground">
+              Built-in shortcuts ({browserSearchBangs.length})
+            </span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-expanded={showBuiltIn}
+              onClick={() => setShowBuiltIn((open) => !open)}
+            >
+              {showBuiltIn
+                ? 'Hide built-in bangs'
+                : `Show all ${browserSearchBangs.length} built-in bangs`}
+            </Button>
+          </div>
+          {!showBuiltIn ? (
+            <div className="flex flex-wrap gap-1.5">
+              {popularBuiltIns.map((bang) => (
+                <span
+                  key={bang.trigger}
+                  className="inline-flex items-center gap-1 rounded-md border border-border-hairline bg-muted/40 px-2 py-0.5 text-micro text-muted-foreground"
+                >
+                  <span className="font-mono font-medium text-foreground">!{bang.trigger}</span>
+                  <span>{bang.name}</span>
+                </span>
+              ))}
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <Input
+                aria-label="Filter built-in search bangs"
+                placeholder="Filter built-in bangs (e.g. github, mdn, maps)…"
+                value={filter}
+                onChange={(event) => setFilter(event.target.value)}
+              />
+              <div className="grid max-h-60 grid-cols-1 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-2">
+                {visibleBuiltIns.map((bang) => (
+                  <div
+                    key={bang.trigger}
+                    className="flex items-center gap-2 rounded-lg border border-border-hairline px-2.5 py-1.5 text-xs"
+                  >
+                    <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 font-mono text-micro font-medium text-primary">
+                      !{bang.trigger}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-medium text-foreground">{bang.name}</p>
+                      {bang.aliases && bang.aliases.length > 0 && (
+                        <p className="truncate font-mono text-micro text-muted-foreground">
+                          {bang.aliases.map((alias) => `!${alias}`).join(' · ')}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              {visibleBuiltIns.length === 0 && (
+                <p className="text-xs text-muted-foreground">
+                  No built-in bangs match “{filter.trim()}”.
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </SettingsGroup>
+  )
+}
+const browserDeviceResetKeys: readonly (keyof AppPreferences)[] = [
+  'browserSortByActivity',
+  'browserLinkOpening',
+  'browserViewport',
+  'browserAutoSettleMinutes',
+  'browserCloseSettledMinutes',
+  'browserMutedOrigins',
+  'autoSyncBrowserProfiles',
+]
+
 export default function BrowserSettings() {
   const uiText = useInterfaceText()
 
   const preferences = useAppPreferences()
+  const [undoSnapshot, setUndoSnapshot] = useState<Partial<AppPreferences> | null>(null)
   const confirmNavigation = useConfirmSettingsNavigation()
   const { browser } = useStudioHost()
   const { runtimes, activeRuntimeId } = useWorkspace()
@@ -724,6 +1019,10 @@ export default function BrowserSettings() {
           />
         </SettingRow>
       </SettingsGroup>
+      <SearchBangsSettings
+        customBangs={preferences.browserSearchBangs ?? []}
+        onSave={(browserSearchBangs) => updateAppPreferences({ browserSearchBangs })}
+      />
       <SettingsGroup
         title={uiText('Tab cleanup')}
         description="Timers are saved on this device. 0 turns a timer off. The current tab, pinned tabs, Keep awake pages and active media are protected. Checks run when Browser is open."
@@ -829,6 +1128,34 @@ export default function BrowserSettings() {
             </p>
           )}
         </div>
+      </SettingsGroup>
+      <SettingsGroup title={uiText('Reset')}>
+        <SettingRow
+          label={uiText('Reset Browser preferences')}
+          description="Restore tab order, preview defaults, cleanup timers, and muted origins on this device. Profiles, cookies, bookmarks, and custom bangs are preserved."
+        >
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setUndoSnapshot(resetPreferenceSection(browserDeviceResetKeys))}
+            >
+              {uiText('Reset section')}
+            </Button>
+            {undoSnapshot && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  updateAppPreferences(undoSnapshot)
+                  setUndoSnapshot(null)
+                }}
+              >
+                {uiText('Undo')}
+              </Button>
+            )}
+          </div>
+        </SettingRow>
       </SettingsGroup>
     </SettingsPage>
   )

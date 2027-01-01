@@ -52,6 +52,7 @@ createRoot(document.getElementById('app')).render(<App/>);
 import {useSyncExternalStore} from 'react';
 export const readAppPreferences=()=>window.preferences;
 export const useAppPreferences=()=>window.preferences;
+export {isNotificationMuted} from '../../studio-core/src/preferences';
 export const useWorkspace=()=>({runtimes:useSyncExternalStore(listener=>{window.listeners.add(listener);return()=>window.listeners.delete(listener)},()=>window.runtimes)});
 `,
     },

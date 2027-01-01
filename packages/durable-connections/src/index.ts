@@ -31,6 +31,8 @@ export {
   startReconnecting,
   isPermanentTerminalError,
   type ReconnectingOptions,
+  type ReconnectState,
+  type ReconnectStatus,
 } from './reconnecting.js'
 export { startReplication, type ReplicationOptions } from './replication.js'
 export { jsonStateStorage } from './storage.js'

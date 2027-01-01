@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Schema } from 'effect'
 import {
   contextCategoryBreakdownSchema,
@@ -10,7 +10,7 @@ import {
 } from '@dovo/protocol'
 import { useAppPreferences, type Task, type WorkspaceContextValue } from '@dovo/studio-core'
 import { useSelectedWorkspace } from '../../workspace-selector'
-import { Button, cn } from '@dovo/studio-ui'
+import { Button, ChoicePicker, cn } from '@dovo/studio-ui'
 import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 import { ContextBreakdownBar } from '../../detail/context-breakdown-bar'
 
@@ -47,6 +47,8 @@ export function ContextMeter({ task }: { task: Task }) {
     liveSwarmExecutionSupported,
     threadHandoffSupported,
   } = useSelectedWorkspace(selectContextMeterWorkspace)
+  const containerRef = useRef<HTMLSpanElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
   const [expanded, setExpanded] = useState(false)
   const [handoffNotice, setHandoffNotice] = useState('')
   const [breakdown, setBreakdown] = useState<ContextCategoryBreakdown | undefined>(undefined)
@@ -54,11 +56,55 @@ export function ContextMeter({ task }: { task: Task }) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [compacting, setCompacting] = useState(false)
+  const [selectedAnchorId, setSelectedAnchorId] = useState<string>('')
   const [lastCompactionId, setLastCompactionId] = useState<string | null>(null)
   const meter = contextMeter(task)
   const usedTokens = task.contextUsage?.used ?? 0
   const contextLimit = task.contextUsage?.limit
   const canBreakdown = Boolean(contextCategoriesSupported && meter?.percent !== undefined)
+
+  const compactCandidates = useMemo(() => {
+    if (!liveSwarmExecutionSupported || task.messages.length < 3) return []
+    return task.messages.slice(1, -1).map((message, index) => {
+      const preview = message.text.trim().replace(/\s+/g, ' ').slice(0, 48)
+      const speaker = message.role === 'user' ? 'You' : 'Agent'
+      return {
+        id: message.id,
+        label: `#${index + 2} ${speaker}: ${preview || '(attachment)'}`,
+      }
+    })
+  }, [liveSwarmExecutionSupported, task.messages])
+
+  const defaultAnchorId = useMemo(() => {
+    if (!compactCandidates.length) return ''
+    return compactCandidates[Math.floor(compactCandidates.length / 2)]?.id ?? ''
+  }, [compactCandidates])
+
+  const activeAnchorId = compactCandidates.some((item) => item.id === selectedAnchorId)
+    ? selectedAnchorId
+    : defaultAnchorId
+
+  useEffect(() => {
+    if (!expanded) return
+    const onPointerDown = (event: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+        setExpanded(false)
+      }
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation()
+        setExpanded(false)
+        triggerRef.current?.focus()
+      }
+    }
+    document.addEventListener('mousedown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [expanded])
 
   useEffect(() => {
     if (!expanded || !canBreakdown || !connected) return
@@ -106,13 +152,8 @@ export function ContextMeter({ task }: { task: Task }) {
         ? 'text-status-warning'
         : 'text-muted-foreground'
 
-  const compactAnchor =
-    liveSwarmExecutionSupported && task.messages.length >= 4
-      ? task.messages[Math.floor(task.messages.length / 2)]
-      : undefined
-
   const handleSelectiveCompact = () => {
-    if (!compactAnchor || !connected || compacting) return
+    if (!activeAnchorId || !connected || compacting) return
     setCompacting(true)
     setError('')
     void request(
@@ -120,7 +161,7 @@ export function ContextMeter({ task }: { task: Task }) {
       {
         taskId: task.id,
         direction: 'up_to_here',
-        anchorMessageId: compactAnchor.id,
+        anchorMessageId: activeAnchorId,
       },
       selectiveCompactApplyResponseSchema,
     )
@@ -147,49 +188,68 @@ export function ContextMeter({ task }: { task: Task }) {
       .finally(() => setCompacting(false))
   }
 
+  const meterRing = (
+    <>
+      {meter.percent !== undefined && (
+        <svg viewBox="0 0 16 16" className="size-3.5 -rotate-90" aria-hidden>
+          <circle
+            cx="8"
+            cy="8"
+            r={radius}
+            fill="none"
+            stroke="currentColor"
+            strokeOpacity={0.2}
+            strokeWidth={2}
+          />
+          <circle
+            cx="8"
+            cy="8"
+            r={radius}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={2}
+            strokeLinecap="round"
+            strokeDasharray={circumference}
+            strokeDashoffset={circumference * (1 - meter.percent / 100)}
+          />
+        </svg>
+      )}
+      {meter.short}
+    </>
+  )
+
   return (
-    <span className="relative inline-flex items-center">
-      <span
-        role="meter"
-        aria-label="Agent context used"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={meter.percent}
-        aria-valuetext={meter.label}
-        title={canBreakdown ? `${meter.label} — click for breakdown` : meter.label}
-        onClick={canBreakdown ? () => setExpanded((open) => !open) : undefined}
-        className={cn(
-          'inline-flex items-center gap-1 text-micro tabular-nums',
-          canBreakdown && 'cursor-pointer hover:underline',
-          tone,
-        )}
-      >
-        {meter.percent !== undefined && (
-          <svg viewBox="0 0 16 16" className="size-3.5 -rotate-90" aria-hidden>
-            <circle
-              cx="8"
-              cy="8"
-              r={radius}
-              fill="none"
-              stroke="currentColor"
-              strokeOpacity={0.2}
-              strokeWidth={2}
-            />
-            <circle
-              cx="8"
-              cy="8"
-              r={radius}
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={2}
-              strokeLinecap="round"
-              strokeDasharray={circumference}
-              strokeDashoffset={circumference * (1 - meter.percent / 100)}
-            />
-          </svg>
-        )}
-        {meter.short}
-      </span>
+    <span ref={containerRef} className="relative inline-flex items-center">
+      {canBreakdown ? (
+        <button
+          ref={triggerRef}
+          type="button"
+          aria-label={`Agent context used: ${meter.label}`}
+          aria-expanded={expanded}
+          aria-haspopup="dialog"
+          title={`${meter.label} (click for breakdown)`}
+          onClick={() => setExpanded((open) => !open)}
+          className={cn(
+            'inline-flex cursor-pointer items-center gap-1 rounded px-0.5 text-micro tabular-nums hover:underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring',
+            tone,
+          )}
+        >
+          {meterRing}
+        </button>
+      ) : (
+        <span
+          role="meter"
+          aria-label="Agent context used"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={meter.percent}
+          aria-valuetext={meter.label}
+          title={meter.label}
+          className={cn('inline-flex items-center gap-1 text-micro tabular-nums', tone)}
+        >
+          {meterRing}
+        </span>
+      )}
       {threadHandoffSupported && connected && (
         <button
           type="button"
@@ -215,14 +275,18 @@ export function ContextMeter({ task }: { task: Task }) {
         </button>
       )}
       {expanded && canBreakdown && (
-        <div className="studio-menu-surface absolute right-0 top-6 z-40 max-h-[min(28rem,60dvh)] w-80 max-w-[calc(100vw-1rem)] space-y-2 overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-2.5">
+        <div
+          role="dialog"
+          aria-label="Context usage breakdown"
+          className="studio-menu-surface absolute right-0 top-6 z-40 max-h-[min(28rem,60dvh)] w-80 max-w-[calc(100vw-1rem)] space-y-2 overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-2.5"
+        >
           {loading && !breakdown ? (
             <p className="text-xs text-muted-foreground">Measuring context slices…</p>
           ) : breakdown ? (
             <ContextBreakdownBar
               breakdown={breakdown}
               fit={modelFit}
-              onCompact={compactAnchor ? handleSelectiveCompact : undefined}
+              onCompact={activeAnchorId ? handleSelectiveCompact : undefined}
             />
           ) : (
             <p className="text-xs text-muted-foreground">
@@ -234,8 +298,28 @@ export function ContextMeter({ task }: { task: Task }) {
               {error}
             </p>
           )}
+          {compactCandidates.length > 0 && (
+            <div className="space-y-1.5 border-t pt-2">
+              <label className="block text-micro text-muted-foreground">
+                Compact older turns up to:
+              </label>
+              <ChoicePicker
+                aria-label="Compact turns up to message"
+                className="h-7 w-full text-micro"
+                value={activeAnchorId}
+                onValueChange={setSelectedAnchorId}
+                disabled={!connected || compacting}
+              >
+                {compactCandidates.map((candidate) => (
+                  <option key={candidate.id} value={candidate.id}>
+                    {candidate.label}
+                  </option>
+                ))}
+              </ChoicePicker>
+            </div>
+          )}
           <div className="flex flex-wrap items-center gap-1.5 border-t pt-2">
-            {compactAnchor && (
+            {activeAnchorId && (
               <Button
                 type="button"
                 size="sm"

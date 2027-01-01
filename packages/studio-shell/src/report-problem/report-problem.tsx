@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect } from 'react'
 import { useStudioHost } from '@dovo/studio-core'
-import { recordClientError } from '@dovo/protocol'
+import { installWindowErrorRecorder } from '@dovo/protocol'
 import { closeReportProblem, openReportProblem, useReportProblemOpen } from './open-state'
 
 const ReportProblemDialog = lazy(() =>
@@ -20,17 +20,7 @@ export function ReportProblem() {
       }),
     [registerCommand],
   )
-  useEffect(() => {
-    const error = (event: ErrorEvent) => recordClientError(event.error ?? event.message, 'window')
-    const rejection = (event: PromiseRejectionEvent) =>
-      recordClientError(event.reason, 'unhandled rejection')
-    window.addEventListener('error', error)
-    window.addEventListener('unhandledrejection', rejection)
-    return () => {
-      window.removeEventListener('error', error)
-      window.removeEventListener('unhandledrejection', rejection)
-    }
-  }, [])
+  useEffect(() => installWindowErrorRecorder(), [])
   const open = useReportProblemOpen()
   return open ? (
     <Suspense fallback={null}>

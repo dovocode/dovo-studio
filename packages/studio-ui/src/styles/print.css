@@ -1,0 +1,101 @@
+/* Print stylesheet for clean thread and artifact hard-copy / PDF exports (#16). */
+@media print {
+  @page {
+    margin: 14mm;
+  }
+
+  html,
+  body,
+  #root {
+    background: #ffffff !important;
+    color: #111827 !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  aside,
+  nav,
+  [data-slot='sidebar'],
+  [data-slot='composer'],
+  [data-studio-chrome='true'],
+  .studio-navigation-rail,
+  .studio-composer-dock,
+  .studio-titlebar,
+  .studio-toast-viewport,
+  .studio-skin-overlay,
+  .studio-command-palette,
+  button[data-hide-on-print='true'] {
+    display: none !important;
+  }
+
+  main,
+  [data-slot='thread-scroll'],
+  .studio-markdown {
+    position: static !important;
+    overflow: visible !important;
+    height: auto !important;
+    max-height: none !important;
+    max-width: 100% !important;
+    width: 100% !important;
+    color: #111827 !important;
+    background: transparent !important;
+  }
+
+  pre,
+  code,
+  blockquote,
+  table {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  pre {
+    white-space: pre-wrap !important;
+    word-break: break-word !important;
+    border: 1px solid #d1d5db !important;
+    background: #f9fafb !important;
+    color: #111827 !important;
+    padding: 0.75rem !important;
+  }
+
+  a[href]::after {
+    content: ' (' attr(href) ')';
+    font-size: 0.8em;
+    color: #4b5563;
+  }
+
+  a[href^='#']::after,
+  a[href^='javascript:']::after {
+    content: '';
+  }
+}
+
+/* Enhanced chat code block display toggles (#15). */
+.dovo-code-frame[data-code-wrap='true'] pre,
+.dovo-code-frame[data-code-wrap='true'] code {
+  white-space: pre-wrap !important;
+  overflow-wrap: anywhere !important;
+  word-break: break-word !important;
+}
+
+.dovo-code-frame[data-code-line-numbers='true'] pre {
+  counter-reset: dovo-code-line;
+}
+
+.dovo-code-frame[data-code-line-numbers='true'] pre code > span.line::before,
+.dovo-code-frame[data-code-line-numbers='true'] pre code [data-line]::before {
+  counter-increment: dovo-code-line;
+  content: counter(dovo-code-line);
+  display: inline-block;
+  width: 2.25rem;
+  margin-right: 0.75rem;
+  text-align: right;
+  opacity: 0.45;
+  user-select: none;
+}
+
+.dovo-code-frame[data-code-collapsed='true'] .dovo-code-body {
+  max-height: 18rem;
+  overflow: hidden;
+  mask-image: linear-gradient(to bottom, black 70%, transparent 100%);
+}

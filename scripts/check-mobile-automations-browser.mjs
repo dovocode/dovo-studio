@@ -230,8 +230,9 @@ createRoot(document.getElementById('app')).render(<App/>);`,
     { path: './dry-run', importer: editorImporter, contents: 'export const DryRun=()=>null;' },
     {
       path: '@dovo/studio-core',
-      importer: inspectorImporter,
-      contents: 'export const useWorkspace=()=>window.runtime;',
+      importer: root + 'packages/extension-jobs/src/',
+      contents:
+        'export const useWorkspace=()=>window.runtime;export const useWorkspaceSelector=(select)=>select(window.runtime);export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));export const formatDateTime=String;',
     },
     {
       path: '@dovo/studio-ui',

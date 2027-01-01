@@ -24,6 +24,7 @@ import {
 import { useSelectedWorkspace } from '../workspace-selector'
 import {
   Button,
+  ErrorBoundary,
   HeaderContent,
   IconButton,
   SearchField,
@@ -35,7 +36,13 @@ import {
 import { DensityMenu } from '../unified/density-menu'
 import { WorkspaceToolsFrame } from '../detail/workspace-tools-frame'
 import { ResizableSidebar } from '../detail/resizable-sidebar'
-import { TerminalCueDot, TerminalProgressBar, useRecentOutput } from './terminal-indicators'
+import {
+  TerminalCueDot,
+  TerminalProgressBar,
+  useRecentOutput,
+  useUnheardBells,
+} from './terminal-indicators'
+import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 import { failedCommandLabel, shortDirectory, terminalCue } from './terminal-liveliness'
 import { TerminalPane, type TerminalPaneCommand } from './terminal-pane'
 import { TerminalRename } from './terminal-rename'
@@ -213,6 +220,11 @@ export function WorkspaceTerminalSurface({
     ? terminalStatus(session, owner?.connected ?? false, owner?.snapshot?.terminals)
     : undefined
   const recentOutput = useRecentOutput(session?.lastOutputAt, visible && !!owner?.connected)
+  const [localBell, setLocalBell] = useState(false)
+  const unheardBells = useUnheardBells(session ? [session] : [], visible ? session?.id : undefined)
+  useEffect(() => {
+    if (visible && localBell) setLocalBell(false)
+  }, [visible, localBell])
   const family = session
     ? terminalFamilyLinks(session, owner?.snapshot?.terminals ?? [], !!owner?.connected)
     : []
@@ -321,13 +333,18 @@ export function WorkspaceTerminalSurface({
                   )}
                 </TerminalRename>
                 <p className="flex items-center gap-1.5 truncate text-micro text-muted-foreground">
-                  <span className="truncate" title={session.directory}>
+                  <span className="truncate">
                     {terminalContext(session, owner.snapshot?.workspace)}
                   </span>
                   {session.cwd && session.cwd !== session.directory && (
-                    <span className="truncate" title={session.cwd}>
+                    <button
+                      type="button"
+                      aria-label={`Copy working directory ${session.cwd}`}
+                      className="truncate rounded px-1 hover:bg-control-hover hover:text-foreground"
+                      onClick={() => void copyTextToClipboard(session.cwd!).catch(() => {})}
+                    >
                       · {shortDirectory(session.cwd)}
-                    </span>
+                    </button>
                   )}
                   <span aria-hidden="true">·</span>
                   <Monitor className="size-3 shrink-0" />
@@ -337,7 +354,7 @@ export function WorkspaceTerminalSurface({
                       <TerminalCueDot
                         cue={terminalCue(session, status, {
                           connected: owner.connected,
-                          bell: false,
+                          bell: localBell || unheardBells.has(session.id),
                           recentOutput,
                         })}
                       />
@@ -414,22 +431,31 @@ export function WorkspaceTerminalSurface({
                   : 'Waiting for terminal session… This workspace remains open.'}
               </p>
             )}
-            <TerminalPane
+            <ErrorBoundary
               key={targetKey}
-              taskId={session.taskId}
-              command={command}
-              onCommandHandled={onCommandHandled}
-              focusId={session.id}
-              sessionScopeId={target.id}
-              repositoryId={session.repositoryId}
-              autoCreate={false}
-              inset
-              onClose={embedded ? undefined : onHide}
-              onNewSession={onNew}
-              onSessionsClosed={(ids) => {
-                if (ids.includes(target.id)) onHide()
-              }}
-            />
+              scope="pane"
+              label="Terminal"
+              diagnosticContext={{ surface: 'terminal pane' }}
+            >
+              <TerminalPane
+                taskId={session.taskId}
+                command={command}
+                onCommandHandled={onCommandHandled}
+                onBell={() => {
+                  if (!visible) setLocalBell(true)
+                }}
+                focusId={session.id}
+                sessionScopeId={target.id}
+                repositoryId={session.repositoryId}
+                autoCreate={false}
+                inset
+                onClose={embedded ? undefined : onHide}
+                onNewSession={onNew}
+                onSessionsClosed={(ids) => {
+                  if (ids.includes(target.id)) onHide()
+                }}
+              />
+            </ErrorBoundary>
           </div>
         </WorkspaceScope>
       )}

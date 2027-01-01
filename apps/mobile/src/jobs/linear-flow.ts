@@ -164,7 +164,7 @@ export function automationChanges(
 }
 
 export function triggerSummary(flow: Automation) {
-  const trigger = flow.nodes.find((node) => node.data.kind === 'trigger')?.data
+  const trigger = (flow.nodes ?? []).find((node) => node.data.kind === 'trigger')?.data
   if (trigger?.trigger === 'once')
     return `One time · ${trigger.runAt?.replace('T', ' ') ?? 'Choose a time'} · ${trigger.timezone}`
   if (trigger?.trigger === 'schedule')

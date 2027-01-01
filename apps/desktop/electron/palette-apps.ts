@@ -335,31 +335,46 @@ const iconCache = new Map<string, string | null>()
 let linuxIconIndexCache: { builtAt: number; index: Map<string, string> } | undefined
 const linuxIconIndexTtlMs = 60_000
 
-async function getLinuxIconIndex(): Promise<Map<string, string>> {
+async function getLinuxIconIndex(customBaseDirs?: readonly string[]): Promise<Map<string, string>> {
   const now = Date.now()
-  if (linuxIconIndexCache && now - linuxIconIndexCache.builtAt < linuxIconIndexTtlMs) {
+  if (
+    !customBaseDirs &&
+    linuxIconIndexCache &&
+    now - linuxIconIndexCache.builtAt < linuxIconIndexTtlMs
+  ) {
     return linuxIconIndexCache.index
   }
   const home = homedir()
-  const baseDirs = [
-    join(process.env.XDG_DATA_HOME || join(home, '.local/share'), 'icons'),
-    join(home, '.local/share/flatpak/exports/share/icons'),
-    '/var/lib/flatpak/exports/share/icons',
-    '/usr/local/share/icons',
-    '/usr/share/icons',
-  ]
-  const subdirs = [
-    'hicolor/64x64/apps',
-    'hicolor/128x128/apps',
-    'hicolor/48x48/apps',
-    'hicolor/32x32/apps',
-    'hicolor/scalable/apps',
+  const xdgDataDirs = (process.env.XDG_DATA_DIRS || '/usr/local/share:/usr/share')
+    .split(':')
+    .filter((root) => root.startsWith('/'))
+  const baseDirs = customBaseDirs
+    ? [...customBaseDirs]
+    : [
+        ...new Set([
+          join(process.env.XDG_DATA_HOME || join(home, '.local/share'), 'icons'),
+          join(home, '.local/share/flatpak/exports/share/icons'),
+          '/var/lib/flatpak/exports/share/icons',
+          ...xdgDataDirs.map((root) => join(root, 'icons')),
+        ]),
+      ]
+  const themes = ['hicolor', 'Adwaita', 'Papirus', 'breeze', 'Yaru', 'gnome']
+  const sizes = [
+    '256x256/apps',
+    '128x128/apps',
+    '64x64/apps',
+    '48x48/apps',
+    '32x32/apps',
+    'scalable/apps',
   ]
   const dirs: string[] = []
   for (const dir of baseDirs) {
-    for (const sub of subdirs) dirs.push(join(dir, sub))
+    for (const theme of themes) {
+      for (const size of sizes) dirs.push(join(dir, theme, size))
+    }
+    dirs.push(dir)
   }
-  dirs.push('/usr/share/pixmaps')
+  if (!customBaseDirs) dirs.push('/usr/share/pixmaps')
   const listed = await Promise.all(
     dirs.map(async (dir) => ({ dir, files: await readdir(dir).catch(() => [] as string[]) })),
   )
@@ -378,8 +393,20 @@ async function getLinuxIconIndex(): Promise<Map<string, string>> {
       if (stem && !index.has(stem)) index.set(stem, fullPath)
     }
   }
-  linuxIconIndexCache = { builtAt: now, index }
+  if (!customBaseDirs) linuxIconIndexCache = { builtAt: now, index }
   return index
+}
+
+/** Resolve a freedesktop .desktop Icon= value to an inline data: URI from the given icon roots. */
+export async function resolveLinuxDesktopIcon(
+  iconName: string,
+  iconDirs?: readonly string[],
+): Promise<string | undefined> {
+  if (!iconName.trim()) return undefined
+  if (isAbsolute(iconName)) return readImageDataUrl(iconName)
+  const index = await getLinuxIconIndex(iconDirs)
+  const matched = index.get(iconName)
+  return matched ? readImageDataUrl(matched) : undefined
 }
 
 async function readImageDataUrl(path: string): Promise<string | undefined> {

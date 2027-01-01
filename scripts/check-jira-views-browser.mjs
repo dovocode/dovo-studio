@@ -11,7 +11,7 @@ const mocks = {
     ['button', 'input', 'dialog']
       .map((name) => `export * from '${ui}/components/ui/${name}.tsx';`)
       .join('\n') +
-    `export {cn} from '${ui}/lib/utils.ts';export * from '${ui}/choice-picker.tsx';export * as Popover from '${ui}/components/ui/popover';`,
+    `export {cn} from '${ui}/lib/utils.ts';export * from '${ui}/choice-picker.tsx';export * as Popover from '${ui}/components/ui/popover';export const Tooltip=({children})=><>{children}</>;export const TooltipTrigger=({children})=>children;export const TooltipContent=()=>null;`,
 }
 const built = await build({
   stdin: {

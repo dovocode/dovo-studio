@@ -14,7 +14,7 @@ import { QUICK_AI_COMMANDS } from './quick-ai-session'
 
 export type QuickOpenItemKind = 'action' | 'ai' | 'navigation' | 'thread' | 'terminal' | 'project'
 export type CompanionStatusTone = 'warning' | 'accent' | 'success' | 'error' | 'muted'
-export type CompanionStatusFilter = 'all' | 'needs-input' | 'working' | 'waiting'
+export type CompanionStatusFilter = 'all' | 'needs-input' | 'working' | 'waiting' | 'recent'
 
 export type QuickOpenItem = {
   id: string
@@ -31,7 +31,7 @@ export type QuickOpenItem = {
   destination?: string
   statusLabel?: string
   statusTone?: CompanionStatusTone
-  statusBucket?: Exclude<CompanionStatusFilter, 'all'>
+  statusBucket?: Exclude<CompanionStatusFilter, 'all' | 'recent'>
   agentLabel?: string
   aiInstruction?: string
   draftText?: string
@@ -96,7 +96,9 @@ function statusToneForState(state: string): CompanionStatusTone {
   return 'muted'
 }
 
-function statusBucketForState(state: string): Exclude<CompanionStatusFilter, 'all'> | undefined {
+function statusBucketForState(
+  state: string,
+): Exclude<CompanionStatusFilter, 'all' | 'recent'> | undefined {
   if (state === 'Needs input') return 'needs-input'
   if (state === 'Working' || state === 'Saving changes' || state === 'Was working') return 'working'
   if (state === 'Waiting') return 'waiting'
@@ -378,7 +380,9 @@ export function filterQuickOpenItems(
 ): QuickOpenItem[] {
   const { kinds, query } = parseQuickOpenQuery(rawQuery)
   let scoped = kinds ? items.filter((item) => kinds.includes(item.kind)) : items
-  if (statusFilter !== 'all') {
+  if (statusFilter === 'recent') {
+    scoped = scoped.filter((item) => item.kind === 'thread')
+  } else if (statusFilter !== 'all') {
     scoped = scoped.filter((item) => item.kind === 'thread' && item.statusBucket === statusFilter)
   }
   if (!query) return [...scoped]

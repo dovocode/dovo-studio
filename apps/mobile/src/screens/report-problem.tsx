@@ -32,7 +32,7 @@ import {
 import { useRuntime } from '../runtime/connection/provider'
 import { useApplicationState } from '../runtime/state/application-state'
 import { appBuild, appChannel, appVersion } from '../runtime/preferences/app-build'
-import { readLastCrash } from '../runtime/diagnostics/crash-log'
+import { readCrashHistory } from '../runtime/diagnostics/crash-log'
 import { syncDiagnostics, type WatchStatus } from '../runtime/diagnostics/sync-health'
 import { useMobilePreferences } from '../runtime/preferences/app-preferences'
 import { getThermalState, isLowPowerMode, readBattery } from '../runtime/state/power'
@@ -109,13 +109,17 @@ export default function ReportProblemScreen() {
     recentClientErrors(),
   )
   const attempt = useRef<{ profile: RuntimeProfile; body: ProblemReportStart } | null>(null)
-  // The last crash survives an app restart; include it with this session's errors.
+  // Recent crashes survive app restarts; include the 10-entry redacted ring buffer with stack frames.
   useEffect(() => {
     let active = true
-    void readLastCrash().then((crash) => {
-      if (active && crash)
+    void readCrashHistory().then((crashes) => {
+      if (active && crashes.length > 0)
         setErrors((current) => [
-          { at: crash.at, message: crash.message, source: crash.fatal ? 'crash' : 'error' },
+          ...crashes.map((crash) => ({
+            at: crash.at,
+            message: crash.stack ? `${crash.message}\n${crash.stack}` : crash.message,
+            source: (crash.fatal ? 'crash' : 'error') as ProblemReportClientError['source'],
+          })),
           ...current,
         ])
     })
@@ -196,9 +200,18 @@ export default function ReportProblemScreen() {
         errors,
       )
     : ''
-  const diagnostics = appDiagnostics
-    ? JSON.stringify({ ...JSON.parse(appDiagnostics), device }, null, 2)
-    : ''
+  const diagnostics = (() => {
+    if (!appDiagnostics) return ''
+    try {
+      const parsed: unknown = JSON.parse(appDiagnostics)
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return JSON.stringify({ ...parsed, device }, null, 2)
+      }
+      return JSON.stringify({ diagnostics: parsed, device }, null, 2)
+    } catch {
+      return JSON.stringify({ diagnostics: appDiagnostics, device }, null, 2)
+    }
+  })()
 
   const preview = async () => {
     if (!target || busy) return

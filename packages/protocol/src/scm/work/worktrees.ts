@@ -20,6 +20,12 @@ export const worktreeListSchema = mutableStruct({
       /** active: its task is in use · archived: task archived · missing: task deleted */
       state: Schema.Literals(['active', 'archived', 'missing']),
       dirty: Schema.Boolean,
+      /** Approximate disk footprint in bytes (bounded scan; omitted on older runtimes). */
+      sizeBytes: Schema.optional(Schema.Number),
+      /** Sample of modified/untracked relative paths (up to 25) when dirty. */
+      dirtyFiles: Schema.optional(mutableArray(Schema.String)),
+      /** Total modified/untracked file count when dirty. */
+      dirtyCount: Schema.optional(Schema.Number),
       retainedLocation: Schema.optional(Schema.Boolean),
       /** Git reports the folder is gone; removing only clears Git's record. */
       prunable: Schema.Boolean,

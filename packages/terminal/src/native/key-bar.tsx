@@ -29,6 +29,8 @@ type KeyBarProps = {
   onCopy: () => void
   onPaste: () => void
   onKeyboard: () => void
+  collapsed?: boolean
+  onCollapsedChange?: (collapsed: boolean) => void
 }
 
 export function TerminalKeyBar({
@@ -46,8 +48,15 @@ export function TerminalKeyBar({
   onCopy,
   onPaste,
   onKeyboard,
+  collapsed: controlledCollapsed,
+  onCollapsedChange,
 }: KeyBarProps) {
-  const [collapsed, setCollapsed] = useState(false)
+  const [internalCollapsed, setInternalCollapsed] = useState(false)
+  const collapsed = controlledCollapsed ?? internalCollapsed
+  const setCollapsed = (next: boolean) => {
+    setInternalCollapsed(next)
+    onCollapsedChange?.(next)
+  }
   function button(
     label: string,
     title: string,

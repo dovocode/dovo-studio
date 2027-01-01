@@ -88,17 +88,24 @@ export function FileBlame({
   path,
   revision,
   inWorktree,
+  onOpenCommit,
 }: {
   repositoryId: string
   taskId: string
   path: string
   revision: string
   inWorktree: boolean
+  onOpenCommit?: (commit: { sha: string; subject: string }) => void
 }) {
   const uiText = useInterfaceText()
   const checkout = useInsightsCheckout({ repositoryId, taskId })
-  const blame = useRead(JSON.stringify([checkout, path, revision]), (request) =>
-    request('/api/scm/git-blame', { ...checkout, path }, gitBlameResponseSchema),
+  const [blameRev, setBlameRev] = useState<string>()
+  const blame = useRead(JSON.stringify([checkout, path, revision, blameRev ?? '']), (request) =>
+    request(
+      '/api/scm/git-blame',
+      { ...checkout, path, ...(blameRev ? { rev: blameRev } : {}) },
+      gitBlameResponseSchema,
+    ),
   )
   return (
     <Panel read={blame}>
@@ -109,7 +116,13 @@ export function FileBlame({
               {uiText('Blame shows the project folder, not the worktree of this thread.')}
             </p>
           )}
-          <GitBlameView blame={data} />
+          <GitBlameView
+            blame={data}
+            activeRev={blameRev}
+            onSelectCommit={onOpenCommit}
+            onBlameParent={(commitHash) => setBlameRev(`${commitHash}^`)}
+            onResetRev={() => setBlameRev(undefined)}
+          />
         </>
       )}
     </Panel>
@@ -126,8 +139,9 @@ export function GitHistory({
   onOpenCommit: (commit: { sha: string; subject: string }) => void
 }) {
   const checkout = useInsightsCheckout({ repositoryId, taskId })
-  const graph = useRead(JSON.stringify(checkout), (request) =>
-    request('/api/scm/git-graph', { ...checkout, limit: 25 }, gitGraphResponseSchema),
+  const [limit, setLimit] = useState(25)
+  const graph = useRead(JSON.stringify([checkout, limit]), (request) =>
+    request('/api/scm/git-graph', { ...checkout, limit }, gitGraphResponseSchema),
   )
   return (
     <Panel read={graph}>
@@ -138,6 +152,7 @@ export function GitHistory({
             const commit = data.commits.find((entry) => entry.hash === hash)
             if (commit) onOpenCommit({ sha: commit.hash, subject: commit.subject })
           }}
+          onLoadMore={limit < 250 ? () => setLimit((prev) => Math.min(250, prev + 25)) : undefined}
         />
       )}
     </Panel>

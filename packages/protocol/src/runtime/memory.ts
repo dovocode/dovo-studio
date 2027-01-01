@@ -72,6 +72,8 @@ export const memoryEntrySchema = mutableStruct({
   createdAt: Schema.String,
   updatedAt: Schema.String,
   expiresAt: Schema.optional(Schema.String),
+  lastReferencedAt: Schema.optional(Schema.String),
+  referenceCount: Schema.optional(Schema.Number),
 })
 export const memoryMetadataSchema = mutableStruct(
   Struct.omit(memoryEntrySchema.fields, ['content']),
@@ -93,6 +95,22 @@ export const memoryVersionsSchema = mutableStruct({ entries: mutableArray(memory
 export const memoryDeleteSchema = mutableStruct({
   ...memoryReadSchema.fields,
   expectedRevision: revision,
+})
+export const memoryBulkDeleteSchema = mutableStruct({
+  ...memoryScopeRequestSchema.fields,
+  items: maxValue(
+    mutableArray(
+      mutableStruct({
+        key,
+        expectedRevision: revision,
+      }),
+    ),
+    200,
+  ),
+})
+export const memoryBulkDeleteResultSchema = mutableStruct({
+  deleted: mutableArray(Schema.String),
+  skipped: mutableArray(Schema.String),
 })
 export const memoryListSchema = mutableStruct({
   entries: mutableArray(memoryEntrySchema),

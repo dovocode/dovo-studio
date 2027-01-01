@@ -351,7 +351,7 @@ describe('T3 Dec 2026 features real HTTP integration', () => {
         'npm run deploy',
         approvalAbort.signal,
       )
-      const pendingApproval = runtime.services.approvals.list()[0]!
+      const _pendingApproval = runtime.services.approvals.list()[0]!
 
       const enqueue = (idSeed: string, kind: 'done' | 'input', inputId?: string) => {
         const msgId = createHash('sha256').update(idSeed).digest('hex')

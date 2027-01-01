@@ -1,17 +1,66 @@
 import { useMemo, useState } from 'react'
 import { ArrowUpLeft, ChevronLeft, ChevronRight, Play } from 'lucide-react'
-import { compareTimestampsDescending, resumeParentResponseSchema, type Task } from '@dovo/protocol'
+import {
+  compareTimestampsDescending,
+  resumeParentResponseSchema,
+  taskBudgetUsage,
+  type Task,
+} from '@dovo/protocol'
 import { useWorkspaceSelector } from '@dovo/studio-core'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Button } from '@dovo/studio-ui'
 import { childAccessLabel } from '../../detail/active-subagents-strip'
+
+export function summarizeSubagentUsage(children: readonly Task[]): {
+  count: number
+  tokens: number
+  estimatedCostUsd: number
+} {
+  let tokens = 0
+  let estimatedCostUsd = 0
+  for (const child of children) {
+    const usage = taskBudgetUsage(child)
+    if (usage.tokens !== undefined) tokens += usage.tokens
+    for (const turn of child.turns ?? []) {
+      if (typeof turn.estimatedCostUsd === 'number' && Number.isFinite(turn.estimatedCostUsd)) {
+        estimatedCostUsd += Math.max(0, turn.estimatedCostUsd)
+      }
+    }
+  }
+  return {
+    count: children.length,
+    tokens,
+    estimatedCostUsd: Math.round(estimatedCostUsd * 10_000) / 10_000,
+  }
+}
+
+export function formatSubagentUsageLabel(summary: {
+  count: number
+  tokens: number
+  estimatedCostUsd: number
+}): string {
+  if (!summary.count || (summary.tokens <= 0 && summary.estimatedCostUsd <= 0)) return ''
+  const parts: string[] = []
+  if (summary.tokens > 0) {
+    parts.push(
+      summary.tokens >= 1000
+        ? `${(summary.tokens / 1000).toFixed(summary.tokens >= 100_000 ? 0 : 1)}k tok`
+        : `${summary.tokens} tok`,
+    )
+  }
+  if (summary.estimatedCostUsd > 0) {
+    parts.push(`~$${summary.estimatedCostUsd.toFixed(summary.estimatedCostUsd < 0.01 ? 4 : 2)}`)
+  }
+  return `${summary.count} ${summary.count === 1 ? 'subagent' : 'subagents'} (${parts.join(' · ')})`
+}
 
 /**
  * Surfaces explicit parent↔child thread relationships and recovery controls:
  * - On a delegated child thread: links to the parent thread with live parent status and a
  *   one-click "Resume parent" button when the child is finished and the parent is idle/paused.
  * - On a parent thread: shows when finished child results are waiting in `subagentInbox`
- *   while the parent is idle or paused, with a one-click "Resume parent" button.
+ *   while the parent is idle or paused, with a one-click "Resume parent" button, plus
+ *   subagent token & cost rollup across delegated child threads.
  */
 export function DelegationRelationBar({
   task,
@@ -33,6 +82,17 @@ export function DelegationRelationBar({
     () => (parentId ? allTasks.find((item) => item.id === parentId) : undefined),
     [allTasks, parentId],
   )
+  const delegatedChildren = useMemo(
+    () =>
+      allTasks.filter(
+        (item) =>
+          !item.archivedAt &&
+          (item.delegation?.parentTaskId === task.id || item.sideThread?.parentTaskId === task.id),
+      ),
+    [allTasks, task.id],
+  )
+  const childRollup = useMemo(() => summarizeSubagentUsage(delegatedChildren), [delegatedChildren])
+  const childRollupLabel = useMemo(() => formatSubagentUsageLabel(childRollup), [childRollup])
   const siblings = useMemo(() => {
     if (!parentId) return []
     return allTasks
@@ -55,8 +115,9 @@ export function DelegationRelationBar({
   const unreadInbox = task.subagentInbox?.length ?? 0
   const showChildBar = Boolean(parentId && parent && !parent.archivedAt)
   const showParentInboxBar = !showChildBar && task.status !== 'running' && unreadInbox > 0
+  const showParentRollupBar = !showChildBar && !showParentInboxBar && Boolean(childRollupLabel)
 
-  if (!showChildBar && !showParentInboxBar) return null
+  if (!showChildBar && !showParentInboxBar && !showParentRollupBar) return null
 
   const access = showChildBar ? childAccessLabel(task, agents) : undefined
   const childFinished = task.status !== 'running' && task.status !== 'draft'
@@ -171,11 +232,12 @@ export function DelegationRelationBar({
             </Button>
           )}
         </>
-      ) : (
+      ) : showParentInboxBar ? (
         <>
           <span className="min-w-0 flex-1 truncate text-muted-foreground">
             {unreadInbox} finished child {unreadInbox === 1 ? 'result' : 'results'} waiting
             {task.queuePaused ? ' (parent paused)' : ''}
+            {childRollupLabel ? ` · ${childRollupLabel}` : ''}
             {notice ? ` · ${notice}` : ''}
           </span>
           {canResumeParent && (
@@ -190,6 +252,10 @@ export function DelegationRelationBar({
             </Button>
           )}
         </>
+      ) : (
+        <span className="min-w-0 flex-1 truncate text-muted-foreground tabular-nums">
+          Delegated usage: {childRollupLabel}
+        </span>
       )}
       {error && (
         <span role="alert" className="w-full text-micro text-destructive">

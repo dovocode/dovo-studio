@@ -22,6 +22,7 @@ export function DraftStash(props: {
   scope?: string
   open?: boolean
   onOpenChange?: (open: boolean) => void
+  onCountChange?: (count: number) => void
   getText: () => string
   onChange: (text: string) => void
   focus: () => void
@@ -30,7 +31,7 @@ export function DraftStash(props: {
 }) {
   const uiText = useInterfaceText()
 
-  const { styles } = useTheme()
+  const { colors, styles } = useTheme()
   const [localOpen, setLocalOpen] = useState(false)
   const open = props.open ?? localOpen
   const setOpen = props.onOpenChange ?? setLocalOpen
@@ -51,19 +52,27 @@ export function DraftStash(props: {
     }
   }, [])
   useEffect(() => {
-    if (!open || !props.scope) return
+    latest.current.onCountChange?.(entries.length)
+  }, [entries.length])
+  useEffect(() => {
+    if (!props.scope) {
+      setEntries([])
+      return
+    }
     let cancelled = false
-    setError('')
-    setBusy(true)
+    if (open) {
+      setError('')
+      setBusy(true)
+    }
     void stash.list(props.scope).then(
       (rows) => {
         if (!cancelled) {
           setEntries(rows)
-          setBusy(false)
+          if (open) setBusy(false)
         }
       },
       () => {
-        if (!cancelled) {
+        if (!cancelled && open) {
           setError(uiText('Could not read stashed drafts. Your saved data was kept.'))
           setBusy(false)
         }
@@ -74,7 +83,7 @@ export function DraftStash(props: {
     }
   }, [open, props.scope])
   const save = async () => {
-    if (!props.scope || busy || props.disabled || props.hasAttachments) return
+    if (!props.scope || busy || props.disabled) return
     const text = props.getText()
     if (!text.trim()) return
     setBusy(true)
@@ -83,8 +92,7 @@ export function DraftStash(props: {
       await stash.save(props.scope, { id: randomUUID(), text, createdAt: Date.now() })
       if (!active.current) return
       const current = latest.current
-      if (!current.disabled && !current.hasAttachments && current.getText() === text)
-        current.onChange('')
+      if (!current.disabled && current.getText() === text) current.onChange('')
       const rows = await stash.list(props.scope)
       if (active.current) setEntries(rows)
     } catch (cause) {
@@ -108,37 +116,83 @@ export function DraftStash(props: {
       if (active.current) setBusy(false)
     }
   }
+  const restoreEntry = async (entry: StashedDraft, mode: 'append' | 'replace' | 'pop') => {
+    const current = latest.current
+    if (current.disabled || busy) return
+    try {
+      const nextText =
+        mode === 'replace' ? entry.text : restoreStashedText(current.getText(), entry.text)
+      current.onChange(nextText)
+      if (mode === 'pop' && props.scope) {
+        await stash.remove(props.scope, entry.id)
+        const rows = await stash.list(props.scope)
+        if (active.current) setEntries(rows)
+      }
+      sheet.current?.dismiss(current.focus)
+    } catch {
+      if (active.current) setError(uiText('Could not restore the draft. The saved copy was kept.'))
+    }
+  }
   return (
     <>
       {props.open === undefined && (
-        <IconButton
-          icon="archive"
-          label={uiText('Stashed drafts')}
-          disabled={props.disabled || !props.scope}
-          onPress={() => {
-            setOpen(true)
-          }}
-        />
+        <View style={{ position: 'relative' }}>
+          <IconButton
+            icon="archive"
+            label={
+              entries.length > 0
+                ? uiText('Stashed drafts ({value0})', { value0: entries.length })
+                : uiText('Stashed drafts')
+            }
+            disabled={props.disabled || !props.scope}
+            onPress={() => {
+              setOpen(true)
+            }}
+          />
+          {entries.length > 0 && (
+            <View
+              pointerEvents="none"
+              style={{
+                position: 'absolute',
+                top: 4,
+                right: 4,
+                minWidth: 18,
+                height: 18,
+                paddingHorizontal: 4,
+                borderRadius: 9,
+                backgroundColor: colors.accent,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Text style={{ color: colors.onAccent, fontSize: 12, fontWeight: '700' }}>
+                {entries.length > 9 ? '9+' : entries.length}
+              </Text>
+            </View>
+          )}
+        </View>
       )}
       {open && (
         <Sheet ref={sheet} title={uiText('Stashed drafts')} onClose={() => setOpen(false)}>
           <Text style={styles.muted}>
             <InterfaceText>
               {
-                'Text saved on this device for this thread. Restoring appends to your draft and keeps a saved copy.'
+                'Text saved on this device for this thread. Append or replace keeps the saved copy; Pop restores and removes it.'
               }
             </InterfaceText>
           </Text>
           {props.hasAttachments && (
             <Text style={styles.muted}>
               <InterfaceText>
-                {'Remove attachments before stashing or restoring a text draft.'}
+                {
+                  'Stashing saves or restores draft text only. Attached files stay in your composer.'
+                }
               </InterfaceText>
             </Text>
           )}
           <Action
             label={uiText('Stash current text')}
-            disabled={busy || props.disabled || props.hasAttachments || !props.getText().trim()}
+            disabled={busy || props.disabled || !props.getText().trim()}
             onPress={() => void save()}
           />
           {!busy && !entries.length && (
@@ -150,26 +204,33 @@ export function DraftStash(props: {
             <View key={entry.id} style={{ gap: 8, paddingVertical: 12 }}>
               <Text numberOfLines={3}>{entry.text}</Text>
               <Text style={styles.muted}>{new Date(entry.createdAt).toLocaleString()}</Text>
-              <View style={{ flexDirection: 'row', gap: 8 }}>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                 <Action
+                  compact
                   secondary
-                  label={uiText('Restore')}
-                  disabled={busy || props.disabled || props.hasAttachments}
-                  onPress={() => {
-                    const current = latest.current
-                    if (current.disabled || current.hasAttachments) return
-                    try {
-                      current.onChange(restoreStashedText(current.getText(), entry.text))
-                      sheet.current?.dismiss(current.focus)
-                    } catch {
-                      setError(uiText('Could not restore the draft. The saved copy was kept.'))
-                    }
-                  }}
+                  label={uiText('Append')}
+                  disabled={busy || props.disabled}
+                  onPress={() => void restoreEntry(entry, 'append')}
                 />
                 <Action
+                  compact
+                  secondary
+                  label={uiText('Replace')}
+                  disabled={busy || props.disabled}
+                  onPress={() => void restoreEntry(entry, 'replace')}
+                />
+                <Action
+                  compact
+                  secondary
+                  label={uiText('Pop')}
+                  disabled={busy || props.disabled}
+                  onPress={() => void restoreEntry(entry, 'pop')}
+                />
+                <Action
+                  compact
                   destructive
                   secondary
-                  label={uiText('Delete stashed draft')}
+                  label={uiText('Delete')}
                   disabled={busy}
                   onPress={() => void remove(entry.id)}
                 />

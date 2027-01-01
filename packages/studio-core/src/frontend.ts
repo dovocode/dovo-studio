@@ -110,8 +110,19 @@ export interface StudioView {
 export interface StudioCommand {
   id: string
   title: string
-  /** Entity kind for scoped palette filters (`>`, `#`, `@`, `$`). Defaults to `command`. */
-  readonly kind?: 'command' | 'thread' | 'project' | 'terminal'
+  /** Entity kind for scoped palette filters (`>`, `#`, `@`, `$`, `pr:`, `issue:`, `artifact:`, `auto:`, `setting:`). Defaults to `command`. */
+  readonly kind?:
+    | 'command'
+    | 'thread'
+    | 'project'
+    | 'terminal'
+    | 'pr'
+    | 'issue'
+    | 'artifact'
+    | 'automation'
+    | 'setting'
+  /** Structured status metadata used for exact `status:` filtering in the command palette. */
+  readonly status?: 'running' | 'review' | 'done' | 'failed' | 'needs-me' | 'waiting' | 'archived'
   /** Optional muted secondary label (e.g. project, branch, status, or path). */
   readonly subtitle?: string
   /** Optional grouping label displayed subtly in the command palette. */

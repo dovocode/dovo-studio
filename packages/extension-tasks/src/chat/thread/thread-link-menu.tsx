@@ -20,6 +20,7 @@ export function ThreadLinkMenu({
   task,
   onSearch,
   onCopyThread,
+  onExportThread,
   copying = false,
   onManagePulls,
   onBookmark,
@@ -34,6 +35,7 @@ export function ThreadLinkMenu({
   task: Pick<Task, 'id' | 'messages'> & { repositoryId?: string }
   onSearch: () => void
   onCopyThread: () => Promise<void>
+  onExportThread?: () => void
   copying?: boolean
   onManagePulls?: () => void
   onBookmark: (id: string, bookmarked: boolean) => Promise<void>
@@ -148,6 +150,11 @@ export function ThreadLinkMenu({
         >
           {copying ? 'Copying conversation…' : 'Copy conversation'}
         </ContextMenu.Item>
+        {onExportThread && (
+          <ContextMenu.Item className={itemClass} onSelect={onExportThread}>
+            Export conversation as Markdown…
+          </ContextMenu.Item>
+        )}
         <ContextMenu.Item className={itemClass} onSelect={onSearch}>
           Find in thread
         </ContextMenu.Item>

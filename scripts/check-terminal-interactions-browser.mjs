@@ -40,7 +40,7 @@ sockets.on('connection', (socket) => {
 })
 const mocks = {
   '@dovo/studio-core/state': `export {useState as useApplicationState} from 'react';`,
-  '@dovo/studio-ui': `import React from 'react'; export * as ContextMenu from '/@fs/${contextMenu}'; export const Input = React.forwardRef((props, ref) => React.createElement('input', { ref, ...props }));`,
+  '@dovo/studio-ui': `import React from 'react'; export * as ContextMenu from '/@fs/${contextMenu}'; export const cn = (...values) => values.filter(Boolean).join(' '); export const Checkbox = ({ checked, onCheckedChange, ...props }) => React.createElement('input', { type: 'checkbox', checked: Boolean(checked), onChange: e => onCheckedChange?.(e.target.checked), ...props }); export const Input = React.forwardRef((props, ref) => React.createElement('input', { ref, ...props })); export const Tooltip = ({ children }) => children; export const TooltipTrigger = ({ children }) => children; export const TooltipContent = () => null;`,
   '@dovo/studio-core': `
 import {createContext,useContext} from 'react';
 export const responses={ticket:{},terminalPaths:{}};
@@ -65,6 +65,8 @@ export const isPermanentTerminalError=()=>false;
 export const startReconnecting=run=>{const controller=new AbortController();void run(controller.signal,()=>{}).catch(()=>{});return {stop:async()=>controller.abort(),restart:()=>{}}};
 export const systemMonoFont='monospace';export const fontStack=()=>systemMonoFont;
 export const useAppPreferences=()=>({terminalFontFamily:'',terminalFontSize:12});
+export const updateAppPreferences=()=>{};
+export const isNotificationMuted=()=>false;
 export const useStudioTheme=()=>({card:'#101113',foreground:'#eeeeee',primary:'#88aaff',background:'#101113',selection:'#446688','muted-foreground':'#999999',pink:'#ff88cc',signal:'#88ffff'});
 export const statusColors=()=>({info:'#60a5fa',success:'#34d399',warning:'#fbbf24',error:'#f87171',done:'#c084fc'});
 export const useResolvedTheme=()=> 'dark';`,
@@ -286,8 +288,17 @@ try {
   await page.waitForFunction(() => window.copied.length === 4)
   assert.equal(await page.evaluate(() => window.copied[3]), selected)
   assert.deepEqual(inputs, [], 'Copy shortcuts do not send terminal input')
-  for (const shortcut of ['Control+Shift+V', 'Meta+V', 'Shift+Insert']) {
+  for (const [index, shortcut] of ['Control+Shift+V', 'Meta+V', 'Shift+Insert'].entries()) {
     await page.keyboard.press(shortcut)
+    if (index === 0) {
+      const pasteDialog = page.getByRole('dialog', {
+        name: 'Confirm multi-line paste',
+        exact: true,
+      })
+      await pasteDialog.waitFor()
+      await pasteDialog.getByLabel('Do not ask again in this terminal').click()
+      await pasteDialog.getByRole('button', { name: 'Paste anyway', exact: true }).click()
+    }
     await assertEventually(() => inputs.length > 0)
     assert.equal(inputs.join(''), 'pasted text\rsecond line', 'Keyboard paste writes once')
     inputs.length = 0

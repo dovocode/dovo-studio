@@ -41,7 +41,7 @@ const built = await bundleBrowser(
   [
     {
       path: '@dovo/studio-core',
-      contents: `export * from './packages/studio-core/src/needs-you';export const useWorkspace=()=>window.store,useToast=()=>({notify(){}}),formatDateTime=String,useStudioHost=()=>({})`,
+      contents: `export * from './packages/studio-core/src/needs-you';export const useAppPreferences=()=>({});export const updateAppPreferences=()=>{};export const useWorkspace=()=>window.store;export const useToast=()=>({notify(){}});export const formatDateTime=String;export const useStudioHost=()=>({});`,
     },
     {
       path: '@dovo/studio-core/interface-language',

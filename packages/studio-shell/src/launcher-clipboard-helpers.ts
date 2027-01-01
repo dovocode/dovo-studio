@@ -1,15 +1,105 @@
-import { randomUUID } from '@dovo/protocol'
+import { detectPastedSecrets, maskSecretValue, randomUUID } from '@dovo/protocol'
 
 export type ClipKind = 'color' | 'url' | 'json' | 'code' | 'text'
+
+export type ClipSecretSummary = {
+  provider: string
+  count: number
+  maskedPreview: string
+}
 
 export type ClipAnalysis = {
   kind: ClipKind
   color?: string
   hostname?: string
   prettyJson?: string
+  secret?: ClipSecretSummary
   lines: number
   words: number
   chars: number
+}
+
+export const DEFAULT_EXCLUDED_PASSWORD_MANAGERS = [
+  '1Password',
+  'Bitwarden',
+  'KeePassXC',
+  'Dashlane',
+  'LastPass',
+  'Keychain Access',
+  'Proton Pass',
+] as const
+
+export type ClipboardPrivacyPrefs = {
+  maskSecrets: boolean
+  autoExpireMinutes: number | null
+  excludedApps: string[]
+}
+
+const PRIVACY_PREFS_KEY = 'dovo:launcher:clipboard-privacy'
+
+export function readClipboardPrivacyPrefs(): ClipboardPrivacyPrefs {
+  const fallback: ClipboardPrivacyPrefs = {
+    maskSecrets: true,
+    autoExpireMinutes: null,
+    excludedApps: [...DEFAULT_EXCLUDED_PASSWORD_MANAGERS],
+  }
+  try {
+    const raw = localStorage.getItem(PRIVACY_PREFS_KEY)
+    if (!raw) return fallback
+    const parsed = JSON.parse(raw) as Partial<ClipboardPrivacyPrefs>
+    return {
+      maskSecrets: typeof parsed.maskSecrets === 'boolean' ? parsed.maskSecrets : true,
+      autoExpireMinutes:
+        typeof parsed.autoExpireMinutes === 'number' && parsed.autoExpireMinutes > 0
+          ? parsed.autoExpireMinutes
+          : null,
+      excludedApps: Array.isArray(parsed.excludedApps)
+        ? parsed.excludedApps.filter((item): item is string => typeof item === 'string')
+        : [...DEFAULT_EXCLUDED_PASSWORD_MANAGERS],
+    }
+  } catch {
+    return fallback
+  }
+}
+
+export function writeClipboardPrivacyPrefs(prefs: ClipboardPrivacyPrefs): void {
+  try {
+    localStorage.setItem(PRIVACY_PREFS_KEY, JSON.stringify(prefs))
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function isExcludedClipboardSource(
+  source: string,
+  excludedApps: readonly string[],
+): boolean {
+  const normalized = source.trim().toLowerCase()
+  if (!normalized) return false
+  return excludedApps.some((app) => {
+    const token = app.trim().toLowerCase()
+    return token.length > 0 && normalized.includes(token)
+  })
+}
+
+export function isClipboardEntryExpired(
+  createdAt: number,
+  pinned: boolean,
+  autoExpireMinutes: number | null,
+  now = Date.now(),
+): boolean {
+  if (pinned || !autoExpireMinutes || autoExpireMinutes <= 0) return false
+  return now - createdAt >= autoExpireMinutes * 60_000
+}
+
+export function maskSecretClip(text: string): string {
+  const { secrets } = detectPastedSecrets(text)
+  if (!secrets.length) return maskSecretValue(text.trim())
+  let masked = text
+  for (const secret of secrets) {
+    if (secret.value) masked = masked.split(secret.value).join(maskSecretValue(secret.value))
+  }
+  return masked
 }
 
 export function extractCssColor(text: string): string | undefined {
@@ -24,16 +114,24 @@ export function classifyClip(text: string): ClipAnalysis {
   const lines = text ? text.split(/\r?\n/).length : 0
   const words = trimmed ? trimmed.split(/\s+/).length : 0
   const chars = text.length
+  const detectedSecrets = detectPastedSecrets(text).secrets
+  const secret: ClipSecretSummary | undefined = detectedSecrets.length
+    ? {
+        provider: detectedSecrets[0]!.provider,
+        count: detectedSecrets.length,
+        maskedPreview: maskSecretValue(detectedSecrets[0]!.value),
+      }
+    : undefined
 
   const color = extractCssColor(trimmed)
   if (color) {
-    return { kind: 'color', color, lines, words, chars }
+    return { kind: 'color', color, secret, lines, words, chars }
   }
 
   if (/^https?:\/\/\S+$/i.test(trimmed)) {
     const parsed = URL.parse(trimmed)
     if (parsed && !parsed.username && !parsed.password) {
-      return { kind: 'url', hostname: parsed.hostname, lines, words, chars }
+      return { kind: 'url', hostname: parsed.hostname, secret, lines, words, chars }
     }
   }
 
@@ -48,6 +146,7 @@ export function classifyClip(text: string): ClipAnalysis {
         return {
           kind: 'json',
           prettyJson: JSON.stringify(parsed, null, 2),
+          secret,
           lines,
           words,
           chars,
@@ -64,10 +163,10 @@ export function classifyClip(text: string): ClipAnalysis {
       trimmed,
     )
   ) {
-    return { kind: 'code', lines, words, chars }
+    return { kind: 'code', secret, lines, words, chars }
   }
 
-  return { kind: 'text', lines, words, chars }
+  return { kind: 'text', secret, lines, words, chars }
 }
 
 export type ClipTimeGroup = 'Pinned' | 'Today' | 'Yesterday' | 'Earlier'

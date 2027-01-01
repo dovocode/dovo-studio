@@ -5,8 +5,11 @@ import {
   isBrowserLocalFileUrl,
   isPrivateBrowserProfile,
   localFilePathToBrowserUrl,
+  parseBrowserSearchBang,
+  type BrowserSearchBangMatch,
   type BrowserSearchEngine,
   type BrowserExtensionTabChange,
+  type CustomBrowserSearchBang,
 } from '@dovo/protocol'
 import { visitLimit, type BrowserTab } from '@dovo/studio-core/shared-browser-tabs'
 export * from '@dovo/studio-core/shared-browser-tabs'
@@ -55,15 +58,19 @@ export function browserQuote(selection: { text: string; url: string; title: stri
   return `${source}\n\n${quote}`
 }
 
+export type BrowserAddressIntent = {
+  kind: 'navigate' | 'search' | 'handoff'
+  url: string
+  scheme?: string
+  bang?: BrowserSearchBangMatch
+}
+
 /** Resolve address-bar input without upgrading explicitly supplied HTTP addresses. */
 export function browserAddressIntent(
   input: string,
   search?: BrowserSearchEngine,
-): {
-  kind: 'navigate' | 'search' | 'handoff'
-  url: string
-  scheme?: string
-} {
+  customBangs?: readonly CustomBrowserSearchBang[],
+): BrowserAddressIntent {
   const value = input.trim()
   if (!value) return { kind: 'navigate', url: '' }
   const checked = (url: URL, kind: 'navigate' | 'search' = 'navigate') => {
@@ -72,6 +79,11 @@ export function browserAddressIntent(
     if (url.href.length > 4096)
       throw new Error('Browser addresses must be at most 4096 characters.')
     return { kind, url: url.href }
+  }
+  const searchIntent = (): BrowserAddressIntent => {
+    const bang = parseBrowserSearchBang(value, customBangs)
+    if (bang) return { ...checked(new URL(bang.url), 'search'), bang }
+    return checked(new URL(browserSearchUrl(value, search)), 'search')
   }
   if (value.length > 4096) throw new Error('Browser addresses must be at most 4096 characters.')
   // Local HTML, PDF, or image files entered as an absolute OS path or `file://` URL.
@@ -120,7 +132,7 @@ export function browserAddressIntent(
     )
       throw new Error('Only HTTP and HTTPS addresses are supported.')
     // Search operators and prose such as "error: connection refused" are not URL schemes.
-    return checked(new URL(browserSearchUrl(value, search)), 'search')
+    return searchIntent()
   }
   const bare = value.startsWith('//') ? value.slice(2) : value
   const host = bare.split(/[/?#]/, 1)[0] ?? ''
@@ -147,7 +159,7 @@ export function browserAddressIntent(
     }
     if (url) return checked(url)
   }
-  return checked(new URL(browserSearchUrl(value, search)), 'search')
+  return searchIntent()
 }
 
 /** Extract openable local HTML, PDF, and image `file://` URLs from dropped File objects. */
@@ -175,8 +187,12 @@ export function extractDroppedBrowserFileUrls(
 
 export { isBrowserLocalFileUrl }
 
-export function browserAddress(input: string, search?: BrowserSearchEngine): string {
-  const intent = browserAddressIntent(input, search)
+export function browserAddress(
+  input: string,
+  search?: BrowserSearchEngine,
+  customBangs?: readonly CustomBrowserSearchBang[],
+): string {
+  const intent = browserAddressIntent(input, search, customBangs)
   if (intent.kind === 'handoff') throw new Error('Only HTTP and HTTPS addresses are supported.')
   return intent.url
 }

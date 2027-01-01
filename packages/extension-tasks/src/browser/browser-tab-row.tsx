@@ -10,13 +10,24 @@ import {
   ExternalLink,
   ArrowUpRight,
   Copy,
+  CopyPlus,
   Check,
   CircleUser,
   Link,
   MessagesSquare,
   Undo2,
+  Volume2,
+  VolumeX,
 } from 'lucide-react'
-import { cn, ContextMenu, IconButton, WorkspaceRowContent } from '@dovo/studio-ui'
+import {
+  cn,
+  ContextMenu,
+  IconButton,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+  WorkspaceRowContent,
+} from '@dovo/studio-ui'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useWorkspaceRowLayout } from '@dovo/studio-core/preferences'
 import { RuntimeIcon } from '@dovo/studio-ui/runtime-icon'
@@ -35,6 +46,7 @@ import { BrowserFavicon } from './browser-favicon'
 import { useBrowserProfileDetails } from './browser-profile-label'
 import type { DragEventHandler } from 'react'
 import type { BrowserTab } from './shared-browser-tabs'
+import { formatBrowserMemoryBadge } from './browser-split-helpers'
 
 export function BrowserTabRow({
   tab,
@@ -49,10 +61,15 @@ export function BrowserTabRow({
   onSnooze,
   onCustomSnooze,
   onClose,
+  onDuplicate,
+  onCloseOthers,
+  onCloseToRight,
+  onReopenClosed,
   onMove,
   onMenuOpen,
   onKeepAwake,
   state,
+  memoryKiB,
   onMute,
   reorder,
   studioId,
@@ -74,10 +91,15 @@ export function BrowserTabRow({
   onSnooze: () => void
   onCustomSnooze?: () => void
   onClose: () => void
+  onDuplicate?: () => void
+  onCloseOthers?: () => void
+  onCloseToRight?: () => void
+  onReopenClosed?: () => void
   onMove?: (windowId?: number, pageOnly?: boolean) => void
   onMenuOpen: () => void
   onKeepAwake?: () => void
   state?: BrowserTabState
+  memoryKiB?: number
   onMute?: () => void
   /** Unified Studio reference an agent can be handed for this exact tab. */
   studioId?: string
@@ -145,6 +167,7 @@ export function BrowserTabRow({
   const computer = tab.kind === 'web' ? 'This computer' : ownerName || 'Unavailable computer'
   const title = state?.title || tab.title || tab.url.replace(/^https?:\/\//, '') || 'New tab'
   const badge = state?.badge ?? browserTabBadge(title)
+  const memoryBadge = formatBrowserMemoryBadge(memoryKiB)
   const category = browserTabCategory(tab)
   const keepsAwake = category === 'active' && tab.kind === 'web' && browserTabKeepsAwake(tab)
   const pageLoaded = tab.kind === 'web' && !!state
@@ -173,11 +196,15 @@ export function BrowserTabRow({
           content: keepsAwake ? (
             <span className="inline-flex shrink-0 items-center gap-1.5">
               {lifecycle && <span className="truncate">{lifecycle}</span>}
-              <span
-                aria-label="Kept awake"
-                title="Keep awake is on"
-                className="inline-block size-1.5 shrink-0 rounded-full bg-status-success"
-              />
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <span
+                    aria-label="Kept awake"
+                    className="inline-block size-1.5 shrink-0 rounded-full bg-status-success"
+                  />
+                </TooltipTrigger>
+                <TooltipContent>Keep awake is on</TooltipContent>
+              </Tooltip>
             </span>
           ) : undefined,
         }
@@ -197,17 +224,22 @@ export function BrowserTabRow({
         </>
       )}
       {tab.kind === 'remote' && (
-        <span className="ml-auto shrink-0" title={computer}>
-          <RuntimeIcon icon={ownerIcon} className="size-3" aria-hidden="true" />
-        </span>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <span className="ml-auto shrink-0" aria-label={computer}>
+              <RuntimeIcon icon={ownerIcon} className="size-3" aria-hidden="true" />
+            </span>
+          </TooltipTrigger>
+          <TooltipContent>{computer}</TooltipContent>
+        </Tooltip>
       )}
     </span>
   )
   const source = (
     <span
       className={cn(
-        'studio-browser-tab-source inline-flex shrink-0 justify-center',
-        pinnedTile ? 'items-start' : cn('relative items-center', !workspaceType && 'size-6'),
+        'studio-browser-tab-source inline-flex shrink-0 items-center justify-center',
+        !pinnedTile && !workspaceType && 'relative size-6',
       )}
     >
       <span
@@ -249,11 +281,15 @@ export function BrowserTabRow({
           </span>
         )}
         {keepsAwake && !workspaceType && !pinnedTile && !layout && (
-          <span
-            aria-label="Kept awake"
-            title="Keep awake is on"
-            className="absolute -left-1 top-1 size-1.5 rounded-full bg-status-success ring-2 ring-sidebar"
-          />
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span
+                aria-label="Kept awake"
+                className="absolute -left-1 top-1 size-1.5 rounded-full bg-status-success ring-2 ring-sidebar"
+              />
+            </TooltipTrigger>
+            <TooltipContent>Keep awake is on</TooltipContent>
+          </Tooltip>
         )}
       </span>
     </span>
@@ -300,14 +336,7 @@ export function BrowserTabRow({
                   ? 'before:pointer-events-none before:absolute before:inset-x-1 before:top-0 before:border-t-2 before:border-primary'
                   : 'after:pointer-events-none after:absolute after:inset-x-1 after:bottom-0 after:border-b-2 after:border-primary'),
 
-            pinnedTile
-              ? cn(
-                  'overflow-hidden border',
-                  active ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
-                )
-              : active
-                ? 'text-foreground'
-                : 'text-muted-foreground hover:text-foreground',
+            active ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
           )}
         >
           <button
@@ -335,25 +364,8 @@ export function BrowserTabRow({
             aria-label={`${title} ${tab.kind === 'web' ? 'Local' : 'Remote'} · ${computer} · ${profile}${projectName ? ` · ${projectName}` : ''}${tab.detached ? ' · Open in detached window' : ''}`}
             onClick={onSelect}
             title={`${title}\n${tab.url}\n${computer} · ${profile}${tab.detached ? '\nOpen in detached window' : ''}${studioId ? `\nStudio ID: ${studioId}` : ''}${tab.snoozedUntil && category === 'snoozed' ? `\nWakes ${new Date(tab.snoozedUntil).toLocaleString()}` : ''}`}
-            className={`studio-browser-tab-select min-w-0 text-left text-xs ${pinnedTile ? 'flex w-full flex-none items-center justify-center' : ''}`}
+            className="studio-browser-tab-select min-w-0 text-left text-xs"
           >
-            {pinnedTile && (
-              <span
-                className="studio-browser-pin-status"
-                data-awake={
-                  pageLoaded || keepsAwake || (tab.kind === 'remote' && ownerConnected) || undefined
-                }
-                aria-label={
-                  keepsAwake
-                    ? 'Kept awake'
-                    : pageLoaded
-                      ? 'Page loaded'
-                      : tab.kind === 'remote' && ownerConnected
-                        ? 'Computer online'
-                        : 'Page sleeping'
-                }
-              />
-            )}
             {layout ? (
               <WorkspaceRowContent
                 layout={layout}
@@ -396,6 +408,19 @@ export function BrowserTabRow({
             ) : (
               source
             )}
+            {pinnedTile && (
+              <>
+                <span className="studio-browser-tab-title min-w-0 truncate">{title}</span>
+                {live && (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <span className="studio-row-live" aria-label={live} />
+                    </TooltipTrigger>
+                    <TooltipContent>{live}</TooltipContent>
+                  </Tooltip>
+                )}
+              </>
+            )}
             {!pinnedTile && !layout && (
               <>
                 <span
@@ -408,7 +433,12 @@ export function BrowserTabRow({
                 </span>
                 {density !== 'minimal' && identity}
                 {workspaceType && live && (
-                  <span className="studio-row-live" aria-label={live} title={live} />
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <span className="studio-row-live" aria-label={live} />
+                    </TooltipTrigger>
+                    <TooltipContent>{live}</TooltipContent>
+                  </Tooltip>
                 )}
               </>
             )}
@@ -426,6 +456,25 @@ export function BrowserTabRow({
             pinned={pinnedTile || (!!tab.pinned && !!workspaceType)}
             onMute={onMute}
           />
+          {memoryBadge && !pinnedTile && !workspaceType && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span
+                  className={cn(
+                    'shrink-0 rounded px-1 py-px font-mono text-glyph tabular-nums',
+                    memoryBadge.level === 'high'
+                      ? 'bg-status-error/15 text-status-error'
+                      : memoryBadge.level === 'warn'
+                        ? 'bg-status-warning/15 text-status-warning'
+                        : 'bg-surface-l3 text-ink-tertiary',
+                  )}
+                >
+                  {memoryBadge.label}
+                </span>
+              </TooltipTrigger>
+              <TooltipContent>{`Renderer memory: ${memoryBadge.label}`}</TooltipContent>
+            </Tooltip>
+          )}
           {!tab.pinned && !pinnedTile && (
             <div className="studio-browser-tab-actions shrink-0 items-center gap-0.5 rounded opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100">
               {category === 'active' && (
@@ -483,6 +532,18 @@ export function BrowserTabRow({
           {tab.pinned ? <PinOff size={13} /> : <Pin size={13} />}
           {tab.pinned ? 'Unpin tab' : 'Pin tab'}
         </ContextMenu.Item>
+        {onMute && (
+          <ContextMenu.Item className={menuItem} disabled={busy} onSelect={onMute}>
+            {state?.muted ? <Volume2 size={13} /> : <VolumeX size={13} />}
+            {state?.muted ? 'Unmute tab' : 'Mute tab'}
+          </ContextMenu.Item>
+        )}
+        {onDuplicate && (
+          <ContextMenu.Item className={menuItem} disabled={busy} onSelect={onDuplicate}>
+            <CopyPlus size={13} />
+            Duplicate tab
+          </ContextMenu.Item>
+        )}
         {tab.pinned && (
           <>
             {onHome && (
@@ -576,6 +637,24 @@ export function BrowserTabRow({
           </>
         )}
         <ContextMenu.Separator className="my-1 h-px bg-border" />
+        {onReopenClosed && (
+          <ContextMenu.Item className={menuItem} disabled={busy} onSelect={onReopenClosed}>
+            <Undo2 size={13} />
+            Reopen closed tab
+          </ContextMenu.Item>
+        )}
+        {onCloseOthers && (
+          <ContextMenu.Item className={menuItem} disabled={busy} onSelect={onCloseOthers}>
+            <X size={13} />
+            Close other tabs
+          </ContextMenu.Item>
+        )}
+        {onCloseToRight && (
+          <ContextMenu.Item className={menuItem} disabled={busy} onSelect={onCloseToRight}>
+            <X size={13} />
+            Close tabs to the right
+          </ContextMenu.Item>
+        )}
         <ContextMenu.Item className={menuItem} disabled={busy || tab.pinned} onSelect={onClose}>
           <X size={13} />
           Close tab

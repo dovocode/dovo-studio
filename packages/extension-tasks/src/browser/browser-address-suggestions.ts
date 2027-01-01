@@ -1,4 +1,9 @@
-import { isBrowserLocalFileUrl, isPrivateBrowserProfile } from '@dovo/protocol'
+import {
+  isBrowserLocalFileUrl,
+  isPrivateBrowserProfile,
+  parseBrowserSearchBang,
+  type CustomBrowserSearchBang,
+} from '@dovo/protocol'
 import { browserPageKey, type BrowserTab } from './shared-browser-tabs'
 
 export type BrowserAddressScope = 'tabs' | 'bookmarks' | 'history'
@@ -71,6 +76,46 @@ export type ParsedBrowserAddress =
       query: string
       unavailableInPrivate: boolean
     }
+
+export type BrowserBangPickerInput =
+  | {
+      mode: 'leading'
+      prefix: string
+    }
+  | {
+      mode: 'trailing'
+      prefix: string
+      beforeQuery: string
+    }
+
+const LEADING_BANG_PICKER_RE = /^\s*!([a-z0-9_-]*)$/i
+const TRAILING_BANG_PICKER_RE = /^([\s\S]*\S)\s+!([a-z0-9_-]*)$/i
+
+/** Detect when the user is actively typing a `!bang` at the start or end of the address bar. */
+export function parseBrowserBangPickerInput(
+  rawValue: string,
+  customBangs?: readonly CustomBrowserSearchBang[],
+): BrowserBangPickerInput | undefined {
+  const leading = LEADING_BANG_PICKER_RE.exec(rawValue)
+  if (leading) {
+    return {
+      mode: 'leading',
+      prefix: leading[1]!.toLowerCase(),
+    }
+  }
+  const trailing = TRAILING_BANG_PICKER_RE.exec(rawValue)
+  if (trailing) {
+    const beforeQuery = trailing[1]!.trim()
+    // Do not open a second bang picker if an earlier bang already matched.
+    if (parseBrowserSearchBang(beforeQuery, customBangs)) return undefined
+    return {
+      mode: 'trailing',
+      prefix: trailing[2]!.toLowerCase(),
+      beforeQuery,
+    }
+  }
+  return undefined
+}
 
 const ACTIVE_SCOPE_RE = /^\s*@(tabs|bookmarks|history)[\t ]([\s\S]*)$/i
 const EXACT_SCOPE_RE = /^\s*@(tabs|bookmarks|history)$/i
@@ -706,7 +751,13 @@ export function browserAddressInlineCompletion(
   profileId: string,
   preventInline = false,
 ): BrowserAddressInlineCompletion | undefined {
-  if (preventInline || !rawInput || /\s/.test(rawInput) || rawInput.startsWith('@'))
+  if (
+    preventInline ||
+    !rawInput ||
+    /\s/.test(rawInput) ||
+    rawInput.startsWith('@') ||
+    rawInput.startsWith('!')
+  )
     return undefined
   if (isPrivateBrowserProfile(profileId)) return undefined
 

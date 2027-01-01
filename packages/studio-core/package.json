@@ -17,6 +17,8 @@
     "./skins": "./src/skins.ts",
     "./skin-svg": "./src/skin-svg.ts",
     "./skin-audio": "./src/skin-audio.ts",
+    "./skin-audio-defaults": "./src/skin-audio-defaults.ts",
+    "./usage-export-format": "./src/usage-export-format.ts",
     "./preferences": "./src/preferences.ts",
     "./code-themes": "./src/code-themes.ts",
     "./clock": "./src/clock.ts",

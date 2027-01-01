@@ -178,6 +178,7 @@ export class StandbyWorktreePool {
     entries.splice(slotIndex, 1)
     if (!entries.length) this.slots.delete(commonDir)
     let moved = false
+    let branchCreated = false
     try {
       signal?.throwIfAborted()
       await mkdir(dirname(targetDirectory), { recursive: true })
@@ -196,6 +197,7 @@ export class StandbyWorktreePool {
           ['branch', '--no-track', branch, expectedCommit],
           signal,
         )
+        branchCreated = true
         await this.git.checkoutCommand(
           targetDirectory,
           ['symbolic-ref', 'HEAD', `refs/heads/${branch}`],
@@ -208,6 +210,7 @@ export class StandbyWorktreePool {
           signal,
           this.git.parallelCheckoutEnv(),
         )
+        branchCreated = true
       }
       return true
     } catch (error) {
@@ -218,6 +221,9 @@ export class StandbyWorktreePool {
           await rename(cleanupPath, `${cleanupPath}.stale`).catch(() => undefined)
           await rm(`${cleanupPath}.stale`, { recursive: true, force: true }).catch(() => undefined)
         })
+      if (branchCreated) {
+        await this.git.command(repoRoot, ['branch', '-D', branch]).catch(() => undefined)
+      }
       if (signal?.aborted) throw error
       return false
     }

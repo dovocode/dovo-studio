@@ -37,9 +37,13 @@ export function FileReviewControls({
   const file = files[index]
   const statusId = useId()
   const changed = file?.changedSinceViewed
+  const changedFilesCount = files.filter((item) => item.changedSinceViewed).length
   const nextUnviewed = [...files.slice(index + 1), ...files.slice(0, index)].find(
     (file) => !file.viewed,
   )
+  const nextChanged =
+    [...files.slice(index + 1), ...files.slice(0, index)].find((item) => item.changedSinceViewed) ??
+    (file?.changedSinceViewed ? file : undefined)
   const filePath = file?.path
   const slashIndex = filePath ? Math.max(filePath.lastIndexOf('/'), filePath.lastIndexOf('\\')) : -1
   const directoryPart = filePath && slashIndex >= 0 ? filePath.slice(0, slashIndex + 1) : ''
@@ -126,6 +130,23 @@ export function FileReviewControls({
           >
             {uiText('Next unviewed')}
           </Button>
+          {changedFilesCount > 0 && (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-7 gap-1 px-2 text-xs text-status-warning hover:text-status-warning"
+              title="Jump to next file changed since viewed"
+              disabled={navigationDisabled || !nextChanged}
+              onClick={() => {
+                if (nextChanged) onSelect(nextChanged.path)
+              }}
+            >
+              <span>Next changed</span>
+              <span className="rounded-full bg-status-warning/15 px-1.5 py-0.5 text-micro font-medium tabular-nums">
+                {changedFilesCount}
+              </span>
+            </Button>
+          )}
           {actionsRef && (
             <div
               ref={actionsRef}
@@ -161,6 +182,7 @@ export function ReviewFiles({
   showTypeFilters = true,
   showChangeBars = false,
   weightBy = 'files',
+  draftBadges,
 }: {
   files: ReviewListFile[]
   groups: ReviewGroup[]
@@ -172,6 +194,7 @@ export function ReviewFiles({
   showTypeFilters?: boolean
   showChangeBars?: boolean
   weightBy?: 'files' | 'lines'
+  draftBadges?: ReadonlyMap<string, 'draft' | 'stale' | 'pending'>
 }) {
   const uiText = useInterfaceText()
 
@@ -293,6 +316,7 @@ export function ReviewFiles({
                 files={section.files}
                 flat
                 showChangeBars={showChangeBars}
+                draftBadges={draftBadges}
                 selected={selected}
                 onSelect={onSelect}
                 disabled={disabled}
@@ -303,6 +327,7 @@ export function ReviewFiles({
         <FileBrowserTree
           files={grouped.remaining}
           showChangeBars={showChangeBars}
+          draftBadges={draftBadges}
           selected={selected}
           onSelect={onSelect}
           disabled={disabled}

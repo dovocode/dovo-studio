@@ -1,4 +1,5 @@
 import type { TerminalRendererKind, TerminalRenderOptions } from './render-types'
+import type { Osc8LinkEntry } from './osc8-links'
 
 export type TerminalTheme = {
   background: string
@@ -42,6 +43,12 @@ export type TerminalPoint = { x: number; y: number }
 /** Presses in quick succession on one spot. The fourth press starts over at 1. */
 export type ClickCount = 1 | 2 | 3
 export type TerminalViewportLine = { text: string; widths: number[]; wrapped: boolean }
+export type TerminalSearchHighlight = {
+  /** 0-indexed absolute line across scrollback + screen, or -1 if unpinned. */
+  line: number
+  start: number
+  end: number
+}
 export type TerminalViewport = {
   cols: number
   rows: number
@@ -51,6 +58,8 @@ export type TerminalViewport = {
   metrics: Pick<TerminalRenderOptions, 'cellWidth' | 'cellHeight'>
   cursor: TerminalPoint
   mouseTracking: boolean
+  /** True when the active shell/program enabled DECSET 2004 bracketed paste mode. */
+  bracketedPaste?: boolean
   /** Scrollback lines below the visible rows. 0 while the terminal follows live output. */
   linesFromBottom?: number
   /** A full-screen program is active, so there is no scrollback to move through. */
@@ -99,6 +108,9 @@ export type TerminalWorkerRequest =
       ctrl?: boolean
     }
   | { type: 'scrollToLine'; line: number }
+  | { type: 'setSearchHighlight'; highlight: TerminalSearchHighlight | null }
+  | { type: 'clearScrollback' }
+  | { type: 'hardReset' }
   | { type: 'selectAll' }
   | { type: 'clearSelection' }
   | { type: 'readSelection' }
@@ -110,9 +122,12 @@ export type TerminalWorkerEvent =
   | { type: 'connection'; id: number; state: 'open' | 'close' | 'error'; message?: string }
   | { type: 'viewport'; viewport: TerminalViewport }
   | { type: 'selection'; text: string }
+  | { type: 'bell' }
+  | { type: 'userInput'; text: string; paste: boolean }
   | { type: 'renderer'; renderer: TerminalRendererKind }
   | { type: 'replaceCanvas'; renderer: TerminalRendererKind }
   | { type: 'bitmap'; bitmap: ImageBitmap }
+  | { type: 'osc8Links'; links: Osc8LinkEntry[] }
 
 /** Only transport controls cross Electron IPC; terminal bytes are binary messages. */
 export type TerminalPortEvent =

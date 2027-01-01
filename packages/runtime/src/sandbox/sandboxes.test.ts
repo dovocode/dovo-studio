@@ -207,8 +207,8 @@ describe('Sandboxes', () => {
     expect(session.hostEnv.has('OPENAI_API_KEY')).toBe(true)
     expect(session.stateDirectory.startsWith(root)).toBe(true)
     expect(service.status().threads).toEqual([
-      { taskId: 'task-1', state: 'running' },
-      { taskId: 'task-grok', state: 'running' },
+      expect.objectContaining({ taskId: 'task-1', state: 'running' }),
+      expect.objectContaining({ taskId: 'task-grok', state: 'running' }),
     ])
     await service.dispose()
   })
@@ -551,17 +551,18 @@ describe('Sandboxes', () => {
       const readOnly = (path: string) => `${path}:${path}:ro`
       expect(mounts.filter((mount) => mount.endsWith(':ro')).sort()).toEqual(
         [
-          viewed,
-          `${cwd}/.git/hooks`,
-          `${cwd}/.git/config`,
-          // Other worktrees' Git folders: the agent cannot plant files for them.
-          `${cwd}/.git/worktrees`,
-          `${edited}/.git/hooks`,
-          `${edited}/.git/config`,
-          `${edited}/.git/worktrees`,
-        ]
-          .map(readOnly)
-          .sort(),
+          'dovo-sandbox-mise:/mise:ro',
+          ...[
+            viewed,
+            `${cwd}/.git/hooks`,
+            `${cwd}/.git/config`,
+            // Other worktrees' Git folders: the agent cannot plant files for them.
+            `${cwd}/.git/worktrees`,
+            `${edited}/.git/hooks`,
+            `${edited}/.git/config`,
+            `${edited}/.git/worktrees`,
+          ].map(readOnly),
+        ].sort(),
       )
       // The .git folder is mounted on itself, so the agent cannot rename or replace it. It
       // comes after the checkout and before the read-only files inside it.
@@ -595,7 +596,9 @@ describe('Sandboxes', () => {
         worktreeConfig,
       ].map((path) => `${path}:${path}:ro`)
       expect(mounts.slice(0, 2)).toEqual(writable)
-      expect(mounts.filter((mount) => mount.endsWith(':ro')).sort()).toEqual([...readOnly].sort())
+      expect(mounts.filter((mount) => mount.endsWith(':ro')).sort()).toEqual(
+        ['dovo-sandbox-mise:/mise:ro', ...readOnly].sort(),
+      )
       // The thread's own Git folder is writable on top of the read-only worktrees folder, and
       // mounted on itself so that it cannot be renamed or replaced.
       const own = mounts.indexOf(`${gitDir}:${gitDir}`)

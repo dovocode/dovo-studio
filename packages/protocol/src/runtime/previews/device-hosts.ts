@@ -103,11 +103,27 @@ export const deviceHostSettingsResultSchema = mutableStruct({
 export type DeviceHostSettings = Schema.Schema.Type<typeof deviceHostSettingsSchema>
 export const deviceHostTestResultSchema = mutableStruct({
   ok: Schema.Boolean,
+  rttMs: Schema.optional(Schema.Number),
+  runtimeVersion: Schema.optional(Schema.String),
+  sdks: Schema.optional(mutableArray(Schema.String)),
   checks: mutableArray(
     mutableStruct({ name: Schema.String, ok: Schema.Boolean, message: Schema.String }),
   ),
 })
 export type DeviceHostTestResult = Schema.Schema.Type<typeof deviceHostTestResultSchema>
+export const sshConfigHostSchema = mutableStruct({
+  alias: text(255),
+  hostName: text(255),
+  user: Schema.optional(text(100)),
+  port: Schema.optional(port),
+  identityFile: Schema.optional(text(4096)),
+})
+export type SshConfigHost = Schema.Schema.Type<typeof sshConfigHostSchema>
+export const sshConfigImportResultSchema = mutableStruct({
+  hosts: mutableArray(sshConfigHostSchema),
+  path: Schema.optional(Schema.String),
+})
+export type SshConfigImportResult = Schema.Schema.Type<typeof sshConfigImportResultSchema>
 export const deviceHostInstallSchema = mutableStruct({
   taskId: text(),
   id: text(500),

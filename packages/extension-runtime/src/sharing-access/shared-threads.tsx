@@ -13,7 +13,13 @@ import { Schema } from 'effect'
 import { useEffect, useEffectEvent, useState } from 'react'
 import { errorText } from '../computer-settings/apply-to-computers'
 import { useSelectedWorkspace } from '../workspace-selector'
-import { sortSharedThreads, type SharedThreadRow } from './sharing-model'
+import {
+  filterSharedThreads,
+  formatExpiryCountdown,
+  shareExpiryState,
+  sortSharedThreads,
+  type SharedThreadRow,
+} from './sharing-model'
 
 const linksSchema = mutableStruct({
   links: mutableArray(mutableStruct({ ...threadGuestShareSchema.fields, title: Schema.String })),
@@ -27,8 +33,14 @@ export function SharedThreads({ runtimes }: { runtimes: readonly RuntimeOverview
   const toast = useToast()
   const readRuntime = useSelectedWorkspace((store) => store.readRuntime)
   const [rows, setRows] = useState<readonly SharedThreadRow[]>()
+  const [filter, setFilter] = useState<'all' | 'expiring-soon'>('all')
+  const [nowMs, setNowMs] = useState(() => Date.now())
   const [errors, setErrors] = useState<readonly string[]>([])
   const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), 60_000)
+    return () => clearInterval(timer)
+  }, [])
   const confirm = useConfirmation(JSON.stringify([rows?.map(({ id }) => id), busy]))
   const supported = runtimes.filter(
     (entry) => entry.connected && entry.snapshot?.sharedLinksManagerSupported,
@@ -103,82 +115,144 @@ export function SharedThreads({ runtimes }: { runtimes: readonly RuntimeOverview
   const title = (row: SharedThreadRow) => row.title || uiText('Deleted thread')
   const day = (value: string) =>
     new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+  const expiringRows = rows ? filterSharedThreads(rows, 'expiring-soon', nowMs) : []
+  const visibleRows = rows ? filterSharedThreads(rows, filter, nowMs) : undefined
   return (
     <SettingsGroup
       title={uiText('Shared threads')}
       description={uiText('A guest with the code can read the thread until the share ends.')}
     >
-      {rows?.map((row) => (
-        <div
-          key={`${row.computerId}:${row.id}`}
-          className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs"
-        >
-          <div className="min-w-48 flex-1">
-            <div className="flex flex-wrap items-center gap-2 font-medium">
-              <span className="min-w-0 break-words">{title(row)}</span>
-              {row.allowProposals && (
-                <Badge variant="secondary">{uiText('Guests may suggest messages')}</Badge>
-              )}
-              {!!row.pendingCount && (
-                <Badge variant="secondary">
-                  {uiText('{value0} waiting for review', { value0: row.pendingCount })}
-                </Badge>
-              )}
-            </div>
-            <p className="mt-1 break-words text-muted-foreground">
-              {[
-                row.computerName,
-                row.label,
-                uiText('Shared {value0}', { value0: day(row.createdAt) }),
-                uiText('Ends {value0}', { value0: day(row.expiresAt) }),
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-            </p>
+      {!!rows?.length && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-hairline px-4 py-2 text-xs">
+          <div role="group" aria-label="Filter shared threads" className="flex items-center gap-1">
+            <Button
+              type="button"
+              size="sm"
+              variant={filter === 'all' ? 'secondary' : 'ghost'}
+              aria-pressed={filter === 'all'}
+              onClick={() => setFilter('all')}
+            >
+              All ({rows.length})
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={filter === 'expiring-soon' ? 'secondary' : 'ghost'}
+              aria-pressed={filter === 'expiring-soon'}
+              onClick={() => setFilter('expiring-soon')}
+            >
+              Expiring soon ({expiringRows.length})
+            </Button>
           </div>
-          <div className="flex flex-wrap gap-2">
-            {!!row.title && (
+          {expiringRows.length > 0 && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="text-destructive hover:bg-status-danger-soft hover:text-destructive"
+              disabled={busy}
+              onClick={() => void stop(expiringRows)}
+            >
+              Revoke expiring ({expiringRows.length})
+            </Button>
+          )}
+        </div>
+      )}
+      {visibleRows?.map((row) => {
+        const expiryState = shareExpiryState(row.expiresAt, nowMs)
+        const countdown = formatExpiryCountdown(row.expiresAt, nowMs)
+        return (
+          <div
+            key={`${row.computerId}:${row.id}`}
+            className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs"
+          >
+            <div className="min-w-48 flex-1">
+              <div className="flex flex-wrap items-center gap-2 font-medium">
+                <span className="min-w-0 break-words">{title(row)}</span>
+                <Badge
+                  variant="outline"
+                  className={
+                    expiryState === 'expired'
+                      ? 'border-status-danger/40 bg-status-danger-soft/50 text-status-danger'
+                      : expiryState === 'expiring-soon'
+                        ? 'border-status-warning/40 bg-status-warning/10 text-status-warning'
+                        : 'text-muted-foreground'
+                  }
+                >
+                  {countdown}
+                </Badge>
+                {row.allowProposals && (
+                  <Badge variant="secondary">{uiText('Guests may suggest messages')}</Badge>
+                )}
+                {!!row.pendingCount && (
+                  <Badge variant="secondary">
+                    {uiText('{value0} waiting for review', { value0: row.pendingCount })}
+                  </Badge>
+                )}
+              </div>
+              <p className="mt-1 break-words text-muted-foreground">
+                {[
+                  row.computerName,
+                  row.label,
+                  uiText('Shared {value0}', { value0: day(row.createdAt) }),
+                  uiText('Ends {value0}', { value0: day(row.expiresAt) }),
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {!!row.title && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-label={uiText('Open {value0}', { value0: title(row) })}
+                  onClick={() =>
+                    void host.openThread?.({
+                      runtimeId: row.computerId,
+                      threadId: row.taskId,
+                      title: row.title,
+                    })
+                  }
+                >
+                  {uiText('Open thread')}
+                </Button>
+              )}
+              <Button
+                size="sm"
+                variant="outline"
+                aria-label={uiText('Copy the guest code for {value0}', { value0: title(row) })}
+                onClick={() =>
+                  void copyTextToClipboard(row.token).then(
+                    () => toast.notify({ title: uiText('Guest code copied.') }),
+                    (cause: unknown) => setErrors([errorText(cause)]),
+                  )
+                }
+              >
+                {uiText('Copy guest code')}
+              </Button>
               <Button
                 size="sm"
                 variant="ghost"
-                aria-label={uiText('Open {value0}', { value0: title(row) })}
-                onClick={() =>
-                  void host.openThread?.({
-                    runtimeId: row.computerId,
-                    threadId: row.taskId,
-                    title: row.title,
-                  })
-                }
+                className="text-muted-foreground hover:text-destructive"
+                disabled={busy}
+                aria-label={uiText('Stop sharing {value0}', { value0: title(row) })}
+                onClick={() => void stop([row])}
               >
-                {uiText('Open thread')}
+                {uiText('Stop sharing')}
               </Button>
-            )}
-            <Button
-              size="sm"
-              variant="outline"
-              aria-label={uiText('Copy the guest code for {value0}', { value0: title(row) })}
-              onClick={() =>
-                void copyTextToClipboard(row.token).then(
-                  () => toast.notify({ title: uiText('Guest code copied.') }),
-                  (cause: unknown) => setErrors([errorText(cause)]),
-                )
-              }
-            >
-              {uiText('Copy guest code')}
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              className="text-muted-foreground hover:text-destructive"
-              disabled={busy}
-              aria-label={uiText('Stop sharing {value0}', { value0: title(row) })}
-              onClick={() => void stop([row])}
-            >
-              {uiText('Stop sharing')}
-            </Button>
+            </div>
           </div>
+        )
+      })}
+      {!!rows?.length && !visibleRows?.length && (
+        <div className="flex items-center justify-between gap-2 px-4 py-3 text-xs text-muted-foreground">
+          <span>No shared threads are expiring within 24 hours.</span>
+          <Button type="button" size="sm" variant="ghost" onClick={() => setFilter('all')}>
+            Show all
+          </Button>
         </div>
-      ))}
+      )}
       {!!rows && rows.length > 1 && (
         <div className="px-4 py-2.5">
           <Button

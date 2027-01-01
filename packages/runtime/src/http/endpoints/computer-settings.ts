@@ -1,7 +1,11 @@
 import { z } from 'zod'
+import { randomUUID } from 'node:crypto'
+import { mkdir } from 'node:fs/promises'
+import { dirname, join, resolve } from 'node:path'
 import type { Services } from '../../services.js'
 import { HttpError } from '../../errors.js'
 import { storageMaintenance } from '../../storage/storage-cleanup.js'
+import { exportRuntimeRecovery, rehearseRuntimeRestore } from '../../storage/recovery.js'
 import { decompressText } from '../../storage/compression.js'
 import { desktopControl } from './desktop-controls.js'
 import { threadPortability } from './thread-portability.js'
@@ -19,6 +23,12 @@ export const computerPaths = new Set([
   '/api/scm/repositories/relink',
   '/api/storage/breakdown',
   '/api/storage/cleanup',
+  '/api/storage/backups-status',
+  '/api/storage/recovery-export',
+  '/api/storage/restore-rehearse',
+  '/api/sandbox/stats',
+  '/api/sandbox/logs',
+  '/api/sandbox/rebuild',
   '/api/tasks/move-project',
   '/api/tasks/archive-export',
   '/api/tasks/archive-inspect',
@@ -30,8 +40,59 @@ export const computerPaths = new Set([
 export async function computerSettings(s: Services, path: string, value: unknown, actor: string) {
   try {
     if (path.startsWith('/api/bots/')) return await desktopControl(s, path, value)
+    if (path === '/api/storage/backups-status') return await s.backups.status()
+    if (path === '/api/storage/recovery-export') {
+      if (!s.db.name || s.db.name === ':memory:')
+        throw new HttpError(400, 'An in-memory runtime cannot export a recovery bundle.')
+      const recoveryRoot = join(dirname(resolve(s.db.name)), 'recovery')
+      await mkdir(recoveryRoot, { recursive: true, mode: 0o700 })
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+      const outputDir = join(recoveryRoot, `recovery-${stamp}-${randomUUID().slice(0, 8)}`)
+      const exported = await exportRuntimeRecovery(s.db.name, outputDir)
+      return { ok: true, ...exported }
+    }
+    if (path === '/api/storage/restore-rehearse') {
+      const { backupPath } = z
+        .strictObject({ backupPath: z.string().min(1).max(4096).optional() })
+        .parse(value ?? {})
+      const backupsDir = resolve(s.backups.directory)
+      const entries = await s.backups.list()
+      let source = backupPath ? resolve(backupPath) : entries[0]?.path
+      if (!source) {
+        if (!s.db.name || s.db.name === ':memory:')
+          throw new HttpError(400, 'No backup available to rehearse.')
+        const created = await s.backups.create()
+        source = created.path
+      }
+      if (!source.startsWith(`${backupsDir}/`) && source !== backupsDir) {
+        throw new HttpError(400, 'Backup path must stay inside the runtime backups folder.')
+      }
+      const result = await rehearseRuntimeRestore(source)
+      return { ok: true, backupPath: source, ...result }
+    }
     if (path.startsWith('/api/storage/'))
       return storageMaintenance(s.db, path.endsWith('/cleanup') ? 'cleanup' : 'breakdown', value)
+    if (path === '/api/sandbox/stats') {
+      const { taskId } = z.strictObject({ taskId: z.string().min(1).max(200) }).parse(value)
+      return await s.sandboxes.stats(taskId)
+    }
+    if (path === '/api/sandbox/logs') {
+      const { taskId, maxBytes } = z
+        .strictObject({
+          taskId: z.string().min(1).max(200),
+          maxBytes: z
+            .int()
+            .min(1024)
+            .max(2 * 1024 * 1024)
+            .optional(),
+        })
+        .parse(value)
+      return await s.sandboxes.buildLog(taskId, maxBytes)
+    }
+    if (path === '/api/sandbox/rebuild') {
+      const { taskId } = z.strictObject({ taskId: z.string().min(1).max(200) }).parse(value)
+      return await s.sandboxes.rebuild(taskId)
+    }
     if (
       path === '/api/scm/repositories/relink' ||
       path.startsWith('/api/tasks/') ||

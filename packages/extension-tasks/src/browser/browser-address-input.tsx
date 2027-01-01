@@ -25,7 +25,10 @@ import {
   browserSearchProviders,
   formatReadableBrowserUrl,
   isBrowserLocalFileUrl,
+  matchBrowserSearchBangs,
+  type BrowserSearchBangSuggestion,
   type BrowserSearchEngine,
+  type CustomBrowserSearchBang,
 } from '@dovo/protocol'
 import { joinWrappedAddress } from './browser-address-paste'
 import { browserAddressIntent, browserPageKey, type BrowserTab } from './shared-browser-tabs'
@@ -34,6 +37,7 @@ import {
   browserAddressScopeOption,
   browserAddressSuggestions,
   parseBrowserAddressInput,
+  parseBrowserBangPickerInput,
   shouldPreventInlineCompletion,
   type BrowserAddressInlineCompletion,
   type BrowserAddressScope,
@@ -44,12 +48,14 @@ export {
   browserAddressInlineCompletion,
   browserAddressSuggestions,
   parseBrowserAddressInput,
+  parseBrowserBangPickerInput,
   shouldPreventInlineCompletion,
   type BrowserAddressInlineCompletion,
   type BrowserAddressScope,
   type BrowserAddressScopeOption,
   type BrowserAddressSource,
   type BrowserAddressSuggestion,
+  type BrowserBangPickerInput,
   type ParsedBrowserAddress,
 } from './browser-address-suggestions'
 
@@ -102,6 +108,8 @@ export function BrowserAddressInput({
   onChoose,
   onEditing,
   search,
+  customBangs,
+  onManageBangs,
   onNavigate,
   label = 'Preview URL',
   suggestOnFocus = true,
@@ -124,6 +132,8 @@ export function BrowserAddressInput({
   profileId: string
   onChoose: (tab: BrowserTab, newTab: boolean) => void
   search?: BrowserSearchEngine
+  customBangs?: readonly CustomBrowserSearchBang[]
+  onManageBangs?: () => void
   onNavigate: (url: string, newTab: boolean) => void
   onEditing: (editing: boolean) => void
 }) {
@@ -172,6 +182,11 @@ export function BrowserAddressInput({
 
   const suggestionQuery = activeInline ? activeInline.typed : value
   const scopeOptions = showScopedDropdown && isScopePicker ? parsed.options : []
+  const bangPicker =
+    shared && open && typed && !isScopeActiveOrPicker
+      ? parseBrowserBangPickerInput(suggestionQuery, customBangs)
+      : undefined
+  const bangOptions = bangPicker ? matchBrowserSearchBangs(bangPicker.prefix, customBangs, 8) : []
   const suggestions = showScopedDropdown
     ? isScoped
       ? browserAddressSuggestions(value, tabs, bookmarks, visits, profileId)
@@ -183,9 +198,9 @@ export function BrowserAddressInput({
   const query = !isScopeActiveOrPicker ? value.trim() : ''
   let intent: ReturnType<typeof browserAddressIntent> | undefined
   let addressError = ''
-  if (shared && open && typed && !isScopeActiveOrPicker && query) {
+  if (shared && open && typed && !isScopeActiveOrPicker && query && query !== '!') {
     try {
-      intent = browserAddressIntent(query, search)
+      intent = browserAddressIntent(query, search, customBangs)
     } catch (cause) {
       addressError = cause instanceof Error ? cause.message : String(cause)
     }
@@ -196,7 +211,7 @@ export function BrowserAddressInput({
       : (browserSearchProviders.find((item) => item.id === (search?.engine ?? 'google'))?.name ??
         'Google')
   let alternativeUrl: string | undefined
-  if (intent?.kind === 'navigate') {
+  if (intent?.kind === 'navigate' || (intent?.kind === 'search' && intent.bang)) {
     try {
       alternativeUrl = browserSearchUrl(query, search)
     } catch {
@@ -204,7 +219,9 @@ export function BrowserAddressInput({
     }
   }
   const alternative = !!alternativeUrl
-  const lastUnscoped = suggestions.length + (alternative ? 1 : 0) - 1
+  const suggestionOffset = bangOptions.length
+  const alternativeIndex = suggestionOffset + suggestions.length
+  const lastUnscoped = alternativeIndex + (alternative ? 1 : 0) - 1
 
   let scopedNotice = ''
   if (showScopedDropdown && isScopePicker && parsed.blockedScope) {
@@ -238,7 +255,7 @@ export function BrowserAddressInput({
     ? showScopedDropdown && (scopeOptions.length > 0 || !!scopedNotice)
     : isScoped
       ? showScopedDropdown && (suggestions.length > 0 || !!scopedNotice)
-      : suggestions.length > 0 || !!intent || !!addressError
+      : bangOptions.length > 0 || suggestions.length > 0 || !!intent || !!addressError
 
   const activeDescendant = !shown
     ? undefined
@@ -250,9 +267,11 @@ export function BrowserAddressInput({
         ? effectiveActive >= 0
           ? `${id}-${effectiveActive}`
           : undefined
-        : effectiveActive >= 0 || intent
-          ? `${id}-${effectiveActive}`
-          : undefined
+        : effectiveActive >= 0 && effectiveActive < bangOptions.length
+          ? `${id}-bang-${effectiveActive}`
+          : effectiveActive >= 0 || intent
+            ? `${id}-${effectiveActive}`
+            : undefined
 
   const submit = (target: string, newTab: boolean) => {
     setOpen(false)
@@ -276,6 +295,26 @@ export function BrowserAddressInput({
     setOpen(true)
     setActive(0)
     requestAnimationFrame(() => inputRef.current?.focus())
+  }
+  const selectBang = (option: BrowserSearchBangSuggestion) => {
+    const nextValue =
+      bangPicker?.mode === 'trailing'
+        ? `${bangPicker.beforeQuery} !${option.bang.trigger}`
+        : `!${option.bang.trigger} `
+    setInlineState(undefined)
+    previousTypedRef.current = nextValue
+    onChange(nextValue)
+    setTyped(true)
+    setOpen(true)
+    setActive(-1)
+    requestAnimationFrame(() => {
+      const element = inputRef.current
+      if (!element) return
+      element.focus()
+      if (element.value === nextValue) {
+        element.setSelectionRange(nextValue.length, nextValue.length)
+      }
+    })
   }
   const cancelEdit = () => {
     setInlineState(undefined)
@@ -357,10 +396,12 @@ export function BrowserAddressInput({
         siteInfo
       ) : (
         <span
-          className="flex w-9 shrink-0 justify-center text-muted-foreground @max-[380px]/browser:hidden [@media(pointer:coarse)]:w-11"
+          className={`flex w-9 shrink-0 justify-center @max-[380px]/browser:hidden [@media(pointer:coarse)]:w-11 ${
+            intent?.bang ? 'text-primary' : 'text-muted-foreground'
+          }`}
           aria-hidden="true"
         >
-          {intent?.kind === 'search' || isScopePicker ? (
+          {intent?.kind === 'search' || isScopePicker || bangOptions.length > 0 ? (
             <Search size={15} />
           ) : !(open && typed) && /^https:\/\//i.test(value) ? (
             <LockKeyhole size={15} />
@@ -535,6 +576,33 @@ export function BrowserAddressInput({
               return
             }
 
+            if (
+              shared &&
+              !isScopeActiveOrPicker &&
+              shown &&
+              bangPicker &&
+              bangOptions.length > 0 &&
+              event.key === 'Tab' &&
+              !event.shiftKey &&
+              !event.altKey &&
+              !event.ctrlKey &&
+              !event.metaKey
+            ) {
+              const activeBang =
+                effectiveActive >= 0 && effectiveActive < bangOptions.length
+                  ? bangOptions[effectiveActive]
+                  : undefined
+              const shouldComplete =
+                !!activeBang ||
+                bangPicker.mode === 'leading' ||
+                bangOptions[0]!.bang.trigger !== bangPicker.prefix
+              if (shouldComplete) {
+                event.preventDefault()
+                selectBang(activeBang ?? bangOptions[0]!)
+                return
+              }
+            }
+
             if (shown && ['ArrowDown', 'ArrowUp'].includes(event.key)) {
               event.preventDefault()
               if (isScopePicker) {
@@ -609,6 +677,15 @@ export function BrowserAddressInput({
 
             if (
               event.key === 'Enter' &&
+              shown &&
+              effectiveActive >= 0 &&
+              effectiveActive < bangOptions.length &&
+              bangOptions[effectiveActive]
+            ) {
+              event.preventDefault()
+              selectBang(bangOptions[effectiveActive]!)
+            } else if (
+              event.key === 'Enter' &&
               intent &&
               effectiveActive === -1 &&
               (event.ctrlKey || event.metaKey)
@@ -619,18 +696,21 @@ export function BrowserAddressInput({
               event.key === 'Enter' &&
               shown &&
               alternative &&
-              effectiveActive === suggestions.length
+              effectiveActive === alternativeIndex
             ) {
               event.preventDefault()
               searchInstead(event.ctrlKey || event.metaKey)
             } else if (
               event.key === 'Enter' &&
               shown &&
-              effectiveActive >= 0 &&
-              suggestions[effectiveActive]
+              effectiveActive >= suggestionOffset &&
+              suggestions[effectiveActive - suggestionOffset]
             ) {
               event.preventDefault()
-              choose(suggestions[effectiveActive]!.tab, event.ctrlKey || event.metaKey)
+              choose(
+                suggestions[effectiveActive - suggestionOffset]!.tab,
+                event.ctrlKey || event.metaKey,
+              )
             } else if (event.key === 'Enter') {
               setOpen(false)
             }
@@ -688,6 +768,29 @@ export function BrowserAddressInput({
                   </span>
                 </div>
               ))}
+              {onManageBangs && (
+                <div className="mt-1 border-t border-border-hairline pt-1">
+                  <button
+                    type="button"
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => {
+                      setOpen(false)
+                      onEditing(false)
+                      inputRef.current?.blur()
+                      onManageBangs()
+                    }}
+                    className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                  >
+                    <span>
+                      {bangPicker?.prefix &&
+                      !bangOptions.some((option) => option.bang.trigger === bangPicker.prefix)
+                        ? `Add !${bangPicker.prefix} bang in Settings…`
+                        : 'Manage search bangs…'}
+                    </span>
+                    <ArrowUpRight size={13} aria-hidden="true" />
+                  </button>
+                </div>
+              )}
             </>
           )}
           {intent && (
@@ -710,17 +813,32 @@ export function BrowserAddressInput({
                 )}
               </span>
               <div className="min-w-0 flex-1">
-                <p className="truncate font-medium">
-                  {intent.kind === 'search' ? query : intent.url}
+                <p className="flex min-w-0 items-center gap-1.5 font-medium">
+                  <span className="truncate">
+                    {intent.bang
+                      ? intent.bang.query || intent.bang.bang.name
+                      : intent.kind === 'search'
+                        ? query
+                        : intent.url}
+                  </span>
+                  {intent.bang && (
+                    <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 font-mono text-micro font-medium text-primary">
+                      !{intent.bang.trigger}
+                    </span>
+                  )}
                 </p>
-                <p className="text-muted-foreground">
-                  {intent.kind === 'search'
-                    ? `Search with ${provider}`
-                    : intent.kind === 'handoff'
-                      ? `Open in ${intent.scheme ?? 'external'} app`
-                      : isBrowserLocalFileUrl(intent.url)
-                        ? 'Open local file'
-                        : 'Go to website'}
+                <p className="truncate text-muted-foreground">
+                  {intent.bang
+                    ? intent.bang.query
+                      ? `Search ${intent.bang.bang.name}`
+                      : `Open ${intent.bang.bang.name}`
+                    : intent.kind === 'search'
+                      ? `Search with ${provider}`
+                      : intent.kind === 'handoff'
+                        ? `Open in ${intent.scheme ?? 'external'} app`
+                        : isBrowserLocalFileUrl(intent.url)
+                          ? 'Open local file'
+                          : 'Go to website'}
                 </p>
               </div>
               <span className="shrink-0 text-micro text-muted-foreground" aria-hidden="true">
@@ -729,6 +847,70 @@ export function BrowserAddressInput({
             </div>
           )}
           {addressError && <p className="px-3 py-2 text-xs text-destructive">{addressError}</p>}
+          {bangOptions.length > 0 && (
+            <>
+              <p className="px-3 pb-1 pt-2 text-micro font-medium text-muted-foreground">
+                Search bangs
+              </p>
+              {bangOptions.map((option, index) => (
+                <div
+                  key={`${option.custom ? 'custom' : 'builtin'}:${option.bang.trigger}`}
+                  id={`${id}-bang-${index}`}
+                  role="option"
+                  aria-selected={index === effectiveActive}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onPointerMove={() => setActive(index)}
+                  onClick={() => selectBang(option)}
+                  className={`flex cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs ${index === effectiveActive ? 'bg-accent' : 'hover:bg-accent/50'}`}
+                >
+                  <span className="shrink-0 rounded-lg bg-primary/10 px-2 py-1 font-mono text-micro font-medium text-primary">
+                    !{option.bang.trigger}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="flex items-center gap-1.5 truncate font-medium">
+                      <span className="truncate">{option.bang.name}</span>
+                      {option.custom && (
+                        <span className="shrink-0 rounded-full border border-primary/25 bg-primary/10 px-1.5 py-0.5 text-micro font-medium leading-none text-primary">
+                          Custom
+                        </span>
+                      )}
+                    </p>
+                    {option.bang.aliases && option.bang.aliases.length > 0 && (
+                      <p className="truncate font-mono text-micro text-muted-foreground">
+                        {option.bang.aliases.map((alias) => `!${alias}`).join(' · ')}
+                      </p>
+                    )}
+                  </div>
+                  <span className="shrink-0 rounded border px-1.5 py-0.5 text-micro text-muted-foreground">
+                    Tab
+                  </span>
+                </div>
+              ))}
+              {onManageBangs && (
+                <div className="mt-1 border-t border-border-hairline pt-1">
+                  <button
+                    type="button"
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => {
+                      setOpen(false)
+                      onEditing(false)
+                      inputRef.current?.blur()
+                      onManageBangs()
+                    }}
+                    className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                  >
+                    <span>
+                      {bangPicker?.prefix &&
+                      !bangOptions.some((option) => option.bang.trigger === bangPicker.prefix)
+                        ? `Add !${bangPicker.prefix} bang in Settings…`
+                        : 'Manage search bangs…'}
+                    </span>
+                    <ArrowUpRight size={13} aria-hidden="true" />
+                  </button>
+                </div>
+              )}
+            </>
+          )}
           {scopedNotice && (
             <div role="status" className="px-3 py-2.5 text-xs text-muted-foreground">
               <p
@@ -752,12 +934,13 @@ export function BrowserAddressInput({
           )}
           {suggestions.map(({ tab, source }, index) => {
             const Glyph = sourceIcon(source)
+            const optionIndex = suggestionOffset + index
             return (
               <div
                 key={browserPageKey(tab)}
-                id={`${id}-${index}`}
+                id={`${id}-${optionIndex}`}
                 role="option"
-                aria-selected={index === effectiveActive}
+                aria-selected={optionIndex === effectiveActive}
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={(event) => choose(tab, event.ctrlKey || event.metaKey)}
                 onContextMenu={(event) => {
@@ -767,8 +950,8 @@ export function BrowserAddressInput({
                     choose(tab, true)
                   }
                 }}
-                onPointerMove={() => setActive(index)}
-                className={`flex cursor-pointer items-center gap-2 rounded-lg px-2 py-2 text-xs ${index === effectiveActive ? 'bg-accent' : 'hover:bg-accent/50'}`}
+                onPointerMove={() => setActive(optionIndex)}
+                className={`flex cursor-pointer items-center gap-2 rounded-lg px-2 py-2 text-xs ${optionIndex === effectiveActive ? 'bg-accent' : 'hover:bg-accent/50'}`}
               >
                 <Glyph size={14} className="shrink-0 text-muted-foreground" />
                 <div className="min-w-0 flex-1">
@@ -781,13 +964,13 @@ export function BrowserAddressInput({
           })}
           {alternative && (
             <div
-              id={`${id}-${suggestions.length}`}
+              id={`${id}-${alternativeIndex}`}
               role="option"
-              aria-selected={effectiveActive === suggestions.length}
+              aria-selected={effectiveActive === alternativeIndex}
               onMouseDown={(event) => event.preventDefault()}
-              onPointerMove={() => setActive(suggestions.length)}
+              onPointerMove={() => setActive(alternativeIndex)}
               onClick={(event) => searchInstead(event.ctrlKey || event.metaKey)}
-              className={`flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-xs ${effectiveActive === suggestions.length ? 'bg-accent' : 'hover:bg-accent/50'}`}
+              className={`flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-xs ${effectiveActive === alternativeIndex ? 'bg-accent' : 'hover:bg-accent/50'}`}
             >
               <Search size={14} className="shrink-0 text-muted-foreground" />
               <span className="min-w-0 flex-1 truncate">

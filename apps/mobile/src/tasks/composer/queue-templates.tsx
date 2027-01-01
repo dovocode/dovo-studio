@@ -1,7 +1,14 @@
-import { useEffect, useState, type ReactNode } from 'react'
-import { queueTemplateSource, type Task } from '@dovo/protocol'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import {
+  extractTemplateVariables,
+  queueTemplateSource,
+  responses,
+  substituteTemplateVariables,
+  type Task,
+} from '@dovo/protocol'
 import { useQueueTemplates } from '@dovo/studio-core/queue-templates'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
+import { randomUUID } from 'expo-crypto'
 import { View } from 'react-native'
 import * as runtimeProvider from '../../runtime/connection/provider'
 import type { Runtime } from '../../runtime/connection/context'
@@ -22,26 +29,33 @@ export function QueueTemplates({
   children: (action?: MenuAction) => ReactNode
 }) {
   const uiText = useInterfaceText()
-  const { styles } = useTheme()
-  const { queueTemplatesSupported, hasRepository, taskQueue, connected, read, call } =
+  const { colors, styles } = useTheme()
+  const { queueTemplatesSupported, repository, taskQueue, connected, read, call } =
     useSelectedRuntime(runtimeProvider, (runtime: Runtime) => ({
       queueTemplatesSupported: runtime.snapshot?.queueTemplatesSupported === true,
-      hasRepository:
-        runtime.snapshot?.workspace.repositories.some(
-          (project) => project.id === task.repositoryId,
-        ) === true,
+      repository: runtime.snapshot?.workspace.repositories.find(
+        (project) => project.id === task.repositoryId,
+      ),
       taskQueue: runtime.snapshot?.workspace.tasks.find((item) => item.id === task.id)?.queue,
       connected: runtime.connected,
       read: runtime.read,
       call: runtime.call,
     }))
+  const hasRepository = Boolean(repository)
   const templates = useQueueTemplates(task.id, task.repositoryId, read, call)
   const [name, setName] = useState('')
   const [deleting, setDeleting] = useState('')
+  const [variableInputs, setVariableInputs] = useState<Record<string, string>>({})
+  const [stagingCustom, setStagingCustom] = useState(false)
+  const [stageError, setStageError] = useState('')
+
   useEffect(() => {
     setName('')
     setDeleting('')
+    setVariableInputs({})
+    setStageError('')
   }, [task.repositoryId])
+
   const available =
     queueTemplatesSupported &&
     !task.archived &&
@@ -49,8 +63,67 @@ export function QueueTemplates({
     !task.machineHandoff &&
     hasRepository
   const source = templates.open ? queueTemplateSource(taskQueue ?? []) : undefined
-  const disabled = templates.busy || !connected
+  const disabled = templates.busy || stagingCustom || !connected
   const confirmDelete = deleting === templates.selected?.id
+
+  const variables = useMemo(
+    () => extractTemplateVariables(templates.selected?.steps ?? []),
+    [templates.selected],
+  )
+  const defaultValues = useMemo<Record<string, string>>(
+    () => ({
+      branch: task.checkoutBranch || repository?.branch || '',
+      project: repository?.name || '',
+      file: task.files?.[0]?.path || '',
+      selection: '',
+    }),
+    [task.checkoutBranch, task.files, repository?.branch, repository?.name],
+  )
+  const resolvedValues = useMemo(() => {
+    const next: Record<string, string> = {}
+    for (const variable of variables) {
+      next[variable] =
+        variableInputs[variable] !== undefined
+          ? variableInputs[variable]
+          : (defaultValues[variable] ?? '')
+    }
+    return next
+  }, [variables, variableInputs, defaultValues])
+  const previewSteps = useMemo(
+    () => substituteTemplateVariables(templates.selected?.steps ?? [], resolvedValues),
+    [templates.selected, resolvedValues],
+  )
+  const hasSubstitutedChanges = useMemo(
+    () =>
+      Boolean(templates.selected) &&
+      previewSteps.some((step, idx) => step !== templates.selected?.steps[idx]),
+    [templates.selected, previewSteps],
+  )
+
+  const handleStage = async () => {
+    if (!templates.selected || disabled) return
+    setStageError('')
+    if (!hasSubstitutedChanges) {
+      await templates.stage()
+      return
+    }
+    setStagingCustom(true)
+    try {
+      for (const step of previewSteps) {
+        await call(
+          '/api/tasks/message',
+          { id: task.id, messageId: randomUUID(), text: step, mode: 'queue' },
+          responses.ok,
+        )
+      }
+      templates.close()
+    } catch (cause) {
+      setStageError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setStagingCustom(false)
+    }
+  }
+
   return (
     <>
       {children(
@@ -70,12 +143,14 @@ export function QueueTemplates({
             <Text style={styles.muted}>
               {uiText('Add editable messages in order. The queue stays paused until you run it.')}
             </Text>
-            {templates.error && (
+            {(templates.error || stageError) && (
               <Text style={styles.error} accessibilityLiveRegion="polite">
-                {templates.error}
+                {stageError || templates.error}
               </Text>
             )}
-            {templates.busy && <Text accessibilityLiveRegion="polite">{uiText('Working…')}</Text>}
+            {(templates.busy || stagingCustom) && (
+              <Text accessibilityLiveRegion="polite">{uiText('Working…')}</Text>
+            )}
             {templates.templates === undefined && templates.error && (
               <Action
                 secondary
@@ -95,13 +170,48 @@ export function QueueTemplates({
                 disabled={disabled}
                 onChange={(id) => {
                   setDeleting('')
+                  setStageError('')
                   templates.select(id)
                 }}
               />
             )}
             {templates.selected && (
               <>
-                {templates.selected.steps.map((step, index) => (
+                {variables.length > 0 && (
+                  <View
+                    style={{
+                      gap: 8,
+                      padding: 10,
+                      borderRadius: 10,
+                      borderWidth: 1,
+                      borderColor: colors.border,
+                      backgroundColor: colors.surface,
+                    }}
+                  >
+                    <Text style={[styles.muted, { fontSize: 12, fontWeight: '600' }]}>
+                      {uiText('Template variables')}
+                    </Text>
+                    {variables.map((variable) => (
+                      <Field
+                        key={variable}
+                        label={`{{${variable}}}`}
+                        value={resolvedValues[variable] ?? ''}
+                        placeholder={
+                          defaultValues[variable] ||
+                          uiText('Value for {value0}', { value0: variable })
+                        }
+                        editable={!disabled}
+                        onChangeText={(value) =>
+                          setVariableInputs((prev) => ({
+                            ...prev,
+                            [variable]: value,
+                          }))
+                        }
+                      />
+                    ))}
+                  </View>
+                )}
+                {previewSteps.map((step, index) => (
                   <Text key={index}>
                     {index + 1}. {step}
                   </Text>
@@ -109,7 +219,7 @@ export function QueueTemplates({
                 <Action
                   label={uiText('Add template to queue')}
                   disabled={disabled}
-                  onPress={() => void templates.stage()}
+                  onPress={() => void handleStage()}
                 />
                 <Action
                   secondary

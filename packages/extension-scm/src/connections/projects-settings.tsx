@@ -1,8 +1,9 @@
-import { runtimeComputerName } from '@dovo/protocol'
-import type { Repository } from '@dovo/studio-core'
+import { runtimeComputerName, type RepositoryOpenTarget } from '@dovo/protocol'
+import { useStudioHost, type Repository } from '@dovo/studio-core'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
   Button,
+  ChoicePicker,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -13,13 +14,15 @@ import {
   ProjectIcon,
   SettingsGroup,
 } from '@dovo/studio-ui'
-import { ArrowDownToLine, Plus } from 'lucide-react'
-import { useState } from 'react'
+import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
+import { ArrowDownToLine, Check, Copy, FolderOpen, Plus } from 'lucide-react'
+import { useMemo, useState } from 'react'
 import { useSelectedWorkspace } from '../workspace-selector'
 import { ProjectDeletion } from './project-deletion'
 import { projectUsage, projectUsageLabel } from './project-usage'
 import { ProjectSettings } from './projects-menu'
 import { RepositoryDialog } from './repository-dialog'
+import { sortProjectsByMode, type ProjectSortMode } from '../work/work-refinements'
 
 export default function ProjectsSettingsPage({ entityId }: { entityId?: string }) {
   const uiText = useInterfaceText()
@@ -38,27 +41,61 @@ export default function ProjectsSettingsPage({ entityId }: { entityId?: string }
 
 function ProjectList() {
   const uiText = useInterfaceText()
-  const { repositories, tasks, connected, migration, computer } = useSelectedWorkspace((store) => ({
-    repositories: store.workspace.repositories,
-    tasks: store.workspace.tasks,
-    connected: store.connected,
-    migration: store.snapshot?.workspaceMigrationSupported === true,
-    computer: runtimeComputerName({
-      profile: store.runtimes.find((entry) => entry.profile.id === store.activeRuntimeId)?.profile,
-      snapshot: store.snapshot,
-    }),
-  }))
+  const host = useStudioHost()
+  const { repositories, tasks, connected, migration, computer, activeRuntimeId, platform } =
+    useSelectedWorkspace((store) => ({
+      repositories: store.workspace.repositories,
+      tasks: store.workspace.tasks,
+      connected: store.connected,
+      migration: store.snapshot?.workspaceMigrationSupported === true,
+      activeRuntimeId: store.activeRuntimeId,
+      platform: store.snapshot?.buildEnvironment?.platform,
+      computer: runtimeComputerName({
+        profile: store.runtimes.find((entry) => entry.profile.id === store.activeRuntimeId)
+          ?.profile,
+        snapshot: store.snapshot,
+      }),
+    }))
   const [query, setQuery] = useState('')
+  const [sortMode, setSortMode] = useState<ProjectSortMode>('name')
+  const [copiedId, setCopiedId] = useState('')
   const [adding, setAdding] = useState<'project' | 'import' | null>(null)
   const [managingId, setManagingId] = useState('')
   const [notice, setNotice] = useState('')
-  const projects = repositories
-    .filter((repository) => !repository.kind)
-    .sort((a, b) => a.name.localeCompare(b.name))
+  const baseProjects = useMemo(
+    () => repositories.filter((repository) => !repository.kind),
+    [repositories],
+  )
+  const usageById = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof projectUsage>>()
+    for (const project of baseProjects) {
+      map.set(project.id, projectUsage(project.id, tasks))
+    }
+    return map
+  }, [baseProjects, tasks])
+  const projects = useMemo(
+    () => sortProjectsByMode(baseProjects, usageById, sortMode),
+    [baseProjects, usageById, sortMode],
+  )
   const search = query.trim().toLowerCase()
   const visible = projects.filter((project) =>
     `${project.name} ${project.path}`.toLowerCase().includes(search),
   )
+  const openProjectFolder = async (project: Repository) => {
+    if (!host.repositoryOpener) return
+    const target: RepositoryOpenTarget =
+      platform === 'windows' ? 'explorer' : platform === 'linux' ? 'file-manager' : 'finder'
+    try {
+      await host.repositoryOpener.open({
+        path: project.path,
+        runtimeId: activeRuntimeId ?? 'local',
+        kind: 'folder',
+        target,
+      })
+    } catch (cause) {
+      setNotice(cause instanceof Error ? cause.message : String(cause))
+    }
+  }
   const managing = projects.find((project) => project.id === managingId)
   const deleted = (project: Repository) => (refreshError?: string) => {
     setManagingId('')
@@ -79,15 +116,24 @@ function ProjectList() {
       description={uiText('Each project is a folder that threads can work in.')}
     >
       <div className="flex flex-wrap items-center gap-2 px-4 py-3">
-        {projects.length > 8 && (
-          <Input
-            className="h-8 min-w-48 flex-1"
-            aria-label={uiText('Search projects')}
-            placeholder={uiText('Search projects…')}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        )}
+        <Input
+          className="h-8 min-w-44 flex-1"
+          aria-label={uiText('Search projects')}
+          placeholder={uiText('Search projects…')}
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+        <ChoicePicker
+          aria-label="Sort projects"
+          className="h-8 w-auto text-xs"
+          value={sortMode}
+          onValueChange={(value) => {
+            if (value === 'name' || value === 'active') setSortMode(value)
+          }}
+        >
+          <option value="name">Sort: Name</option>
+          <option value="active">Sort: Most active</option>
+        </ChoicePicker>
         <div className="ml-auto flex flex-wrap gap-2">
           {migration && (
             <Button
@@ -132,10 +178,48 @@ function ProjectList() {
               {project.path}
             </p>
             <p className="text-xs text-ink-secondary">
-              {projectUsageLabel(projectUsage(project.id, tasks))}
+              {projectUsageLabel(usageById.get(project.id) ?? projectUsage(project.id, tasks))}
             </p>
           </div>
-          <div className="flex gap-1">
+          <div className="flex items-center gap-1">
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              className="size-8"
+              title="Copy path"
+              aria-label={`Copy path for ${project.name}`}
+              onClick={() => {
+                void copyTextToClipboard(project.path)
+                  .then(() => {
+                    setCopiedId(project.id)
+                    setTimeout(
+                      () => setCopiedId((current) => (current === project.id ? '' : current)),
+                      1500,
+                    )
+                  })
+                  .catch(() => {})
+              }}
+            >
+              {copiedId === project.id ? (
+                <Check aria-hidden="true" className="size-3.5 text-status-success" />
+              ) : (
+                <Copy aria-hidden="true" className="size-3.5" />
+              )}
+            </Button>
+            {host.repositoryOpener && (
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                className="size-8"
+                title={uiText('Open folder')}
+                aria-label={`Open folder for ${project.name}`}
+                onClick={() => void openProjectFolder(project)}
+              >
+                <FolderOpen aria-hidden="true" className="size-3.5" />
+              </Button>
+            )}
             <Button
               size="sm"
               variant="ghost"

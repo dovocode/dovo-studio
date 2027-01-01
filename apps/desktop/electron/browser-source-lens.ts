@@ -12,17 +12,40 @@ export type SourceLens = {
   status?: number
 }
 
-function localUrl(value: string, base?: URL) {
+export type SourceLensOptions = {
+  /** Opt-in LAN/VPN HTTP or HTTPS dev origins (e.g. http://100.64.0.12:5173) allowed alongside loopback. */
+  allowedOrigins?: ReadonlySet<string>
+}
+
+export function formatSourceLensJumpTarget(
+  lens: Pick<SourceLens, 'file' | 'line' | 'column'>,
+): string {
+  return `${lens.file}:${lens.line}:${lens.column}`
+}
+
+function localUrl(value: string, base?: URL, allowedOrigins?: ReadonlySet<string>) {
   const url = URL.parse(value, base)
   if (
-    url &&
-    ['http:', 'https:'].includes(url.protocol) &&
-    ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) &&
-    !url.username &&
-    !url.password &&
-    (!base || url.origin === base.origin)
-  )
+    !url ||
+    !['http:', 'https:'].includes(url.protocol) ||
+    url.username ||
+    url.password ||
+    (base && url.origin !== base.origin)
+  ) {
+    return undefined
+  }
+  const isLoopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+  if (isLoopback || (allowedOrigins && allowedOrigins.has(url.origin))) {
     return url
+  }
+  return undefined
+}
+
+export function isSourceLensAllowedOrigin(
+  value: string,
+  allowedOrigins?: ReadonlySet<string>,
+): boolean {
+  return localUrl(value, undefined, allowedOrigins) !== undefined
 }
 
 const index = Schema.Number.pipe(
@@ -79,7 +102,12 @@ const sourceMap = Schema.Struct({
   mappings: Schema.String,
 })
 
-function location(point: typeof frame.Type, script: URL, inline?: string) {
+function location(
+  point: typeof frame.Type,
+  script: URL,
+  inline?: string,
+  allowedOrigins?: ReadonlySet<string>,
+) {
   const generated = {
     file: script.pathname,
     line: point.lineNumber + 1,
@@ -101,8 +129,10 @@ function location(point: typeof frame.Type, script: URL, inline?: string) {
     })
     const entry = map.findEntry(point.lineNumber, point.columnNumber)
     if (!('originalSource' in entry) || entry.generatedLine !== point.lineNumber) return generated
-    const root = data.sourceRoot ? localUrl(data.sourceRoot.replace(/\/?$/, '/'), script) : script
-    const source = root && localUrl(entry.originalSource, root)
+    const root = data.sourceRoot
+      ? localUrl(data.sourceRoot.replace(/\/?$/, '/'), script, allowedOrigins)
+      : script
+    const source = root && localUrl(entry.originalSource, root, allowedOrigins)
     if (source && entry.originalLine >= 0 && entry.originalColumn >= 0)
       return {
         file: source.pathname,
@@ -115,16 +145,26 @@ function location(point: typeof frame.Type, script: URL, inline?: string) {
   return generated
 }
 
-function documentErrors(page: URL, frameId: string, publish: (lens: SourceLens) => void) {
+function documentErrors(
+  page: URL,
+  frameId: string,
+  publish: (lens: SourceLens) => void,
+  allowedOrigins?: ReadonlySet<string>,
+) {
   const maps = new Map<string, { script: string; data: string }>()
   const pending = new Map<string, typeof frame.Type>()
   let context: number | undefined
   function report(kind: SourceLens['kind'], point?: typeof frame.Type, status?: number) {
     if (!point) return
-    const script = localUrl(point.url)
+    const script = localUrl(point.url, undefined, allowedOrigins)
     if (!script || script.origin !== page.origin) return
     const map = maps.get(point.scriptId)
-    const source = location(point, script, map?.script === script.href ? map.data : undefined)
+    const source = location(
+      point,
+      script,
+      map?.script === script.href ? map.data : undefined,
+      allowedOrigins,
+    )
     if (source.file.length <= 512) publish({ kind, ...source, ...(status ? { status } : {}) })
   }
   return (method: string, data: unknown) => {
@@ -140,7 +180,7 @@ function documentErrors(page: URL, frameId: string, publish: (lens: SourceLens) 
         break
       case 'Debugger.scriptParsed': {
         if (!Schema.is(parsedScript)(data) || data.executionContextId !== context) return
-        const url = localUrl(data.url)
+        const url = localUrl(data.url, undefined, allowedOrigins)
         if (url?.origin !== page.origin || data.sourceMapURL.length > 512_000) return
         const inline = /^data:application\/json(?:;charset=utf-8)?;base64,([\w+/=]+)$/i.exec(
           data.sourceMapURL,
@@ -166,12 +206,12 @@ function documentErrors(page: URL, frameId: string, publish: (lens: SourceLens) 
         if (
           !Schema.is(request)(data) ||
           data.frameId !== frameId ||
-          localUrl(data.documentURL)?.origin !== page.origin ||
-          localUrl(data.request.url)?.origin !== page.origin
+          localUrl(data.documentURL, undefined, allowedOrigins)?.origin !== page.origin ||
+          localUrl(data.request.url, undefined, allowedOrigins)?.origin !== page.origin
         )
           return
         const point = data.initiator.stack?.callFrames[0]
-        if (!point || localUrl(point.url)?.origin !== page.origin) return
+        if (!point || localUrl(point.url, undefined, allowedOrigins)?.origin !== page.origin) return
         if (pending.size >= 128) pending.delete(pending.keys().next().value!)
         pending.set(data.requestId, point)
         break
@@ -187,7 +227,7 @@ function documentErrors(page: URL, frameId: string, publish: (lens: SourceLens) 
           method === 'Network.responseReceived' &&
           Schema.is(response)(data) &&
           data.response.status >= 400 &&
-          localUrl(data.response.url)?.origin === page.origin
+          localUrl(data.response.url, undefined, allowedOrigins)?.origin === page.origin
         )
           report('network', point, data.response.status)
       }
@@ -206,8 +246,10 @@ export function observeSourceLens(
   contents: WebContents,
   profileId: string,
   publish: (lens: SourceLens) => void,
+  options?: SourceLensOptions,
 ) {
-  const page = localUrl(contents.getURL())
+  const allowedOrigins = options?.allowedOrigins
+  const page = localUrl(contents.getURL(), undefined, allowedOrigins)
   if (!page || isPrivateBrowserProfile(profileId)) return
   const api = contents.debugger
   let release: () => void
@@ -220,7 +262,9 @@ export function observeSourceLens(
   let sessionId: string | undefined
   let consume: ReturnType<typeof documentErrors> | undefined
   const current = () =>
-    !stopped && !contents.isDestroyed() && localUrl(contents.getURL())?.origin === page.origin
+    !stopped &&
+    !contents.isDestroyed() &&
+    localUrl(contents.getURL(), undefined, allowedOrigins)?.origin === page.origin
   const receive = (_event: Electron.Event, method: string, params: unknown, id?: string) => {
     if (id && id === sessionId && current()) consume?.(method, params)
   }
@@ -253,10 +297,10 @@ export function observeSourceLens(
     if (
       !current() ||
       !Schema.is(tree)(root) ||
-      localUrl(root.frameTree.frame.url)?.origin !== page.origin
+      localUrl(root.frameTree.frame.url, undefined, allowedOrigins)?.origin !== page.origin
     )
       return stop()
-    consume = documentErrors(page, root.frameTree.frame.id, publish)
+    consume = documentErrors(page, root.frameTree.frame.id, publish, allowedOrigins)
     for (const method of ['Runtime.enable', 'Network.enable', 'Debugger.enable']) {
       if (!current()) return stop()
       await api.sendCommand(method, {}, sessionId)

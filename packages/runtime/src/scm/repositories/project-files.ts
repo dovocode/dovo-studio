@@ -3,7 +3,7 @@ import { HttpError } from '../../errors.js'
 import { join } from 'node:path'
 import { rankPaths } from '@dovo/protocol'
 import type { GitService } from '../git/git.js'
-import { ProjectBrowser } from './project-browser.js'
+import { ProjectBrowser, type ProjectContentSearchOptions } from './project-browser.js'
 
 async function rootIdentity(cwd: string) {
   const root = await stat(cwd, { bigint: true })
@@ -131,9 +131,15 @@ export class ProjectFiles {
   ) {
     return new ProjectBrowser(this.git).directory(cwd, directory, cursor, plain, signal, pageSize)
   }
-  contentSearch(cwd: string, query: string, plain = false, signal?: AbortSignal) {
+  contentSearch(
+    cwd: string,
+    query: string,
+    plain = false,
+    signal?: AbortSignal,
+    options?: ProjectContentSearchOptions,
+  ) {
     return currentRootRead(cwd, () =>
-      new ProjectBrowser(this.git).search(cwd, query, plain, signal),
+      new ProjectBrowser(this.git).search(cwd, query, plain, signal, options),
     )
   }
   async pathSearch(cwd: string, query: string, plain = false) {

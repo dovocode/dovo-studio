@@ -35,6 +35,7 @@ import {
 } from '@dovo/studio-core'
 import { useSelectedWorkspace } from '../../workspace-selector'
 import { useThreadChildren } from '../../detail/use-thread-children'
+import { formatSubagentUsageLabel, summarizeSubagentUsage } from './delegation-relation-bar'
 import { Button, IconButton, cn } from '@dovo/studio-ui'
 import {
   bringBackIssue,
@@ -596,6 +597,10 @@ export function SideThreadsPanel({
   )
   const { create, busy, error } = useCreateSideThread(task.id)
   const questionCount = task.sideChats?.length ?? 0
+  const childrenUsageLabel = useMemo(
+    () => formatSubagentUsageLabel(summarizeSubagentUsage(children.map((row) => row.task))),
+    [children],
+  )
   const [view, setView] = useState<'threads' | 'read-only'>('threads')
   // Side chats do not start their own side chats; bring results back to the parent instead.
   const nested = !!sideThreadOf(task)
@@ -680,6 +685,14 @@ export function SideThreadsPanel({
         readOnlyQuestions
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto p-3">
+          {childrenUsageLabel && (
+            <p
+              data-subagent-usage-rollup=""
+              className="mb-2.5 rounded-md border border-border-hairline bg-surface-inset/50 px-2.5 py-1.5 text-micro tabular-nums text-muted-foreground"
+            >
+              Total side-chat &amp; subagent usage: {childrenUsageLabel}
+            </p>
+          )}
           {nested && (
             <p role="status" className="mb-3 text-xs text-muted-foreground">
               This is a side chat. Bring its results back to the parent thread, or start another

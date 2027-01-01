@@ -46,6 +46,7 @@ export const PullRequestIcon = () => null;
 export const pullRequestIconTone = () => 'neutral';
 export const ComposerSettingsControls = () => null;
 export const ModelSettings = () => null;
+export const MessageResponse = ({ children }) => <div>{children}</div>;
 `
 
 const mocks = {

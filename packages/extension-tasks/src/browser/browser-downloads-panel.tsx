@@ -2,6 +2,8 @@ import { Effect } from 'effect'
 import { useEffect, useState } from 'react'
 import {
   AlertTriangle,
+  Check,
+  Copy,
   Download,
   ExternalLink,
   File,
@@ -14,9 +16,11 @@ import {
   Pause,
   Play,
   RotateCw,
+  Search,
   Shield,
   ShieldAlert,
   ShieldCheck,
+  Trash2,
   X,
 } from 'lucide-react'
 import { useStudioHost, startPolling } from '@dovo/studio-core'
@@ -25,13 +29,84 @@ import {
   Checkbox,
   Button,
   IconButton,
+  Input,
   Dialog,
   DialogContent,
   DialogTitle,
   DialogDescription,
 } from '@dovo/studio-ui'
+import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 
 type Operation = Extract<BrowserCommand, { action: 'downloads' }>['operation']
+export type DownloadStatusFilter = 'all' | 'active' | 'completed' | 'failed'
+export type DownloadTypeFilter = 'all' | 'images' | 'archives' | 'documents' | 'code'
+
+export function classifyDownloadType(
+  filename: string,
+): Exclude<DownloadTypeFilter, 'all'> | 'other' {
+  const ext = filename.split('.').at(-1)?.toLowerCase() ?? ''
+  if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif', 'ico', 'bmp', 'heic'].includes(ext)) {
+    return 'images'
+  }
+  if (['zip', 'tar', 'gz', 'tgz', 'bz2', 'xz', '7z', 'rar', 'dmg', 'pkg', 'iso'].includes(ext)) {
+    return 'archives'
+  }
+  if (
+    ['pdf', 'doc', 'docx', 'txt', 'md', 'rtf', 'csv', 'xls', 'xlsx', 'ppt', 'pptx'].includes(ext)
+  ) {
+    return 'documents'
+  }
+  if (
+    [
+      'js',
+      'ts',
+      'tsx',
+      'jsx',
+      'json',
+      'html',
+      'css',
+      'sh',
+      'py',
+      'yml',
+      'yaml',
+      'toml',
+      'rs',
+      'go',
+      'sql',
+      'xml',
+    ].includes(ext)
+  ) {
+    return 'code'
+  }
+  return 'other'
+}
+
+export function filterBrowserDownloads(
+  items: readonly BrowserDownloadItem[],
+  query: string,
+  status: DownloadStatusFilter,
+  hiddenIds: ReadonlySet<number>,
+  typeFilter: DownloadTypeFilter = 'all',
+): BrowserDownloadItem[] {
+  const needle = query.trim().toLowerCase()
+  return items.filter((item) => {
+    if (hiddenIds.has(item.id)) return false
+    if (status === 'active' && item.state !== 'in_progress') return false
+    if (status === 'completed' && item.state !== 'complete') return false
+    if (status === 'failed' && item.state !== 'interrupted' && item.danger !== 'content') {
+      return false
+    }
+    if (typeFilter !== 'all' && classifyDownloadType(downloadDisplayName(item)) !== typeFilter) {
+      return false
+    }
+    if (!needle) return true
+    return (
+      item.filename.toLowerCase().includes(needle) ||
+      item.url.toLowerCase().includes(needle) ||
+      downloadDisplayName(item).toLowerCase().includes(needle)
+    )
+  })
+}
 
 const bytes = (value: number) =>
   value < 1024
@@ -170,6 +245,49 @@ export function BrowserDownloadsPanel({
   const [required, setRequired] = useState<boolean | null>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState<number | 'folder' | null>(null)
+  const [query, setQuery] = useState('')
+  const [statusFilter, setStatusFilter] = useState<DownloadStatusFilter>('all')
+  const [typeFilter, setTypeFilter] = useState<DownloadTypeFilter>('all')
+  const [hiddenCompletedIds, setHiddenCompletedIds] = useState<ReadonlySet<number>>(() => new Set())
+  const [copiedId, setCopiedId] = useState<number | null>(null)
+  const [ambientActiveCount, setAmbientActiveCount] = useState(0)
+
+  useEffect(() => {
+    if (copiedId === null) return
+    const timer = setTimeout(() => setCopiedId(null), 1500)
+    return () => clearTimeout(timer)
+  }, [copiedId])
+
+  useEffect(() => {
+    if (open || !browser) return
+    let disposed = false
+    const poll = startPolling(
+      Effect.tryPromise({
+        try: async () => {
+          if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+          const result = await browser({
+            action: 'downloads',
+            key: tabKey,
+            profileId,
+            operation: 'list',
+          })
+          if (!disposed) {
+            const active = (result?.downloads ?? []).filter(
+              (item) => item.state === 'in_progress',
+            ).length
+            setAmbientActiveCount(active)
+          }
+        },
+        catch: () => undefined,
+      }),
+      { interval: 4000, onError: () => undefined },
+    )
+    return () => {
+      disposed = true
+      void poll.stop()
+    }
+  }, [browser, open, profileId, tabKey])
+
   useEffect(() => {
     if (!open || !browser) return
     let disposed = false
@@ -185,7 +303,9 @@ export function BrowserDownloadsPanel({
             operation: 'list',
           })
           if (!disposed) {
-            setItems(result?.downloads ?? [])
+            const next = result?.downloads ?? []
+            setItems(next)
+            setAmbientActiveCount(next.filter((item) => item.state === 'in_progress').length)
             setRequired(result?.requireDownloadScan)
             setManaged(!!result?.managedDownloadScan)
           }
@@ -216,7 +336,12 @@ export function BrowserDownloadsPanel({
         operation,
         ...(id === undefined ? {} : { id }),
       })
-      if (result?.downloads) setItems(result.downloads)
+      if (result?.downloads) {
+        setItems(result.downloads)
+        setAmbientActiveCount(
+          result.downloads.filter((item) => item.state === 'in_progress').length,
+        )
+      }
       setRequired(result?.requireDownloadScan)
       setManaged(!!result?.managedDownloadScan)
     } catch (cause) {
@@ -225,16 +350,36 @@ export function BrowserDownloadsPanel({
       setBusy(null)
     }
   }
-  const activeCount = items.filter((item) => item.state === 'in_progress').length
+  const activeCount = open
+    ? items.filter((item) => item.state === 'in_progress').length
+    : ambientActiveCount
+  const completedCount = items.filter(
+    (item) => item.state === 'complete' && !hiddenCompletedIds.has(item.id),
+  ).length
+  const filteredItems = filterBrowserDownloads(
+    items,
+    query,
+    statusFilter,
+    hiddenCompletedIds,
+    typeFilter,
+  )
   return (
     <>
       <IconButton
         type="button"
-        label="Downloads"
-        className="shrink-0"
+        label={activeCount > 0 ? `Downloads (${activeCount} active)` : 'Downloads'}
+        className="relative shrink-0"
         onClick={() => setOpen(true)}
       >
         <Download size={15} />
+        {activeCount > 0 && (
+          <span
+            aria-hidden="true"
+            className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-micro font-semibold tabular-nums text-primary-foreground"
+          >
+            {activeCount}
+          </span>
+        )}
       </IconButton>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="studio-menu-surface flex max-h-[85dvh] min-w-0 flex-col gap-0 overflow-hidden rounded-[var(--radius-overlay)] border-border-default bg-[var(--surface-overlay-effective)] p-0 text-ink-primary shadow-[var(--skin-shadow-elevation-4)] sm:max-w-xl">
@@ -295,19 +440,140 @@ export function BrowserDownloadsPanel({
               </p>
             )}
 
-            {!items.length ? (
+            {items.length > 0 && (
+              <div className="space-y-2">
+                <div className="relative">
+                  <Search
+                    size={13}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-tertiary"
+                  />
+                  <Input
+                    aria-label="Filter downloads"
+                    placeholder="Filter downloads by filename or URL…"
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                    className="h-8 pl-8 pr-7 text-xs"
+                  />
+                  {query && (
+                    <button
+                      type="button"
+                      aria-label="Clear downloads filter"
+                      onClick={() => setQuery('')}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-ink-tertiary hover:text-ink-primary"
+                    >
+                      <X size={12} aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <div
+                    role="group"
+                    aria-label="Filter downloads by status"
+                    className="flex flex-wrap items-center gap-1"
+                  >
+                    {(
+                      [
+                        { id: 'all', label: 'All' },
+                        { id: 'active', label: 'Active' },
+                        { id: 'completed', label: 'Completed' },
+                        { id: 'failed', label: 'Failed' },
+                      ] as const
+                    ).map((pill) => (
+                      <Button
+                        key={pill.id}
+                        type="button"
+                        size="sm"
+                        variant={statusFilter === pill.id ? 'secondary' : 'ghost'}
+                        aria-pressed={statusFilter === pill.id}
+                        className="h-6 rounded-full px-2.5 text-micro"
+                        onClick={() => setStatusFilter(pill.id)}
+                      >
+                        {pill.label}
+                      </Button>
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-1">
+                    {hiddenCompletedIds.size > 0 && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-6 px-2 text-micro text-ink-secondary"
+                        onClick={() => setHiddenCompletedIds(new Set())}
+                      >
+                        Show hidden ({hiddenCompletedIds.size})
+                      </Button>
+                    )}
+                    {completedCount > 0 && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-6 gap-1 px-2 text-micro text-ink-secondary hover:text-ink-primary"
+                        onClick={() =>
+                          setHiddenCompletedIds((previous) => {
+                            const next = new Set(previous)
+                            for (const item of items) {
+                              if (item.state === 'complete') next.add(item.id)
+                            }
+                            return next
+                          })
+                        }
+                      >
+                        <Trash2 size={11} aria-hidden="true" />
+                        Clear completed
+                      </Button>
+                    )}
+                  </div>
+                </div>
+                <div
+                  role="group"
+                  aria-label="Filter downloads by file type"
+                  className="flex flex-wrap items-center gap-1"
+                >
+                  {(
+                    [
+                      { id: 'all', label: 'All types' },
+                      { id: 'images', label: 'Images' },
+                      { id: 'archives', label: 'Archives' },
+                      { id: 'documents', label: 'Documents' },
+                      { id: 'code', label: 'Code' },
+                    ] as const
+                  ).map((pill) => (
+                    <Button
+                      key={pill.id}
+                      type="button"
+                      size="sm"
+                      variant={typeFilter === pill.id ? 'secondary' : 'ghost'}
+                      aria-pressed={typeFilter === pill.id}
+                      className="h-6 rounded-full px-2.5 text-micro"
+                      onClick={() => setTypeFilter(pill.id)}
+                    >
+                      {pill.label}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {!filteredItems.length ? (
               <div className="flex flex-col items-center justify-center gap-2 rounded-[var(--radius-card)] border border-dashed border-border-hairline bg-surface-l2/20 px-4 py-10 text-center">
                 <span className="flex size-10 items-center justify-center rounded-full border border-border-hairline bg-surface-l2 text-ink-tertiary">
                   <Download size={16} aria-hidden="true" />
                 </span>
-                <p className="text-xs font-medium text-ink-secondary">No downloads yet</p>
+                <p className="text-xs font-medium text-ink-secondary">
+                  {items.length ? 'No matching downloads' : 'No downloads yet'}
+                </p>
                 <p className="max-w-xs text-micro text-ink-tertiary">
-                  Files you download in this browser profile will appear here.
+                  {items.length
+                    ? 'Try clearing your search or switching the status filter.'
+                    : 'Files you download in this browser profile will appear here.'}
                 </p>
               </div>
             ) : (
               <div className="space-y-2.5">
-                {items.map((item) => {
+                {filteredItems.map((item) => {
                   const displayName = downloadDisplayName(item)
                   const source = formatDownloadSource(item.url)
                   const status = downloadStatusMeta(item)
@@ -445,56 +711,71 @@ export function BrowserDownloadsPanel({
                         </p>
                       )}
 
-                      {(operations.length > 0 ||
-                        (required !== undefined && item.exists && item.state === 'complete')) && (
-                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                          {operations.map((operation, index) => (
-                            <Button
-                              key={operation}
-                              type="button"
-                              size="sm"
-                              variant={
-                                index === 0 &&
-                                (operation === 'open' ||
-                                  operation === 'retry' ||
-                                  operation === 'resume')
-                                  ? 'secondary'
-                                  : 'outline'
-                              }
-                              className="h-7 gap-1.5 rounded-[var(--radius-control)] px-2.5 text-micro"
-                              disabled={
-                                busy !== null || (operation === 'resume' && !item.canResume)
-                              }
-                              onClick={() => void act(operation, item.id)}
-                            >
-                              {operationIcon(operation)}
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        {operations.map((operation, index) => (
+                          <Button
+                            key={operation}
+                            type="button"
+                            size="sm"
+                            variant={
+                              index === 0 &&
+                              (operation === 'open' ||
+                                operation === 'retry' ||
+                                operation === 'resume')
+                                ? 'secondary'
+                                : 'outline'
+                            }
+                            className="h-7 gap-1.5 rounded-[var(--radius-control)] px-2.5 text-micro"
+                            disabled={busy !== null || (operation === 'resume' && !item.canResume)}
+                            onClick={() => void act(operation, item.id)}
+                          >
+                            {operationIcon(operation)}
+                            {
                               {
-                                {
-                                  pause: 'Pause',
-                                  resume: 'Resume',
-                                  cancel: 'Cancel',
-                                  retry: 'Retry',
-                                  open: 'Open',
-                                  reveal: 'Show in folder',
-                                }[operation]
-                              }
-                            </Button>
-                          ))}
-                          {required !== undefined && item.exists && item.state === 'complete' && (
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="ghost"
-                              className="h-7 gap-1.5 rounded-[var(--radius-control)] px-2.5 text-micro text-ink-secondary hover:text-ink-primary"
-                              disabled={busy !== null || item.malwareScan?.status === 'scanning'}
-                              onClick={() => void act('scan', item.id)}
-                            >
-                              <ShieldCheck size={12} aria-hidden="true" />
-                              Scan file
-                            </Button>
-                          )}
-                        </div>
-                      )}
+                                pause: 'Pause',
+                                resume: 'Resume',
+                                cancel: 'Cancel',
+                                retry: 'Retry',
+                                open: 'Open',
+                                reveal: 'Show in folder',
+                              }[operation]
+                            }
+                          </Button>
+                        ))}
+                        {item.url && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 gap-1.5 rounded-[var(--radius-control)] px-2.5 text-micro text-ink-secondary hover:text-ink-primary"
+                            onClick={() => {
+                              void copyTextToClipboard(item.url)
+                                .then(() => setCopiedId(item.id))
+                                .catch(() => undefined)
+                            }}
+                          >
+                            {copiedId === item.id ? (
+                              <Check size={12} className="text-status-success" aria-hidden="true" />
+                            ) : (
+                              <Copy size={12} aria-hidden="true" />
+                            )}
+                            {copiedId === item.id ? 'URL copied' : 'Copy URL'}
+                          </Button>
+                        )}
+                        {required !== undefined && item.exists && item.state === 'complete' && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 gap-1.5 rounded-[var(--radius-control)] px-2.5 text-micro text-ink-secondary hover:text-ink-primary"
+                            disabled={busy !== null || item.malwareScan?.status === 'scanning'}
+                            onClick={() => void act('scan', item.id)}
+                          >
+                            <ShieldCheck size={12} aria-hidden="true" />
+                            Scan file
+                          </Button>
+                        )}
+                      </div>
                     </div>
                   )
                 })}

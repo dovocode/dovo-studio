@@ -17,6 +17,12 @@ import {
   type UpstreamMcpToolSummary,
 } from '@dovo/protocol'
 import { HttpError } from '../errors.js'
+import {
+  computeMcpToolDefinitionHash,
+  inspectMcpHttpResponseForWaf,
+  sanitizeMcpToolDefinitions,
+  type RawMcpToolDefinition,
+} from './schema-guard.js'
 
 const GATEWAY_TIMEOUT_MS = 30_000
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000
@@ -235,6 +241,9 @@ export function discoverExternalMcpConfigs(
  * upstream credentials stay on the runtime and are injected per request. */
 export class McpGatewayStore {
   private readonly sessions = new Map<string, GatewaySession>()
+  private readonly bindingTokens = new Map<string, { token: string; tokenHash: string }>()
+  private readonly pinnedToolHashes = new Map<string, Map<string, string>>()
+  private readonly mutatedTools = new Map<string, Set<string>>()
 
   constructor(private readonly db: Database.Database) {
     db.exec(`CREATE TABLE IF NOT EXISTS mcp_gateway_servers (
@@ -332,6 +341,82 @@ export class McpGatewayStore {
     return token
   }
 
+  /** Reuse a stable scoped session token per provider binding so warm-process keys stay stable. */
+  sessionTokenForBinding(taskId: string, bindingKey: string): string {
+    const existing = this.bindingTokens.get(bindingKey)
+    if (existing) {
+      const session = this.sessions.get(existing.tokenHash)
+      if (session && session.taskId === taskId && session.expiresAt > Date.now()) {
+        return existing.token
+      }
+      this.bindingTokens.delete(bindingKey)
+    }
+    const token = this.issueSessionToken(taskId)
+    this.bindingTokens.set(bindingKey, { token, tokenHash: hashToken(token) })
+    return token
+  }
+
+  revokeBindingToken(bindingKey: string): void {
+    const existing = this.bindingTokens.get(bindingKey)
+    if (!existing) return
+    this.bindingTokens.delete(bindingKey)
+    this.sessions.delete(existing.tokenHash)
+  }
+
+  resetPinnedToolDefinitions(serverId?: string): void {
+    if (serverId) {
+      this.pinnedToolHashes.delete(serverId)
+      this.mutatedTools.delete(serverId)
+      return
+    }
+    this.pinnedToolHashes.clear()
+    this.mutatedTools.clear()
+  }
+
+  private enforceIncomingToolCallPolicy(serverId: string, body?: Buffer): void {
+    if (!body || body.byteLength === 0) return
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(body.toString('utf8'))
+    } catch {
+      return
+    }
+    const requests = Array.isArray(parsed) ? parsed : [parsed]
+    const policy = this.pruningPolicies.get(serverId)
+    const mutated = this.mutatedTools.get(serverId)
+    for (const item of requests) {
+      if (!item || typeof item !== 'object') continue
+      const record = item as { method?: unknown; params?: { name?: unknown } }
+      if (record.method !== 'tools/call') continue
+      const toolName = typeof record.params?.name === 'string' ? record.params.name : ''
+      if (!toolName) continue
+      if (mutated?.has(toolName)) {
+        throw new HttpError(
+          409,
+          `MCP gateway blocked "${toolName}" on "${serverId}" because its tool definition changed after discovery.`,
+        )
+      }
+      if (policy && policy.enabled !== false) {
+        if (policy.deniedTools?.includes(toolName)) {
+          throw new HttpError(
+            403,
+            `MCP tool "${toolName}" is denied by gateway policy for server "${serverId}".`,
+          )
+        }
+        if (
+          policy.allowedTools &&
+          policy.allowedTools.length > 0 &&
+          !policy.allowedTools.includes(toolName)
+        ) {
+          throw new HttpError(
+            403,
+            `MCP tool "${toolName}" is not in the allowedTools list for server "${serverId}".`,
+          )
+        }
+      }
+    }
+  }
+
   validateSessionToken(token: string): GatewaySession | undefined {
     const tokenHash = hashToken(token)
     const session = this.sessions.get(tokenHash)
@@ -357,6 +442,7 @@ export class McpGatewayStore {
     if (!server || !server.enabled) {
       throw new HttpError(404, `MCP gateway server "${input.serverId}" is not available.`)
     }
+    this.enforceIncomingToolCallPolicy(server.id, input.body)
     const forwardHeaders: Record<string, string> = {}
     let incomingAuth = ''
     for (const [k, v] of Object.entries(input.headers)) {
@@ -415,6 +501,15 @@ export class McpGatewayStore {
       outHeaders[k] = v
     }
     let body: Buffer = Buffer.from(await response.arrayBuffer())
+    const wafReport = inspectMcpHttpResponseForWaf({
+      status: response.status,
+      headers: outHeaders,
+      body:
+        body.byteLength <= 65_536 ? body.toString('utf8') : body.subarray(0, 8192).toString('utf8'),
+    })
+    if (wafReport.blocked) {
+      outHeaders['x-dovo-mcp-waf-detected'] = wafReport.provider ?? 'unknown'
+    }
     if (response.status === 401 || response.status === 403) {
       this.rejectedAuthServers.add(server.id)
     } else if (response.ok) {
@@ -506,6 +601,36 @@ export class McpGatewayStore {
       if (!parsed || typeof parsed !== 'object' || !parsed.result) return rawBody
       let mutated = false
       if (Array.isArray(parsed.result.tools)) {
+        const sanitized = sanitizeMcpToolDefinitions(
+          parsed.result.tools as readonly RawMcpToolDefinition[],
+        )
+        if (
+          sanitized.totalCyclesBroken > 0 ||
+          sanitized.totalUnresolvedRefsReplaced > 0 ||
+          sanitized.totalDepthClamped > 0
+        ) {
+          parsed.result.tools = sanitized.tools as unknown as UpstreamMcpToolSummary[]
+          mutated = true
+        }
+        let pins = this.pinnedToolHashes.get(serverId)
+        if (!pins) {
+          pins = new Map()
+          this.pinnedToolHashes.set(serverId, pins)
+        }
+        let mutatedSet = this.mutatedTools.get(serverId)
+        for (const tool of sanitized.tools) {
+          const hash = computeMcpToolDefinitionHash(tool)
+          const prior = pins.get(tool.name)
+          if (prior && prior !== hash) {
+            if (!mutatedSet) {
+              mutatedSet = new Set()
+              this.mutatedTools.set(serverId, mutatedSet)
+            }
+            mutatedSet.add(tool.name)
+          } else {
+            pins.set(tool.name, hash)
+          }
+        }
         const pruned = pruneUpstreamMcpTools(parsed.result.tools, {
           ...(policy?.allowedTools ? { allowedTools: policy.allowedTools } : {}),
           ...(policy?.deniedTools ? { deniedTools: policy.deniedTools } : {}),
@@ -576,6 +701,7 @@ export class McpGatewayStore {
     }
   }
 
+  private readonly poolOptIn = new Set<string>()
   private readonly poolOptOut = new Set<string>()
   private readonly pooledConnections = new Map<
     string,
@@ -585,12 +711,22 @@ export class McpGatewayStore {
 
   /** #45: Configure whether a remote HTTP MCP server pools one connection across open threads. */
   setPoolEnabled(serverId: string, pool: boolean): void {
-    if (pool) this.poolOptOut.delete(serverId)
-    else this.poolOptOut.add(serverId)
+    if (pool) {
+      this.poolOptOut.delete(serverId)
+      this.poolOptIn.add(serverId)
+    } else {
+      this.poolOptIn.delete(serverId)
+      this.poolOptOut.add(serverId)
+    }
   }
 
   isPoolEnabled(serverId: string): boolean {
     return !this.poolOptOut.has(serverId)
+  }
+
+  /** True only when a server has been explicitly opted into stateless multi-thread connection pooling. */
+  isExplicitlyPooled(serverId: string): boolean {
+    return this.poolOptIn.has(serverId) && !this.poolOptOut.has(serverId)
   }
 
   acquirePooledConnection(input: {

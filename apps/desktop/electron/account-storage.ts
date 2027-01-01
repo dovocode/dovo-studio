@@ -1,10 +1,15 @@
-import { ipcMain, safeStorage } from 'electron'
+import { ipcMain } from 'electron'
 import { readFile, writeFile, rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { randomUUID, createHash } from 'node:crypto'
 import { ACCOUNT_DIRECTORY_URL, connectServiceOrigin } from '@dovo/protocol'
 import { desktopRuntimeDirectory } from './runtime-data-directory.js'
 import { requireTrustedRenderer } from './renderer-trust.js'
+import {
+  decryptDesktopSecret,
+  encryptDesktopSecret,
+  requireDesktopSecretStore,
+} from './linux-keyring-fallback.js'
 export function registerAccountStorage(rendererPath: string) {
   const sharingPath = (origin: unknown, user: unknown) => {
     if (typeof origin !== 'string' || typeof user !== 'string' || !user || user.length > 500)
@@ -35,11 +40,7 @@ export function registerAccountStorage(rendererPath: string) {
     return operation
   }
   const unlocked = () => {
-    if (
-      !safeStorage.isEncryptionAvailable() ||
-      (process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text')
-    )
-      throw new Error('Unlock your system keychain to sign in securely')
+    requireDesktopSecretStore('account')
   }
   ipcMain.handle('sharing-key:read', async (event, origin: unknown, user: unknown) => {
     requireTrustedRenderer(event, rendererPath)
@@ -47,7 +48,7 @@ export function registerAccountStorage(rendererPath: string) {
     const path = sharingPath(origin, user)
     await writes
     try {
-      return safeStorage.decryptString(await readFile(path))
+      return decryptDesktopSecret(await readFile(path), 'account')
     } catch (error) {
       if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return null
       throw error
@@ -62,7 +63,7 @@ export function registerAccountStorage(rendererPath: string) {
     const save = async () => {
       const temporary = path + '.' + randomUUID()
       try {
-        await writeFile(temporary, safeStorage.encryptString(key), { mode: 0o600 })
+        await writeFile(temporary, encryptDesktopSecret(key, 'account'), { mode: 0o600 })
         await rename(temporary, path)
       } finally {
         await rm(temporary, { force: true })
@@ -76,7 +77,7 @@ export function registerAccountStorage(rendererPath: string) {
     const path = pathFor(origin)
     await writes
     try {
-      return safeStorage.decryptString(await readFile(path))
+      return decryptDesktopSecret(await readFile(path), 'account')
     } catch (error) {
       if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return null
       throw error
@@ -95,7 +96,7 @@ export function registerAccountStorage(rendererPath: string) {
       }
       const temporary = path + '.' + randomUUID()
       try {
-        await writeFile(temporary, safeStorage.encryptString(token), { mode: 0o600 })
+        await writeFile(temporary, encryptDesktopSecret(token, 'account'), { mode: 0o600 })
         await rename(temporary, path)
       } finally {
         await rm(temporary, { force: true })

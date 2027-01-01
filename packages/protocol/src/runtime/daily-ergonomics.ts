@@ -332,16 +332,65 @@ export function extractOsc133CommandBlocks(
   return blocks
 }
 
+export interface TerminalScrollbackSearchOptions {
+  caseSensitive?: boolean
+  regex?: boolean
+  wholeWord?: boolean
+}
+
+const isWordChar = (ch: string | undefined) => (ch !== undefined ? /[A-Za-z0-9_]/.test(ch) : false)
+
 export function searchTerminalScrollback(
   text: string,
   query: string,
-  caseSensitive = false,
+  caseSensitiveOrOptions: boolean | TerminalScrollbackSearchOptions = false,
 ): Array<{ line: number; start: number; end: number; preview: string }> {
+  const options: TerminalScrollbackSearchOptions =
+    typeof caseSensitiveOrOptions === 'boolean'
+      ? { caseSensitive: caseSensitiveOrOptions }
+      : caseSensitiveOrOptions
+  const caseSensitive = Boolean(options.caseSensitive)
+  const useRegex = Boolean(options.regex)
+  const wholeWord = Boolean(options.wholeWord)
   const needle = query.trim()
   if (!needle) return []
-  const normalizedNeedle = caseSensitive ? needle : needle.toLowerCase()
   const lines = text.split('\n')
   const hits: Array<{ line: number; start: number; end: number; preview: string }> = []
+
+  if (useRegex) {
+    if (needle.length > 256) return []
+    let pattern: RegExp
+    try {
+      const source = wholeWord ? `\\b(?:${needle})\\b` : needle
+      pattern = new RegExp(source, caseSensitive ? 'g' : 'gi')
+    } catch {
+      return []
+    }
+    for (let i = 0; i < lines.length; i++) {
+      const rawLine = lines[i] ?? ''
+      pattern.lastIndex = 0
+      let match: RegExpExecArray | null
+      let guard = 0
+      while ((match = pattern.exec(rawLine)) !== null && guard++ < 200) {
+        const len = match[0].length
+        if (len === 0) {
+          pattern.lastIndex++
+          continue
+        }
+        const idx = match.index
+        hits.push({
+          line: i,
+          start: idx,
+          end: idx + len,
+          preview: rawLine.slice(Math.max(0, idx - 32), idx + len + 48),
+        })
+        if (hits.length >= 500) return hits
+      }
+    }
+    return hits
+  }
+
+  const normalizedNeedle = caseSensitive ? needle : needle.toLowerCase()
   for (let i = 0; i < lines.length; i++) {
     const rawLine = lines[i] ?? ''
     const hay = caseSensitive ? rawLine : rawLine.toLowerCase()
@@ -349,14 +398,17 @@ export function searchTerminalScrollback(
     while (pos <= hay.length - normalizedNeedle.length) {
       const idx = hay.indexOf(normalizedNeedle, pos)
       if (idx === -1) break
-      hits.push({
-        line: i,
-        start: idx,
-        end: idx + needle.length,
-        preview: rawLine.slice(Math.max(0, idx - 32), idx + needle.length + 48),
-      })
+      const end = idx + needle.length
+      if (!wholeWord || (!isWordChar(rawLine[idx - 1]) && !isWordChar(rawLine[end]))) {
+        hits.push({
+          line: i,
+          start: idx,
+          end,
+          preview: rawLine.slice(Math.max(0, idx - 32), end + 48),
+        })
+        if (hits.length >= 500) return hits
+      }
       pos = idx + Math.max(1, normalizedNeedle.length)
-      if (hits.length >= 500) return hits
     }
   }
   return hits

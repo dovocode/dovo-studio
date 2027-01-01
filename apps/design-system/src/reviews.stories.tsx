@@ -156,7 +156,7 @@ function ReviewReport({ stale = false, empty = false }: { stale?: boolean; empty
         review={review}
         tab={tab}
         onTab={setTab}
-        onOpen={(finding) => setAction(`Open ${finding.path}:${finding.line} — ${finding.title}`)}
+        onOpen={(finding) => setAction(`Open ${finding.path}:${finding.line}: ${finding.title}`)}
         onSince={(id) => setAction(`Compare changes since local review ${id}.`)}
       />
       {tab === 'diff' && (

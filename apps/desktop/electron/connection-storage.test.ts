@@ -337,3 +337,18 @@ it('stores, reads, and deletes encrypted locked-use keys while rejecting untrust
   expect(await deleteKey(main, 'rt-mac-mini')).toBe(true)
   expect(await readKey(main, 'rt-mac-mini')).toBeNull()
 })
+
+it('coalesces async app settings writes and flushes the latest value on demand', async () => {
+  const storage = registerConnectionStorage('/app/index.html')
+  const main = event()
+  f.write.mockClear()
+  const writeAsync = f.handlers.get('app:settings-write-async')!
+  await writeAsync(main, JSON.stringify({ theme: 'light' }))
+  await writeAsync(main, JSON.stringify({ theme: 'system' }))
+  // Immediately cached for reads without waiting for disk flush
+  f.listeners.get('app:settings-read')?.(main)
+  expect(main.returnValue).toEqual({ value: { theme: 'system' } })
+  expect(f.write).not.toHaveBeenCalled()
+  storage.flushAppSettings()
+  expect(f.write).toHaveBeenCalledOnce()
+})

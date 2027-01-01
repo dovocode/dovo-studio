@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { CapabilityLease } from '@dovo/protocol'
 import {
   listLeases,
@@ -8,6 +9,7 @@ import {
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useFleetClient, useFleetRead } from '@dovo/studio-core/use-fleet'
 import { Button } from '@dovo/studio-ui'
+import { filterCapabilityLeases, type LeaseFilterMode } from '../settings-refinements'
 import { ToolError, ToolRead, ToolSection, useToolAction } from './section'
 
 export const workingLeases = (leases: readonly CapabilityLease[], nowMs: number) =>
@@ -21,42 +23,73 @@ export function PermissionsSection() {
     revision: String(client.snapshot?.revision ?? ''),
   })
   const missions = useFleetRead('mission-programs', 'all', listMissionPrograms)
-  const working = workingLeases(leases.data?.leases ?? [], Date.now())
+  const [leaseFilter, setLeaseFilter] = useState<LeaseFilterMode>('active')
+  const nowMs = Date.now()
+  const allLeases = leases.data?.leases ?? []
+  const working = workingLeases(allLeases, nowMs)
+  const visibleLeases = filterCapabilityLeases(allLeases, leaseFilter, nowMs)
+  const inactiveCount = allLeases.length - working.length
   const disabled = busy || !client.connected
   return (
-    <ToolSection label={uiText('Permissions & approvals')} count={working.length}>
+    <ToolSection
+      id="governance-permissions"
+      label={uiText('Permissions & approvals')}
+      count={working.length}
+    >
       {error && (
         <div>
           <ToolError message={error} />
         </div>
       )}
       <div className="grid gap-2 text-xs" data-setting-label={uiText('Timed permissions')}>
-        <h3 className="font-medium">{uiText('Timed permissions')}</h3>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-medium">{uiText('Timed permissions')}</h3>
+          {inactiveCount > 0 && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-6 px-2 text-micro"
+              onClick={() => setLeaseFilter((mode) => (mode === 'active' ? 'all' : 'active'))}
+            >
+              {leaseFilter === 'active'
+                ? `Show expired / revoked (${inactiveCount})`
+                : 'Active only'}
+            </Button>
+          )}
+        </div>
         <ToolRead read={leases}>
           {() =>
-            working.length ? (
+            visibleLeases.length ? (
               <ul className="grid gap-1.5">
-                {working.map((lease) => (
-                  <li key={lease.id} className="flex flex-wrap items-center gap-2">
-                    <div className="min-w-0 flex-1">
-                      <p className="break-words font-medium">{lease.label}</p>
-                      <p className="text-muted-foreground">
-                        {uiText('Expires')}:{' '}
-                        <time dateTime={lease.expiresAt}>
-                          {new Date(lease.expiresAt).toLocaleString()}
-                        </time>
-                      </p>
-                    </div>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={disabled}
-                      onClick={() => void run(() => revokeLease(client, lease.id), leases.reload)}
-                    >
-                      {uiText('Revoke')}
-                    </Button>
-                  </li>
-                ))}
+                {visibleLeases.map((lease) => {
+                  const active = !lease.revokedAt && Date.parse(lease.expiresAt) > nowMs
+                  return (
+                    <li key={lease.id} className="flex flex-wrap items-center gap-2">
+                      <div className="min-w-0 flex-1">
+                        <p className="break-words font-medium">{lease.label}</p>
+                        <p className="text-muted-foreground">
+                          {lease.revokedAt ? 'Revoked' : active ? uiText('Expires') : 'Expired'}:{' '}
+                          <time dateTime={lease.revokedAt ?? lease.expiresAt}>
+                            {new Date(lease.revokedAt ?? lease.expiresAt).toLocaleString()}
+                          </time>
+                        </p>
+                      </div>
+                      {active && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={disabled}
+                          onClick={() =>
+                            void run(() => revokeLease(client, lease.id), leases.reload)
+                          }
+                        >
+                          {uiText('Revoke')}
+                        </Button>
+                      )}
+                    </li>
+                  )
+                })}
               </ul>
             ) : (
               <p className="text-muted-foreground">{uiText('No active timed permissions.')}</p>

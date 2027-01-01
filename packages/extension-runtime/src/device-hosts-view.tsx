@@ -11,11 +11,14 @@ import {
   deviceHostTransport,
   iosDeployConfigResultSchema,
   runtimeComputerName,
+  sshConfigImportResultSchema,
   type DeviceHost,
   type IosDeployConfigResult,
   type RuntimeProfile,
+  type SshConfigHost,
 } from '@dovo/protocol'
 import {
+  Badge,
   Button,
   ChoicePicker,
   FormField,
@@ -50,6 +53,7 @@ function selectDeviceHostWorkspace(store: WorkspaceContextValue) {
     iosDeployConfigSupported: store.snapshot?.iosDeployConfigSupported === true,
     launchInstalledSupported: store.snapshot?.launchInstalledSupported === true,
     directDeviceHostsSupported: store.snapshot?.directDeviceHostsSupported === true,
+    sshConfigImportSupported: store.snapshot?.sshConfigImportSupported === true,
   }
 }
 
@@ -63,7 +67,8 @@ function sameDeviceHostWorkspace(
     left.connection !== right.connection ||
     left.iosDeployConfigSupported !== right.iosDeployConfigSupported ||
     left.launchInstalledSupported !== right.launchInstalledSupported ||
-    left.directDeviceHostsSupported !== right.directDeviceHostsSupported
+    left.directDeviceHostsSupported !== right.directDeviceHostsSupported ||
+    left.sshConfigImportSupported !== right.sshConfigImportSupported
   )
     return false
   if (left.runtimes === right.runtimes) return true
@@ -90,6 +95,7 @@ function DeviceHostSettings() {
     iosDeployConfigSupported,
     launchInstalledSupported,
     directDeviceHostsSupported,
+    sshConfigImportSupported,
   } = useSelectedWorkspace(selectDeviceHostWorkspace, sameDeviceHostWorkspace)
   const [unlockTarget, setUnlockTarget] = useApplicationState<{
     profile: RuntimeProfile
@@ -103,6 +109,8 @@ function DeviceHostSettings() {
   const [deployTeamId, setDeployTeamId] = useApplicationState('')
   const [deployNotice, setDeployNotice] = useApplicationState('')
   const [draft, setDraft] = useApplicationState<DeviceHost | null>(null)
+  const [sshHosts, setSshHosts] = useApplicationState<SshConfigHost[] | null>(null)
+  const [sshImportNotice, setSshImportNotice] = useApplicationState('')
   const [pairedId, setPairedId] = useApplicationState('')
   const [result, setResult] = useApplicationState<typeof deviceHostTestResultSchema.Type | null>(
     null,
@@ -777,6 +785,72 @@ function DeviceHostSettings() {
             </FormField>
             {deviceHostTransport(draft) === 'ssh' && (
               <>
+                {sshConfigImportSupported && (
+                  <div className="space-y-2 sm:col-span-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={!canWrite}
+                        onClick={() =>
+                          void act(async () => {
+                            const current = generation.current
+                            const discovered = await request(
+                              '/api/device-hosts/ssh-config',
+                              undefined,
+                              sshConfigImportResultSchema,
+                              'GET',
+                            )
+                            if (current === generation.current) {
+                              setSshHosts(discovered.hosts)
+                              setSshImportNotice(
+                                discovered.hosts.length
+                                  ? `Found ${discovered.hosts.length} host(s) in ~/.ssh/config.`
+                                  : 'No concrete Host entries found in ~/.ssh/config.',
+                              )
+                            }
+                          })
+                        }
+                      >
+                        Import from ~/.ssh/config
+                      </Button>
+                      {sshImportNotice && (
+                        <span role="status" className="text-xs text-muted-foreground">
+                          {sshImportNotice}
+                        </span>
+                      )}
+                    </div>
+                    {sshHosts && sshHosts.length > 0 && (
+                      <FormField label="Pick an SSH config host">
+                        <ChoicePicker
+                          aria-label="Pick an SSH config host"
+                          value=""
+                          onValueChange={(alias) => {
+                            const picked = sshHosts.find((entry) => entry.alias === alias)
+                            if (!picked) return
+                            change({
+                              name: draft.name || picked.alias,
+                              sshHost: picked.alias,
+                              ...(picked.user ? { sshUser: picked.user } : {}),
+                              ...(picked.port !== undefined ? { sshPort: picked.port } : {}),
+                              ...(picked.identityFile ? { identityFile: picked.identityFile } : {}),
+                            })
+                          }}
+                        >
+                          <option value="">Choose a host to pre-fill…</option>
+                          {sshHosts.map((entry) => (
+                            <option key={entry.alias} value={entry.alias}>
+                              {entry.alias} ({entry.user ? `${entry.user}@` : ''}
+                              {entry.hostName}
+                              {entry.port && entry.port !== 22 ? `:${entry.port}` : ''})
+                            </option>
+                          ))}
+                        </ChoicePicker>
+                      </FormField>
+                    )}
+                  </div>
+                )}
                 <FormField label="SSH host or alias">
                   <Input
                     required
@@ -889,6 +963,25 @@ function DeviceHostSettings() {
         <SettingsGroup
           title={result.ok ? uiText('Connection ready') : uiText('Setup needs attention')}
         >
+          {(result.rttMs !== undefined ||
+            result.runtimeVersion ||
+            (result.sdks && result.sdks.length > 0)) && (
+            <div className="flex flex-wrap items-center gap-2 border-b border-border-hairline px-4 py-2.5 text-xs">
+              {result.rttMs !== undefined && (
+                <Badge variant="outline" className="tabular-nums">
+                  RTT {result.rttMs} ms
+                </Badge>
+              )}
+              {result.runtimeVersion && (
+                <Badge variant="secondary">Runtime {result.runtimeVersion}</Badge>
+              )}
+              {result.sdks?.map((sdk) => (
+                <Badge key={sdk} variant="outline">
+                  {sdk}
+                </Badge>
+              ))}
+            </div>
+          )}
           {result.checks.map((check, index) => (
             <SettingRow
               key={`${check.name}:${index}`}

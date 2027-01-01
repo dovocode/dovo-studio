@@ -24,6 +24,8 @@
     "./styles.css": "./src/styles.css",
     "./skins.css": "./src/styles/skins.css",
     "./canvas.css": "./src/styles/canvas.css",
+    "./browser.css": "./src/styles/browser.css",
+    "./browser-styles": "./src/browser-styles.ts",
     "./canvas": "./src/canvas.ts",
     "./canvas-styles": "./src/components/ai-elements/canvas-styles.ts",
     "./runtime-icon": "./src/runtime-icon.tsx",

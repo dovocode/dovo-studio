@@ -1,7 +1,7 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { RemoteDictationModelSettings, runtimeOverviewToDictationCandidate } from './runtime-speech'
 import { TinyAsrLanguageSettings } from './tinyasr-languages'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   decode,
   defaultDictationPreferencePatch,
@@ -24,10 +24,11 @@ import {
   type DictationStatus,
 } from '@dovo/protocol'
 import { updateAppPreferences, useAppPreferences, useStudioHost } from '@dovo/studio-core'
-import { Button } from '@dovo/studio-ui'
+import { Button, Textarea } from '@dovo/studio-ui'
 import { useSelectedWorkspace } from '../workspace-selector'
 import { SettingRow, SettingsGroup, Toggle } from './layout'
 import { SettingsSelect } from './settings-select'
+import { DICTATION_SANDBOX_SAMPLE_PHRASE, normalizeAudioLevel } from './settings-refinements'
 
 // Retain ownership when navigating away from Settings and returning during a download.
 const downloadId = randomUUID()
@@ -99,6 +100,61 @@ export function SpeechSettings() {
   const [status, setStatus] = useState<DictationStatus | null>(null)
   const [error, setError] = useState('')
   const [installing, setInstalling] = useState(false)
+  const [sandboxOpen, setSandboxOpen] = useState(false)
+  const [micActive, setMicActive] = useState(false)
+  const [micLevel, setMicLevel] = useState(0)
+  const [micError, setMicError] = useState('')
+  const [sandboxText, setSandboxText] = useState('')
+  const micCleanupRef = useRef<(() => void) | null>(null)
+
+  const stopMicMeter = () => {
+    micCleanupRef.current?.()
+    micCleanupRef.current = null
+    setMicActive(false)
+    setMicLevel(0)
+  }
+
+  useEffect(() => () => stopMicMeter(), [])
+
+  const startMicMeter = async () => {
+    setMicError('')
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.mediaDevices ||
+      typeof navigator.mediaDevices.getUserMedia !== 'function' ||
+      typeof AudioContext === 'undefined'
+    ) {
+      setMicError('Microphone metering is unavailable in this environment.')
+      return
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      const context = new AudioContext()
+      const source = context.createMediaStreamSource(stream)
+      const analyser = context.createAnalyser()
+      analyser.fftSize = 256
+      source.connect(analyser)
+      const buffer = new Uint8Array(analyser.fftSize)
+      let frameId = 0
+      const sample = () => {
+        analyser.getByteTimeDomainData(buffer)
+        setMicLevel(normalizeAudioLevel(buffer))
+        frameId = requestAnimationFrame(sample)
+      }
+      frameId = requestAnimationFrame(sample)
+      micCleanupRef.current = () => {
+        cancelAnimationFrame(frameId)
+        source.disconnect()
+        for (const track of stream.getTracks()) track.stop()
+        void context.close().catch(() => undefined)
+      }
+      setMicActive(true)
+    } catch (cause) {
+      setMicError(
+        cause instanceof Error ? cause.message : 'Microphone access was denied or unavailable.',
+      )
+    }
+  }
   useEffect(() => {
     if (!bridge || usingRemote) return
     let live = true
@@ -404,6 +460,94 @@ export function SpeechSettings() {
                   })
                 }
               />
+            </SettingRow>
+          )}
+          {(bridge || usingRemote) && (
+            <SettingRow
+              label={uiText('Test dictation')}
+              description="Check your microphone input level and test spoken transcripts in a local scratchpad."
+            >
+              <div className="flex w-full max-w-md flex-col items-end gap-2">
+                <div className="flex flex-wrap justify-end gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      if (sandboxOpen) {
+                        stopMicMeter()
+                        setSandboxOpen(false)
+                      } else {
+                        setSandboxOpen(true)
+                      }
+                    }}
+                  >
+                    {sandboxOpen ? 'Hide test sandbox' : 'Open test sandbox'}
+                  </Button>
+                  {sandboxOpen && (
+                    <Button
+                      type="button"
+                      variant={micActive ? 'secondary' : 'outline'}
+                      size="sm"
+                      onClick={() => {
+                        if (micActive) stopMicMeter()
+                        else void startMicMeter()
+                      }}
+                    >
+                      {micActive ? 'Stop mic check' : 'Test mic level'}
+                    </Button>
+                  )}
+                </div>
+                {sandboxOpen && (
+                  <div className="w-full space-y-2 rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset p-2.5 text-left">
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-micro text-muted-foreground">
+                        <span>Microphone level</span>
+                        <span className="tabular-nums">{micActive ? `${micLevel}%` : 'Idle'}</span>
+                      </div>
+                      <div
+                        role="progressbar"
+                        aria-label="Microphone input level"
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={micLevel}
+                        className="h-2 overflow-hidden rounded-full bg-muted"
+                      >
+                        <div
+                          className="h-full rounded-full bg-primary transition-[width] duration-75"
+                          style={{ width: `${micLevel}%` }}
+                        />
+                      </div>
+                    </div>
+                    {micError && (
+                      <p role="alert" className="text-micro text-destructive">
+                        {micError}
+                      </p>
+                    )}
+                    <Textarea
+                      aria-label="Dictation test transcript"
+                      rows={2}
+                      value={sandboxText}
+                      onChange={(event) => setSandboxText(event.target.value)}
+                      placeholder={`Try reading aloud: "${DICTATION_SANDBOX_SAMPLE_PHRASE}"`}
+                    />
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-micro text-muted-foreground">
+                      <span>Sample prompt: {DICTATION_SANDBOX_SAMPLE_PHRASE}</span>
+                      {sandboxText && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-6 px-2 text-micro"
+                          onClick={() => setSandboxText('')}
+                        >
+                          {uiText('Clear')}
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
             </SettingRow>
           )}
           {bridge && taskLauncher && (

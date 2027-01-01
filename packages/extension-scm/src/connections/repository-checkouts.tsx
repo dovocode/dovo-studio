@@ -3,6 +3,7 @@ import { ChoicePicker } from '@dovo/studio-ui'
 import { useWorkspace, type Repository } from '@dovo/studio-core'
 import { FormField } from '@dovo/studio-ui'
 import { RepositoryActions } from './repository-actions'
+import { formatWorktreeCheckoutLabel } from '../work/work-refinements'
 export function RepositoryCheckouts({ repo }: { repo: Repository }) {
   const { workspace } = useWorkspace()
   const [taskId, setTaskId] = useApplicationState('')
@@ -19,7 +20,7 @@ export function RepositoryCheckouts({ repo }: { repo: Repository }) {
             .filter((t) => t.repositoryId === repo.id && t.execution === 'worktree')
             .map((task) => (
               <option key={task.id} value={task.id}>
-                {task.title} · worktree
+                {formatWorktreeCheckoutLabel(task)}
               </option>
             ))}
         </ChoicePicker>

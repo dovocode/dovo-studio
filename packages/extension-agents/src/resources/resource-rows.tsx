@@ -50,6 +50,7 @@ export function ResourceRow({
   label = name,
   overrides,
   disabled,
+  extraContent,
   onToggle,
   onEdit,
   onRemove,
@@ -65,6 +66,7 @@ export function ResourceRow({
   label?: string
   overrides: boolean
   disabled: boolean
+  extraContent?: ReactNode
   onToggle: (checked: boolean) => void
   onEdit: () => void
   onRemove: () => void
@@ -94,6 +96,7 @@ export function ResourceRow({
             <SettingSource label={label} origin={{ source, overridden: true }} />
           </div>
         )}
+        {extraContent}
       </div>
       <Button
         size="icon"
@@ -128,6 +131,7 @@ export function InheritedRow({
   enabled,
   source,
   disabled,
+  extraContent,
   onOverride,
 }: {
   kind: string
@@ -138,6 +142,7 @@ export function InheritedRow({
   enabled: boolean
   source: SettingOrigin['source']
   disabled: boolean
+  extraContent?: ReactNode
   onOverride: () => void
 }) {
   const uiText = useInterfaceText()
@@ -158,6 +163,7 @@ export function InheritedRow({
         <div className="mt-1.5">
           <SettingSource label={name} origin={{ source, overridden: false }} />
         </div>
+        {extraContent}
       </div>
       <Button
         size="sm"

@@ -5,7 +5,7 @@ import type { MdxUiDynamicNode, MdxUiNode, MdxUiTone } from '@dovo/protocol'
 import { cn } from '../../lib/utils'
 import { Input } from '../ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
-import { MdxSignalsContext } from './mdx-ui-blocks'
+import { MdxSignalsContext } from './mdx-signals-context'
 
 export type MdxChildrenRenderer = (nodes: readonly MdxUiNode[]) => ReactNode
 
@@ -1270,61 +1270,68 @@ function SortableTableView({
     }
   }
   return (
-    <Shell
-      title={node.title}
-      right={
-        node.searchable ? (
-          <Input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Filter…"
-            className="h-6 w-32 px-2 py-0.5 text-micro"
-          />
-        ) : undefined
-      }
-    >
-      <div data-mdx-table-scroll className="w-full min-w-0 overflow-x-auto overscroll-x-contain">
-        <table className="m-0 w-full min-w-full border-collapse text-xs">
-          <thead>
-            <tr className="border-b border-border-hairline bg-surface-l2/40 text-left">
-              {node.headers.map((h, idx) => (
-                <th
-                  key={idx}
-                  className="whitespace-nowrap px-3 py-2 font-semibold text-ink-secondary"
-                >
-                  <button
-                    type="button"
-                    onClick={() => toggleSort(idx)}
-                    className="inline-flex items-center gap-1 hover:text-ink-primary"
-                  >
-                    <span>{h}</span>
-                    <span className="text-micro opacity-70">
-                      {sortCol === idx ? (asc ? '▲' : '▼') : '⇅'}
-                    </span>
-                  </button>
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border-hairline">
-            {rows.map((row, rIdx) => (
-              <tr key={rIdx}>
-                {node.headers.map((_, cIdx) => (
-                  <td
-                    key={cIdx}
-                    data-mdx-col={node.headers.length >= 3 ? 'medium' : undefined}
-                    className="px-3 py-2 align-top text-ink-primary"
-                  >
-                    {row[cIdx] ?? '—'}
-                  </td>
+    <div data-chat-wide-surface="table" className="min-w-0 max-w-full">
+      <div data-chat-wide-table-inner className="min-w-0 max-w-full">
+        <Shell
+          title={node.title}
+          right={
+            node.searchable ? (
+              <Input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Filter…"
+                className="h-6 w-32 px-2 py-0.5 text-micro"
+              />
+            ) : undefined
+          }
+        >
+          <div
+            data-mdx-table-scroll
+            className="w-full min-w-0 overflow-x-auto overscroll-x-contain"
+          >
+            <table className="m-0 w-full min-w-full border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-border-hairline bg-surface-l2/40 text-left">
+                  {node.headers.map((h, idx) => (
+                    <th
+                      key={idx}
+                      className="whitespace-nowrap px-3 py-2 font-semibold text-ink-secondary"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => toggleSort(idx)}
+                        className="inline-flex items-center gap-1 hover:text-ink-primary"
+                      >
+                        <span>{h}</span>
+                        <span className="text-micro opacity-70">
+                          {sortCol === idx ? (asc ? '▲' : '▼') : '⇅'}
+                        </span>
+                      </button>
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border-hairline">
+                {rows.map((row, rIdx) => (
+                  <tr key={rIdx}>
+                    {node.headers.map((_, cIdx) => (
+                      <td
+                        key={cIdx}
+                        data-mdx-col={node.headers.length >= 3 ? 'medium' : undefined}
+                        className="px-3 py-2 align-top text-ink-primary"
+                      >
+                        {row[cIdx] ?? '-'}
+                      </td>
+                    ))}
+                  </tr>
                 ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+              </tbody>
+            </table>
+          </div>
+        </Shell>
       </div>
-    </Shell>
+    </div>
   )
 }
 

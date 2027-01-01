@@ -58,23 +58,36 @@ import {
 import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 import {
   Copy,
+  Download,
   Eye,
   EyeOff,
   Layers,
   Palette,
+  Redo2,
   Shapes,
   Shuffle,
   Sparkles,
   Trash2,
   Type,
+  Undo2,
   Upload,
   WandSparkles,
   X,
 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
-import { setSkinPreviewOverride } from '../skin-preview-store'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { setSkinPreviewModeOverride, setSkinPreviewOverride } from '../skin-preview-store'
 import { SafeSkinSvg } from '../safe-skin-svg'
 import { ensureSkinsStylesheet } from '../appearance'
+import {
+  autoFixSkinPaletteContrast,
+  createSkinHistory,
+  CVD_COLOR_MATRICES,
+  evaluateSkinPaletteContrast,
+  pushSkinHistory,
+  redoSkinHistory,
+  undoSkinHistory,
+  type CvdSimulationMode,
+} from './skin-contrast'
 
 type EditorTab = 'palette' | 'fonts' | 'surfaces' | 'motion' | 'svgs' | 'presets'
 
@@ -227,8 +240,13 @@ export function SkinStudioEditor({
 }) {
   const uiText = useInterfaceText()
 
-  const [draft, setDraft] = useState<CustomStudioSkin>(() => structuredClone(initial))
+  const [history, setHistory] = useState(() => createSkinHistory(initial))
+  const draft = history.present
+  const canUndo = history.past.length > 0
+  const canRedo = history.future.length > 0
   const [livePreview, setLivePreview] = useState(true)
+  const [previewMode, setPreviewMode] = useState<'dark' | 'light' | null>(null)
+  const [cvdMode, setCvdMode] = useState<CvdSimulationMode>('none')
   const [tab, setTab] = useState<EditorTab>('palette')
   const [paletteMode, setPaletteMode] = useState<'dark' | 'light'>('dark')
   const [activeSvgSlot, setActiveSvgSlot] = useState<CustomSkinSvgSlot>('brandIcon')
@@ -239,20 +257,45 @@ export function SkinStudioEditor({
   const [svgInputError, setSvgInputError] = useState('')
   const [fontUploadError, setFontUploadError] = useState('')
   const [saveError, setSaveError] = useState('')
+  const [jsonTransferError, setJsonTransferError] = useState('')
   const [copiedDraftJson, setCopiedDraftJson] = useState(false)
   const fontFileInputRef = useRef<HTMLInputElement | null>(null)
   const svgFileInputRef = useRef<HTMLInputElement | null>(null)
+  const skinJsonFileInputRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
     setSkinPreviewOverride(livePreview ? draft : null)
+    setSkinPreviewModeOverride(livePreview ? previewMode : null)
     return () => {
       setSkinPreviewOverride(null)
+      setSkinPreviewModeOverride(null)
     }
-  }, [livePreview, draft])
+  }, [livePreview, previewMode, draft])
 
   const updateDraft = (updater: (current: CustomStudioSkin) => CustomStudioSkin) => {
     setSaveError('')
-    setDraft(updater)
+    setJsonTransferError('')
+    setHistory((current) => pushSkinHistory(current, updater(current.present)))
+  }
+
+  const handleUndo = () => {
+    setSaveError('')
+    setJsonTransferError('')
+    setHistory((current) => {
+      const next = undoSkinHistory(current)
+      setSvgRawInput(getSlotSvg(next.present, activeSvgSlot))
+      return next
+    })
+  }
+
+  const handleRedo = () => {
+    setSaveError('')
+    setJsonTransferError('')
+    setHistory((current) => {
+      const next = redoSkinHistory(current)
+      setSvgRawInput(getSlotSvg(next.present, activeSvgSlot))
+      return next
+    })
   }
 
   const updatePaletteField = (
@@ -399,6 +442,7 @@ export function SkinStudioEditor({
       }
       const validated = parseCustomStudioSkin(candidate, 'studio')
       setSkinPreviewOverride(null)
+      setSkinPreviewModeOverride(null)
       onSave(validated)
     } catch (cause) {
       setSaveError(cause instanceof Error ? cause.message : String(cause))
@@ -410,10 +454,42 @@ export function SkinStudioEditor({
     const next: CustomStudioSkin = isEditing
       ? { ...cloned, id: draft.id, name: draft.name }
       : cloned
-    setDraft(next)
+    setHistory((current) => pushSkinHistory(current, next))
     setSvgRawInput(getSlotSvg(next, activeSvgSlot))
     setSvgInputError('')
     setSaveError('')
+    setJsonTransferError('')
+  }
+
+  const exportDraftJsonFile = () => {
+    const slug = slugifyCustomSkinId(draft.name || draft.id || 'custom-skin')
+    const blob = new Blob([JSON.stringify(draft, null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = `${slug}.skin.json`
+    anchor.click()
+    URL.revokeObjectURL(url)
+  }
+
+  const importDraftJsonFile = async (file: File | undefined) => {
+    setJsonTransferError('')
+    if (!file) return
+    if (file.size > 512 * 1024) {
+      setJsonTransferError('Choose a skin JSON file smaller than 512 KB.')
+      return
+    }
+    try {
+      const parsed: unknown = JSON.parse(await file.text())
+      const validated = parseCustomStudioSkin(parsed, 'studio')
+      const next: CustomStudioSkin = isEditing ? { ...validated, id: draft.id } : validated
+      setHistory((current) => pushSkinHistory(current, next))
+      setSvgRawInput(getSlotSvg(next, activeSvgSlot))
+      setSvgInputError('')
+      setSaveError('')
+    } catch (cause) {
+      setJsonTransferError(cause instanceof Error ? cause.message : String(cause))
+    }
   }
 
   const copyDraftJson = () => {
@@ -424,10 +500,43 @@ export function SkinStudioEditor({
   }
 
   const currentPalette = draft[paletteMode]
+  const contrastChecks = useMemo(
+    () => evaluateSkinPaletteContrast(currentPalette, paletteMode),
+    [currentPalette, paletteMode],
+  )
+  const hasFailingContrast = contrastChecks.some((check) => check.ratio < 4.5)
   const slotTemplates = customSkinSvgTemplates.filter((item) => item.slot === activeSvgSlot)
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3" data-testid="skin-studio-editor">
+    <div
+      className="flex min-h-0 flex-1 flex-col gap-3"
+      data-testid="skin-studio-editor"
+      onKeyDown={(event) => {
+        if (!(event.metaKey || event.ctrlKey) || event.altKey) return
+        const target = event.target as HTMLElement | null
+        const tag = target?.tagName
+        if (
+          tag === 'TEXTAREA' ||
+          (tag === 'INPUT' &&
+            (target as HTMLInputElement).type !== 'color' &&
+            (target as HTMLInputElement).type !== 'range')
+        ) {
+          return
+        }
+        const key = event.key.toLowerCase()
+        if (key === 'z' && !event.shiftKey) {
+          if (canUndo) {
+            event.preventDefault()
+            handleUndo()
+          }
+        } else if ((key === 'z' && event.shiftKey) || (key === 'y' && !event.metaKey)) {
+          if (canRedo) {
+            event.preventDefault()
+            handleRedo()
+          }
+        }
+      }}
+    >
       {/* Identity + live preview row */}
       <div className="flex shrink-0 flex-wrap items-end justify-between gap-2.5 border-t border-border-hairline pt-3">
         <div className="grid min-w-0 flex-1 gap-2.5 sm:grid-cols-2">
@@ -450,21 +559,75 @@ export function SkinStudioEditor({
             />
           </label>
         </div>
-        <Button
-          type="button"
-          size="sm"
-          variant={livePreview ? 'secondary' : 'outline'}
-          className="h-8 shrink-0 gap-1.5 px-2.5 text-xs"
-          aria-pressed={livePreview}
-          onClick={() => setLivePreview((enabled) => !enabled)}
-        >
-          {livePreview ? (
-            <Eye className="size-3.5" aria-hidden="true" />
-          ) : (
-            <EyeOff className="size-3.5" aria-hidden="true" />
-          )}
-          {livePreview ? uiText('Live preview') : 'Preview off'}
-        </Button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-8 gap-1 px-2 text-xs"
+            disabled={!canUndo}
+            aria-label="Undo skin edit"
+            onClick={handleUndo}
+          >
+            <Undo2 className="size-3.5" aria-hidden="true" />
+            {uiText('Undo')}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-8 gap-1 px-2 text-xs"
+            disabled={!canRedo}
+            aria-label="Redo skin edit"
+            onClick={handleRedo}
+          >
+            <Redo2 className="size-3.5" aria-hidden="true" />
+            Redo
+          </Button>
+          <div
+            role="group"
+            aria-label="Preview light or dark mode"
+            className="studio-segmented inline-flex items-center gap-0.5 border border-border-hairline p-0.5"
+          >
+            {(['light', 'dark'] as const).map((modeOption) => {
+              const active = previewMode === modeOption
+              return (
+                <button
+                  key={modeOption}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    const next = active ? null : modeOption
+                    setPreviewMode(next)
+                    if (next) setPaletteMode(next)
+                  }}
+                  className={`inline-flex h-6.5 items-center rounded-[var(--radius-sm)] border border-transparent px-2 text-xs capitalize ${
+                    active
+                      ? 'bg-surface-l3 font-medium text-foreground'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  {modeOption}
+                </button>
+              )
+            })}
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant={livePreview ? 'secondary' : 'outline'}
+            className="h-8 shrink-0 gap-1.5 px-2.5 text-xs"
+            aria-pressed={livePreview}
+            onClick={() => setLivePreview((enabled) => !enabled)}
+          >
+            {livePreview ? (
+              <Eye className="size-3.5" aria-hidden="true" />
+            ) : (
+              <EyeOff className="size-3.5" aria-hidden="true" />
+            )}
+            {livePreview ? uiText('Live preview') : 'Preview off'}
+          </Button>
+        </div>
       </div>
 
       {/* Editor section tabs */}
@@ -598,6 +761,100 @@ export function SkinStudioEditor({
                   </label>
                 )
               })}
+            </div>
+
+            <div className="space-y-2 rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset p-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-micro font-semibold text-foreground">
+                  WCAG contrast check ({paletteMode})
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-micro text-muted-foreground">AA 4.5:1 · AAA 7.0:1</span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-6 gap-1 px-2 text-micro"
+                    disabled={!hasFailingContrast}
+                    onClick={() =>
+                      updateDraft((c) => ({
+                        ...c,
+                        [paletteMode]: autoFixSkinPaletteContrast(c[paletteMode], paletteMode, 4.5),
+                      }))
+                    }
+                  >
+                    <WandSparkles className="size-3" aria-hidden="true" />
+                    Auto-fix failing contrast
+                  </Button>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 text-micro">
+                <span className="text-muted-foreground">CVD simulation:</span>
+                {(['none', 'deuteranopia', 'protanopia', 'tritanopia'] as const).map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    aria-pressed={cvdMode === mode}
+                    onClick={() => setCvdMode(mode)}
+                    className={`rounded border px-1.5 py-0.5 text-micro capitalize ${
+                      cvdMode === mode
+                        ? 'border-border-default bg-surface-l3 font-medium text-foreground'
+                        : 'border-border-hairline text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    {mode}
+                  </button>
+                ))}
+              </div>
+              {cvdMode !== 'none' && (
+                <svg className="sr-only" aria-hidden="true">
+                  <defs>
+                    <filter id={`dovo-cvd-${cvdMode}`}>
+                      <feColorMatrix type="matrix" values={CVD_COLOR_MATRICES[cvdMode]} />
+                    </filter>
+                  </defs>
+                </svg>
+              )}
+              <div
+                className="grid grid-cols-1 gap-1.5 sm:grid-cols-2"
+                style={cvdMode !== 'none' ? { filter: `url(#dovo-cvd-${cvdMode})` } : undefined}
+              >
+                {contrastChecks.map((check) => {
+                  const badgeTone =
+                    check.grade === 'AAA' || check.grade === 'AA'
+                      ? 'border-status-success/40 bg-status-success/15 text-status-success'
+                      : check.grade === 'AA Large'
+                        ? 'border-status-warning/40 bg-status-warning/15 text-status-warning'
+                        : 'border-destructive/40 bg-destructive/15 text-destructive'
+                  return (
+                    <div
+                      key={check.id}
+                      className="flex items-center justify-between gap-2 rounded border border-border-hairline bg-surface-l2 px-2 py-1 text-micro"
+                    >
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <span
+                          className="inline-flex size-4 shrink-0 items-center justify-center rounded border border-border-hairline text-micro font-bold"
+                          style={{ background: check.bg, color: check.fg }}
+                          aria-hidden="true"
+                        >
+                          Aa
+                        </span>
+                        <span className="truncate text-foreground">{check.label}</span>
+                      </span>
+                      <span className="flex shrink-0 items-center gap-1.5 tabular-nums">
+                        <span className="font-mono text-muted-foreground">
+                          {check.ratio.toFixed(2)}:1
+                        </span>
+                        <span
+                          className={`rounded border px-1.5 py-0.5 text-micro font-semibold ${badgeTone}`}
+                        >
+                          {check.grade}
+                        </span>
+                      </span>
+                    </div>
+                  )
+                })}
+              </div>
             </div>
 
             <div className="space-y-2 border-t border-border-hairline pt-3">
@@ -1850,19 +2107,58 @@ export function SkinStudioEditor({
             </div>
 
             <div className="space-y-1.5 border-t border-border-hairline pt-3">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-micro font-semibold text-foreground">Live skin JSON</span>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="h-6 gap-1 px-2 text-micro"
-                  onClick={copyDraftJson}
-                >
-                  <Copy className="size-3" aria-hidden="true" />
-                  {copiedDraftJson ? 'Copied JSON' : 'Copy JSON'}
-                </Button>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <input
+                    ref={skinJsonFileInputRef}
+                    type="file"
+                    accept=".json,application/json"
+                    aria-label="Import skin JSON file"
+                    className="hidden"
+                    onChange={(event) => {
+                      const file = event.target.files?.[0]
+                      event.target.value = ''
+                      void importDraftJsonFile(file)
+                    }}
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-6 gap-1 px-2 text-micro"
+                    onClick={() => skinJsonFileInputRef.current?.click()}
+                  >
+                    <Upload className="size-3" aria-hidden="true" />
+                    Import .json
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-6 gap-1 px-2 text-micro"
+                    onClick={exportDraftJsonFile}
+                  >
+                    <Download className="size-3" aria-hidden="true" />
+                    Export .json
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-6 gap-1 px-2 text-micro"
+                    onClick={copyDraftJson}
+                  >
+                    <Copy className="size-3" aria-hidden="true" />
+                    {copiedDraftJson ? 'Copied JSON' : 'Copy JSON'}
+                  </Button>
+                </div>
               </div>
+              {jsonTransferError && (
+                <p role="alert" className="text-xs text-destructive">
+                  {jsonTransferError}
+                </p>
+              )}
               <pre className="overflow-x-auto rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset p-2 font-mono text-micro text-muted-foreground">
                 {JSON.stringify(draft, null, 2)}
               </pre>
@@ -1884,6 +2180,7 @@ export function SkinStudioEditor({
           variant="ghost"
           onClick={() => {
             setSkinPreviewOverride(null)
+            setSkinPreviewModeOverride(null)
             onCancel()
           }}
         >

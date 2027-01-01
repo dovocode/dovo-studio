@@ -1,7 +1,10 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
+  modifiedPreferenceKeys,
+  useAppPreferences,
   useSettingsTarget,
+  type AppPreferences,
   type SettingsSection,
   type SettingsStorage,
   type StudioView,
@@ -118,6 +121,137 @@ const storage: Record<SettingsStorage, { icon: typeof Search; label: string }> =
 
 const mixedPages = new Set(['browser-settings', 'pull-request-monitoring-settings', 'runtime'])
 
+export const SETTINGS_VIEW_PREFERENCE_KEYS: Readonly<
+  Record<string, readonly (keyof AppPreferences)[]>
+> = {
+  general: [
+    'interfaceLanguage',
+    'timeFormat',
+    'backgroundActivity',
+    'quitShortcut',
+    'closeToTray',
+    'confirmArchive',
+    'confirmStop',
+    'confirmDelete',
+    'confirmUnpin',
+    'unifiedWorkspaceEnabled',
+    'browserWorkspaceEnabled',
+    'showIssues',
+    'showJira',
+    'botsInThreads',
+    'botsOverviewEnabled',
+    'openThreadsAtLastMessage',
+    'rawAudioAttachments',
+    'disableImageAttachmentResizing',
+    'providerUpdateChecks',
+  ],
+  appearance: [
+    'theme',
+    'themePalette',
+    'materialSkin',
+    'density',
+    'skin',
+    'skinEffects',
+    'skinAudio',
+    'skinAudioVolume',
+    'themeGlow',
+    'themeGradients',
+    'colorVision',
+    'highContrast',
+    'codeTheme',
+    'applyCodeThemeToApp',
+    'appFontFamily',
+    'codeFontFamily',
+    'terminalFontFamily',
+    'terminalFontSize',
+    'terminalCopyOnSelect',
+    'terminalNotifyLongCommandSeconds',
+    'textSize',
+    'chatWidth',
+    'motion',
+    'navigationLabels',
+    'syncAppearanceAcrossDevices',
+  ],
+  'conversation-settings': [
+    'sendWith',
+    'followUp',
+    'minimalComposer',
+    'showPlanButton',
+    'showSendOptions',
+    'showSkillsInSlashMenu',
+    'richTextComposer',
+    'showMarkdownSourceToggle',
+    'markdownComposerPreview',
+    'showContextUsage',
+    'collapseComposerOnScroll',
+    'responseStreaming',
+    'toolActivity',
+    'showToolDetails',
+    'codeBlockWrapDefault',
+    'codeBlockLineNumbersDefault',
+    'codeBlockAutoCollapseLines',
+  ],
+  'task-list-settings': [
+    'projectGrouping',
+    'workingSection',
+    'threadDensity',
+    'projectOrder',
+    'taskSort',
+    'taskGrouping',
+    'hideFinishedSubagents',
+    'inboxGroupBy',
+  ],
+  notifications: [
+    'inAppNotifications',
+    'notifyInput',
+    'notifyDone',
+    'notifyAutomations',
+    'notifySkipFinishedTurns',
+    'inputPreview',
+    'notifySound',
+    'notificationQuietHours',
+    'mutedProjectIds',
+  ],
+  diffs: [
+    'hideWhitespaceChanges',
+    'proactivePanels',
+    'collapseChangedFiles',
+    'diffLayout',
+    'diffOverflow',
+    'diffLineNumbers',
+    'diffHighlight',
+    'prePushVerifyEnabled',
+  ],
+  'browser-settings': [
+    'browserSortByActivity',
+    'browserLinkOpening',
+    'browserViewport',
+    'browserAutoSettleMinutes',
+    'browserCloseSettledMinutes',
+    'browserSearchBangs',
+    'browserMutedOrigins',
+    'autoSyncBrowserProfiles',
+  ],
+  'speech-settings': [
+    'dictationEnabled',
+    'dictationProvider',
+    'dictationModelId',
+    'dictationLanguage',
+    'readAloudVoice',
+    'turnAnnouncements',
+  ],
+  shortcuts: ['taskLauncherShortcut', 'shortcutOverrides'],
+}
+
+export function modifiedSettingsViewIds(preferences: AppPreferences): Set<string> {
+  const changed = new Set(modifiedPreferenceKeys(preferences))
+  const views = new Set<string>()
+  for (const [viewId, keys] of Object.entries(SETTINGS_VIEW_PREFERENCE_KEYS)) {
+    if (keys.some((key) => changed.has(key))) views.add(viewId)
+  }
+  return views
+}
+
 function pageStorage(view?: StudioView) {
   if (view?.id === 'usage') return { icon: ChartNoAxesCombined, label: 'Across computers' }
   if (view && mixedPages.has(view.id))
@@ -180,8 +314,11 @@ export function SettingsNav({
   const [moreSections, setMoreSections] = useState(false)
   const selectionAttempt = useRef(0)
   const [query, setQuery] = useApplicationState('')
+  const [modifiedOnly, setModifiedOnly] = useState(false)
   const [jump, setJump] = useState<{ viewId: string; label: string } | null>(null)
   const [searchStatus, setSearchStatus] = useState('')
+  const preferences = useAppPreferences()
+  const modifiedViews = useMemo(() => modifiedSettingsViewIds(preferences), [preferences])
   useEffect(() => {
     if (initialField) setJump({ viewId: activeId, label: initialField })
   }, [initialField, activeId])
@@ -287,6 +424,7 @@ export function SettingsNav({
     ]),
   )
   const matches = ordered.filter((view) => {
+    if (modifiedOnly && !modifiedViews.has(view.id)) return false
     if (!needle || fieldMatches.get(view.id)?.length) return true
     const category = headings.find(({ id }) => id === sectionFor(view))?.title ?? ''
     const words = `${uiText(view.title)} ${view.keywords ?? ''} ${category} ${uiText(category)}`
@@ -443,6 +581,32 @@ export function SettingsNav({
               </kbd>
             )}
           </div>
+          {(modifiedViews.size > 0 || modifiedOnly) && (
+            <div className="mt-1.5 flex items-center gap-1.5">
+              <button
+                type="button"
+                aria-pressed={modifiedOnly}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-micro transition-colors ${
+                  modifiedOnly
+                    ? 'border-primary/50 bg-primary/15 font-medium text-foreground'
+                    : 'border-border-hairline text-muted-foreground hover:bg-control-hover hover:text-foreground'
+                }`}
+                onClick={() => setModifiedOnly((value) => !value)}
+              >
+                <span className="size-1.5 rounded-full bg-ink-accent" aria-hidden="true" />
+                <span>Modified ({modifiedViews.size})</span>
+              </button>
+              {modifiedOnly && (
+                <button
+                  type="button"
+                  className="text-micro text-muted-foreground hover:text-foreground"
+                  onClick={() => setModifiedOnly(false)}
+                >
+                  Show all
+                </button>
+              )}
+            </div>
+          )}
         </div>
         {needle ? (
           <p role="status" className="px-2 text-xs text-muted-foreground">
@@ -504,6 +668,13 @@ export function SettingsNav({
                             <span className="min-w-0 flex-1 break-words leading-snug">
                               <HighlightedText text={uiText(view.title)} query={query} />
                             </span>
+                            {modifiedViews.has(view.id) && (
+                              <span
+                                className="size-1.5 shrink-0 rounded-full bg-ink-accent"
+                                title="Has customized preferences on this device"
+                                aria-label="Modified"
+                              />
+                            )}
                           </button>
                           {Storage && label && (
                             <Popover.Root>

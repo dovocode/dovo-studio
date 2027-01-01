@@ -39,7 +39,7 @@ import { Schema } from 'effect'
 import { compiledThemes, densityIds, materialSkinIds } from '@dovo/design'
 import { fontFamilySchema, terminalFontSizeSchema } from './fonts'
 import { studioThemeIds, studioThemes } from './themes'
-import { defaultStudioSkinAudio, defaultStudioSkinAudioVolume } from './skin-audio'
+import { defaultStudioSkinAudio, defaultStudioSkinAudioVolume } from './skin-audio-defaults'
 import {
   customStudioSkinsSchema,
   defaultStudioSkin,
@@ -56,6 +56,7 @@ import {
   mutableStruct,
   mutableArray,
   browserProfilesSchema,
+  customBrowserSearchBangsSchema,
   defaultBrowserProfiles,
   browserTabCleanupSettingsFields,
 } from '@dovo/protocol'
@@ -223,6 +224,7 @@ const schema = mutableStruct({
   pullDraft: Schema.Boolean,
   pullProjectVisibility: pullProjectVisibilitySchema,
   browserProfiles: browserProfilesSchema,
+  browserSearchBangs: customBrowserSearchBangsSchema,
   // Legacy initial-tab default; new profile selections belong to individual tabs.
   browserProfileByThread: Schema.Record(Schema.String, Schema.String),
   browserAgentAccess: Schema.Record(Schema.String, Schema.Boolean),
@@ -233,8 +235,27 @@ const schema = mutableStruct({
   navSectionOrder: mutableArray(Schema.String),
   navigationLabels: Schema.Boolean,
   recentThreadSearches: mutableArray(Schema.String),
+  notificationQuietHours: mutableStruct({
+    enabled: Schema.Boolean,
+    startHour: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 23 })),
+    endHour: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 23 })),
+  }),
+  mutedProjectIds: mutableArray(Schema.String),
+  terminalCopyOnSelect: Schema.Boolean,
+  terminalNotifyLongCommandSeconds: Schema.Int.check(
+    Schema.isBetween({ minimum: 0, maximum: 3600 }),
+  ),
+  prePushVerifyEnabled: Schema.Boolean,
+  prePushVerifyCommands: Schema.Record(Schema.String, Schema.String),
+  codeBlockWrapDefault: Schema.Boolean,
+  codeBlockLineNumbersDefault: Schema.Boolean,
+  codeBlockAutoCollapseLines: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 500 })),
+  inboxGroupBy: Schema.Literals(['priority', 'computer', 'project']),
+  commandPalettePinnedIds: mutableArray(Schema.String),
+  browserMutedOrigins: mutableArray(Schema.String),
 })
 export type AppPreferences = Schema.Schema.Type<typeof schema>
+export type NotificationQuietHours = AppPreferences['notificationQuietHours']
 export const defaultAppPreferences: AppPreferences = {
   savedFilterViews: [],
   hiddenNavSections: [],
@@ -375,11 +396,24 @@ export const defaultAppPreferences: AppPreferences = {
   pullDraft: false,
   pullProjectVisibility: {},
   browserProfiles: defaultBrowserProfiles(),
+  browserSearchBangs: [],
   browserProfileByThread: {},
   browserAgentAccess: {},
   browserLinkOpening: 'preview',
   browserSortByActivity: true,
   browserViewport: 'fill',
+  notificationQuietHours: { enabled: false, startHour: 22, endHour: 8 },
+  mutedProjectIds: [],
+  terminalCopyOnSelect: false,
+  terminalNotifyLongCommandSeconds: 0,
+  prePushVerifyEnabled: false,
+  prePushVerifyCommands: {},
+  codeBlockWrapDefault: false,
+  codeBlockLineNumbersDefault: false,
+  codeBlockAutoCollapseLines: 40,
+  inboxGroupBy: 'priority',
+  commandPalettePinnedIds: [],
+  browserMutedOrigins: [],
 }
 const key = 'dovo.app-preferences.v1'
 const desktopSettingsBridge = mutableStruct({
@@ -688,4 +722,117 @@ export function reducedMotion() {
     readAppPreferences().motion === 'reduce' ||
     (globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false)
   )
+}
+
+/** Checks whether notifications should be suppressed by quiet hours or per-project mute rules. */
+export function isNotificationMuted(
+  prefs: Pick<AppPreferences, 'notificationQuietHours' | 'mutedProjectIds'>,
+  options?: { projectId?: string | null; now?: Date },
+): boolean {
+  if (options?.projectId && prefs.mutedProjectIds.includes(options.projectId)) return true
+  const quiet = prefs.notificationQuietHours
+  if (!quiet?.enabled) return false
+  const hour = (options?.now ?? new Date()).getHours()
+  if (quiet.startHour === quiet.endHour) return true
+  if (quiet.startHour < quiet.endHour) {
+    return hour >= quiet.startHour && hour < quiet.endHour
+  }
+  // Overnight wrap-around window (for example 22:00 to 08:00).
+  return hour >= quiet.startHour || hour < quiet.endHour
+}
+
+/** Lists preference keys whose current values differ from `defaultAppPreferences`. */
+export function modifiedPreferenceKeys(
+  prefs: AppPreferences = readAppPreferences(),
+): Array<keyof AppPreferences> {
+  const modified: Array<keyof AppPreferences> = []
+  for (const field of Object.keys(schema.fields) as Array<keyof AppPreferences>) {
+    if (JSON.stringify(prefs[field]) !== JSON.stringify(defaultAppPreferences[field])) {
+      modified.push(field)
+    }
+  }
+  return modified
+}
+
+/** Resets a selected group of preference keys back to defaults and returns the previous snapshot for undo. */
+export function resetPreferenceSection(
+  keys: readonly (keyof AppPreferences)[],
+): Partial<AppPreferences> {
+  const current = readAppPreferences()
+  const previous: Partial<AppPreferences> = {}
+  const next: Partial<AppPreferences> = {}
+  for (const field of keys) {
+    previous[field] = current[field] as never
+    next[field] = structuredClone(defaultAppPreferences[field]) as never
+  }
+  updateAppPreferences(next)
+  return previous
+}
+
+/** Exports validated local app preferences as formatted JSON (device settings only, never tokens). */
+export function exportAppPreferencesJson(prefs: AppPreferences = readAppPreferences()): string {
+  return JSON.stringify(
+    {
+      schemaVersion: 1,
+      exportedAt: new Date().toISOString(),
+      preferences: prefs,
+    },
+    null,
+    2,
+  )
+}
+
+/** Validates and imports a JSON preferences export field-by-field without clobbering unknown keys. */
+export function importAppPreferencesJson(raw: string): {
+  ok: boolean
+  appliedKeys: string[]
+  ignoredKeys: string[]
+  error?: string
+} {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch (cause) {
+    return {
+      ok: false,
+      appliedKeys: [],
+      ignoredKeys: [],
+      error: cause instanceof Error ? cause.message : 'Invalid JSON file.',
+    }
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return {
+      ok: false,
+      appliedKeys: [],
+      ignoredKeys: [],
+      error: 'Settings JSON must be an object.',
+    }
+  }
+  const envelope = parsed as Record<string, unknown>
+  const source =
+    envelope.preferences &&
+    typeof envelope.preferences === 'object' &&
+    !Array.isArray(envelope.preferences)
+      ? (envelope.preferences as Record<string, unknown>)
+      : envelope
+  const appliedKeys: string[] = []
+  const ignoredKeys: string[] = []
+  const patch: Record<string, unknown> = {}
+  for (const [field, value] of Object.entries(source)) {
+    if (!Object.hasOwn(schema.fields, field)) {
+      ignoredKeys.push(field)
+      continue
+    }
+    const candidate = { ...defaultAppPreferences, [field]: value }
+    if (decodeResult(schema, candidate).success) {
+      patch[field] = value
+      appliedKeys.push(field)
+    } else {
+      ignoredKeys.push(field)
+    }
+  }
+  if (appliedKeys.length > 0) {
+    updateAppPreferences(patch as Partial<AppPreferences>)
+  }
+  return { ok: true, appliedKeys, ignoredKeys }
 }

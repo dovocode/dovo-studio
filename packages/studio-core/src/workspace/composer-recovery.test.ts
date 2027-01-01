@@ -225,3 +225,31 @@ test('a late flush in a second tab cannot replay a sent recovery revision', () =
   draft.flush()
   expect(write).toHaveBeenLastCalledWith('New edit')
 })
+
+test('reclaims empty retired tombstones when localStorage quota is hit during protect', () => {
+  const data = new Map<string, string>()
+  const connection = { address: 'http://lan:3000', token: 'paired' }
+  const staleKey = composerRecoveryKey(connection, 'stale-retired')
+  data.set(staleKey, JSON.stringify({ text: null, id: 'old-id', backup: '', retiredAt: 1 }))
+  let quotaExceededOnce = true
+  vi.stubGlobal('localStorage', {
+    get length() {
+      return data.size
+    },
+    key: (index: number) => [...data.keys()][index] ?? null,
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      if (quotaExceededOnce && data.has(staleKey)) {
+        quotaExceededOnce = false
+        throw new Error('QuotaExceededError')
+      }
+      data.set(key, value)
+    },
+    removeItem: (key: string) => data.delete(key),
+  })
+  const activeKey = composerRecoveryKey(connection, 'new-draft')
+  const recovery = createComposerRecovery(activeKey)
+  expect(recovery.protect('Recovered after prune')).toBe(true)
+  expect(data.has(staleKey)).toBe(false)
+  expect(createComposerRecovery(activeKey).text).toBe('Recovered after prune')
+})

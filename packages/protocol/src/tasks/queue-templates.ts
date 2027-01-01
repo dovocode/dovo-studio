@@ -58,3 +58,34 @@ export function queueTemplateSource(queue: readonly (typeof queuedMessageSchema.
     fingerprint: workspaceDraftHash(JSON.stringify(queue.map(({ id, text }) => [id, text]))),
   }
 }
+
+const TEMPLATE_VAR_RE = /\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g
+
+/** Extract unique `{{variable}}` placeholder names in order of first appearance across template steps. */
+export function extractTemplateVariables(steps: readonly string[]): string[] {
+  const names: string[] = []
+  const seen = new Set<string>()
+  for (const step of steps) {
+    for (const match of step.matchAll(TEMPLATE_VAR_RE)) {
+      const name = match[1]
+      if (name && !seen.has(name)) {
+        seen.add(name)
+        names.push(name)
+      }
+    }
+  }
+  return names
+}
+
+/** Substitute non-empty `{{variable}}` values into queue template steps while keeping unfilled slots visible. */
+export function substituteTemplateVariables(
+  steps: readonly string[],
+  values: Readonly<Record<string, string>>,
+): string[] {
+  return steps.map((step) =>
+    step.replace(TEMPLATE_VAR_RE, (full, name: string) => {
+      const replacement = values[name]
+      return replacement !== undefined && replacement.length > 0 ? replacement : full
+    }),
+  )
+}

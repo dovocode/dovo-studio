@@ -24,7 +24,11 @@ export function LocalAppsSection() {
     revision: JSON.stringify(client.snapshot?.pinnedSovereignApps),
   })
   return (
-    <ToolSection label={uiText('Local apps')} count={apps.data?.apps.length}>
+    <ToolSection
+      id="governance-local-apps"
+      label={uiText('Local apps')}
+      count={apps.data?.apps.length}
+    >
       {apps.data?.apps.map((app) => (
         <LocalApp key={app.id} app={app} onChanged={apps.reload} />
       ))}

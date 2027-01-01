@@ -8,6 +8,8 @@ import {
 } from '@dovo/protocol'
 import {
   responses,
+  useConfirmation,
+  useStudioHost,
   type Agent,
   type ProviderStatus,
   type WorkspaceContextValue,
@@ -15,8 +17,9 @@ import {
 import { useSelectedWorkspace } from './workspace-selector'
 import { Button } from '@dovo/studio-ui'
 import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
-import { Check, CircleCheck, CircleX, Copy } from 'lucide-react'
+import { AlertTriangle, Check, CircleCheck, CircleX, Copy, Terminal } from 'lucide-react'
 import { useState } from 'react'
+import { formatLaunchReportMarkdown } from './agents-refinements'
 
 const PROVIDER_SETUP_COMMANDS: Partial<
   Record<Agent['provider'], { label: string; command: string }>
@@ -64,9 +67,21 @@ const selectProviderCheckWorkspace = (store: WorkspaceContextValue) => ({
   request: store.request,
 })
 
-function LaunchReport({ launch }: { launch: ProviderLaunch }) {
+function LaunchReport({
+  agentName,
+  available,
+  detail,
+  launch,
+}: {
+  agentName: string
+  available: boolean
+  detail?: string
+  launch: ProviderLaunch
+}) {
   const uiText = useInterfaceText()
+  const [copiedReport, setCopiedReport] = useState(false)
   const { lastConnected } = launch
+  const changed = Boolean(lastConnected && launchChangedSinceConnection(launch))
   const rows: Array<[label: string, value: string]> = [
     [uiText('Computer'), launch.computer],
     [uiText('Executable'), launch.executable ?? `${launch.command} (${uiText('not found')})`],
@@ -87,7 +102,41 @@ function LaunchReport({ launch }: { launch: ProviderLaunch }) {
     ],
   ]
   return (
-    <div className="space-y-1.5 rounded-lg border border-border/60 bg-muted/40 p-2.5">
+    <div className="space-y-2 rounded-lg border border-border/60 bg-muted/40 p-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {changed ? (
+          <span className="inline-flex items-center gap-1 rounded-full bg-status-warning/15 px-2 py-0.5 text-micro font-medium text-status-warning">
+            <AlertTriangle aria-hidden="true" className="size-3" />
+            {uiText('Executable changed since last connection')}
+          </span>
+        ) : (
+          <span className="text-micro font-medium text-muted-foreground">
+            {uiText('Launch details')}
+          </span>
+        )}
+        <Button
+          type="button"
+          size="xs"
+          variant="ghost"
+          onClick={() => {
+            void copyTextToClipboard(
+              formatLaunchReportMarkdown(agentName, available, detail, launch),
+            )
+              .then(() => {
+                setCopiedReport(true)
+                setTimeout(() => setCopiedReport(false), 1600)
+              })
+              .catch(() => {})
+          }}
+        >
+          {copiedReport ? (
+            <Check aria-hidden="true" className="mr-1 size-3" />
+          ) : (
+            <Copy aria-hidden="true" className="mr-1 size-3" />
+          )}
+          {copiedReport ? uiText('Copied') : uiText('Copy launch report')}
+        </Button>
+      </div>
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
         {rows.map(([label, value]) => (
           <div key={label} className="contents">
@@ -96,10 +145,10 @@ function LaunchReport({ launch }: { launch: ProviderLaunch }) {
           </div>
         ))}
       </dl>
-      {lastConnected && launchChangedSinceConnection(launch) && (
-        <p className="text-muted-foreground">
+      {changed && lastConnected && (
+        <p className="rounded border border-status-warning/30 bg-status-warning/10 px-2 py-1 text-micro text-status-warning">
           {uiText('The last connection used another executable:')}{' '}
-          <span className="break-all">{lastConnected.executable}</span>
+          <span className="break-all font-mono">{lastConnected.executable}</span>
         </p>
       )}
     </div>
@@ -120,11 +169,28 @@ export function ProviderCheck({
   const uiText = useInterfaceText()
 
   const { connected, request } = useSelectedWorkspace(selectProviderCheckWorkspace)
+  const host = useStudioHost()
+  const confirm = useConfirmation(`provider-setup:${agent.id}`)
   const [result, setResult] = useApplicationState<ProviderStatus | null>(null)
   const [error, setError] = useApplicationState('')
   const [busy, setBusy] = useApplicationState(false)
   const [copied, setCopied] = useState(false)
+  const [terminalNotice, setTerminalNotice] = useState('')
   const setup = PROVIDER_SETUP_COMMANDS[agent.provider]
+  const openSetupInTerminal = async () => {
+    if (!setup) return
+    const ok = await confirm({
+      title: `Open terminal for ${setup.label}?`,
+      description:
+        'Dovo will copy the setup command to your clipboard and open the terminal view so you can inspect and run it.',
+      details: setup.command,
+      confirmLabel: 'Copy & open terminal',
+    })
+    if (!ok) return
+    await copyTextToClipboard(setup.command).catch(() => {})
+    setTerminalNotice('Setup command copied. Paste and run it in the terminal.')
+    host.navigate({ viewId: 'terminals' })
+  }
   function check() {
     setBusy(true)
     setError('')
@@ -166,7 +232,14 @@ export function ProviderCheck({
               {result.detail ? ` · ${result.detail}` : ''}
             </span>
           </p>
-          {result.launch && <LaunchReport launch={result.launch} />}
+          {result.launch && (
+            <LaunchReport
+              agentName={agent.name}
+              available={result.available}
+              detail={result.detail}
+              launch={result.launch}
+            />
+          )}
           {!result.available && setup && (
             <div className="rounded-lg border border-border/60 bg-muted/40 p-2.5">
               <p className="mb-1.5 font-medium text-foreground">{setup.label}</p>
@@ -174,7 +247,7 @@ export function ProviderCheck({
                 <code className="break-all rounded bg-background px-2 py-1 font-mono text-micro text-foreground">
                   {setup.command}
                 </code>
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <Button
                     type="button"
                     size="sm"
@@ -192,6 +265,17 @@ export function ProviderCheck({
                   <Button
                     type="button"
                     size="sm"
+                    variant="outline"
+                    className="h-7 gap-1 px-2 text-micro"
+                    disabled={!connected}
+                    onClick={() => void openSetupInTerminal()}
+                  >
+                    <Terminal aria-hidden="true" className="size-3" />
+                    Open in terminal
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
                     variant="ghost"
                     className="h-7 px-2 text-micro"
                     disabled={!connected || busy}
@@ -201,6 +285,11 @@ export function ProviderCheck({
                   </Button>
                 </div>
               </div>
+              {terminalNotice && (
+                <p role="status" className="mt-1.5 text-micro text-muted-foreground">
+                  {terminalNotice}
+                </p>
+              )}
             </div>
           )}
         </div>

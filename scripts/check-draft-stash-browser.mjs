@@ -11,7 +11,7 @@ export const Text=({children,accessibilityRole})=><p role={accessibilityRole}>{c
 export const Action=({label,onPress,disabled})=><button disabled={disabled} onClick={onPress}>{label}</button>;
 export const IconButton=({label,onPress,disabled})=><button aria-label={label} disabled={disabled} onClick={onPress}/>;
 export const Sheet=({title,children,onClose,ref})=>{useImperativeHandle(ref,()=>({dismiss:after=>{onClose();queueMicrotask(after)}}));return <div role="dialog" aria-label={title}>{children}<button onClick={onClose}>Close</button></div>};
-export const useTheme=()=>({styles:{}});
+export const useTheme=()=>({colors:{accent:'#3b82f6',onAccent:'#ffffff'},styles:{}});
 `
 const browser = await chromium.launch()
 try {
@@ -79,7 +79,7 @@ createRoot(document.getElementById('app')).render(<TooltipProvider><App/></Toolt
     await page.goto('http://localhost:8349/')
     await page.addScriptTag({ content: built.outputFiles[0].text })
     const open = async () => {
-      await page.getByRole('button', { name: 'Stashed drafts', exact: true }).click()
+      await page.getByRole('button', { name: /^Stashed drafts/ }).click()
       await page.getByRole('button', { name: 'Stash current text', exact: true }).waitFor()
     }
     const close = async () => {
@@ -93,7 +93,7 @@ createRoot(document.getElementById('app')).render(<TooltipProvider><App/></Toolt
     await open()
     await save()
     await page.waitForFunction(() => window.text === '')
-    await page.getByRole('button', { name: 'Restore', exact: true }).waitFor()
+    await page.getByRole('button', { name: 'Append', exact: true }).waitFor()
     await close()
     await page.evaluate(() => {
       window.mount(false)
@@ -101,7 +101,7 @@ createRoot(document.getElementById('app')).render(<TooltipProvider><App/></Toolt
       window.setText('New prompt')
     })
     await open()
-    await page.getByRole('button', { name: 'Restore', exact: true }).click()
+    await page.getByRole('button', { name: 'Append', exact: true }).click()
     await page.waitForFunction(
       () =>
         window.text === 'New prompt\n\nOriginal prompt' &&
@@ -110,7 +110,7 @@ createRoot(document.getElementById('app')).render(<TooltipProvider><App/></Toolt
     await page.evaluate(() => window.changeOwner('remote'))
     await open()
     assert.equal(
-      await page.getByRole('button', { name: 'Restore', exact: true }).count(),
+      await page.getByRole('button', { name: 'Append', exact: true }).count(),
       0,
       platform + ' isolates computers',
     )
@@ -122,12 +122,17 @@ createRoot(document.getElementById('app')).render(<TooltipProvider><App/></Toolt
     await open()
     assert.equal(
       await page.getByRole('button', { name: 'Stash current text', exact: true }).isDisabled(),
-      true,
+      false,
     )
     assert.equal(
-      await page.getByRole('button', { name: 'Restore', exact: true }).isDisabled(),
-      true,
+      await page.getByRole('button', { name: 'Append', exact: true }).isDisabled(),
+      false,
     )
+    assert.equal(
+      await page.getByRole('button', { name: 'Replace', exact: true }).isDisabled(),
+      false,
+    )
+    assert.equal(await page.getByRole('button', { name: 'Pop', exact: true }).isDisabled(), false)
     await close()
     await page.evaluate(() => {
       window.attach(false)
@@ -190,19 +195,16 @@ createRoot(document.getElementById('app')).render(<TooltipProvider><App/></Toolt
       await page.evaluate(() => window.changeOwner('local'))
     }
     await open()
-    while (await page.getByRole('button', { name: 'Delete stashed draft', exact: true }).count()) {
-      const before = await page
-        .getByRole('button', { name: 'Delete stashed draft', exact: true })
-        .count()
-      await page.getByRole('button', { name: 'Delete stashed draft', exact: true }).first().click()
+    const deleteLabel = platform === 'desktop' ? 'Delete stashed draft' : 'Delete'
+    while (await page.getByRole('button', { name: deleteLabel, exact: true }).count()) {
+      const before = await page.getByRole('button', { name: deleteLabel, exact: true }).count()
+      await page.getByRole('button', { name: deleteLabel, exact: true }).first().click()
       await page.waitForFunction(
-        (count) =>
+        ({ count, label }) =>
           Array.from(document.querySelectorAll('button')).filter(
-            (button) =>
-              button.getAttribute('aria-label') === 'Delete stashed draft' ||
-              button.textContent === 'Delete stashed draft',
+            (button) => button.getAttribute('aria-label') === label || button.textContent === label,
           ).length < count,
-        before,
+        { count: before, label: deleteLabel },
       )
     }
     await close()

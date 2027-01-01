@@ -475,7 +475,7 @@ export class BotIntelligenceStore {
     if (hopCount > MAX_TYPED_HANDOFF_HOPS) {
       throw new HttpError(
         409,
-        `Bot handoff hop limit (${MAX_TYPED_HANDOFF_HOPS}) exceeded — escalate to human review.`,
+        `Bot handoff hop limit (${MAX_TYPED_HANDOFF_HOPS}) exceeded. Escalate to human review.`,
       )
     }
     const handoff: BotTypedHandoff = {

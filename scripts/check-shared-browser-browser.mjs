@@ -196,7 +196,7 @@ const frameListeners=new Map();window.frameSubscriptions=()=>[...frameListeners.
 window.studioCommands=new Map();const registerCommand=command=>{window.studioCommands.set(command.id,command);return ()=>window.studioCommands.delete(command.id)};
 const HostContext=createContext(null);export const StudioHostProvider=({api,children})=>createElement(HostContext.Provider,{value:api},children);
 export const useStudioHost=()=>useContext(HostContext)||({registerCommand,browser,browserFrames,browserExtensions,onBrowserWorkspaceFocus,onBrowserContextAction:listener=>{window.contextListeners.add(listener);return ()=>window.contextListeners.delete(listener)},browserPageOnly:!!window.fixturePageOnly,browserWindowId:window.fixtureThreadWindow||window.testMainDraft||window.fixtureGate||(window.fixtureHeader&&!window.fixtureDetached)?undefined:'main',threadWindow:!!window.fixtureThreadWindow,navigate:(target,options)=>{window.calls.push({navigate:target,options});if(window.unmountOnDetach&&target.viewId==='tasks'){window.fixtureNavigatedAway=true;window.renderBrowser()}},openBrowserWindow:async()=>{window.calls.push({openBrowserWindow:true})},openThread:target=>window.calls.push({openThread:target})});
-const preferenceListeners=new Set();let appPreferences={shortcutOverrides:{},savedFilterViews:[],hiddenNavSections:[],navSectionOrder:[],browserWorkspaceEnabled:false,browserProfiles:[{id:'default',name:'Local Default'},{id:'local-work',name:'Local Work'}],browserProfileByThread:{},browserAgentAccess:{},browserAutoSettleMinutes:0,browserCloseSettledMinutes:0};window.setCleanup=change=>{appPreferences={...appPreferences,...change};for(const listener of preferenceListeners)listener()};
+const preferenceListeners=new Set();let appPreferences={shortcutOverrides:{},pinnedCommandIds:[],savedFilterViews:[],hiddenNavSections:[],navSectionOrder:[],browserWorkspaceEnabled:false,browserMutedOrigins:[],browserProfiles:[{id:'default',name:'Local Default'},{id:'local-work',name:'Local Work'}],browserProfileByThread:{},browserAgentAccess:{},browserAutoSettleMinutes:0,browserCloseSettledMinutes:0};window.setCleanup=change=>{appPreferences={...appPreferences,...change};for(const listener of preferenceListeners)listener()};
 window.setExperimental=enabled=>{appPreferences={...appPreferences,browserWorkspaceEnabled:enabled};for(const listener of preferenceListeners)listener()};
 export const useAppPreferences=()=>useSyncExternalStore(listener=>{preferenceListeners.add(listener);return ()=>preferenceListeners.delete(listener)},()=>appPreferences);
 export {useRemoteBrowserProfiles} from '${root}packages/studio-core/src/browser-profiles.ts';
@@ -2499,7 +2499,7 @@ async function checkBrowserPane() {
   await reader.getByText('Article body from the local page.').waitFor()
   await reader.getByRole('button', { name: 'Larger text' }).click()
   const articleDownload = page.waitForEvent('download')
-  await reader.getByRole('button', { name: 'Save text offline' }).click()
+  await reader.getByRole('button', { name: 'Export .md' }).click()
   assert.match(
     readFileSync(await (await articleDownload).path(), 'utf8'),
     /Article body from the local page/,
@@ -3498,7 +3498,7 @@ async function checkBrowserPane() {
       )
     }, suffix)
   await checkSplit('/context-image')
-  await page.getByRole('button', { name: 'Swap sides' }).click()
+  await page.getByRole('button', { name: 'Control left / Swap' }).click()
   await checkSplit('/new-window')
   await page.evaluate(async () => {
     const { background } = window.calls.findLast((c) => c.action === 'show')
@@ -4428,7 +4428,7 @@ async function checkSavedPages() {
   assert.match(contents, /<H3>Dovo<\/H3>/)
   assert.match(contents, /A &amp; B/)
   assert.doesNotMatch(contents, /javascript:|credentials|saved page/)
-  await manager.getByRole('button', { name: 'Move bookmark A & B', exact: true }).click()
+  await manager.getByRole('button', { name: 'Edit bookmark A & B', exact: true }).click()
   await manager.getByRole('textbox', { name: 'Bookmark folder' }).fill('Reading list')
   await manager.getByRole('button', { name: 'Save', exact: true }).click()
   await manager.getByRole('textbox', { name: 'Search bookmarks' }).fill('Reading list')
@@ -4732,6 +4732,12 @@ async function checkTabLifecycle() {
   await lifecycle.evaluate(() =>
     window.setCleanup({ browserAutoSettleMinutes: 0, browserCloseSettledMinutes: 0 }),
   )
+  for (const file of readdirSync(root + 'apps/desktop/dist/assets').filter((file) =>
+    file.endsWith('.css'),
+  ))
+    await lifecycle.addStyleTag({
+      content: readFileSync(root + 'apps/desktop/dist/assets/' + file, 'utf8'),
+    })
   const lifecycleMenu = () =>
     lifecycle.getByRole('button', { name: 'Browser options', exact: true })
   await lifecycleMenu().click()
@@ -4744,12 +4750,6 @@ async function checkTabLifecycle() {
         (t) => t.id === 'current',
       )?.settledAt,
   )
-  for (const file of readdirSync(root + 'apps/desktop/dist/assets').filter((file) =>
-    file.endsWith('.css'),
-  ))
-    await lifecycle.addStyleTag({
-      content: readFileSync(root + 'apps/desktop/dist/assets/' + file, 'utf8'),
-    })
   await lifecycle.emulateMedia({ reducedMotion: 'reduce' })
   const settledSection = lifecycle.locator('[data-section="settled"]')
   const settledSummary = settledSection.locator(':scope > summary')
@@ -5188,8 +5188,8 @@ async function checkSidebarAndSiteControls() {
   )
   assert.equal(
     await pins.first().getByText('Website 0', { exact: true }).count(),
-    0,
-    'Pinned tabs hide their visible title',
+    1,
+    'Pinned tabs show their visible title under the icon tile',
   )
   assert.ok((await pins.first().getAttribute('title')).startsWith('Website 0\n'))
   assert.equal(
@@ -5234,8 +5234,18 @@ async function checkSidebarAndSiteControls() {
     )
   const idlePinGeometry = await pinnedGeometry()
   assert.ok(
-    idlePinGeometry.every((tile) => tile.height === 40),
-    'Pinned cards keep a fixed height',
+    idlePinGeometry.every(
+      (tile) => Math.abs(tile.height - idlePinGeometry[0].height) < 1 && tile.height >= 64,
+    ),
+    'Pinned tiles keep a consistent stacked height',
+  )
+  const idleAwakeDot = await pins.first().getByLabel('Kept awake').boundingBox()
+  const idleFaviconBounds = await pins.first().locator('.studio-browser-tab-favicon').boundingBox()
+  assert.ok(
+    idleAwakeDot &&
+      idleAwakeDot.x >= idleFaviconBounds.x + idleFaviconBounds.width / 2 &&
+      idleAwakeDot.y <= idleFaviconBounds.y + idleFaviconBounds.height / 2,
+    'The awake dot sits in the top-right corner of an idle pinned tile',
   )
   await controlsPage.evaluate(async () => {
     window.tabActivityStates = [
@@ -5280,13 +5290,17 @@ async function checkSidebarAndSiteControls() {
   )
   assert.equal(await compactSidebar.locator('[aria-label*="available to agents"]').count(), 0)
   const faviconBounds = await pins.first().locator('img').boundingBox()
+  const faviconWellBounds = await pins.first().locator('.studio-browser-tab-favicon').boundingBox()
   const pinCenter = await pins.first().boundingBox()
-  assert.equal(faviconBounds.width, 24, 'Pinned cards keep a compact favicon')
+  assert.equal(faviconBounds.width, 20, 'Pinned tiles keep a compact favicon inside the icon well')
   assert.ok(
     Math.abs(faviconBounds.x + faviconBounds.width / 2 - (pinCenter.x + pinCenter.width / 2)) < 1 &&
-      Math.abs(faviconBounds.y + faviconBounds.height / 2 - (pinCenter.y + pinCenter.height / 2)) <
-        1,
-    'The pinned favicon stays centered in both directions',
+      Math.abs(
+        faviconBounds.y +
+          faviconBounds.height / 2 -
+          (faviconWellBounds.y + faviconWellBounds.height / 2),
+      ) < 1,
+    'The pinned favicon stays centered horizontally in the tile and vertically inside its icon well',
   )
   const selectedBeforeMute = await controlsPage.evaluate(
     () => JSON.parse(localStorage.getItem('dovo.shared-browser-tabs.v1')).active,
@@ -5322,8 +5336,8 @@ async function checkSidebarAndSiteControls() {
   }
   assert.ok(
     activityBounds.y <= tileBounds.y + 4 &&
-      activityBounds.y + activityBounds.height <= faviconBounds.y + faviconBounds.height / 2,
-    'Pinned activity stays in the top-right corner while the favicon stays centered',
+      activityBounds.y + activityBounds.height <= faviconWellBounds.y + faviconWellBounds.height,
+    'Pinned activity stays in the top-right corner above the tile title',
   )
   assert.ok(
     activityBounds.x >= tileBounds.x &&
@@ -5402,11 +5416,10 @@ async function checkSidebarAndSiteControls() {
   await regularTab.locator('[data-browser-tab-select]').dispatchEvent('click')
   await pins.first().hover()
   await compactSidebar.screenshot({ path: root + 'work/shared-browser/pinned-tabs-refined.png' })
-  const awakeIcon = await pins.first().getByLabel('Kept awake').boundingBox()
-  const faviconIcon = await pins.first().locator('img').boundingBox()
-  assert.ok(
-    awakeIcon.y > faviconIcon.y && awakeIcon.width > awakeIcon.height,
-    'The awake bar sits below the favicon',
+  assert.equal(
+    await pins.first().getByLabel('Kept awake').isVisible(),
+    false,
+    'The awake dot yields to the activity pill while media indicators are visible',
   )
   const separator = controlsPage.getByRole('separator', { name: 'Resize Browser tabs' })
   await separator.focus()
@@ -5419,8 +5432,8 @@ async function checkSidebarAndSiteControls() {
   await controlsPage.waitForFunction(() => window.preferences.at(-1)?.browserSidebarWidth === 184)
   const narrowPins = await Promise.all([0, 1, 2, 3].map((index) => pins.nth(index).boundingBox()))
   assert.equal(narrowPins[0].y, narrowPins[1].y)
-  assert.equal(narrowPins[0].y, narrowPins[2].y)
-  assert.ok(narrowPins[3].y > narrowPins[0].y, 'Narrow sidebars wrap after three compact pins')
+  assert.ok(narrowPins[2].y > narrowPins[0].y, 'Narrow sidebars wrap after two stacked pin tiles')
+  assert.equal(narrowPins[2].y, narrowPins[3].y)
   const narrowActiveGeometry = await pinnedGeometry()
   assert.ok(
     narrowActiveGeometry.every((tile) => tile.width >= 48),

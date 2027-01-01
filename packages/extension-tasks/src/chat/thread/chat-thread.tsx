@@ -42,6 +42,7 @@ import { TurnWindow, TurnWindowContext } from './turn-window'
 import { TurnWork } from './turn-work'
 import { PullLinkActions } from './pull-link-actions'
 import { ThreadLinkMenu } from './thread-link-menu'
+import { MarkdownExportDialog } from './markdown-export-dialog'
 import { conversationTurnLabel, createConversationTurnKeys } from './conversation-turns'
 import { compactionsByMessage } from './compactions-by-message'
 import { foldSupersededUpdates } from './superseded-updates'
@@ -62,7 +63,7 @@ import {
 import { TaskActivity, useTaskActivity } from './task-activity'
 import { ThreadMcpSignIn } from './mcp-sign-in'
 import { ThreadAgentWidgets } from './thread-agent-widgets'
-import { Star, ChevronUp, ChevronDown, X, ArrowRightLeft } from 'lucide-react'
+import { Star, ChevronUp, ChevronDown, X, ArrowRightLeft, ArrowUp } from 'lucide-react'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
   Conversation,
@@ -71,9 +72,12 @@ import {
   ConversationRail,
   ConversationScrollButton,
   Button,
+  ErrorBoundary,
   IconButton,
   Input,
+  Popover,
 } from '@dovo/studio-ui'
+import type { ThreadSearchRoleFilter } from './thread-search'
 import type { Task } from '@dovo/studio-core'
 import { useCommittedCallback } from '../../detail/use-committed-callback'
 const emptyTools: ReturnType<typeof useTaskActivity>['tools'] = []
@@ -252,10 +256,53 @@ export function ChatThread({
   }, [active, linkScope])
   const copyOperation = useRef<AbortController | null>(null)
   const [copying, setCopying] = useState(false)
+  const [exportOpen, setExportOpen] = useState(false)
+  const [exportLoading, setExportLoading] = useState(false)
+  const [exportError, setExportError] = useState('')
+  const [exportData, setExportData] = useState<{
+    messages: Task['messages']
+    turns?: Task['turns']
+  } | null>(null)
   useLayoutEffect(() => {
     if (!active) copyOperation.current?.abort()
     return () => copyOperation.current?.abort()
   }, [active, linkScope, task.historyRevision])
+  const openExportDialog = () => {
+    setExportOpen(true)
+    setExportError('')
+    setExportData({ messages: task.messages, turns: task.turns })
+    if (!history.hasMore || !connection || !connected) return
+    setExportLoading(true)
+    void readConversationHistory(
+      task,
+      (before, signal) =>
+        createRuntimeClient(connection).request(
+          '/api/tasks/history',
+          { id: task.id, before },
+          conversationPageSchema,
+          { method: 'POST', signal },
+        ),
+      new AbortController().signal,
+    )
+      .then((transcript) => {
+        setExportData({ messages: transcript.messages, turns: transcript.turns })
+      })
+      .catch((cause: unknown) => {
+        setExportError(cause instanceof Error ? cause.message : String(cause))
+      })
+      .finally(() => setExportLoading(false))
+  }
+  const initialLastViewedTurnRef = useRef<{ scope: string; turnId: string | undefined }>({
+    scope: '',
+    turnId: undefined,
+  })
+  if (initialLastViewedTurnRef.current.scope !== linkScope) {
+    initialLastViewedTurnRef.current = {
+      scope: linkScope,
+      turnId: fullTask?.lastViewedTurnId,
+    }
+  }
+  const initialLastViewedTurnId = initialLastViewedTurnRef.current.turnId
   const copyThread = async () => {
     if (!active || copyOperation.current) return
     const operation = new AbortController()
@@ -342,9 +389,14 @@ export function ChatThread({
     return () => window.removeEventListener('dovo:search-thread', open)
   }, [task.id, openSearch])
   const [query, setQuery] = useState('')
+  const [searchRole, setSearchRole] = useState<ThreadSearchRoleFilter>('all')
+  const [searchMatchCase, setSearchMatchCase] = useState(false)
   const [matchIndex, setMatchIndex] = useState(0)
+  const [bookmarksOpen, setBookmarksOpen] = useState(false)
+  const [unreadBannerDismissed, setUnreadBannerDismissed] = useState(false)
+  const [unreadAboveFold, setUnreadAboveFold] = useState(false)
   const filter = useDeferredValue(searchOpen ? query : '')
-  const search = useThreadSearch(task, filter)
+  const search = useThreadSearch(task, filter, { role: searchRole, matchCase: searchMatchCase })
   const matches = search.matches
   const selectedMatch = matches[Math.min(matchIndex, Math.max(0, matches.length - 1))]
   const revealPrefix = `message-${task.id}-`
@@ -379,12 +431,59 @@ export function ChatThread({
     connected,
   ])
   useEffect(() => {
+    setUnreadBannerDismissed(false)
+    setUnreadAboveFold(false)
+  }, [linkScope])
+  useEffect(() => {
     if (!target || !targetVisible) return
     let highlight: ReturnType<typeof setTimeout> | undefined
     let highlighted: HTMLElement | null = null
+    const createdMarks: HTMLElement[] = []
+    const needle = searchOpen ? filter.trim() : ''
     const frame = requestAnimationFrame(() => {
       const element = document.getElementById(`message-${task.id}-${target}`)
-      element?.scrollIntoView({ behavior: revealId ? 'instant' : 'smooth', block: 'center' })
+      if (element && needle && target !== revealId) {
+        const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+        const textNodes: Text[] = []
+        let current = walker.nextNode()
+        while (current) {
+          const parent = current.parentElement
+          if (
+            current instanceof Text &&
+            current.nodeValue &&
+            parent &&
+            !parent.closest('button, script, style, mark[data-dovo-search-mark]')
+          ) {
+            textNodes.push(current)
+          }
+          current = walker.nextNode()
+        }
+        const compareNeedle = searchMatchCase ? needle : needle.toLowerCase()
+        for (const node of textNodes) {
+          const value = node.nodeValue ?? ''
+          const hay = searchMatchCase ? value : value.toLowerCase()
+          let pos = hay.indexOf(compareNeedle)
+          if (pos < 0) continue
+          const fragment = document.createDocumentFragment()
+          let last = 0
+          while (pos >= 0 && createdMarks.length < 40) {
+            if (pos > last) fragment.appendChild(document.createTextNode(value.slice(last, pos)))
+            const mark = document.createElement('mark')
+            mark.dataset.dovoSearchMark = 'true'
+            mark.className = 'rounded-sm bg-status-warning/35 px-0.5 text-foreground'
+            mark.textContent = value.slice(pos, pos + needle.length)
+            fragment.appendChild(mark)
+            createdMarks.push(mark)
+            last = pos + needle.length
+            pos = hay.indexOf(compareNeedle, last)
+          }
+          if (last < value.length) fragment.appendChild(document.createTextNode(value.slice(last)))
+          node.parentNode?.replaceChild(fragment, node)
+          if (createdMarks.length >= 40) break
+        }
+      }
+      const scrollTarget = createdMarks[0] ?? element
+      scrollTarget?.scrollIntoView({ behavior: revealId ? 'instant' : 'smooth', block: 'center' })
       if (element && target === revealId) {
         highlighted = element
         element.classList.add('studio-search-hit')
@@ -398,8 +497,23 @@ export function ChatThread({
       cancelAnimationFrame(frame)
       if (highlight) clearTimeout(highlight)
       highlighted?.classList.remove('studio-search-hit')
+      for (const mark of createdMarks) {
+        const parent = mark.parentNode
+        if (!parent) continue
+        parent.replaceChild(document.createTextNode(mark.textContent ?? ''), mark)
+        parent.normalize()
+      }
     }
-  }, [target, targetVisible, task.id, filter, revealId, onRevealHandled])
+  }, [
+    target,
+    targetVisible,
+    task.id,
+    filter,
+    revealId,
+    onRevealHandled,
+    searchOpen,
+    searchMatchCase,
+  ])
   const { openThreadsAtLastMessage, shortcutOverrides, foldSupersededBackgroundUpdates } =
     useAppPreferences()
   const backgroundCompactionSupported = useWorkspaceSelector(
@@ -736,6 +850,54 @@ export function ChatThread({
       actionScope,
     ],
   )
+  const lastViewedIdx = initialLastViewedTurnId
+    ? rows.findIndex((row) => row.kind === 'turn' && row.group.id === initialLastViewedTurnId)
+    : -1
+  const firstUnreadIdx =
+    lastViewedIdx >= 0
+      ? rows.findIndex(
+          (row, idx) =>
+            idx > lastViewedIdx &&
+            row.kind === 'turn' &&
+            row.group.messages.some((message) => message.role === 'assistant'),
+        )
+      : -1
+  useEffect(() => {
+    if (firstUnreadIdx < 0 || unreadBannerDismissed) {
+      setUnreadAboveFold(false)
+      return
+    }
+    const update = () => {
+      const divider = document.querySelector<HTMLElement>(
+        `[data-unread-divider="${CSS.escape(task.id)}"]`,
+      )
+      const scrollEl = divider?.closest<HTMLElement>('.studio-conversation-scroll')
+      if (!divider || !scrollEl) {
+        setUnreadAboveFold(false)
+        return
+      }
+      const divRect = divider.getBoundingClientRect()
+      const scrollRect = scrollEl.getBoundingClientRect()
+      setUnreadAboveFold(divRect.bottom < scrollRect.top + 8)
+    }
+    const frame = requestAnimationFrame(update)
+    const scrollEl = document.querySelector<HTMLElement>('.studio-conversation-scroll')
+    scrollEl?.addEventListener('scroll', update, { passive: true })
+    return () => {
+      cancelAnimationFrame(frame)
+      scrollEl?.removeEventListener('scroll', update)
+    }
+  }, [firstUnreadIdx, unreadBannerDismissed, task.id, rows.length])
+  const removeBookmark = (messageId: string) => {
+    if (!connected) return
+    void request(
+      '/api/tasks/message/bookmark',
+      { id: task.id, messageId, bookmarked: false },
+      responses.ok,
+    )
+      .then(() => history.setBookmark(messageId, false))
+      .catch(() => {})
+  }
   if (emptyDraft && emptyState) return emptyState
   return (
     <TurnWindowContext value={turnWindow}>
@@ -747,7 +909,7 @@ export function ChatThread({
         active={active && connected}
       />
       {searchOpen && (
-        <div className="flex shrink-0 items-center justify-end gap-1 border-b px-3 py-1">
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-1 border-b px-3 py-1">
           <Input
             ref={searchInput}
             type="search"
@@ -769,8 +931,50 @@ export function ChatThread({
                   (index) => (index + (event.shiftKey ? matches.length - 1 : 1)) % matches.length,
                 )
             }}
-            className="h-7 min-w-0 flex-1 px-2 text-xs"
+            className="h-7 min-w-36 flex-1 px-2 text-xs"
           />
+          <div
+            className="inline-flex items-center gap-0.5"
+            role="group"
+            aria-label="Speaker filter"
+          >
+            {(
+              [
+                ['all', 'All'],
+                ['user', 'You'],
+                ['assistant', 'Agent'],
+              ] as const
+            ).map(([role, label]) => (
+              <Button
+                key={role}
+                type="button"
+                size="sm"
+                variant={searchRole === role ? 'secondary' : 'ghost'}
+                aria-pressed={searchRole === role}
+                className="h-7 px-1.5 text-micro"
+                onClick={() => {
+                  setSearchRole(role)
+                  setMatchIndex(0)
+                }}
+              >
+                {label}
+              </Button>
+            ))}
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant={searchMatchCase ? 'secondary' : 'ghost'}
+            aria-label="Match case"
+            aria-pressed={searchMatchCase}
+            className="h-7 px-1.5 font-mono text-micro"
+            onClick={() => {
+              setSearchMatchCase((value) => !value)
+              setMatchIndex(0)
+            }}
+          >
+            Aa
+          </Button>
           <span role="status" className="text-xs tabular-nums text-muted-foreground">
             {matches.length ? Math.min(matchIndex + 1, matches.length) : 0}/{matches.length}
             {search.loading ? '…' : search.hasMore ? '+' : ''}
@@ -811,8 +1015,120 @@ export function ChatThread({
           className="shrink-0 truncate border-b px-3 py-1 text-xs text-muted-foreground"
           title={selectedMatch.preview}
         >
-          {selectedMatch.role === 'user' ? 'You' : 'Agent'} · {selectedMatch.preview}
+          {selectedMatch.role === 'user' ? 'You' : 'Agent'} ·{' '}
+          {(() => {
+            const needle = filter.trim()
+            if (!needle) return selectedMatch.preview
+            const hay = searchMatchCase
+              ? selectedMatch.preview
+              : selectedMatch.preview.toLowerCase()
+            const targetNeedle = searchMatchCase ? needle : needle.toLowerCase()
+            const idx = hay.indexOf(targetNeedle)
+            if (idx < 0) return selectedMatch.preview
+            return (
+              <>
+                {selectedMatch.preview.slice(0, idx)}
+                <mark className="rounded-sm bg-status-warning/35 px-0.5 text-foreground">
+                  {selectedMatch.preview.slice(idx, idx + needle.length)}
+                </mark>
+                {selectedMatch.preview.slice(idx + needle.length)}
+              </>
+            )
+          })()}
         </p>
+      )}
+      {(bookmarks.length > 0 || unreadAboveFold) && (
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border-hairline bg-surface-l1/75 px-3 py-1 text-xs">
+          {bookmarks.length > 0 && (
+            <Popover.Root open={bookmarksOpen} onOpenChange={setBookmarksOpen}>
+              <Popover.Trigger asChild>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-6 gap-1.5 px-2 text-xs text-foreground"
+                  aria-label={`Bookmarked replies (${bookmarks.length})`}
+                >
+                  <Star className="size-3 fill-current text-primary" aria-hidden="true" />
+                  <span className="tabular-nums">
+                    {bookmarks.length} {bookmarks.length === 1 ? 'bookmark' : 'bookmarks'}
+                  </span>
+                </Button>
+              </Popover.Trigger>
+              <Popover.Content
+                align="start"
+                sideOffset={6}
+                aria-label="Bookmarked replies"
+                className="studio-menu-surface z-50 max-h-72 w-80 max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1.5 text-xs shadow-[var(--skin-shadow-elevation-4)]"
+              >
+                <div className="space-y-0.5">
+                  {bookmarks.map((message, index) => (
+                    <div
+                      key={message.id}
+                      className="flex items-center gap-1 rounded-md px-1.5 py-1 hover:bg-control-hover"
+                    >
+                      <button
+                        type="button"
+                        className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-xs text-ink-primary"
+                        onClick={() => {
+                          jumpToMessage(message.id)
+                          setBookmarksOpen(false)
+                        }}
+                        title={message.text.slice(0, 200)}
+                      >
+                        <Star
+                          className="size-3 shrink-0 fill-current text-primary"
+                          aria-hidden="true"
+                        />
+                        <span className="shrink-0 tabular-nums text-ink-tertiary">
+                          {index + 1}.
+                        </span>
+                        <span className="min-w-0 truncate">
+                          {message.text.replace(/\s+/g, ' ').trim().slice(0, 72) ||
+                            'Bookmarked reply'}
+                        </span>
+                      </button>
+                      <IconButton
+                        label={`Remove bookmark ${index + 1}`}
+                        className="size-6 shrink-0 text-ink-tertiary hover:text-destructive"
+                        disabled={!connected}
+                        onClick={() => removeBookmark(message.id)}
+                      >
+                        <X size={12} />
+                      </IconButton>
+                    </div>
+                  ))}
+                </div>
+              </Popover.Content>
+            </Popover.Root>
+          )}
+          {unreadAboveFold && (
+            <div className="ml-auto inline-flex items-center gap-1 rounded-full border border-primary/35 bg-primary/10 px-2 py-0.5 text-micro font-medium text-primary">
+              <button
+                type="button"
+                className="inline-flex items-center gap-1 hover:underline"
+                onClick={() => {
+                  const divider = document.querySelector<HTMLElement>(
+                    `[data-unread-divider="${CSS.escape(task.id)}"]`,
+                  )
+                  divider?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                  setUnreadAboveFold(false)
+                }}
+              >
+                <ArrowUp className="size-3" aria-hidden="true" />
+                <span>{uiText('Jump to unread')}</span>
+              </button>
+              <button
+                type="button"
+                aria-label="Dismiss jump to unread"
+                className="ml-0.5 rounded-full p-0.5 hover:bg-primary/15"
+                onClick={() => setUnreadBannerDismissed(true)}
+              >
+                <X className="size-2.5" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+        </div>
       )}
       {linkError && (
         <p role="alert" className="px-3 py-1 text-xs text-destructive">
@@ -824,6 +1140,7 @@ export function ChatThread({
         task={{ ...task, repositoryId: fullTask?.repositoryId }}
         onSearch={openSearch}
         onCopyThread={copyThread}
+        onExportThread={openExportDialog}
         copying={copying}
         canBookmark={(id) => connected && turns.get(id)?.status !== 'running'}
         onBookmark={async (messageId, bookmarked) => {
@@ -941,26 +1258,6 @@ export function ChatThread({
                   {history.error}
                 </p>
               )}
-              {!!bookmarks.length && (
-                <nav
-                  aria-label="Bookmarked replies"
-                  className="flex flex-wrap gap-1 rounded-md border p-2"
-                >
-                  {bookmarks.map((message, index) => (
-                    <Button
-                      key={message.id}
-                      size="sm"
-                      variant="ghost"
-                      className="h-7 max-w-52 truncate text-xs"
-                      onClick={() => jumpToMessage(message.id)}
-                      title={message.text.slice(0, 180)}
-                    >
-                      <Star className="size-3 fill-current" /> {index + 1}.{' '}
-                      {message.text.slice(0, 32)}
-                    </Button>
-                  ))}
-                </nav>
-              )}
               {emptyDraft && <TaskEmptyState task={fullTask} />}
               <div className="flex flex-col gap-5">
                 {rows.map((row, rowIndex) => {
@@ -988,19 +1285,34 @@ export function ChatThread({
                       `message-${task.id}-${message.id}` === bookmarkJump,
                   )
                   return (
-                    <ChatTurnSection
-                      key={group.key}
-                      group={group}
-                      pinned={
-                        reveal ||
-                        restoreTurn === `turn-${task.id}-${group.id}` ||
-                        rowIndex >= rows.length - 2 ||
-                        group.status === 'running'
-                      }
-                      reveal={reveal}
-                      handoff={handoffs.before.get(group.id)}
-                      content={turnContent}
-                    />
+                    <Fragment key={group.key}>
+                      {rowIndex === firstUnreadIdx && (
+                        <div
+                          role="separator"
+                          aria-label="New since last visit"
+                          data-unread-divider={task.id}
+                          className="flex items-center gap-3 text-micro font-medium text-primary"
+                        >
+                          <span aria-hidden="true" className="h-px flex-1 bg-primary/35" />
+                          <span className="rounded-full border border-primary/35 bg-primary/10 px-2.5 py-0.5">
+                            {uiText('New since last visit')}
+                          </span>
+                          <span aria-hidden="true" className="h-px flex-1 bg-primary/35" />
+                        </div>
+                      )}
+                      <ChatTurnSection
+                        group={group}
+                        pinned={
+                          reveal ||
+                          restoreTurn === `turn-${task.id}-${group.id}` ||
+                          rowIndex >= rows.length - 2 ||
+                          group.status === 'running'
+                        }
+                        reveal={reveal}
+                        handoff={handoffs.before.get(group.id)}
+                        content={turnContent}
+                      />
+                    </Fragment>
                   )
                 })}
               </div>
@@ -1075,6 +1387,17 @@ export function ChatThread({
           pull={pull}
           onOpen={(url) => onPullLink?.(url) || openPullLink?.(url) || false}
           onClose={() => setSelectedPull(null)}
+        />
+      )}
+      {exportOpen && (
+        <MarkdownExportDialog
+          open={exportOpen}
+          onOpenChange={setExportOpen}
+          title={fullTask?.title ?? 'Thread'}
+          messages={exportData?.messages ?? task.messages}
+          turns={exportData?.turns ?? task.turns}
+          loading={exportLoading}
+          error={exportError}
         />
       )}
     </TurnWindowContext>
@@ -1264,35 +1587,41 @@ const ChatTurnSection = memo(function ChatTurnSection({
                 return (
                   <Fragment key={message.id}>
                     {message.id === firstAssistant?.id && header}
-                    <ChatMessage
-                      {...messageProps}
-                      pipelineCard={cards?.get(message.id)}
-                      workOpen={open}
-                      footer={message.id === finalAssistant?.id}
-                      final={group.status !== 'running' && message.id === finalAssistant?.id}
-                      message={message}
-                      turn={turn}
-                      groupStatus={group.status}
-                      tools={activity.byMessage.get(message.id) ?? emptyTools}
-                      summaryTools={
-                        turn ? (activity.byTurn.get(turn.id) ?? emptyTools) : emptyTools
-                      }
-                      compactions={compactions.get(message.id) ?? emptyCompactions}
-                      highlighted={highlightedMessage === message.id}
-                      pending={pending?.find((item) => item.message.id === message.id) ?? null}
-                      restoreNotice={restoreNotice}
-                    />
-                    {actionTask &&
-                      actionsByMessage
-                        .get(message.id)
-                        ?.map((action) => (
-                          <ThreadActionCard
-                            onTerminal={content.onTerminal}
-                            key={`${actionScope}:${action.id}`}
-                            task={actionTask}
-                            action={action}
-                          />
-                        ))}
+                    <ErrorBoundary
+                      scope="inline"
+                      label="message"
+                      diagnosticContext={{ surface: 'chat message' }}
+                    >
+                      <ChatMessage
+                        {...messageProps}
+                        pipelineCard={cards?.get(message.id)}
+                        workOpen={open}
+                        footer={message.id === finalAssistant?.id}
+                        final={group.status !== 'running' && message.id === finalAssistant?.id}
+                        message={message}
+                        turn={turn}
+                        groupStatus={group.status}
+                        tools={activity.byMessage.get(message.id) ?? emptyTools}
+                        summaryTools={
+                          turn ? (activity.byTurn.get(turn.id) ?? emptyTools) : emptyTools
+                        }
+                        compactions={compactions.get(message.id) ?? emptyCompactions}
+                        highlighted={highlightedMessage === message.id}
+                        pending={pending?.find((item) => item.message.id === message.id) ?? null}
+                        restoreNotice={restoreNotice}
+                      />
+                      {actionTask &&
+                        actionsByMessage
+                          .get(message.id)
+                          ?.map((action) => (
+                            <ThreadActionCard
+                              onTerminal={content.onTerminal}
+                              key={`${actionScope}:${action.id}`}
+                              task={actionTask}
+                              action={action}
+                            />
+                          ))}
+                    </ErrorBoundary>
                   </Fragment>
                 )
               })}

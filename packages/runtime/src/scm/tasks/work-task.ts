@@ -201,7 +201,7 @@ export function createWorkTaskEffect(s: Services, value: unknown) {
               ...(job.errors ?? []).map((message) => `Job error: ${message}`),
               ...(job.steps ?? []).map((step) =>
                 [
-                  `Step ${step.number ?? step.id}: ${step.name} — ${step.status}`,
+                  `Step ${step.number ?? step.id}: ${step.name} (${step.status})`,
                   ...(step.errors ?? []).map((message) => `Step error: ${message}`),
                 ].join('\n'),
               ),

@@ -31,7 +31,57 @@ import { createNotificationResponseConsumer } from './response-consumer'
 import { foregroundNotificationPresentation } from './visibility'
 import { deliverInAppNotification } from './in-app-delivery'
 import { claimLaunchRoute } from '../shell/launch-route'
-import { useMobilePreferences } from '../runtime/preferences/app-preferences'
+import {
+  isMobileNotificationMuted,
+  readMobilePreferences,
+  useMobilePreferences,
+} from '../runtime/preferences/app-preferences'
+
+const ANDROID_NOTIFICATION_CHANNELS = [
+  {
+    id: 'dovo-urgent-approvals',
+    name: 'Approvals and questions',
+    importance: 'max' as const,
+  },
+  {
+    id: 'dovo-failures',
+    name: 'Failures and errors',
+    importance: 'high' as const,
+  },
+  {
+    id: 'dovo-completed-turns',
+    name: 'Completed turns',
+    importance: 'default' as const,
+  },
+  {
+    id: 'dovo-automations',
+    name: 'Automations',
+    importance: 'low' as const,
+  },
+  {
+    id: 'dovo-tasks',
+    name: 'Dovo tasks',
+    importance: 'high' as const,
+  },
+] as const
+
+async function ensureAndroidNotificationChannels(
+  Notifications: typeof import('expo-notifications'),
+) {
+  if (Platform.OS !== 'android') return
+  const importanceMap = {
+    max: Notifications.AndroidImportance.MAX,
+    high: Notifications.AndroidImportance.HIGH,
+    default: Notifications.AndroidImportance.DEFAULT,
+    low: Notifications.AndroidImportance.LOW,
+  }
+  for (const channel of ANDROID_NOTIFICATION_CHANNELS) {
+    await Notifications.setNotificationChannelAsync(channel.id, {
+      name: channel.name,
+      importance: importanceMap[channel.importance],
+    })
+  }
+}
 
 const preferenceKey = 'dovo.push-notifications.enabled'
 const serverPreferenceKey = 'dovo.push-notifications.disabled-servers'
@@ -167,6 +217,27 @@ export function PushNotificationProvider({ children }: { children: ReactNode }) 
           // A cold launch can receive a push before the saved preferences are read.
           await preferences.catch(() => {})
           const target = notificationTarget(data)
+          const overview = target
+            ? latest.current.overviews.find((entry) => entry.profile.id === target.runtimeId)
+            : undefined
+          const projectId = target?.taskId
+            ? overview?.snapshot?.workspace.tasks.find((task) => task.id === target.taskId)
+                ?.repositoryId
+            : undefined
+          const isUrgentApproval = target?.inputType === 'approval'
+          if (
+            !isUrgentApproval &&
+            isMobileNotificationMuted(readMobilePreferences(), {
+              projectId: projectId ?? undefined,
+            })
+          ) {
+            return {
+              shouldShowBanner: false,
+              shouldShowList: true,
+              shouldPlaySound: false,
+              shouldSetBadge: false,
+            }
+          }
           return foregroundNotificationPresentation(data, {
             active,
             delivered: deliverInAppNotification(data, active),
@@ -241,6 +312,33 @@ export function PushNotificationProvider({ children }: { children: ReactNode }) 
             return
           }
         }
+        if (/^dovo-choice-[0-2]$/.test(response.actionIdentifier)) {
+          const choiceIndex = Number(response.actionIdentifier.slice('dovo-choice-'.length))
+          const target = notificationTarget(response.notification.request.content.data)
+          const overview =
+            target &&
+            latest.current.overviews.find((entry) => entry.profile.id === target.runtimeId)
+          const requestId = target?.inputType === 'question' ? target.inputId : undefined
+          const pendingQuestion = requestId
+            ? overview?.snapshot?.questions.find((q) => q.id === requestId)
+            : undefined
+          const parsedQuestion = pendingQuestion
+            ? notificationQuestion(pendingQuestion.prompt)
+            : null
+          const field = pendingQuestion?.prompt.questions[0]
+          const choice =
+            parsedQuestion?.mode === 'choice' ? parsedQuestion.choices[choiceIndex] : undefined
+          if (overview && requestId && field && choice) {
+            void runClientEffect(
+              createRuntimeClient(overview.profile.connection).requestEffect(
+                '/api/tasks/answer',
+                { id: requestId, answers: { [field.id]: [choice.value] } },
+                responses.ok,
+              ),
+            ).catch(() => consumer.handle(response))
+            return
+          }
+        }
         consumer.handle(response)
       }
       subscriptions.push(Notifications.addNotificationResponseReceivedListener(handleResponse))
@@ -268,11 +366,7 @@ export function PushNotificationProvider({ children }: { children: ReactNode }) 
           const permitted = permission?.granted !== false
           if (!permitted) errors.push('Notifications are disabled in system settings.')
           if (enabledRef.current && permitted && !nativeToken) {
-            if (Platform.OS === 'android')
-              await Notifications.setNotificationChannelAsync('dovo-tasks', {
-                name: 'Dovo tasks',
-                importance: Notifications.AndroidImportance.HIGH,
-              })
+            await ensureAndroidNotificationChannels(Notifications)
             const result = await Notifications.getDevicePushTokenAsync()
             if (typeof result.data !== 'string')
               throw new Error('Native push tokens are unavailable on this device')
@@ -288,7 +382,7 @@ export function PushNotificationProvider({ children }: { children: ReactNode }) 
                   )
                 : [],
             )
-            if (questionActions && Platform.OS === 'ios') {
+            if (questionActions || Platform.OS === 'android') {
               const registeredCategories = new Map<string, string[]>()
               for (const entry of latest.current.overviews) {
                 for (const question of entry.snapshot?.questions ?? []) {
@@ -303,7 +397,18 @@ export function PushNotificationProvider({ children }: { children: ReactNode }) 
                 }
               }
               for (const [categoryId, labels] of registeredCategories) {
-                await registerQuestionNotificationCategory(categoryId, labels)
+                if (Platform.OS === 'ios' && questionActions) {
+                  await registerQuestionNotificationCategory(categoryId, labels)
+                } else if (Platform.OS === 'android') {
+                  await Notifications.setNotificationCategoryAsync(
+                    categoryId,
+                    labels.slice(0, 3).map((label, index) => ({
+                      identifier: `dovo-choice-${index}`,
+                      buttonTitle: label,
+                      options: { opensAppToForeground: false },
+                    })),
+                  )
+                }
               }
             }
           } catch {
@@ -429,11 +534,7 @@ export function PushNotificationProvider({ children }: { children: ReactNode }) 
         setError('')
         try {
           if (value) {
-            if (Platform.OS === 'android')
-              await Notifications.setNotificationChannelAsync('dovo-tasks', {
-                name: 'Dovo tasks',
-                importance: Notifications.AndroidImportance.HIGH,
-              })
+            await ensureAndroidNotificationChannels(Notifications)
             const permissions = await Notifications.requestPermissionsAsync()
             if (disposed) return
             if (!permissions.granted)

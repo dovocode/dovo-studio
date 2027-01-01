@@ -2,9 +2,11 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import type { ReactNode } from 'react'
 import {
   formatTerminalErrorForAgent,
+  terminalScreenSchema,
   type RuntimeOverview,
   type TerminalInfo,
 } from '@dovo/protocol'
+import { useWorkspaceLiveRef } from '../workspace-selector'
 import { ContextMenu } from '@dovo/studio-ui'
 import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 import {
@@ -51,10 +53,43 @@ export function TerminalContextMenu({
   children: ReactNode
 }) {
   const uiText = useInterfaceText()
+  const workspaceRef = useWorkspaceLiveRef()
 
   const blocked = disabled || !owner.connected
   const copy = (text: string) =>
     void copyTextToClipboard(text).catch((cause: unknown) => onError(String(cause)))
+  const copyForAgentFix = () => {
+    const fallback = formatTerminalErrorForAgent(
+      session.exited
+        ? `Terminal "${session.title}" exited with code ${session.exitCode ?? 'non-zero'}.`
+        : `Terminal "${session.title}" in ${session.directory ?? 'workspace'}.`,
+      session.title,
+    )
+    if (!owner.connected || !owner.snapshot?.terminalScreenSupported) {
+      copy(fallback)
+      return
+    }
+    void workspaceRef.current
+      .readRuntime(
+        owner.profile,
+        '/api/terminals/screen',
+        { id: session.id, lines: 80 },
+        terminalScreenSchema,
+        'POST',
+      )
+      .then((screen) => {
+        const lines = screen.text
+          .split('\n')
+          .map((line) => line.trimEnd())
+          .filter((line, index, all) => line.length > 0 || index < all.length - 1)
+        const tail = lines.slice(-40).join('\n').trim()
+        const header = session.exited
+          ? `Terminal "${session.title}" exited with code ${session.exitCode ?? 'non-zero'}.`
+          : `Recent output from terminal "${session.title}" (${session.directory ?? 'workspace'}):`
+        copy(formatTerminalErrorForAgent(tail ? `${header}\n\n${tail}` : header, session.title))
+      })
+      .catch(() => copy(fallback))
+  }
   const directory = session.directory
   return (
     <TerminalRename owner={owner} session={session} onError={onError}>
@@ -96,23 +131,19 @@ export function TerminalContextMenu({
               <Rows2 />
               Split top/bottom
             </ContextMenu.Item>
+            <ContextMenu.Item
+              className={itemClass}
+              disabled={blocked}
+              onSelect={() => onCommand('duplicate-cwd')}
+            >
+              <Copy />
+              Duplicate in current directory
+            </ContextMenu.Item>
             <ContextMenu.Item className={itemClass} onSelect={onNew}>
               <Plus />
               New terminal
             </ContextMenu.Item>
-            <ContextMenu.Item
-              className={itemClass}
-              onSelect={() =>
-                copy(
-                  formatTerminalErrorForAgent(
-                    session.exited
-                      ? `Terminal "${session.title}" exited with code ${session.exitCode ?? 'non-zero'}.`
-                      : `Terminal "${session.title}" in ${session.directory ?? 'workspace'}.`,
-                    session.title,
-                  ),
-                )
-              }
-            >
+            <ContextMenu.Item className={itemClass} onSelect={copyForAgentFix}>
               <Sparkles />
               Copy for Agent fix
             </ContextMenu.Item>

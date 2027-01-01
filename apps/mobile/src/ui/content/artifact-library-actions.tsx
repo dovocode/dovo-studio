@@ -1,8 +1,9 @@
 import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useRef, useState } from 'react'
-import { KeyboardAvoidingView, Platform, View } from 'react-native'
+import { KeyboardAvoidingView, Platform, Share, View } from 'react-native'
 import { AppScrollView as ScrollView } from '../layout/scroll'
+import { buildArtifactShareMessage } from '../../screens/mobile-refinements'
 import {
   artifactDeleteResponseSchema,
   artifactWriteResponseSchema,
@@ -25,11 +26,13 @@ import { IconButton } from '../controls/icon-button'
 export function ArtifactLibraryActions({
   profile,
   artifact,
+  computerName,
   onDeleted,
   onOpenSource,
 }: {
   profile: RuntimeProfile
   artifact: ArtifactMetadata
+  computerName?: string
   onDeleted: () => void
   onOpenSource?: () => void
 }) {
@@ -101,9 +104,21 @@ export function ArtifactLibraryActions({
           paddingBottom: 4,
         }}
       >
-        {onOpenSource && (
-          <Action secondary label={uiText('Open source thread')} onPress={onOpenSource} />
-        )}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 }}>
+          {onOpenSource && (
+            <Action secondary label={uiText('Open source thread')} onPress={onOpenSource} />
+          )}
+          <Action
+            secondary
+            label={uiText('Share')}
+            onPress={() => {
+              void Share.share({
+                title: artifact.title,
+                message: buildArtifactShareMessage(artifact, computerName),
+              }).catch(() => {})
+            }}
+          />
+        </View>
         <IconButton
           label={uiText('Artifact actions {value0}', { value0: artifact.title })}
           icon="more"

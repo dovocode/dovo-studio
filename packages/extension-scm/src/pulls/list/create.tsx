@@ -9,7 +9,7 @@ import {
   type PullSummary,
 } from '@dovo/protocol'
 import { useApplicationState } from '@dovo/studio-core/state'
-import { Sparkles } from 'lucide-react'
+import { ShieldCheck, Sparkles } from 'lucide-react'
 import { mutableStruct } from '@dovo/protocol'
 import { Schema } from 'effect'
 import { useEffect, useRef } from 'react'
@@ -17,6 +17,8 @@ import {
   pullActionResultSchema,
   pullCreateOptionsSchema,
   readAppPreferences,
+  updateAppPreferences,
+  useAppPreferences,
   useWorkspace,
   useStudioHost,
 } from '@dovo/studio-core'
@@ -34,6 +36,10 @@ import {
   Textarea,
 } from '@dovo/studio-ui'
 const describedSchema = mutableStruct({ title: Schema.String, body: Schema.String })
+const verifyRunResultSchema = mutableStruct({
+  id: Schema.optional(Schema.String),
+  exitCode: Schema.optional(Schema.NullOr(Schema.Number)),
+})
 export function CreatePull({
   initialRepositoryId,
   initialParent,
@@ -93,6 +99,47 @@ export function CreatePull({
   )
   // Settings → General → Create pull requests as drafts.
   const [draft, setDraft] = useApplicationState(() => readAppPreferences().pullDraft)
+  const { prePushVerifyEnabled, prePushVerifyCommands } = useAppPreferences()
+  const verifyCommand = prePushVerifyCommands[repositoryId] ?? ''
+  const [verifyBusy, setVerifyBusy] = useApplicationState(false)
+  const [verifyStatus, setVerifyStatus] = useApplicationState('')
+  const verifyTaskId =
+    sourceTask ||
+    workspace.tasks.find((task) => task.repositoryId === repositoryId && !task.example)?.id ||
+    ''
+  const runProjectVerify = async (): Promise<boolean> => {
+    const command = verifyCommand.trim()
+    if (!command || !verifyTaskId || !connected) return true
+    setVerifyBusy(true)
+    setVerifyStatus(`Running verification: ${command}…`)
+    try {
+      const result = await request(
+        '/api/terminals/run',
+        {
+          taskId: verifyTaskId,
+          command,
+          newTerminal: true,
+          check: true,
+          waitMs: 60000,
+          title: 'Pre-PR verify',
+        },
+        verifyRunResultSchema,
+      )
+      if (typeof result.exitCode === 'number' && result.exitCode !== 0) {
+        setVerifyStatus(`Verification failed (exit ${result.exitCode}).`)
+        return false
+      }
+      setVerifyStatus('Verification passed.')
+      return true
+    } catch (cause) {
+      setVerifyStatus(
+        `Verification failed: ${cause instanceof Error ? cause.message : String(cause)}`,
+      )
+      return false
+    } finally {
+      setVerifyBusy(false)
+    }
+  }
   const [busy, setBusy] = useApplicationState(false)
   const pending = useRef(false)
   const [error, setError] = useApplicationState('')
@@ -193,6 +240,13 @@ export function CreatePull({
     setBusy(true)
     setError('')
     try {
+      if (prePushVerifyEnabled && verifyCommand.trim() && verifyTaskId) {
+        const verified = await runProjectVerify()
+        if (!verified) {
+          setError('Pre-push verification failed. Fix or disable it before creating the PR.')
+          return
+        }
+      }
       const result = await request(
         '/api/scm/pulls/create',
         {
@@ -414,6 +468,56 @@ export function CreatePull({
                 />
                 Create as draft
               </label>
+            )}
+            {repositoryId && (
+              <div className="space-y-2 rounded-md border border-border-hairline bg-surface-l2/50 p-2.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="inline-flex cursor-pointer items-center gap-2 text-ink-secondary">
+                    <Checkbox
+                      aria-label="Run project verification before creating PR"
+                      checked={prePushVerifyEnabled}
+                      disabled={busy || verifyBusy}
+                      onCheckedChange={(value) =>
+                        updateAppPreferences({ prePushVerifyEnabled: value === true })
+                      }
+                    />
+                    <ShieldCheck aria-hidden="true" className="size-3.5 text-status-info" />
+                    <span>Pre-push / pre-PR verification command</span>
+                  </label>
+                  {verifyCommand.trim() && verifyTaskId && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 px-2 text-xs"
+                      disabled={busy || verifyBusy || !connected}
+                      onClick={() => void runProjectVerify()}
+                    >
+                      {verifyBusy ? 'Running…' : 'Run verify'}
+                    </Button>
+                  )}
+                </div>
+                <Input
+                  aria-label="Project verification command"
+                  placeholder="Optional command, e.g. pnpm check:changed"
+                  value={verifyCommand}
+                  disabled={busy || verifyBusy}
+                  onChange={(event) =>
+                    updateAppPreferences({
+                      prePushVerifyCommands: {
+                        ...prePushVerifyCommands,
+                        [repositoryId]: event.target.value,
+                      },
+                    })
+                  }
+                  className="h-7 font-mono text-xs"
+                />
+                {verifyStatus && (
+                  <p role="status" className="text-micro text-ink-secondary">
+                    {verifyStatus}
+                  </p>
+                )}
+              </div>
             )}
             {created !== null && (
               <div role="status">

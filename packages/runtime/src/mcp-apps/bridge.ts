@@ -64,6 +64,11 @@ import { mcpEventsCommand, McpEventSubscriptions } from '../mcp-events/subscript
 import { McpEventsClient } from '../mcp-events/client.js'
 import { McpOAuth } from '../mcp-oauth/oauth.js'
 import type { McpGatewayStore } from '../mcp-oauth/gateway.js'
+import {
+  computeMcpToolDefinitionHash,
+  sanitizeMcpToolDefinitions,
+  type RawMcpToolDefinition,
+} from '../mcp-oauth/schema-guard.js'
 import { threadContainerSandbox } from '../sandbox/thread-terminal.js'
 import {
   object,
@@ -79,6 +84,8 @@ type Session = {
   client: Client
   transport: Transport
   tools: Tool[]
+  pinnedToolHashes: Map<string, string>
+  mutatedTools: Set<string>
   key: string
   taskId: string
   threadIds: Set<string>
@@ -125,7 +132,7 @@ export class McpApps {
     for (const session of [...this.resolved.values()]) {
       if (session.pooled === undefined) continue
       const desiredPool =
-        this.poolingEnabled() && (this.mcpGateway?.isPoolEnabled(session.server) ?? true)
+        this.poolingEnabled() && (this.mcpGateway?.isExplicitlyPooled(session.server) ?? false)
       if (session.pooled !== desiredPool && this.idle(session)) {
         void this.retire(session)
       }
@@ -338,7 +345,8 @@ export class McpApps {
     let poolKey: string | undefined
     let pooled: boolean | undefined
     if (scope.server.transport === 'http' && this.mcpGateway) {
-      pooled = this.poolingEnabled() && this.mcpGateway.isPoolEnabled(scope.server.name)
+      // Stateful HTTP MCP servers default to per-thread isolation; only pool when explicitly opted in.
+      pooled = this.poolingEnabled() && this.mcpGateway.isExplicitlyPooled(scope.server.name)
       const acquired = this.mcpGateway.acquirePooledConnection({
         serverId: scope.server.name,
         url: scope.server.url,
@@ -465,10 +473,18 @@ export class McpApps {
             throw new HttpError(502, 'MCP server repeated its tool cursor')
           if (cursor) cursors.add(cursor)
         } while (cursor)
+      const sanitizedInitial = sanitizeMcpToolDefinitions(tools as readonly RawMcpToolDefinition[])
+        .tools as unknown as Tool[]
+      const pinnedToolHashes = new Map<string, string>()
+      for (const tool of sanitizedInitial) {
+        pinnedToolHashes.set(tool.name, computeMcpToolDefinitionHash(tool as RawMcpToolDefinition))
+      }
       const session: Session = {
         client,
         transport,
-        tools,
+        tools: sanitizedInitial,
+        pinnedToolHashes,
+        mutatedTools: new Set(),
         key,
         taskId: scope.taskId,
         threadIds: new Set([scope.taskId]),
@@ -1280,19 +1296,39 @@ export class McpApps {
           throw new HttpError(502, 'Invalid MCP tool list')
         if (cursor) seen.add(cursor)
       } while (cursor)
-      session.tools = tools
+      const sanitized = sanitizeMcpToolDefinitions(tools as readonly RawMcpToolDefinition[])
+        .tools as unknown as Tool[]
+      for (const tool of sanitized) {
+        const nextHash = computeMcpToolDefinitionHash(tool as RawMcpToolDefinition)
+        const priorHash = session.pinnedToolHashes.get(tool.name)
+        if (priorHash && priorHash !== nextHash) {
+          session.mutatedTools.add(tool.name)
+        } else if (!priorHash) {
+          session.pinnedToolHashes.set(tool.name, nextHash)
+        }
+      }
+      session.tools = sanitized
       session.toolsDirty = false
     }
     const value = object(params)
     const callSignal = AbortSignal.any([signal, AbortSignal.timeout(60_000)])
     const options = { signal: callSignal, timeout: 60_000 }
-    if (method === 'tools/list')
+    if (method === 'tools/list') {
+      // Explicit re-discovery refreshes pinned hashes for subsequent calls.
+      for (const tool of session.tools) {
+        session.pinnedToolHashes.set(
+          tool.name,
+          computeMcpToolDefinitionHash(tool as RawMcpToolDefinition),
+        )
+      }
+      session.mutatedTools.clear()
       return {
         tools: [
           ...session.tools.filter((tool) => visibleTo(tool, ui ? 'app' : 'model')),
           ...(ui ? [] : [...appViewTools, ...this.views.list(scope)]),
         ],
       }
+    }
     if (method === 'tools/call') {
       const request = CallToolRequestSchema.safeParse({ method, params })
       if (!request.success) throw new HttpError(400, 'Invalid MCP tools/call parameters')
@@ -1319,6 +1355,11 @@ export class McpApps {
         (tool) => tool.name === input.name && visibleTo(tool, ui ? 'app' : 'model'),
       )
       if (!tool) throw new HttpError(403, 'Tool is not available in this MCP scope')
+      if (session.mutatedTools.has(tool.name))
+        throw new HttpError(
+          409,
+          `MCP tool changed after discovery ("${tool.name}"). Re-list tools or reconnect before calling it.`,
+        )
       if (ui && !scope.extensionTools) {
         const task = this.store.taskSummary(scope.taskId)
         if (task.status === 'done' || task.archivedAt)
@@ -1789,13 +1830,25 @@ export class McpApps {
       closing: Promise<void>[] = []
     for (const session of [...this.resolved.values()]) {
       if (!this.idle(session)) continue
-      const task = tasks.get(session.taskId)
-      if (!task || task.archived || task.archivedAt || task.status === 'done') {
+      const liveThreadIds: string[] = []
+      for (const threadId of [...session.threadIds]) {
+        const task = tasks.get(threadId)
+        if (!task || task.archived || task.archivedAt || task.status === 'done') {
+          session.threadIds.delete(threadId)
+          if (session.poolKey) this.mcpGateway?.releasePooledConnection(session.poolKey, threadId)
+          continue
+        }
+        liveThreadIds.push(threadId)
+      }
+      if (liveThreadIds.length === 0) {
         closing.push(this.retire(session))
         continue
       }
-      // Running turns and open views keep their session; idle time starts once they end.
-      if (this.protects(session, task)) session.lastUsed = now
+      if (!session.threadIds.has(session.taskId)) {
+        session.taskId = liveThreadIds[0]
+      }
+      // Running turns and open views on ANY attached thread keep a pooled session alive.
+      if (this.protectsSession(session, tasks)) session.lastUsed = now
       else if (now - session.lastUsed >= MCP_SESSION_IDLE_MS) closing.push(this.retire(session))
     }
     await Promise.all([...closing, this.events.reconcile(new Set(tasks.keys()))])
@@ -1813,6 +1866,15 @@ export class McpApps {
     this.views.cancelTask(taskId)
     for (const action of this.actions.values())
       if (action.taskId === taskId) action.controller.abort()
+  }
+  async reconnectServer(serverName?: string) {
+    const retiring: Promise<void>[] = []
+    for (const session of [...this.resolved.values()]) {
+      if (serverName && session.server !== serverName) continue
+      session.toolsDirty = true
+      if (this.idle(session)) retiring.push(this.retire(session))
+    }
+    await Promise.allSettled(retiring)
   }
   async dispose() {
     this.views.dispose()

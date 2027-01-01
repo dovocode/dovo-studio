@@ -11,6 +11,11 @@ import {
   DialogTitle,
   Input,
 } from '@dovo/studio-ui'
+import {
+  filterBundleThemes,
+  type CodeThemePolarityFilter,
+  type CodeThemePreviewSnippet,
+} from './settings-refinements'
 
 export function CodeThemeBrowser({
   onClose,
@@ -23,6 +28,11 @@ export function CodeThemeBrowser({
 
   const catalog = useCodeThemeCatalog()
   const [error, setError] = useState('')
+  const [polarityFilter, setPolarityFilter] = useState<CodeThemePolarityFilter>('all')
+  const [snippetKind, setSnippetKind] = useState<CodeThemePreviewSnippet>('typescript')
+  const visibleThemes = catalog.bundle
+    ? filterBundleThemes(catalog.bundle.themes, polarityFilter)
+    : []
   const importTheme = (theme: ImportedCodeTheme) => {
     try {
       onImport(theme)
@@ -98,7 +108,61 @@ export function CodeThemeBrowser({
                 </Button>
               </div>
             )}
-            {catalog.bundle?.themes.map((theme) => {
+            {catalog.bundle && catalog.bundle.themes.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-hairline bg-surface-l2 px-3 py-2 text-xs">
+                <div
+                  className="flex items-center gap-1"
+                  role="group"
+                  aria-label="Filter theme variants"
+                >
+                  {(['all', 'dark', 'light'] as const).map((option) => (
+                    <Button
+                      key={option}
+                      type="button"
+                      size="sm"
+                      variant={polarityFilter === option ? 'secondary' : 'ghost'}
+                      className="h-6 px-2 text-micro capitalize"
+                      aria-pressed={polarityFilter === option}
+                      onClick={() => setPolarityFilter(option)}
+                    >
+                      {option}
+                    </Button>
+                  ))}
+                </div>
+                <div
+                  className="flex items-center gap-1"
+                  role="group"
+                  aria-label="Preview snippet language"
+                >
+                  {(
+                    [
+                      ['typescript', 'TypeScript'],
+                      ['diff', 'Git Diff'],
+                      ['json', 'JSON'],
+                      ['shell', 'Shell'],
+                    ] as const
+                  ).map(([id, label]) => (
+                    <Button
+                      key={id}
+                      type="button"
+                      size="sm"
+                      variant={snippetKind === id ? 'secondary' : 'ghost'}
+                      className="h-6 px-2 text-micro"
+                      aria-pressed={snippetKind === id}
+                      onClick={() => setSnippetKind(id)}
+                    >
+                      {label}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {catalog.bundle && visibleThemes.length === 0 && (
+              <p className="text-xs text-muted-foreground">
+                No {polarityFilter} variants in this extension bundle.
+              </p>
+            )}
+            {visibleThemes.map((theme) => {
               const colors = nativeCodeColors(theme)
               return (
                 <div key={theme.name} className="overflow-hidden rounded-xl border">
@@ -123,19 +187,66 @@ export function CodeThemeBrowser({
                     className="overflow-x-auto p-4 text-xs leading-6"
                     style={{ background: colors.background, color: colors.text }}
                   >
-                    <span style={{ color: colors.comment }}>// Editor & diff preview</span>
-                    {'\n'}
-                    <span style={{ color: colors.keyword }}>const</span>{' '}
-                    <span style={{ color: colors.function }}>greet</span>
-                    {' = ('}
-                    <span style={{ color: colors.type }}>name</span>
-                    {') => '}
-                    <span style={{ color: colors.string }}>"Hello "</span>
-                    {' + name;\n'}
-                    <span style={{ color: colors.function }}>greet</span>
-                    {'('}
-                    <span style={{ color: colors.string }}>"Dovo"</span>
-                    {');'}
+                    {snippetKind === 'typescript' && (
+                      <>
+                        <span style={{ color: colors.comment }}>// TypeScript preview</span>
+                        {'\n'}
+                        <span style={{ color: colors.keyword }}>const</span>{' '}
+                        <span style={{ color: colors.function }}>greet</span>
+                        {' = ('}
+                        <span style={{ color: colors.type }}>name</span>
+                        {': '}
+                        <span style={{ color: colors.type }}>string</span>
+                        {') => '}
+                        <span style={{ color: colors.string }}>"Hello "</span>
+                        {' + name;\n'}
+                        <span style={{ color: colors.function }}>greet</span>
+                        {'('}
+                        <span style={{ color: colors.string }}>"Dovo"</span>
+                        {');'}
+                      </>
+                    )}
+                    {snippetKind === 'diff' && (
+                      <>
+                        <span style={{ color: colors.comment }}>@@ -12,3 +12,4 @@</span>
+                        {'\n'}
+                        <span style={{ color: colors.text }}> const timeoutMs = 5000</span>
+                        {'\n'}
+                        <span style={{ color: colors.keyword }}>-return retry(request)</span>
+                        {'\n'}
+                        <span style={{ color: colors.string }}>
+                          +return retry(request, {'{'} timeoutMs {'}'})
+                        </span>
+                      </>
+                    )}
+                    {snippetKind === 'json' && (
+                      <>
+                        {'{\n  '}
+                        <span style={{ color: colors.type }}>"runtime"</span>
+                        {': '}
+                        <span style={{ color: colors.string }}>"http://100.64.0.12:4173"</span>
+                        {',\n  '}
+                        <span style={{ color: colors.type }}>"paired"</span>
+                        {': '}
+                        <span style={{ color: colors.keyword }}>true</span>
+                        {',\n  '}
+                        <span style={{ color: colors.type }}>"threads"</span>
+                        {': '}
+                        <span style={{ color: colors.function }}>14</span>
+                        {'\n}'}
+                      </>
+                    )}
+                    {snippetKind === 'shell' && (
+                      <>
+                        <span style={{ color: colors.comment }}># Run changed checks</span>
+                        {'\n'}
+                        <span style={{ color: colors.function }}>pnpm</span>{' '}
+                        <span style={{ color: colors.keyword }}>check:changed</span>
+                        {' && '}
+                        <span style={{ color: colors.function }}>echo</span>{' '}
+                        <span style={{ color: colors.string }}>"Ready"</span>
+                      </>
+                    )}
                   </pre>
                 </div>
               )

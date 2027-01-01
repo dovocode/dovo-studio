@@ -48,6 +48,8 @@ type Turn = {
   owner: TurnOwner
   status?: ComputerUseTaskStatus
   release?: () => void | Promise<void>
+  releaseOperationGuard?: () => void
+  operationGuardTimer?: ReturnType<typeof setTimeout>
   sessionDesktopRelease?: () => void
   sessionDesktopIsolated?: boolean
   target?: DesktopReadinessTarget
@@ -290,10 +292,25 @@ export class ComputerUseBroker {
     turn.release = undefined
     return release?.()
   }
+  private releaseOperationGuard(turn: Turn) {
+    if (turn.operationGuardTimer) {
+      clearTimeout(turn.operationGuardTimer)
+      turn.operationGuardTimer = undefined
+    }
+    const release = turn.releaseOperationGuard
+    turn.releaseOperationGuard = undefined
+    release?.()
+  }
+  completeOperation(turnId: string) {
+    const turn = this.turns.get(turnId)
+    if (!turn) return
+    this.releaseOperationGuard(turn)
+  }
   async releaseTurn(turnId: string, reason: string) {
     const turn = this.turns.get(turnId)
     if (!turn) return
     this.turns.delete(turnId)
+    this.releaseOperationGuard(turn)
     turn.sessionDesktopRelease?.()
     turn.sessionDesktopRelease = undefined
     for (const [key, value] of this.tokens) if (value === turn) this.tokens.delete(key)
@@ -352,10 +369,10 @@ export class ComputerUseBroker {
     if (!turn) return unavailable('Turn ended')
     const sessionDesktops = this.options.sessionDesktops
     if (sessionDesktops && turn.sessionDesktopRelease) {
-      const guarded = await sessionDesktops.runGuardedAgentOperation(
+      this.releaseOperationGuard(turn)
+      const guarded = await sessionDesktops.acquireGuardedAgentOperation(
         request.taskId,
         request.operation,
-        async () => true,
       )
       if (!guarded.ok) {
         if (guarded.pauseReason === 'human-takeover') {
@@ -364,16 +381,29 @@ export class ComputerUseBroker {
         }
         return unavailable(guarded.reason)
       }
+      turn.releaseOperationGuard = guarded.release
+      turn.operationGuardTimer = setTimeout(() => {
+        if (turn.releaseOperationGuard === guarded.release) {
+          this.releaseOperationGuard(turn)
+        }
+      }, 60_000)
+      turn.operationGuardTimer.unref?.()
       if (turn.sessionDesktopIsolated) {
         await this.update(turn, { state: 'active' })
         const status = turn.status
         return {
           kind: 'allowed' as const,
           lease: {
-            valid: () =>
-              this.find(request) === turn &&
-              turn.status === status &&
-              sessionDesktops.status(request.taskId).state === 'running',
+            valid: () => {
+              const st = sessionDesktops.status(request.taskId)
+              return (
+                this.find(request) === turn &&
+                turn.status === status &&
+                st.state === 'running' &&
+                !st.paused &&
+                !st.humanTakeover
+              )
+            },
           },
         }
       }
@@ -559,13 +589,17 @@ export async function brokerExchange(broker: ComputerUseBroker, token: string, b
   if (!body || typeof body !== 'object' || !('action' in body))
     throw new Error('Invalid broker request')
   const { action } = body
-  if (action !== 'release' && action !== 'acquire' && action !== 'locked')
+  if (action !== 'release' && action !== 'acquire' && action !== 'locked' && action !== 'complete')
     throw new Error('Invalid broker action')
   const owner = broker.verifyAndConsumeTurnToken(token)
   if (!owner) throw new Error('Invalid turn token')
   if (action === 'release') {
     await broker.releaseTurn(owner.turnId, 'proxy closed')
     return { kind: 'released' }
+  }
+  if (action === 'complete') {
+    broker.completeOperation(owner.turnId)
+    return { kind: 'completed', token: broker.mintTurnToken(owner) }
   }
   const operation =
     'operation' in body && body.operation === 'observe' ? ('observe' as const) : ('input' as const)

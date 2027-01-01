@@ -16,6 +16,7 @@ export class ShareError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    readonly retryAfterSeconds?: number,
   ) {
     super(message)
   }

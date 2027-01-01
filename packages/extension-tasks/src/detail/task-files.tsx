@@ -26,10 +26,33 @@ import {
   type EditorFactory,
   type FileOptions,
 } from '@pierre/diffs/react'
-import { RefreshCw, FolderOpen, FileText, ListTree, Maximize2, Minimize2, X } from 'lucide-react'
+import {
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  FileText,
+  FolderOpen,
+  Hash,
+  ListTree,
+  Maximize2,
+  Minimize2,
+  RefreshCw,
+  Search,
+  X,
+} from 'lucide-react'
 import { responses, useStudioHost, type Task } from '@dovo/studio-core'
 import { useSelectedWorkspace } from '../workspace-selector'
-import { Button, IconButton, MessageResponse } from '@dovo/studio-ui'
+import {
+  Button,
+  ContextMenu,
+  IconButton,
+  Input,
+  MenuContent,
+  MenuItem,
+  MessageResponse,
+} from '@dovo/studio-ui'
+import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 import { ResizableSidebar } from './resizable-sidebar'
 import { useLiveRefresh } from './live-refresh'
 import { formatCodeReference } from './code-reference'
@@ -37,6 +60,30 @@ import { fileDrafts as drafts, draftPressureMessage } from './file-drafts'
 const createEditor: EditorFactory<undefined, undefined> = (type, options, key) =>
   new Editor(type, options, key)
 let nextEditorOwner = 0
+
+export function findMatchesInFileContent(
+  contents: string,
+  query: string,
+  matchCase = false,
+): Array<{ line: number; column: number; text: string }> {
+  if (!query) return []
+  const needle = matchCase ? query : query.toLowerCase()
+  const lines = contents.split(/\r?\n/)
+  const matches: Array<{ line: number; column: number; text: string }> = []
+  const maxMatches = 5000
+  for (let i = 0; i < lines.length && matches.length < maxMatches; i++) {
+    const raw = lines[i]!
+    const haystack = matchCase ? raw : raw.toLowerCase()
+    let offset = 0
+    while (offset <= haystack.length && matches.length < maxMatches) {
+      const idx = haystack.indexOf(needle, offset)
+      if (idx === -1) break
+      matches.push({ line: i + 1, column: idx + 1, text: raw })
+      offset = idx + Math.max(1, needle.length)
+    }
+  }
+  return matches
+}
 
 const setDraft = drafts.set.bind(drafts)
 const lineSelectionHint = 'Drag line numbers or Shift-click for a range · Click + for one line'
@@ -155,6 +202,16 @@ function HighlightedFile({
   const [error, setError] = useApplicationState('')
   const [selection, setSelection] = useApplicationState<{ start: number; end: number } | null>(null)
   const [editing, setEditing] = useApplicationState(false)
+  const [findOpen, setFindOpen] = useState(false)
+  const [findQuery, setFindQuery] = useState('')
+  const [findMatchCase, setFindMatchCase] = useState(false)
+  const [findIndex, setFindIndex] = useState(0)
+  const [gotoOpen, setGotoOpen] = useState(false)
+  const [gotoValue, setGotoValue] = useState('')
+  const [activeJumpLine, setActiveJumpLine] = useState<number | undefined>(undefined)
+  const codeContainerRef = useRef<HTMLDivElement>(null)
+  const findInputRef = useRef<HTMLInputElement>(null)
+  const gotoInputRef = useRef<HTMLInputElement>(null)
   useSyncExternalStore(drafts.subscribe, drafts.snapshot, drafts.snapshot)
   const draft = drafts.get(draftKey)
   const canEdit = drafts.canBegin(draftKey, contents)
@@ -249,6 +306,52 @@ function HighlightedFile({
     [diffs.options, editing, focusedLine, focusRevision, path],
   )
   const displayedContents = draft?.contents ?? contents
+  const totalLines = useMemo(() => displayedContents.split(/\r?\n/).length, [displayedContents])
+  const findMatches = useMemo(
+    () =>
+      findOpen && findQuery
+        ? findMatchesInFileContent(displayedContents, findQuery, findMatchCase)
+        : [],
+    [displayedContents, findMatchCase, findOpen, findQuery],
+  )
+  const clampedFindIndex = findMatches.length > 0 ? Math.min(findIndex, findMatches.length - 1) : 0
+  const scrollToLine = useCallback((lineNumber: number) => {
+    setActiveJumpLine(lineNumber)
+    requestAnimationFrame(() => {
+      const root = codeContainerRef.current
+      if (!root) return
+      let target = root.querySelector(`[data-line="${lineNumber}"]`)
+      if (!target) {
+        const descendants = root.querySelectorAll('*')
+        for (const el of descendants) {
+          if (el.shadowRoot) {
+            target = el.shadowRoot.querySelector(`[data-line="${lineNumber}"]`)
+            if (target) break
+          }
+        }
+      }
+      target?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    })
+  }, [])
+  useEffect(() => {
+    if (!findOpen || findMatches.length === 0) return
+    const match = findMatches[clampedFindIndex]
+    if (match) scrollToLine(match.line)
+  }, [clampedFindIndex, findMatches, findOpen, scrollToLine])
+  useEffect(() => {
+    setActiveJumpLine(undefined)
+  }, [path])
+  const stepFind = (delta: number) => {
+    if (!findMatches.length) return
+    setFindIndex((current) => (current + delta + findMatches.length) % findMatches.length)
+  }
+  const jumpToGotoLine = () => {
+    const parsed = Number.parseInt(gotoValue.trim(), 10)
+    if (!Number.isFinite(parsed) || parsed < 1) return
+    const clamped = Math.min(totalLines, Math.max(1, parsed))
+    scrollToLine(clamped)
+    setGotoOpen(false)
+  }
   const file = useRef({ name: path, contents: displayedContents })
   if (!editing && (file.current.name !== path || file.current.contents !== displayedContents))
     file.current = { name: path, contents: displayedContents }
@@ -271,6 +374,38 @@ function HighlightedFile({
   }
   const fileActions = (
     <>
+      {!editing && (
+        <>
+          <IconButton
+            label="Find in file"
+            aria-pressed={findOpen}
+            className="size-6 text-muted-foreground hover:text-foreground"
+            onClick={() => {
+              setFindOpen((open) => {
+                const next = !open
+                if (next) requestAnimationFrame(() => findInputRef.current?.focus())
+                return next
+              })
+            }}
+          >
+            <Search size={12} />
+          </IconButton>
+          <IconButton
+            label="Go to line"
+            aria-pressed={gotoOpen}
+            className="size-6 text-muted-foreground hover:text-foreground"
+            onClick={() => {
+              setGotoOpen((open) => {
+                const next = !open
+                if (next) requestAnimationFrame(() => gotoInputRef.current?.focus())
+                return next
+              })
+            }}
+          >
+            <Hash size={12} />
+          </IconButton>
+        </>
+      )}
       {selection && onReference && (
         <Button
           size="sm"
@@ -394,7 +529,142 @@ function HighlightedFile({
           {draft.error}
         </p>
       )}
-      <div className="studio-code min-h-0 flex-1 overflow-auto">
+      {findOpen && !editing && (
+        <div
+          role="search"
+          aria-label="Find in file"
+          className="flex flex-wrap items-center gap-1.5 border-b bg-surface-l2/60 px-3 py-1.5 text-xs"
+        >
+          <Input
+            ref={findInputRef}
+            aria-label="Find in file query"
+            placeholder="Find in file…"
+            value={findQuery}
+            onChange={(event) => {
+              setFindQuery(event.target.value)
+              setFindIndex(0)
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault()
+                stepFind(event.shiftKey ? -1 : 1)
+              } else if (event.key === 'Escape') {
+                event.preventDefault()
+                setFindOpen(false)
+              }
+            }}
+            className="h-6.5 min-w-36 flex-1 text-xs"
+          />
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            aria-label="Match case in file"
+            aria-pressed={findMatchCase}
+            className={`h-6.5 rounded border px-1.5 font-mono text-micro ${
+              findMatchCase
+                ? 'studio-selected-surface font-medium'
+                : 'border-transparent text-muted-foreground'
+            }`}
+            onClick={() => {
+              setFindMatchCase((value) => !value)
+              setFindIndex(0)
+            }}
+          >
+            Aa
+          </Button>
+          <span className="min-w-12 text-center font-mono text-micro tabular-nums text-muted-foreground">
+            {findQuery
+              ? findMatches.length > 0
+                ? `${clampedFindIndex + 1} / ${findMatches.length}`
+                : '0 / 0'
+              : ''}
+          </span>
+          <IconButton
+            label="Previous match"
+            className="size-6"
+            disabled={findMatches.length === 0}
+            onClick={() => stepFind(-1)}
+          >
+            <ChevronUp size={13} />
+          </IconButton>
+          <IconButton
+            label="Next match"
+            className="size-6"
+            disabled={findMatches.length === 0}
+            onClick={() => stepFind(1)}
+          >
+            <ChevronDown size={13} />
+          </IconButton>
+          <IconButton label="Close find bar" className="size-6" onClick={() => setFindOpen(false)}>
+            <X size={13} />
+          </IconButton>
+        </div>
+      )}
+      {gotoOpen && !editing && (
+        <form
+          aria-label="Go to line"
+          className="flex items-center gap-1.5 border-b bg-surface-l2/60 px-3 py-1.5 text-xs"
+          onSubmit={(event) => {
+            event.preventDefault()
+            jumpToGotoLine()
+          }}
+        >
+          <label htmlFor={`goto-line-${editorOwner}`} className="text-micro text-muted-foreground">
+            Go to line (1 to {totalLines})
+          </label>
+          <Input
+            id={`goto-line-${editorOwner}`}
+            ref={gotoInputRef}
+            type="number"
+            min={1}
+            max={totalLines}
+            value={gotoValue}
+            placeholder="Line #"
+            onChange={(event) => setGotoValue(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.preventDefault()
+                setGotoOpen(false)
+              }
+            }}
+            className="h-6.5 w-24 font-mono text-xs"
+          />
+          <Button type="submit" size="sm" variant="outline" className="h-6.5 px-2 text-micro">
+            Jump
+          </Button>
+          <IconButton
+            label="Close go to line"
+            className="size-6"
+            onClick={() => setGotoOpen(false)}
+          >
+            <X size={13} />
+          </IconButton>
+        </form>
+      )}
+      <div
+        ref={codeContainerRef}
+        tabIndex={-1}
+        className="studio-code min-h-0 flex-1 overflow-auto focus:outline-none"
+        onKeyDown={(event) => {
+          if (editing) return
+          if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'f') {
+            event.preventDefault()
+            setFindOpen(true)
+            requestAnimationFrame(() => {
+              findInputRef.current?.focus()
+              findInputRef.current?.select()
+            })
+          } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'g') {
+            event.preventDefault()
+            setGotoOpen(true)
+            requestAnimationFrame(() => {
+              gotoInputRef.current?.focus()
+              gotoInputRef.current?.select()
+            })
+          }
+        }}
+      >
         {error ? (
           <p role="alert" className="p-4 text-xs text-destructive">
             {error}
@@ -405,7 +675,14 @@ function HighlightedFile({
               key={editRevision}
               file={file.current}
               options={options}
-              selectedLines={focusedLine ? { start: focusedLine, end: focusedLine } : undefined}
+              selectedLines={
+                (activeJumpLine ?? focusedLine)
+                  ? {
+                      start: (activeJumpLine ?? focusedLine)!,
+                      end: (activeJumpLine ?? focusedLine)!,
+                    }
+                  : undefined
+              }
               edit={editing}
               editStateKey={`project-file:${editorOwner}:${editRevision}`}
               onEditChange={(event) => {
@@ -541,6 +818,17 @@ export function TaskFiles({
     },
     [checkoutId, onFileSelected, selected, setSelected],
   )
+  const closeOtherFileTabs = useCallback(
+    (keepPath: string) => {
+      setOpenTabs((current) => current.filter((tab) => tab.path === keepPath))
+      if (selected !== keepPath) {
+        setSelected(keepPath)
+        onFileSelected?.({ path: keepPath, checkoutId })
+      }
+    },
+    [checkoutId, onFileSelected, selected, setSelected],
+  )
+  const [copiedPath, setCopiedPath] = useState(false)
   const [tablePreviewKey, setTablePreviewKey] = useApplicationState('')
   const [rtfSourceKey, setRtfSourceKey] = useApplicationState('')
   const [rtfPages, setRtfPages] = useApplicationState<readonly (readonly RtfSpan[])[] | undefined>(
@@ -776,6 +1064,20 @@ export function TaskFiles({
       {headerActionsTarget && (
         <div ref={setFileActionsSlot} className="flex shrink-0 items-center gap-1" />
       )}
+      {selected && (
+        <IconButton
+          label={copiedPath ? 'Path copied' : 'Copy relative path'}
+          className="size-7"
+          onClick={() => {
+            void copyTextToClipboard(selected).then(() => {
+              setCopiedPath(true)
+              setTimeout(() => setCopiedPath(false), 1500)
+            })
+          }}
+        >
+          {copiedPath ? <Check size={14} /> : <Copy size={14} />}
+        </IconButton>
+      )}
       {headerActionsTarget && selected && (
         <IconButton
           label={showTree ? 'Hide file tree' : 'Show file tree'}
@@ -929,36 +1231,52 @@ export function TaskFiles({
                 const isActive = tab.path === selected
                 const name = tab.path.split('/').at(-1) || tab.path
                 return (
-                  <div
-                    key={tab.path}
-                    className={`group flex max-w-44 shrink-0 items-center gap-1 rounded-md border px-2 py-0.5 text-xs ${
-                      isActive
-                        ? 'border-border-default bg-background font-medium text-foreground'
-                        : 'border-transparent text-muted-foreground hover:bg-muted/60 hover:text-foreground'
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={isActive}
-                      title={
-                        tab.pinned ? tab.path : `${tab.path} (Preview. Double-click to keep open.)`
-                      }
-                      className={`min-w-0 truncate text-left ${tab.pinned ? '' : 'italic'}`}
-                      onClick={() => openFileTab(tab.path, tab.pinned)}
-                      onDoubleClick={() => openFileTab(tab.path, true)}
-                    >
-                      {name}
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Close ${name}`}
-                      className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-                      onClick={() => closeFileTab(tab.path)}
-                    >
-                      <X size={11} aria-hidden="true" />
-                    </button>
-                  </div>
+                  <ContextMenu.Root key={tab.path}>
+                    <ContextMenu.Trigger asChild>
+                      <div
+                        className={`group flex max-w-44 shrink-0 items-center gap-1 rounded-md border px-2 py-0.5 text-xs ${
+                          isActive
+                            ? 'border-border-default bg-background font-medium text-foreground'
+                            : 'border-transparent text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={isActive}
+                          title={
+                            tab.pinned
+                              ? tab.path
+                              : `${tab.path} (Preview. Double-click to keep open.)`
+                          }
+                          className={`min-w-0 truncate text-left ${tab.pinned ? '' : 'italic'}`}
+                          onClick={() => openFileTab(tab.path, tab.pinned)}
+                          onDoubleClick={() => openFileTab(tab.path, true)}
+                        >
+                          {name}
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Close ${name}`}
+                          className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                          onClick={() => closeFileTab(tab.path)}
+                        >
+                          <X size={11} aria-hidden="true" />
+                        </button>
+                      </div>
+                    </ContextMenu.Trigger>
+                    <MenuContent>
+                      <MenuItem onSelect={() => void copyTextToClipboard(tab.path)}>
+                        Copy relative path
+                      </MenuItem>
+                      <MenuItem onSelect={() => closeFileTab(tab.path)}>Close</MenuItem>
+                      {openTabs.length > 1 && (
+                        <MenuItem onSelect={() => closeOtherFileTabs(tab.path)}>
+                          Close others
+                        </MenuItem>
+                      )}
+                    </MenuContent>
+                  </ContextMenu.Root>
                 )
               })}
             </div>

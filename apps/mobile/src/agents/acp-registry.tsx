@@ -63,8 +63,6 @@ export function AcpRegistry({
   showRegistry?: boolean
 }) {
   const uiText = useInterfaceText()
-  const { height: windowHeight } = useWindowDimensions()
-  const terminalHeight = Math.max(180, Math.min(280, Math.round(windowHeight * 0.35)))
 
   const { styles } = useTheme()
 

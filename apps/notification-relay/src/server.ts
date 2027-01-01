@@ -18,19 +18,51 @@ export function createRelay(options: {
   const receipts = options.receiptPath ? new DeliveryReceipts(options.receiptPath) : undefined
   const recent = new Map<string, { expires: number; result: DeliveryResult }>()
   const pending = new Map<string, Promise<DeliveryResult>>()
+  const startedAt = Date.now()
   let active = 0
-  const respond = (response: ServerResponse, status: number, value: object) => {
-    response.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+  const respond = (
+    response: ServerResponse,
+    status: number,
+    value: object,
+    extraHeaders?: Record<string, string>,
+  ) => {
+    response.writeHead(status, {
+      'Content-Type': 'application/json',
+      'Cache-Control': 'no-store',
+      ...extraHeaders,
+    })
     response.end(JSON.stringify(value))
   }
   const handle = async (request: IncomingMessage, response: ServerResponse) => {
-    if (request.method === 'GET' && request.url === '/health')
-      return respond(response, 200, { ok: true, platforms: options.platforms })
-    if (!timingSafeEqual(digest(request.headers.authorization ?? ''), expectedAuthDigest))
-      return respond(response, 401, { error: 'Relay authentication required' })
-    if (request.method !== 'POST' || request.url !== '/v1/notifications')
+    const parsedUrl = new URL(request.url ?? '/', 'http://localhost')
+    const authorized = timingSafeEqual(
+      digest(request.headers.authorization ?? ''),
+      expectedAuthDigest,
+    )
+    if (request.method === 'GET' && parsedUrl.pathname === '/health') {
+      const wantsDetail = parsedUrl.searchParams.get('detail') === '1'
+      return respond(response, 200, {
+        ok: true,
+        platforms: options.platforms,
+        ...(wantsDetail && authorized
+          ? {
+              detail: {
+                uptimeSeconds: Math.max(0, Math.floor((Date.now() - startedAt) / 1000)),
+                activeRequests: active,
+                maxRequests: 16,
+                pendingDeliveries: pending.size,
+                recentCached: recent.size,
+                ready: active < 16,
+              },
+            }
+          : {}),
+      })
+    }
+    if (!authorized) return respond(response, 401, { error: 'Relay authentication required' })
+    if (request.method !== 'POST' || parsedUrl.pathname !== '/v1/notifications')
       return respond(response, 404, { error: 'Not found' })
-    if (active >= 16) return respond(response, 429, { error: 'Relay is busy; retry later' })
+    if (active >= 16)
+      return respond(response, 429, { error: 'Relay is busy; retry later' }, { 'Retry-After': '5' })
     active++
     try {
       const chunks: Buffer[] = []

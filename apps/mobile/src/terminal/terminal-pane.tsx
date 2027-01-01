@@ -1,4 +1,5 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
+import AsyncStorage from '@react-native-async-storage/async-storage'
 import { Sheet } from '../ui/layout/sheet'
 import { Choice } from '../ui/controls/choice'
 import {
@@ -29,6 +30,20 @@ import { Action } from '../ui/controls/action'
 import { IconButton } from '../ui/controls/icon-button'
 import { useTheme } from '../ui/theme'
 import { useAction } from '../ui/controls/use-action'
+import { triggerSelectionHaptic } from '../ui/haptics'
+import {
+  updateMobilePreferences,
+  useMobilePreferences,
+} from '../runtime/preferences/app-preferences'
+import { mobileTerminalFontSize } from './terminal-theme'
+import {
+  MOBILE_TERMINAL_MAX_FONT_SIZE,
+  MOBILE_TERMINAL_MIN_FONT_SIZE,
+  parseTerminalGroups,
+  serializeTerminalGroups,
+  stepMobileTerminalFontSize,
+  terminalGroupsStorageKey,
+} from './terminal-group-storage'
 import { mobileTerminalStatus, useTerminalClock } from './terminal-liveliness'
 import { TerminalProgress, TerminalTabs } from './terminal-tabs'
 import { TerminalSession } from './terminal-session'
@@ -71,6 +86,12 @@ export function TerminalPane({
   const uiText = useInterfaceText()
 
   const { colors, styles } = useTheme()
+  const { uiTextSize, terminalFontSize, terminalCustomFontSize } = useMobilePreferences()
+  const effectiveFontSize = mobileTerminalFontSize({
+    uiTextSize,
+    terminalCustomFontSize,
+    terminalFontSize,
+  })
 
   const {
       allTerminals,
@@ -106,7 +127,27 @@ export function TerminalPane({
     fullLogText: string | null
     showFull: boolean
   } | null>(null)
-  const [savedGroups, setGroups] = useApplicationState<TerminalGroup[]>([])
+  const [savedGroups, setSavedGroupsState] = useApplicationState<TerminalGroup[]>([])
+  const groupsStorageKey = terminalGroupsStorageKey(connection?.runtimeId, task.id)
+  const groupsDirty = useRef(false)
+  const setGroups = (next: TerminalGroup[]) => {
+    groupsDirty.current = true
+    setSavedGroupsState(next)
+    void AsyncStorage.setItem(groupsStorageKey, serializeTerminalGroups(next)).catch(() => {})
+  }
+  useEffect(() => {
+    let cancelled = false
+    groupsDirty.current = false
+    void AsyncStorage.getItem(groupsStorageKey)
+      .then((raw) => {
+        if (cancelled || groupsDirty.current) return
+        setSavedGroupsState(parseTerminalGroups(raw))
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [groupsStorageKey])
   const scope = JSON.stringify([
     connection?.runtimeId,
     connection?.address,
@@ -221,20 +262,52 @@ export function TerminalPane({
   const shellReady =
     !task.example &&
     (task.execution !== 'worktree' || !!task.existingWorktreePath || !canChangeTaskCheckout(task))
-  const openShell = (split?: TerminalGroup['layout']) => {
+  const openShell = (split?: TerminalGroup['layout'], overrideCheckoutId?: string) => {
     if (pendingClose.current) return
     setMore(false)
     act(() =>
       mobileWorkflow(function* () {
         const terminal = yield* callEffect(
           '/api/terminals',
-          { taskId: task.id, checkoutId: checkoutId || undefined },
+          { taskId: task.id, checkoutId: (overrideCheckoutId ?? checkoutId) || undefined },
           responses.terminal,
         )
         if (split && active) setGroups(splitTerminal(groups, active.id, terminal.id, split))
         onSelect(terminal.id)
       }),
     )
+  }
+  const restartActiveShell = () => {
+    if (!active || pendingClose.current) return
+    setMore(false)
+    const targetCheckout = active.checkoutId || checkoutId || undefined
+    act(() =>
+      mobileWorkflow(function* () {
+        const terminal = yield* callEffect(
+          '/api/terminals',
+          { taskId: task.id, checkoutId: targetCheckout },
+          responses.terminal,
+        )
+        if (group && group.sessions.length > 1) {
+          setGroups(
+            groups.map((item) =>
+              item === group
+                ? {
+                    ...item,
+                    sessions: item.sessions.map((id) => (id === active.id ? terminal.id : id)),
+                  }
+                : item,
+            ),
+          )
+        }
+        onSelect(terminal.id)
+      }),
+    )
+  }
+  const adjustTerminalFontSize = (delta: -1 | 1) => {
+    const nextSize = stepMobileTerminalFontSize(effectiveFontSize, delta)
+    triggerSelectionHaptic()
+    updateMobilePreferences({ terminalCustomFontSize: true, terminalFontSize: nextSize })
   }
   useEffect(() => {
     if (autoTried.current || !connected || !shellReady || !!selected) return
@@ -451,7 +524,15 @@ export function TerminalPane({
                     onPress={copyBuffer}
                   />
                 )}
-                {!active.exited && (
+                {active.exited ? (
+                  <Action
+                    compact
+                    secondary
+                    label={uiText('Restart shell')}
+                    disabled={!connected || busy || !shellReady}
+                    onPress={restartActiveShell}
+                  />
+                ) : (
                   <Action
                     compact
                     secondary
@@ -466,6 +547,36 @@ export function TerminalPane({
                     }}
                   />
                 )}
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <Text style={[styles.muted, { fontSize: 12 }]}>
+                    {uiText('Font {value0}px', { value0: effectiveFontSize })}
+                  </Text>
+                  <Action
+                    compact
+                    secondary
+                    label="A-"
+                    disabled={effectiveFontSize <= MOBILE_TERMINAL_MIN_FONT_SIZE}
+                    onPress={() => adjustTerminalFontSize(-1)}
+                  />
+                  <Action
+                    compact
+                    secondary
+                    label="A+"
+                    disabled={effectiveFontSize >= MOBILE_TERMINAL_MAX_FONT_SIZE}
+                    onPress={() => adjustTerminalFontSize(1)}
+                  />
+                  {terminalCustomFontSize && (
+                    <Action
+                      compact
+                      secondary
+                      label={uiText('Reset')}
+                      onPress={() => {
+                        triggerSelectionHaptic()
+                        updateMobilePreferences({ terminalCustomFontSize: false })
+                      }}
+                    />
+                  )}
+                </View>
                 {view && (
                   <Action
                     compact
@@ -623,6 +734,27 @@ export function TerminalPane({
         )}
         {!!exportNote && <Text style={styles.muted}>{exportNote}</Text>}
         {!!error && <Text style={styles.error}>{error}</Text>}
+        {active?.exited && (
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+              paddingVertical: 6,
+            }}
+          >
+            <Text style={[styles.muted, { flex: 1, fontSize: 12 }]}>
+              {uiText('Shell process exited.')}
+            </Text>
+            <Action
+              compact
+              label={uiText('Restart shell')}
+              disabled={!connected || busy || !shellReady}
+              onPress={restartActiveShell}
+            />
+          </View>
+        )}
       </View>
       {active ? (
         <View

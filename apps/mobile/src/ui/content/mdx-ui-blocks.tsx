@@ -2313,7 +2313,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
           <MobileChildren nodes={node.children} />
           {(node.author || node.source) && (
             <Text style={[styles.captionText, { color: colors.muted }]}>
-              {node.author ? `— ${node.author}` : ''}
+              {node.author ? `By ${node.author}` : ''}
               {node.author && node.source ? ' · ' : ''}
               {node.source ?? ''}
             </Text>
@@ -3434,7 +3434,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
                           color: allowed ? colors.success : colors.muted,
                         }}
                       >
-                        {allowed ? '✓' : denied ? '—' : (row.permissions[cIdx] ?? '—')}
+                        {allowed ? '✓' : denied ? '-' : (row.permissions[cIdx] ?? '-')}
                       </Text>
                     )
                   })}
@@ -3982,7 +3982,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
                           color: match ? toneColor(colors, match.tone) : colors.muted,
                         }}
                       >
-                        {match ? match.label : '—'}
+                        {match ? match.label : '-'}
                       </Text>
                     )
                   })}
@@ -4976,7 +4976,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
                   </View>
                   {node.options.map((opt, colIdx) => {
                     const isWinner = row.winner === opt
-                    const valueText = row.values[colIdx] ?? '—'
+                    const valueText = row.values[colIdx] ?? '-'
                     if (shouldStackValues) {
                       return (
                         <View key={opt} style={{ gap: 2 }}>

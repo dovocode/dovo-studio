@@ -5,7 +5,7 @@ import {
   previousBrowserSession,
   rememberBrowserSession,
 } from '@dovo/studio-core/browser-session-history'
-import type { BrowserSearchEngine } from '@dovo/protocol'
+import type { BrowserSearchEngine, CustomBrowserSearchBang } from '@dovo/protocol'
 import { useScreenshotAttachment } from './screenshot-attachment'
 import { Text } from '../../ui/content/text'
 import {
@@ -82,6 +82,7 @@ type RemoteBrowserProps = {
   targetId?: string
   profileId?: string
   searchEngine?: BrowserSearchEngine
+  customBangs?: readonly CustomBrowserSearchBang[]
   searchReady?: boolean
   deviceId?: string
   devicePlatform?: 'ios' | 'android'
@@ -134,6 +135,7 @@ function RemoteBrowserContent({
   targetId,
   profileId = 'default',
   searchEngine,
+  customBangs,
   searchReady = true,
   deviceId,
   devicePlatform,
@@ -1037,7 +1039,7 @@ function RemoteBrowserContent({
                 type: 'input',
                 input: {
                   type: 'navigate',
-                  url: tabId ? browserAddress(address, searchEngine) : address,
+                  url: tabId ? browserAddress(address, searchEngine, customBangs) : address,
                 },
               })
             } catch (cause) {

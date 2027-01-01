@@ -156,7 +156,7 @@ export default function LauncherSettings({ entityId, navigationKey }: StudioView
     return (
       <SettingsPage
         local
-        title="Launcher"
+        title={uiText('Launcher')}
         description="System-wide command palette, clipboard history, custom snippets, and quicklinks are available in the Dovo Studio desktop app."
       >
         <SettingsGroup title={uiText('Desktop only')}>
@@ -188,12 +188,12 @@ export default function LauncherSettings({ entityId, navigationKey }: StudioView
   return (
     <SettingsPage
       local
-      title="Launcher"
+      title={uiText('Launcher')}
       description="System command palette, clipboard history, custom commands, apps, and ranking on this computer."
     >
       <div
         role="tablist"
-        aria-label="Launcher"
+        aria-label={uiText('Launcher')}
         className="flex flex-wrap items-center gap-1 border-b border-border-hairline pb-2"
       >
         {TABS.map((entry) => {

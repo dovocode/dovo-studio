@@ -54,6 +54,44 @@ export function closeWorkspaceTab(state: WorkspaceTabs, key: string): WorkspaceT
     active: state.active === key ? '' : state.active,
   }
 }
+
+/** Reorder tabs in place by key without changing the active selection. */
+export function reorderWorkspaceTabs(
+  state: WorkspaceTabs,
+  fromKey: string,
+  toKey: string,
+): WorkspaceTabs {
+  if (fromKey === toKey) return state
+  const fromIndex = state.tabs.findIndex((tab) => workspaceTabKey(tab) === fromKey)
+  const toIndex = state.tabs.findIndex((tab) => workspaceTabKey(tab) === toKey)
+  if (fromIndex < 0 || toIndex < 0 || fromIndex === toIndex) return state
+  const next = [...state.tabs]
+  const [moved] = next.splice(fromIndex, 1)
+  next.splice(toIndex, 0, moved!)
+  return { ...state, tabs: next }
+}
+
+/** Pick the next open workspace tab in MRU order (delta +1 = previous MRU, -1 = forward). */
+export function cycleWorkspaceTabMru(
+  state: WorkspaceTabs,
+  mruKeys: readonly string[],
+  delta: 1 | -1,
+): WorkspaceTab | undefined {
+  if (state.tabs.length < 2) return undefined
+  const byKey = new Map(state.tabs.map((tab) => [workspaceTabKey(tab), tab]))
+  const ordered = [
+    ...mruKeys.filter((key) => byKey.has(key)),
+    ...[...state.tabs]
+      .reverse()
+      .map(workspaceTabKey)
+      .filter((key) => !mruKeys.includes(key)),
+  ]
+  if (ordered.length < 2) return undefined
+  const currentIdx = ordered.indexOf(state.active)
+  const baseIdx = currentIdx < 0 ? 0 : currentIdx
+  const nextKey = ordered[(baseIdx + delta + ordered.length) % ordered.length]
+  return nextKey ? byKey.get(nextKey) : undefined
+}
 /** missing requires positive ineligibility or an explicit close event, never snapshot absence. */
 export type WorkspaceTabAvailability = 'present' | 'missing' | 'unknown'
 /** Retain unknown refs for recovery; callers must not infer missing from snapshot/list absence. */
@@ -100,5 +138,9 @@ export function saveWorkspaceTabs(state: WorkspaceTabs, key = storageKey) {
   const selected = state.tabs.find((tab) => workspaceTabKey(tab) === state.active)
   // The browser owns creation; a reload must not restore an unfinished navigation request.
   const tabs = selected && !(selected.kind === 'browser' && selected.id === 'new') ? [selected] : []
-  sessionStorage.setItem(key, JSON.stringify({ tabs, active: tabs.length ? state.active : '' }))
+  try {
+    sessionStorage.setItem(key, JSON.stringify({ tabs, active: tabs.length ? state.active : '' }))
+  } catch {
+    // Session storage can be full or unavailable in restricted browser contexts.
+  }
 }

@@ -138,8 +138,8 @@ function TaskRowView({
   const subthreadIndicator = subthreadCount > 0 && (
     <span
       className="inline-flex shrink-0 items-center gap-0.5 text-micro tabular-nums text-muted-foreground"
+      data-subthread-label={subthreadLabel}
       aria-hidden="true"
-      title={subthreadLabel}
     >
       <Network className="size-2.5" aria-hidden="true" />
       <span>{subthreadCount}</span>
@@ -243,10 +243,7 @@ function TaskRowView({
   const request = inputLabel ? threadRequest(thread, needsInput) : undefined
   const status = offline ? 'Offline · Cached' : inputLabel || presentation.label
   const checkpointBadge = task.statusCheckpoint && (
-    <span
-      title={task.statusCheckpoint.summary}
-      className="inline-flex max-w-36 shrink-0 items-center truncate rounded-full border border-border bg-muted/60 px-1.5 py-0.5 text-micro font-medium text-muted-foreground"
-    >
+    <span className="inline-flex max-w-36 shrink-0 items-center truncate rounded-full border border-border bg-muted/60 px-1.5 py-0.5 text-micro font-medium text-muted-foreground">
       {task.statusCheckpoint.status}
     </span>
   )
@@ -298,6 +295,7 @@ function TaskRowView({
     (provider ? providers[provider].short : 'Unassigned agent')
   const agentDetail =
     providerName && providerName !== agentName ? `${agentName} · ${providerName}` : agentName
+  const pullTooltipText = linkedPulls.map((pull) => `#${pull.number} · ${pull.title}`).join(' · ')
   const pullIndicators = !!linkedPulls.length && (
     <span
       className={cn(
@@ -307,7 +305,6 @@ function TaskRowView({
           : pullRequestIconTone(badgeStatus?.state, badgeStatus?.draft),
       )}
       aria-label={`${linkedPulls.length} linked pull ${linkedPulls.length === 1 ? 'request' : 'requests'}`}
-      title={linkedPulls.map((pull) => `#${pull.number} · ${pull.title}`).join(' · ')}
     >
       {stack ? (
         <Layers
@@ -351,27 +348,37 @@ function TaskRowView({
     (!layout || !layout.lines.hidden.includes('pulls')) &&
     pullIndicators &&
     (linkedPulls.length === 1 ? (
-      <button
-        type="button"
-        className={pullShortcutClass}
-        disabled={disabled}
-        aria-label={`#${linkedPulls[0]!.number} · ${linkedPulls[0]!.title}`}
-        onClick={() => openPull(linkedPulls[0]!.url)}
-      >
-        {pullIndicators}
-      </button>
-    ) : (
-      <DropdownMenu.Root>
-        <DropdownMenu.Trigger asChild>
+      <Tooltip>
+        <TooltipTrigger asChild>
           <button
             type="button"
             className={pullShortcutClass}
             disabled={disabled}
-            aria-label={uiText('Linked pull requests')}
+            aria-label={`#${linkedPulls[0]!.number} · ${linkedPulls[0]!.title}`}
+            onClick={() => openPull(linkedPulls[0]!.url)}
           >
             {pullIndicators}
           </button>
-        </DropdownMenu.Trigger>
+        </TooltipTrigger>
+        <TooltipContent>{pullTooltipText}</TooltipContent>
+      </Tooltip>
+    ) : (
+      <DropdownMenu.Root>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <DropdownMenu.Trigger asChild>
+              <button
+                type="button"
+                className={pullShortcutClass}
+                disabled={disabled}
+                aria-label={uiText('Linked pull requests')}
+              >
+                {pullIndicators}
+              </button>
+            </DropdownMenu.Trigger>
+          </TooltipTrigger>
+          <TooltipContent>{pullTooltipText}</TooltipContent>
+        </Tooltip>
         <DropdownMenu.Content
           sideOffset={4}
           className="studio-menu-surface z-50 max-h-[var(--available-height)] max-w-xs overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1 text-popover-foreground"
@@ -567,7 +574,6 @@ function TaskRowView({
                       'studio-thread-project-icon relative inline-flex shrink-0 items-center justify-center',
                       comfortable && 'mt-0.5',
                     )}
-                    title={projectName}
                   >
                     {projectIcon}
                     {workspaceType && <WorkspaceTypeBadge kind="thread" />}
@@ -597,7 +603,6 @@ function TaskRowView({
                         className={cn('min-w-0 flex-1', comfortable ? 'line-clamp-2' : 'truncate')}
                         data-thread-title
                         data-thread-copy=""
-                        title={task.title}
                       >
                         {task.title}
                       </span>
@@ -628,7 +633,6 @@ function TaskRowView({
                             className="min-w-0 flex-1 truncate text-left"
                             data-thread-waiting-for
                             data-thread-copy=""
-                            title={waitingFor}
                           >
                             {waitingFor}
                           </span>
@@ -642,7 +646,6 @@ function TaskRowView({
                                   'studio-thread-checkout-project font-medium',
                               )}
                               data-thread-copy=""
-                              title={task.bot ? task.bot.role : projectName}
                             >
                               {task.bot ? task.bot.role : projectName}
                             </span>
@@ -737,6 +740,11 @@ function TaskRowView({
               </p>
               <p>{agentDetail}</p>
               <p>{statusDetail}</p>
+              {task.statusCheckpoint?.summary && (
+                <p className="line-clamp-3 break-words text-foreground">
+                  {task.statusCheckpoint.summary}
+                </p>
+              )}
               {waitingFor && (
                 <p className="line-clamp-4 break-words text-foreground">{waitingFor}</p>
               )}

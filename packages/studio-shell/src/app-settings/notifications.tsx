@@ -1,8 +1,35 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useState } from 'react'
 import { useApplicationState } from '@dovo/studio-core/state'
-import { updateAppPreferences, useAppPreferences } from '@dovo/studio-core'
+import {
+  resetPreferenceSection,
+  updateAppPreferences,
+  useAppPreferences,
+  type AppPreferences,
+} from '@dovo/studio-core'
+import { Button } from '@dovo/studio-ui'
 import { SettingRow, SettingsGroup, SettingsPage, Toggle } from './layout'
+import { SettingsSelect } from './settings-select'
+import { useSelectedWorkspace } from '../workspace-selector'
+
+const notificationResetKeys: readonly (keyof AppPreferences)[] = [
+  'inAppNotifications',
+  'notifyInput',
+  'notifyDone',
+  'notifyAutomations',
+  'notifySkipFinishedTurns',
+  'inputPreview',
+  'notifySound',
+  'notificationQuietHours',
+  'mutedProjectIds',
+]
+
+const hourOptions: Array<[string, string]> = Array.from({ length: 24 }, (_, h) => [
+  String(h),
+  `${String(h).padStart(2, '0')}:00`,
+])
+
+const EMPTY_REPOSITORIES: readonly { readonly id: string; readonly name: string }[] = []
 
 function NotificationSettingsRows() {
   const uiText = useInterfaceText()
@@ -10,8 +37,13 @@ function NotificationSettingsRows() {
   const desktopApp = 'dovo' in window
 
   const preferences = useAppPreferences()
+  const repositories = useSelectedWorkspace(
+    (store) => store.workspace?.repositories ?? EMPTY_REPOSITORIES,
+    (a, b) => a === b,
+  )
   const [notice, setNotice] = useApplicationState('')
   const [requesting, setRequesting] = useState(false)
+  const [undoSnapshot, setUndoSnapshot] = useState<Partial<AppPreferences> | null>(null)
   // Turning on a notification asks the OS for permission once.
   const notify = async (
     key: 'notifyInput' | 'notifyDone' | 'notifyAutomations',
@@ -144,6 +176,123 @@ function NotificationSettingsRows() {
             checked={preferences.notifySound}
             onChange={(notifySound) => updateAppPreferences({ notifySound })}
           />
+        </SettingRow>
+      </SettingsGroup>
+      <SettingsGroup
+        title="Quiet hours & muted projects"
+        description="Pause system notifications and sounds during scheduled quiet hours or for noisy repositories."
+      >
+        <SettingRow
+          label="Enable quiet hours"
+          description="Suppress background OS notifications and alert sounds during this daily window."
+        >
+          <Toggle
+            label="Enable notification quiet hours"
+            checked={preferences.notificationQuietHours.enabled}
+            onChange={(enabled) =>
+              updateAppPreferences({
+                notificationQuietHours: { ...preferences.notificationQuietHours, enabled },
+              })
+            }
+          />
+        </SettingRow>
+        {preferences.notificationQuietHours.enabled && (
+          <SettingRow
+            label="Quiet hours window"
+            description="Overnight windows (such as 22:00 to 08:00) are supported."
+          >
+            <div className="flex items-center gap-2">
+              <SettingsSelect
+                label="Quiet hours start"
+                value={String(preferences.notificationQuietHours.startHour)}
+                options={hourOptions}
+                onChange={(val) =>
+                  updateAppPreferences({
+                    notificationQuietHours: {
+                      ...preferences.notificationQuietHours,
+                      startHour: Number.parseInt(val, 10),
+                    },
+                  })
+                }
+              />
+              <span className="text-xs text-muted-foreground">to</span>
+              <SettingsSelect
+                label="Quiet hours end"
+                value={String(preferences.notificationQuietHours.endHour)}
+                options={hourOptions}
+                onChange={(val) =>
+                  updateAppPreferences({
+                    notificationQuietHours: {
+                      ...preferences.notificationQuietHours,
+                      endHour: Number.parseInt(val, 10),
+                    },
+                  })
+                }
+              />
+            </div>
+          </SettingRow>
+        )}
+        <SettingRow
+          label="Muted projects"
+          description="Toggle repositories to silence background notifications from their threads."
+        >
+          {repositories.length === 0 ? (
+            <span className="text-xs text-muted-foreground">No connected projects yet.</span>
+          ) : (
+            <div className="flex flex-wrap justify-end gap-1.5">
+              {repositories.map((repo) => {
+                const muted = preferences.mutedProjectIds.includes(repo.id)
+                return (
+                  <button
+                    key={repo.id}
+                    type="button"
+                    aria-pressed={muted}
+                    className={`rounded-full border px-2.5 py-1 text-xs transition-colors ${
+                      muted
+                        ? 'border-destructive/50 bg-destructive/10 text-destructive'
+                        : 'border-border-hairline bg-surface-l2 text-ink-secondary hover:text-ink-primary'
+                    }`}
+                    onClick={() => {
+                      const next = muted
+                        ? preferences.mutedProjectIds.filter((id) => id !== repo.id)
+                        : [...preferences.mutedProjectIds, repo.id]
+                      updateAppPreferences({ mutedProjectIds: next })
+                    }}
+                  >
+                    {muted ? `Muted: ${repo.name}` : repo.name}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+        </SettingRow>
+      </SettingsGroup>
+      <SettingsGroup title={uiText('Reset')}>
+        <SettingRow
+          label={uiText('Reset Notification settings')}
+          description="Restore notification toggles, quiet hours, and muted projects to defaults on this device."
+        >
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setUndoSnapshot(resetPreferenceSection(notificationResetKeys))}
+            >
+              {uiText('Reset section')}
+            </Button>
+            {undoSnapshot && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  updateAppPreferences(undoSnapshot)
+                  setUndoSnapshot(null)
+                }}
+              >
+                {uiText('Undo')}
+              </Button>
+            )}
+          </div>
         </SettingRow>
       </SettingsGroup>
     </>

@@ -26,7 +26,7 @@ export function MobileUsageRoster({
         >
           <Text style={{ fontWeight: '600' }}>{`${entry.provider} · ${entry.label}`}</Text>
           <Text style={styles.muted}>
-            {entry.usedPercent !== undefined ? `${Math.round(entry.usedPercent)}%` : '—'}
+            {entry.usedPercent !== undefined ? `${Math.round(entry.usedPercent)}%` : '-'}
             {entry.resetsAt ? ` · ${entry.resetsAt}` : ''}
           </Text>
           {!entry.isActiveAccount && !!onActivateAccount && (

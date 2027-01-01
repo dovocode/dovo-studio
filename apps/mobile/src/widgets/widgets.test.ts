@@ -151,4 +151,9 @@ it('distinguishes working threads from the idle launch shortcut', () => {
   const idle = JSON.stringify(widget.render(widget.initialProps, env))
   expect(idle).toContain('All clear')
   expect(idle).toContain('New thread')
+  const medium = JSON.stringify(
+    widget.render(widget.initialProps, { widgetFamily: 'systemMedium' }),
+  )
+  expect(medium).toContain('dovo://launch?dictate=1')
+  expect(medium).toContain('Dictate')
 })

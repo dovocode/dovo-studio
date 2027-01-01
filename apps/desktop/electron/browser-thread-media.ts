@@ -29,18 +29,30 @@ export async function openThreadMedia(
   window.webContents.startPainting()
   try {
     const hash = 'thread-share=' + encodeURIComponent(JSON.stringify(target))
-    if (process.env.VITE_DEV_SERVER_URL) {
-      const url = new URL(process.env.VITE_DEV_SERVER_URL)
-      url.hash = hash
-      await window.loadURL(url.href)
-    } else await window.loadFile(rendererPath, { hash })
-    await window.webContents.executeJavaScript(`new Promise((resolve, reject) => {
+    const gone = new Promise<never>((_resolve, reject) => {
+      window.webContents.once('render-process-gone', (_event, details) => {
+        reject(new Error(`Thread share renderer stopped (${details.reason}).`))
+      })
+    })
+    void gone.catch(() => {})
+    const loading = process.env.VITE_DEV_SERVER_URL
+      ? (() => {
+          const url = new URL(process.env.VITE_DEV_SERVER_URL)
+          url.hash = hash
+          return window.loadURL(url.href)
+        })()
+      : window.loadFile(rendererPath, { hash })
+    void loading.catch(() => {})
+    await Promise.race([loading, gone])
+    const waitReady = window.webContents.executeJavaScript(`new Promise((resolve, reject) => {
       const ready = () => document.querySelector('[data-thread-share-ready]')
       if (ready()) return resolve(true)
       const timer = setTimeout(() => { observer.disconnect(); reject(new Error('The thread could not be loaded for sharing.')) }, 15000)
       const observer = new MutationObserver(() => { if (ready()) { clearTimeout(timer); observer.disconnect(); resolve(true) } })
       observer.observe(document.body, { subtree: true, childList: true, attributes: true })
     })`)
+    void waitReady.catch(() => {})
+    await Promise.race([waitReady, gone])
     return {
       contents: window.webContents,
       close: () => {
@@ -48,7 +60,7 @@ export async function openThreadMedia(
       },
     }
   } catch (error) {
-    window.destroy()
+    if (!window.isDestroyed()) window.destroy()
     throw error
   }
 }

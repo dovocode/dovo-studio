@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { formatDateTime, useStudioHost, useWorkspace } from '@dovo/studio-core'
+import { formatDateTime, useStudioHost, type WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import {
   BOT_WAKEUP_MAX_CONSECUTIVE_FAILURES,
   botResultSchema,
@@ -17,6 +18,7 @@ import {
   type BotWakeupQuietHours,
 } from '@dovo/protocol'
 import { Button, Input, Switch, Textarea } from '@dovo/studio-ui'
+import { filterWakeupRecentRuns, type WakeupOutcomeFilter } from './bot-refinements'
 
 function outcomeLabel(outcome: BotWakeupOutcomeKind): string {
   switch (outcome) {
@@ -47,7 +49,15 @@ export function BotRoutines({ taskId }: { taskId: string }) {
   const uiText = useInterfaceText()
 
   const { workspace, snapshot, activeRuntimeId, runtimes, connected, request, refreshRuntime } =
-    useWorkspace()
+    useSelectedWorkspace((store: WorkspaceContextValue) => ({
+      workspace: store.workspace,
+      snapshot: store.snapshot,
+      activeRuntimeId: store.activeRuntimeId,
+      runtimes: store.runtimes,
+      connected: store.connected,
+      request: store.request,
+      refreshRuntime: store.refreshRuntime,
+    }))
   const host = useStudioHost()
   const routines = botRoutines(taskId, workspace.automations, snapshot?.runs ?? [])
   const task = workspace.tasks.find((t) => t.id === taskId)
@@ -100,6 +110,8 @@ export function BotRoutines({ taskId }: { taskId: string }) {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
   const [deletedUndo, setDeletedUndo] = useState<BotWakeup | null>(null)
   const [expandedHistoryId, setExpandedHistoryId] = useState<string | null>(null)
+  const [historyOutcomeFilter, setHistoryOutcomeFilter] = useState<WakeupOutcomeFilter>('all')
+  const [pausedBatchIds, setPausedBatchIds] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -150,6 +162,87 @@ export function BotRoutines({ taskId }: { taskId: string }) {
       setCustomCron('')
     }
     setAdding(true)
+  }
+
+  const startDuplicating = (wakeup: BotWakeup) => {
+    startEditing(wakeup)
+    setEditingId(null)
+    setLabel(`${wakeup.label} (copy)`)
+  }
+
+  const toggleAllWakeups = () => {
+    const enabledWakeups = wakeups.filter((item) => item.enabled)
+    if (enabledWakeups.length > 0) {
+      const ids = enabledWakeups.map((item) => item.id)
+      void runAction(
+        async () => {
+          for (const item of enabledWakeups) {
+            if (wakeupControlsSupported) {
+              await request(
+                '/api/bots/wakeup/toggle',
+                { id: taskId, wakeupId: item.id, enabled: false },
+                botResultSchema,
+              )
+            } else {
+              await request(
+                '/api/bots/wakeup/upsert',
+                {
+                  id: taskId,
+                  wakeupId: item.id,
+                  label: item.label,
+                  prompt: item.prompt,
+                  kind: item.kind,
+                  ...(item.kind === 'recurring'
+                    ? { schedule: item.schedule, timezone: item.timezone ?? timezone }
+                    : { wakeAt: item.wakeAt }),
+                  enabled: false,
+                },
+                botResultSchema,
+              )
+            }
+          }
+          setPausedBatchIds(ids)
+        },
+        `Paused ${ids.length} wake-up${ids.length === 1 ? '' : 's'}.`,
+      )
+      return
+    }
+    const toResume =
+      pausedBatchIds.length > 0
+        ? wakeups.filter((item) => pausedBatchIds.includes(item.id) && !item.enabled)
+        : wakeups.filter((item) => !item.enabled)
+    if (!toResume.length) return
+    void runAction(
+      async () => {
+        for (const item of toResume) {
+          if (wakeupControlsSupported) {
+            await request(
+              '/api/bots/wakeup/toggle',
+              { id: taskId, wakeupId: item.id, enabled: true },
+              botResultSchema,
+            )
+          } else {
+            await request(
+              '/api/bots/wakeup/upsert',
+              {
+                id: taskId,
+                wakeupId: item.id,
+                label: item.label,
+                prompt: item.prompt,
+                kind: item.kind,
+                ...(item.kind === 'recurring'
+                  ? { schedule: item.schedule, timezone: item.timezone ?? timezone }
+                  : { wakeAt: item.wakeAt }),
+                enabled: true,
+              },
+              botResultSchema,
+            )
+          }
+        }
+        setPausedBatchIds([])
+      },
+      `Resumed ${toResume.length} wake-up${toResume.length === 1 ? '' : 's'}.`,
+    )
   }
 
   const activeCron = useMemo(() => {
@@ -381,6 +474,16 @@ export function BotRoutines({ taskId }: { taskId: string }) {
           <h2 className="font-semibold">Wake-ups</h2>
           {wakeupsSupported && (
             <div className="flex flex-wrap gap-1.5">
+              {wakeups.length > 0 && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={!connected || busy}
+                  onClick={toggleAllWakeups}
+                >
+                  {wakeups.some((item) => item.enabled) ? 'Pause all wake-ups' : 'Resume all'}
+                </Button>
+              )}
               <Button
                 size="sm"
                 variant="outline"
@@ -698,7 +801,7 @@ export function BotRoutines({ taskId }: { taskId: string }) {
                     {wakeup.lastOutcome && (
                       <p className="mt-0.5 text-micro text-muted-foreground">
                         Last outcome: {outcomeLabel(wakeup.lastOutcome)}
-                        {wakeup.lastOutcomeReason ? ` — ${wakeup.lastOutcomeReason}` : ''}
+                        {wakeup.lastOutcomeReason ? `: ${wakeup.lastOutcomeReason}` : ''}
                       </p>
                     )}
                     {wakeup.lastError && (
@@ -739,6 +842,14 @@ export function BotRoutines({ taskId }: { taskId: string }) {
                     onClick={() => startEditing(wakeup)}
                   >
                     {uiText('Edit')}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={!connected || busy}
+                    onClick={() => startDuplicating(wakeup)}
+                  >
+                    Duplicate
                   </Button>
                   {wakeupControlsSupported &&
                     wakeup.enabled &&
@@ -802,19 +913,58 @@ export function BotRoutines({ taskId }: { taskId: string }) {
                     </Button>
                   )}
                 </div>
-                {historyExpanded && runs.length > 0 && (
-                  <ul
-                    aria-label={`${wakeup.label} recent runs`}
-                    className="grid gap-1 rounded-lg bg-background/50 p-2 text-micro text-muted-foreground"
-                  >
-                    {runs.slice(0, 6).map((run, idx) => (
-                      <li key={`${run.at}-${idx}`}>
-                        {formatDateTime(run.at)} · {outcomeLabel(run.outcome)}
-                        {run.reason ? ` — ${run.reason}` : ''}
-                      </li>
-                    ))}
-                  </ul>
-                )}
+                {historyExpanded &&
+                  runs.length > 0 &&
+                  (() => {
+                    const filteredRuns = filterWakeupRecentRuns(runs, historyOutcomeFilter)
+                    return (
+                      <div className="grid gap-1.5 rounded-lg bg-background/50 p-2 text-micro text-muted-foreground">
+                        <div
+                          role="group"
+                          aria-label="Filter wake-up history"
+                          className="flex flex-wrap items-center gap-1"
+                        >
+                          {(
+                            [
+                              ['all', 'All'],
+                              ['fired', 'Fired'],
+                              ['skipped', 'Skipped'],
+                              ['deferred', 'Deferred'],
+                              ['failed', 'Failed'],
+                            ] as const
+                          ).map(([filterKey, filterLabel]) => (
+                            <button
+                              key={filterKey}
+                              type="button"
+                              aria-pressed={historyOutcomeFilter === filterKey}
+                              onClick={() => setHistoryOutcomeFilter(filterKey)}
+                              className={`rounded-full border px-2 py-0.5 text-micro ${
+                                historyOutcomeFilter === filterKey
+                                  ? 'border-primary/50 bg-primary/10 font-medium text-foreground'
+                                  : 'border-border-hairline text-muted-foreground hover:text-foreground'
+                              }`}
+                            >
+                              {filterLabel}
+                            </button>
+                          ))}
+                        </div>
+                        {filteredRuns.length === 0 ? (
+                          <p className="text-micro text-muted-foreground">
+                            No runs match this outcome filter.
+                          </p>
+                        ) : (
+                          <ul aria-label={`${wakeup.label} recent runs`} className="grid gap-1">
+                            {filteredRuns.slice(0, 10).map((run, idx) => (
+                              <li key={`${run.at}-${idx}`}>
+                                {formatDateTime(run.at)} · {outcomeLabel(run.outcome)}
+                                {run.reason ? `: ${run.reason}` : ''}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    )
+                  })()}
               </div>
             )
           })}

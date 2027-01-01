@@ -21,6 +21,17 @@ export function DesktopActions({
       }),
     [closePalette, navigate, report],
   )
+  useEffect(
+    () =>
+      window.dovo.onTrayAction?.((action) => {
+        if (action === 'new-thread') {
+          closePalette()
+          navigate({ viewId: 'tasks' })
+          window.dispatchEvent(new CustomEvent('dovo:focus-composer'))
+        }
+      }),
+    [closePalette, navigate],
+  )
   useEffect(() => {
     void window.dovo
       .configureStudioShortcuts(enabled)

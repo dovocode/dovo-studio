@@ -25,6 +25,59 @@ export const storageCleanupSchema = mutableStruct({
 })
 export type StorageCleanup = Schema.Schema.Type<typeof storageCleanupSchema>
 
+export const backupsStatusSchema = mutableStruct({
+  entries: mutableArray(
+    mutableStruct({
+      path: Schema.String,
+      size: Schema.Number,
+      createdAt: Schema.String,
+    }),
+  ),
+  failure: Schema.NullOr(mutableStruct({ at: Schema.String, message: Schema.String })),
+  active: Schema.Boolean,
+  maxCount: Schema.Number,
+  maxBytes: Schema.Number,
+})
+export type BackupsStatus = Schema.Schema.Type<typeof backupsStatusSchema>
+
+export const recoveryExportSchema = mutableStruct({
+  ok: Schema.Boolean,
+  output: Schema.String,
+  snapshot: Schema.String,
+  tables: mutableArray(
+    mutableStruct({
+      table: Schema.String,
+      records: Schema.Number,
+      invalidJson: Schema.Number,
+    }),
+  ),
+  conversationIssues: mutableArray(Schema.String),
+})
+export type RecoveryExportResult = Schema.Schema.Type<typeof recoveryExportSchema>
+
+export const restoreRehearseSchema = mutableStruct({
+  ok: Schema.Boolean,
+  backupPath: Schema.String,
+  restoredInIsolation: Schema.Boolean,
+  historyValid: Schema.Boolean,
+  invalidJson: Schema.Number,
+  conversationIssues: mutableArray(Schema.String),
+})
+export type RestoreRehearseResult = Schema.Schema.Type<typeof restoreRehearseSchema>
+
+/** WAL size threshold (64 MiB) above which we show an actionable checkpoint warning. */
+export const HIGH_WAL_WARNING_BYTES = 64 * 1024 * 1024
+
+export const backupRetentionCounts = [3, 5, 10, 20, 50] as const
+export const backupRetentionByteCaps = [
+  256 * 1024 * 1024,
+  512 * 1024 * 1024,
+  1024 * 1024 * 1024,
+  2 * 1024 * 1024 * 1024,
+  5 * 1024 * 1024 * 1024,
+] as const
+export const cleanupIntervalDays = [7, 14, 30] as const
+
 /** The first match wins, so narrow prefixes come before wide ones. */
 const categories: readonly { label: string; prefixes: readonly string[] }[] = [
   { label: 'Search index', prefixes: ['conversation_search', 'thread_search', 'search_'] },

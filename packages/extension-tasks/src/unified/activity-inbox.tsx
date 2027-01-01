@@ -42,8 +42,11 @@ import { useWorkDraftText } from '@dovo/extension-scm/work-drafts'
 import {
   attentionFixChecksPrompt,
   formatDateTime,
+  updateAppPreferences,
+  useAppPreferences,
   useStudioHost,
   useWorkspace,
+  type AppPreferences,
 } from '@dovo/studio-core'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Button, Checkbox, ChoicePicker, Input, PageHeader, cn } from '@dovo/studio-ui'
@@ -117,6 +120,54 @@ const TEXT_TONE: Record<KindMeta['tone'], string> = {
   neutral: 'text-ink-secondary',
 }
 
+export type InboxSectionGroup = {
+  id: string
+  label: string
+  items: InboxItem[]
+  urgentDot?: boolean
+}
+
+export function groupInboxItems(
+  items: readonly InboxItem[],
+  groupBy: AppPreferences['inboxGroupBy'],
+  filter: InboxFilter,
+): InboxSectionGroup[] {
+  if (!items.length) return []
+  if (groupBy === 'priority') {
+    const urgent = items.filter((item) => isInboxUrgentKind(item.kind))
+    const activity = items.filter((item) => !isInboxUrgentKind(item.kind))
+    if (filter === 'all' && urgent.length > 0 && activity.length > 0) {
+      return [
+        { id: 'urgent', label: 'Needs your action', items: urgent, urgentDot: true },
+        { id: 'activity', label: 'Activity & updates', items: activity },
+      ]
+    }
+    return [{ id: 'all', label: '', items: [...items] }]
+  }
+  const buckets = new Map<string, InboxItem[]>()
+  for (const item of items) {
+    const key =
+      groupBy === 'computer'
+        ? item.runtimeName || 'Local computer'
+        : item.repositoryName || 'General'
+    const list = buckets.get(key)
+    if (list) list.push(item)
+    else buckets.set(key, [item])
+  }
+  const entries = [...buckets.entries()].sort(([a], [b]) => {
+    if (groupBy === 'project') {
+      if (a === 'General') return 1
+      if (b === 'General') return -1
+    }
+    return a.localeCompare(b)
+  })
+  return entries.map(([label, bucketItems]) => ({
+    id: `${groupBy}:${label}`,
+    label,
+    items: bucketItems,
+  }))
+}
+
 /** Keeps an unsent reply when the page closes, until it is sent. */
 function InboxReply({
   item,
@@ -136,6 +187,7 @@ function InboxReply({
   )
   return (
     <form
+      data-inbox-reply-key={item.key}
       className="flex max-w-lg items-center gap-1.5"
       onSubmit={(event) => {
         event.preventDefault()
@@ -228,6 +280,7 @@ export function UnifiedActivityInbox({
 }) {
   const uiText = useInterfaceText()
   const host = useStudioHost()
+  const { inboxGroupBy } = useAppPreferences(['inboxGroupBy'])
   const { switchRuntime, activeRuntimeId, connected, request, snapshot } = useWorkspace()
   const inboxStateSyncSupported = snapshot?.inboxStateSyncSupported === true
   const [filter, setFilter] = useState<InboxFilter>(requestedFilter ?? 'all')
@@ -410,19 +463,13 @@ export function UnifiedActivityInbox({
   )
 
   const visibleUnread = visibleItems.filter((item) => !item.read && !item.dismissed)
-  const urgentItems = useMemo(
-    () => visibleItems.filter((item) => isInboxUrgentKind(item.kind)),
-    [visibleItems],
+  const groupedSections = useMemo(
+    () => groupInboxItems(visibleItems, inboxGroupBy, filter),
+    [visibleItems, inboxGroupBy, filter],
   )
-  const activityItems = useMemo(
-    () => visibleItems.filter((item) => !isInboxUrgentKind(item.kind)),
-    [visibleItems],
-  )
-
-  const showGrouped = filter === 'all' && urgentItems.length > 0 && activityItems.length > 0
   const orderedVisible = useMemo(
-    () => (showGrouped ? [...urgentItems, ...activityItems] : visibleItems),
-    [showGrouped, urgentItems, activityItems, visibleItems],
+    () => groupedSections.flatMap((section) => section.items),
+    [groupedSections],
   )
 
   const selectedKeys = useMemo(() => {
@@ -603,28 +650,91 @@ export function UnifiedActivityInbox({
       if (event.key === 'j' || event.key === 'ArrowDown') {
         event.preventDefault()
         const nextIdx = currentIdx < 0 ? 0 : Math.min(orderedVisible.length - 1, currentIdx + 1)
-        setActiveKey(orderedVisible[nextIdx]?.key ?? '')
+        const nextKey = orderedVisible[nextIdx]?.key ?? ''
+        setActiveKey(nextKey)
+        if (nextKey) {
+          document
+            .querySelector<HTMLElement>(`[data-inbox-item-key="${CSS.escape(nextKey)}"]`)
+            ?.scrollIntoView({ block: 'nearest' })
+        }
         return
       }
       if (event.key === 'k' || event.key === 'ArrowUp') {
         event.preventDefault()
         const nextIdx = currentIdx <= 0 ? 0 : currentIdx - 1
-        setActiveKey(orderedVisible[nextIdx]?.key ?? '')
+        const nextKey = orderedVisible[nextIdx]?.key ?? ''
+        setActiveKey(nextKey)
+        if (nextKey) {
+          document
+            .querySelector<HTMLElement>(`[data-inbox-item-key="${CSS.escape(nextKey)}"]`)
+            ?.scrollIntoView({ block: 'nearest' })
+        }
         return
       }
       const active = currentIdx >= 0 ? orderedVisible[currentIdx] : undefined
       if (!active) return
-      if (event.key === 'Enter') {
+      if (event.key === 'Enter' || event.key === 'o') {
         event.preventDefault()
         void openItem(active)
       } else if (event.key === 'x') {
         event.preventDefault()
         toggleSelect(active, currentIdx, false)
+      } else if (event.key === 'r') {
+        event.preventDefault()
+        const replyInput = document.querySelector<HTMLInputElement>(
+          `[data-inbox-reply-key="${CSS.escape(active.key)}"] input`,
+        )
+        if (replyInput && !replyInput.disabled) {
+          replyInput.focus()
+          return
+        }
+        setReadKeys((prev) =>
+          prev.includes(active.key)
+            ? prev.filter((key) => key !== active.key)
+            : [...prev, active.key],
+        )
+        setNotice(active.read ? 'Marked unread' : 'Marked read')
+      } else if (event.key === 'u') {
+        event.preventDefault()
+        setReadKeys((prev) =>
+          prev.includes(active.key)
+            ? prev.filter((key) => key !== active.key)
+            : [...prev, active.key],
+        )
+        setNotice(active.read ? 'Marked unread' : 'Marked read')
+      } else if (event.key === 'e') {
+        event.preventDefault()
+        if (active.taskId && onSettleTask) {
+          void runRowAction(
+            () => onSettleTask(active.runtimeId, active.taskId!),
+            `Settled "${active.title}"`,
+          )
+        } else {
+          dismissEntries([active.key])
+        }
+      } else if (event.key === 's') {
+        if (active.taskId && onSnoozeTask) {
+          event.preventDefault()
+          void runRowAction(
+            () => onSnoozeTask(active.runtimeId, active.taskId!, 60 * 60 * 1000),
+            `Snoozed "${active.title}" for 1 hour`,
+          )
+        }
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [activeKey, openItem, orderedVisible, selectedKeys.length, toggleSelect])
+  }, [
+    activeKey,
+    dismissEntries,
+    onSettleTask,
+    onSnoozeTask,
+    openItem,
+    orderedVisible,
+    runRowAction,
+    selectedKeys.length,
+    toggleSelect,
+  ])
 
   const filters: { id: InboxFilter; label: string; count: number }[] = [
     { id: 'all', label: uiText('All'), count: counts.all },
@@ -656,6 +766,7 @@ export function UnifiedActivityInbox({
     return (
       <div
         key={item.key}
+        data-inbox-item-key={item.key}
         onMouseEnter={() => setActiveKey(item.key)}
         className={cn(
           'group relative flex flex-col gap-1.5 px-3 py-2.5 motion-safe:transition-colors',
@@ -1200,19 +1311,49 @@ export function UnifiedActivityInbox({
                       </ToggleButton>
                     ))}
                   </div>
-                  {orderedVisible.length > 0 && (
-                    <button
-                      type="button"
-                      className="inline-flex h-7 shrink-0 items-center rounded-[var(--radius-control)] px-2 text-micro font-medium text-ink-tertiary transition-colors hover:bg-control-hover hover:text-ink-primary"
-                      onClick={() =>
-                        setSelectedKeys(
-                          allVisibleSelected ? [] : orderedVisible.map((item) => item.key),
-                        )
-                      }
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <div
+                      role="group"
+                      aria-label={uiText('Group inbox items by')}
+                      className="inline-flex h-7 items-center rounded-[var(--radius-control)] border border-border-hairline p-0.5 text-micro"
                     >
-                      {allVisibleSelected ? uiText('Clear selection') : uiText('Select all')}
-                    </button>
-                  )}
+                      {(
+                        [
+                          { id: 'priority', label: uiText('Priority') },
+                          { id: 'computer', label: uiText('Computer') },
+                          { id: 'project', label: uiText('Project') },
+                        ] as const
+                      ).map((option) => (
+                        <button
+                          key={option.id}
+                          type="button"
+                          aria-pressed={inboxGroupBy === option.id}
+                          onClick={() => updateAppPreferences({ inboxGroupBy: option.id })}
+                          className={cn(
+                            'rounded px-1.5 py-0.5 font-medium transition-colors',
+                            inboxGroupBy === option.id
+                              ? 'bg-accent text-ink-primary'
+                              : 'text-ink-tertiary hover:text-ink-primary',
+                          )}
+                        >
+                          {option.label}
+                        </button>
+                      ))}
+                    </div>
+                    {orderedVisible.length > 0 && (
+                      <button
+                        type="button"
+                        className="inline-flex h-7 shrink-0 items-center rounded-[var(--radius-control)] px-2 text-micro font-medium text-ink-tertiary transition-colors hover:bg-control-hover hover:text-ink-primary"
+                        onClick={() =>
+                          setSelectedKeys(
+                            allVisibleSelected ? [] : orderedVisible.map((item) => item.key),
+                          )
+                        }
+                      >
+                        {allVisibleSelected ? uiText('Clear selection') : uiText('Select all')}
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
 
@@ -1452,43 +1593,68 @@ export function UnifiedActivityInbox({
                     </div>
                   )}
                 </div>
-              ) : showGrouped ? (
-                <div className="space-y-4">
-                  <div className="space-y-1.5">
-                    <div className="flex items-center gap-1.5 px-1">
-                      <span
-                        className="size-1.5 rounded-full bg-status-warning"
-                        aria-hidden="true"
-                      />
-                      <h2 className="text-xs font-medium text-ink-tertiary">
-                        {uiText('Needs your action')}
-                      </h2>
-                      <span className="text-micro tabular-nums text-ink-tertiary">
-                        {urgentItems.length}
-                      </span>
-                    </div>
-                    <div className="divide-y divide-border-hairline border-y border-border-hairline">
-                      {urgentItems.map((item, idx) => renderRow(item, idx))}
-                    </div>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <div className="flex items-center gap-1.5 px-1">
-                      <h2 className="text-xs font-medium text-ink-tertiary">
-                        {uiText('Activity & updates')}
-                      </h2>
-                      <span className="text-micro tabular-nums text-ink-tertiary">
-                        {activityItems.length}
-                      </span>
-                    </div>
-                    <div className="divide-y divide-border-hairline border-y border-border-hairline">
-                      {activityItems.map((item, idx) => renderRow(item, urgentItems.length + idx))}
-                    </div>
-                  </div>
-                </div>
               ) : (
-                <div className="divide-y divide-border-hairline border-y border-border-hairline">
-                  {orderedVisible.map((item, idx) => renderRow(item, idx))}
+                <div className="space-y-4">
+                  {(() => {
+                    let runningIdx = 0
+                    return groupedSections.map((section) => {
+                      const startIdx = runningIdx
+                      runningIdx += section.items.length
+                      return (
+                        <div key={section.id} className="space-y-1.5">
+                          {section.label && (
+                            <div className="flex items-center gap-1.5 px-1">
+                              {section.urgentDot && (
+                                <span
+                                  className="size-1.5 rounded-full bg-status-warning"
+                                  aria-hidden="true"
+                                />
+                              )}
+                              <h2 className="text-xs font-medium text-ink-tertiary">
+                                {uiText(section.label)}
+                              </h2>
+                              <span className="text-micro tabular-nums text-ink-tertiary">
+                                {section.items.length}
+                              </span>
+                            </div>
+                          )}
+                          <div className="divide-y divide-border-hairline border-y border-border-hairline">
+                            {section.items.map((item, idx) => renderRow(item, startIdx + idx))}
+                          </div>
+                        </div>
+                      )
+                    })
+                  })()}
+                  <div
+                    aria-label={uiText('Keyboard shortcuts')}
+                    className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 pt-1 text-micro text-ink-tertiary"
+                  >
+                    <span>
+                      <kbd className="rounded border border-border-hairline px-1 font-mono">j</kbd>/
+                      <kbd className="rounded border border-border-hairline px-1 font-mono">k</kbd>{' '}
+                      {uiText('Navigate')}
+                    </span>
+                    <span>
+                      <kbd className="rounded border border-border-hairline px-1 font-mono">o</kbd>{' '}
+                      {uiText('Open')}
+                    </span>
+                    <span>
+                      <kbd className="rounded border border-border-hairline px-1 font-mono">e</kbd>{' '}
+                      {uiText('Settle')}
+                    </span>
+                    <span>
+                      <kbd className="rounded border border-border-hairline px-1 font-mono">s</kbd>{' '}
+                      {uiText('Snooze 1h')}
+                    </span>
+                    <span>
+                      <kbd className="rounded border border-border-hairline px-1 font-mono">r</kbd>{' '}
+                      {uiText('Reply / Read')}
+                    </span>
+                    <span>
+                      <kbd className="rounded border border-border-hairline px-1 font-mono">x</kbd>{' '}
+                      {uiText('Select')}
+                    </span>
+                  </div>
                 </div>
               )}
             </div>

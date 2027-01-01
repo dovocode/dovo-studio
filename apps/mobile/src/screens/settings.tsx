@@ -24,8 +24,10 @@ import { sameRuntimeSlice, useSelectedRuntime } from '../runtime/connection/sele
 import { ScreenHeader } from '../ui/layout/screen-header'
 import { backToCollection } from '../shell/source-route'
 import { SettingsAction as Action } from './settings-controls'
-import { useDeferredValue, useEffect } from 'react'
+import { useDeferredValue, useEffect, useState } from 'react'
 import { clearLastCrash, readLastCrash, type CrashRecord } from '../runtime/diagnostics/crash-log'
+import { AdaptiveSplitView, useTabletSplit } from '../ui/layout/adaptive-split'
+import { OfflineOutboxSection } from './offline-outbox-section'
 
 const categorySlugs: Readonly<Record<SettingsGroupId, string>> = {
   app: 'app-preferences',
@@ -106,6 +108,8 @@ export default function SettingsScreen({ categorySlug }: { categorySlug?: string
   const [query, setQuery] = useApplicationState('')
   const [sectionFilter, setSectionFilter] = useApplicationState<string>('all')
   const [crash, setCrash] = useApplicationState<CrashRecord | null>(null)
+  const { isTabletSplit } = useTabletSplit()
+  const [selectedSplitGroup, setSelectedSplitGroup] = useState<string>('')
   useEffect(() => {
     if (categorySlug) return
     let active = true
@@ -124,7 +128,7 @@ export default function SettingsScreen({ categorySlug }: { categorySlug?: string
       path: '/settings/general',
       local: true,
       keywords:
-        'startup launch date time clock format automatic 12-hour 24-hour experimental browser tabs web',
+        'startup launch date time clock format automatic 12-hour 24-hour experimental browser tabs web backup restore export import json',
     },
     {
       title: uiText('Appearance'),
@@ -403,225 +407,269 @@ export default function SettingsScreen({ categorySlug }: { categorySlug?: string
       }),
     }))
     .filter((group) => group.items.length)
+  const activeSplitGroup =
+    orderedGroups.find((group) => group.path === selectedSplitGroup) ?? orderedGroups[0]
+  const useSplitLayout = isTabletSplit && !category && !needle && orderedGroups.length > 0
+  const renderGroupItems = (group: (typeof matches)[number], showTitle: boolean) => (
+    <SettingsGroup
+      key={group.path}
+      title={showTitle ? group.title : undefined}
+      footer={group.footer}
+    >
+      {group.items.map((item) => (
+        <View key={item.path}>
+          <SettingsRow
+            key={item.path}
+            title={item.title}
+            subtitle={item.subtitle}
+            compact={!needle && !category && !useSplitLayout}
+            value={
+              item.path === '/settings/devices' && profileCount
+                ? `${online} online`
+                : item.path === '/settings/archived'
+                  ? String(archived)
+                  : undefined
+            }
+            icon={item.icon}
+            testID={'testID' in item ? item.testID : undefined}
+            tint={'tint' in item ? item.tint : undefined}
+            disabled={!profileCount && !('local' in item && item.local)}
+            mark={{
+              icon: settingsLocation(item.path, 'local' in item && item.local).icon,
+              label: uiText('Settings scope for {value0}', { value0: item.title }),
+              onPress: () =>
+                Alert.alert(
+                  item.title,
+                  uiText(settingsLocation(item.path, 'local' in item && item.local).description),
+                ),
+            }}
+            onPress={() => router.push(item.path)}
+          />
+          {!!needle &&
+            (mobileSettingsFields[item.path] ?? [])
+              .filter(
+                (label) =>
+                  uiText(label) !== item.title &&
+                  needle
+                    .split(/\s+/)
+                    .every((term) =>
+                      `${label} ${uiText(label)} ${item.title}`
+                        .toLocaleLowerCase(locale)
+                        .includes(term),
+                    ),
+              )
+              .map((label) => (
+                <SettingsRow
+                  key={label}
+                  title={uiText(label)}
+                  subtitle={item.title}
+                  icon="settings"
+                  disabled={!profileCount && !('local' in item && item.local)}
+                  onPress={() => router.push({ pathname: item.path, params: { setting: label } })}
+                />
+              ))}
+        </View>
+      ))}
+    </SettingsGroup>
+  )
   return (
     <SettingsPage>
       <ScreenHeader
         title={category?.title ?? uiText('Settings')}
         testID="Settings heading"
-        scrollUnder
+        scrollUnder={!useSplitLayout}
         onBack={categorySlug ? undefined : () => backToCollection('/')}
       />
-      <SettingsScrollView
-        contentContainerStyle={[styles.content, { paddingTop: 4, gap: 20 }]}
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="interactive"
-        automaticallyAdjustKeyboardInsets
-      >
-        <SearchField
-          label={uiText('Search settings')}
-          placeholder={
-            category
-              ? uiText('Search {value0}…', { value0: category.title.toLowerCase() })
-              : uiText('Search settings…')
-          }
-          value={query}
-          onChangeText={setQuery}
-        />
-        {!category && !needle && (
-          <ScrollView
-            horizontal
-            persistentScrollbar={false}
-            accessibilityRole="tablist"
-            style={[chipRow, { flexGrow: 0 }]}
-            contentContainerStyle={{ gap: 6 }}
+      <AdaptiveSplitView
+        enabled={useSplitLayout}
+        master={
+          <SettingsScrollView
+            contentContainerStyle={[styles.content, { paddingTop: 4, gap: 20 }]}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="interactive"
+            automaticallyAdjustKeyboardInsets
           >
-            {[
-              { id: 'all', title: uiText('All') },
-              ...orderedGroups.map((group) => ({ id: group.path, title: group.title })),
-            ].map((chip) => (
-              <Chip
-                key={chip.id}
-                role="tab"
-                label={chip.title}
-                selected={sectionFilter === chip.id}
-                onPress={() => setSectionFilter(chip.id)}
-              />
-            ))}
-          </ScrollView>
-        )}
-        {policy && (
-          <View
-            style={[styles.card, { gap: 6 }]}
-            accessibilityLabel={uiText('Managed by {value0}', { value0: policy.organization })}
-          >
-            <Text style={[styles.text, { fontWeight: '600' }]}>
-              <InterfaceText values={{ value0: policy.organization }}>
-                {'Managed by {value0}'}
-              </InterfaceText>
-            </Text>
-            <Text style={styles.muted} selectable>
-              <InterfaceText values={{ value0: policy.fingerprint }}>
-                {'Policy fingerprint: {value0}'}
-              </InterfaceText>
-            </Text>
-            <Text style={styles.muted}>
-              <InterfaceText>
-                {
-                  'Rules are enforced on this computer for every client and agent. Ask your administrator to change them.'
-                }
-              </InterfaceText>
-            </Text>
-            {policy.maxPermission && (
-              <Text style={styles.muted}>
-                <InterfaceText values={{ value0: policy.maxPermission }}>
-                  {'Maximum access: {value0}'}
-                </InterfaceText>
-              </Text>
-            )}
-            {policy.allowedClients && (
-              <Text style={styles.muted}>
-                <InterfaceText values={{ value0: policy.allowedClients.join(', ') }}>
-                  {'Allowed clients: {value0}'}
-                </InterfaceText>
-              </Text>
-            )}
-            {policy.allowedProviders && (
-              <Text style={styles.muted}>
-                <InterfaceText values={{ value0: policy.allowedProviders.join(', ') }}>
-                  {'Allowed providers: {value0}'}
-                </InterfaceText>
-              </Text>
-            )}
-            {!!policy.lockedSettings.length && (
-              <Text style={styles.muted}>
-                <InterfaceText values={{ value0: policy.lockedSettings.join(', ') }}>
-                  {'Locked settings: {value0}'}
-                </InterfaceText>
-              </Text>
-            )}
-            {!!policy.disabledCapabilities.length && (
-              <Text style={styles.muted}>
-                <InterfaceText values={{ value0: policy.disabledCapabilities.join(', ') }}>
-                  {'Unavailable: {value0}'}
-                </InterfaceText>
-              </Text>
-            )}
-          </View>
-        )}
-        {!category && !needle && crash && (
-          <View accessibilityRole="alert" style={[styles.card, { gap: 6 }]}>
-            <Text style={[styles.text, { fontWeight: '600' }]}>
-              {crash.fatal
-                ? uiText('The app closed unexpectedly')
-                : uiText('The app hit an unexpected error')}
-            </Text>
-            <Text style={styles.muted}>{new Date(crash.at).toLocaleString()}</Text>
-            <Text selectable numberOfLines={6} style={styles.muted}>
-              {crash.message}
-            </Text>
-            <Text style={[styles.muted, { fontSize: 12 }]}>
-              <InterfaceText>
-                {'Nothing was sent anywhere. Your tasks and saved work on your computers are safe.'}
-              </InterfaceText>
-            </Text>
-            <Action
-              secondary
-              label={uiText('Dismiss crash report')}
-              onPress={() => {
-                setCrash(null)
-                void clearLastCrash()
-              }}
+            <SearchField
+              label={uiText('Search settings')}
+              placeholder={
+                category
+                  ? uiText('Search {value0}…', { value0: category.title.toLowerCase() })
+                  : uiText('Search settings…')
+              }
+              value={query}
+              onChangeText={setQuery}
             />
-          </View>
-        )}
-        {matches.map((group) => (
-          <SettingsGroup
-            key={group.path}
-            title={category ? undefined : group.title}
-            footer={group.footer}
-          >
-            {group.items.map((item) => (
-              <View key={item.path}>
-                <SettingsRow
-                  key={item.path}
-                  title={item.title}
-                  subtitle={item.subtitle}
-                  compact={!needle && !category}
-                  value={
-                    item.path === '/settings/devices' && profileCount
-                      ? `${online} online`
-                      : item.path === '/settings/archived'
-                        ? String(archived)
-                        : undefined
-                  }
-                  icon={item.icon}
-                  testID={'testID' in item ? item.testID : undefined}
-                  tint={'tint' in item ? item.tint : undefined}
-                  disabled={!profileCount && !('local' in item && item.local)}
-                  mark={{
-                    icon: settingsLocation(item.path, 'local' in item && item.local).icon,
-                    label: uiText('Settings scope for {value0}', { value0: item.title }),
-                    onPress: () =>
-                      Alert.alert(
-                        item.title,
-                        uiText(
-                          settingsLocation(item.path, 'local' in item && item.local).description,
-                        ),
-                      ),
-                  }}
-                  onPress={() => router.push(item.path)}
-                />
-                {!!needle &&
-                  (mobileSettingsFields[item.path] ?? [])
-                    .filter(
-                      (label) =>
-                        uiText(label) !== item.title &&
-                        needle
-                          .split(/\s+/)
-                          .every((term) =>
-                            `${label} ${uiText(label)} ${item.title}`
-                              .toLocaleLowerCase(locale)
-                              .includes(term),
-                          ),
-                    )
-                    .map((label) => (
-                      <SettingsRow
-                        key={label}
-                        title={uiText(label)}
-                        subtitle={item.title}
-                        icon="settings"
-                        disabled={!profileCount && !('local' in item && item.local)}
-                        onPress={() =>
-                          router.push({ pathname: item.path, params: { setting: label } })
-                        }
-                      />
-                    ))}
+            {!category && !needle && !useSplitLayout && (
+              <ScrollView
+                horizontal
+                persistentScrollbar={false}
+                accessibilityRole="tablist"
+                style={[chipRow, { flexGrow: 0 }]}
+                contentContainerStyle={{ gap: 6 }}
+              >
+                {[
+                  { id: 'all', title: uiText('All') },
+                  ...orderedGroups.map((group) => ({ id: group.path, title: group.title })),
+                ].map((chip) => (
+                  <Chip
+                    key={chip.id}
+                    role="tab"
+                    label={chip.title}
+                    selected={sectionFilter === chip.id}
+                    onPress={() => setSectionFilter(chip.id)}
+                  />
+                ))}
+              </ScrollView>
+            )}
+            {policy && (
+              <View
+                style={[styles.card, { gap: 6 }]}
+                accessibilityLabel={uiText('Managed by {value0}', { value0: policy.organization })}
+              >
+                <Text style={[styles.text, { fontWeight: '600' }]}>
+                  <InterfaceText values={{ value0: policy.organization }}>
+                    {'Managed by {value0}'}
+                  </InterfaceText>
+                </Text>
+                <Text style={styles.muted} selectable>
+                  <InterfaceText values={{ value0: policy.fingerprint }}>
+                    {'Policy fingerprint: {value0}'}
+                  </InterfaceText>
+                </Text>
+                <Text style={styles.muted}>
+                  <InterfaceText>
+                    {
+                      'Rules are enforced on this computer for every client and agent. Ask your administrator to change them.'
+                    }
+                  </InterfaceText>
+                </Text>
+                {policy.maxPermission && (
+                  <Text style={styles.muted}>
+                    <InterfaceText values={{ value0: policy.maxPermission }}>
+                      {'Maximum access: {value0}'}
+                    </InterfaceText>
+                  </Text>
+                )}
+                {policy.allowedClients && (
+                  <Text style={styles.muted}>
+                    <InterfaceText values={{ value0: policy.allowedClients.join(', ') }}>
+                      {'Allowed clients: {value0}'}
+                    </InterfaceText>
+                  </Text>
+                )}
+                {policy.allowedProviders && (
+                  <Text style={styles.muted}>
+                    <InterfaceText values={{ value0: policy.allowedProviders.join(', ') }}>
+                      {'Allowed providers: {value0}'}
+                    </InterfaceText>
+                  </Text>
+                )}
+                {!!policy.lockedSettings.length && (
+                  <Text style={styles.muted}>
+                    <InterfaceText values={{ value0: policy.lockedSettings.join(', ') }}>
+                      {'Locked settings: {value0}'}
+                    </InterfaceText>
+                  </Text>
+                )}
+                {!!policy.disabledCapabilities.length && (
+                  <Text style={styles.muted}>
+                    <InterfaceText values={{ value0: policy.disabledCapabilities.join(', ') }}>
+                      {'Unavailable: {value0}'}
+                    </InterfaceText>
+                  </Text>
+                )}
               </View>
-            ))}
-          </SettingsGroup>
-        ))}
-        {needle && <Action secondary label={uiText('Clear search')} onPress={() => setQuery('')} />}
-        {!matches.length && (
-          <Text accessibilityRole="alert" style={styles.muted}>
-            <InterfaceText values={{ value0: query }}>
-              {'No settings match “{value0}”.'}
-            </InterfaceText>
-          </Text>
-        )}
-        {!category && (
-          <Text style={[styles.muted, { textAlign: 'center', fontSize: 12 }]}>
-            <InterfaceText
-              values={{
-                value0: appVersion,
-                value1: appBuild ? ` (${appBuild})` : '',
-                value2: appChannel ? ` · ${appChannel}` : '',
-              }}
-            >
-              {'Dovo Studio {value0}{value1}{value2}'}
-            </InterfaceText>
-          </Text>
-        )}
-      </SettingsScrollView>
+            )}
+            {!category && !needle && <OfflineOutboxSection />}
+            {!category && !needle && crash && (
+              <View accessibilityRole="alert" style={[styles.card, { gap: 6 }]}>
+                <Text style={[styles.text, { fontWeight: '600' }]}>
+                  {crash.fatal
+                    ? uiText('The app closed unexpectedly')
+                    : uiText('The app hit an unexpected error')}
+                </Text>
+                <Text style={styles.muted}>{new Date(crash.at).toLocaleString()}</Text>
+                <Text selectable numberOfLines={6} style={styles.muted}>
+                  {crash.message}
+                </Text>
+                <Text style={[styles.muted, { fontSize: 12 }]}>
+                  <InterfaceText>
+                    {
+                      'Nothing was sent anywhere. Your tasks and saved work on your computers are safe.'
+                    }
+                  </InterfaceText>
+                </Text>
+                <Action
+                  secondary
+                  label={uiText('Dismiss crash report')}
+                  onPress={() => {
+                    setCrash(null)
+                    void clearLastCrash()
+                  }}
+                />
+              </View>
+            )}
+            {useSplitLayout ? (
+              <SettingsGroup title={uiText('Settings')}>
+                {orderedGroups.map((group) => (
+                  <SettingsRow
+                    key={group.path}
+                    title={group.title}
+                    value={String(group.items.length)}
+                    icon={group.items[0]?.icon ?? 'settings'}
+                    selected={activeSplitGroup?.path === group.path}
+                    onPress={() => setSelectedSplitGroup(group.path)}
+                  />
+                ))}
+              </SettingsGroup>
+            ) : (
+              matches.map((group) => renderGroupItems(group, !category))
+            )}
+            {needle && (
+              <Action secondary label={uiText('Clear search')} onPress={() => setQuery('')} />
+            )}
+            {!matches.length && (
+              <Text accessibilityRole="alert" style={styles.muted}>
+                <InterfaceText values={{ value0: query }}>
+                  {'No settings match “{value0}”.'}
+                </InterfaceText>
+              </Text>
+            )}
+            {!category && !useSplitLayout && (
+              <Text style={[styles.muted, { textAlign: 'center', fontSize: 12 }]}>
+                <InterfaceText
+                  values={{
+                    value0: appVersion,
+                    value1: appBuild ? ` (${appBuild})` : '',
+                    value2: appChannel ? ` · ${appChannel}` : '',
+                  }}
+                >
+                  {'Dovo Studio {value0}{value1}{value2}'}
+                </InterfaceText>
+              </Text>
+            )}
+          </SettingsScrollView>
+        }
+        detail={
+          <SettingsScrollView
+            contentContainerStyle={[styles.content, { paddingTop: 12, gap: 20 }]}
+            keyboardShouldPersistTaps="handled"
+          >
+            {activeSplitGroup && renderGroupItems(activeSplitGroup, true)}
+            <Text style={[styles.muted, { textAlign: 'center', fontSize: 12 }]}>
+              <InterfaceText
+                values={{
+                  value0: appVersion,
+                  value1: appBuild ? ` (${appBuild})` : '',
+                  value2: appChannel ? ` · ${appChannel}` : '',
+                }}
+              >
+                {'Dovo Studio {value0}{value1}{value2}'}
+              </InterfaceText>
+            </Text>
+          </SettingsScrollView>
+        }
+      />
     </SettingsPage>
   )
 }

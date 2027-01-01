@@ -30,7 +30,9 @@ const icons = [
   'CalendarPlus',
   'Circle',
   'Clock3',
+  'Copy',
   'FlaskConical',
+  'GitCompareArrows',
   'LoaderCircle',
   'OctagonX',
   'RotateCw',
@@ -289,20 +291,18 @@ try {
   await page.setViewportSize({ width: 1024, height: 720 })
   await page.evaluate(() => window.mode('desktop-run-list'))
   const history = page.getByRole('navigation', { name: 'Automation runs', exact: true })
-  await history.getByRole('button', { name: /Needs review/ }).waitFor()
-  assert.equal(await history.getByRole('button').count(), 2, 'Every run is visible without a menu')
+  const runButtons = history.getByRole('list').getByRole('button')
+  await runButtons.filter({ hasText: /Needs review/ }).waitFor()
+  assert.equal(await runButtons.count(), 2, 'Every run is visible without a menu')
   await page.getByRole('link', { name: 'https://github.com/owner/repo/pull/7' }).click()
   assert.deepEqual(
     await page.evaluate(() => window.openedPull),
     { url: 'https://github.com/owner/repo/pull/7', origin: { runtimeId: 'a' } },
     'A pull request subject opens in Studio',
   )
-  await history.getByRole('button', { name: /Failed/ }).click()
+  await runButtons.filter({ hasText: /Failed/ }).click()
   await page.getByRole('button', { name: 'Retry failed step', exact: true }).waitFor()
-  assert.equal(
-    await history.getByRole('button', { name: /Failed/ }).getAttribute('aria-current'),
-    'true',
-  )
+  assert.equal(await runButtons.filter({ hasText: /Failed/ }).getAttribute('aria-current'), 'true')
   for (const mode of ['desktop-run', 'mobile-run']) {
     await page.setViewportSize(
       mode === 'desktop-run' ? { width: 1024, height: 720 } : { width: 390, height: 844 },

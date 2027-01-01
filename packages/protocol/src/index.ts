@@ -76,6 +76,7 @@ export * from './scm/repositories/repository-pickers.js'
 
 export * from './auth/access.js'
 export * from './auth/external-secrets.js'
+export * from './security/pasted-secrets.js'
 
 export * from './tasks/title-generation.js'
 export * from './tasks/thread-composer-actions.js'

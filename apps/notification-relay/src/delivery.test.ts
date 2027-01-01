@@ -99,6 +99,7 @@ it('lets the Android app draw approvals with actions and names the thread in fin
     data: { runtimeId: 'host', taskId: 'thread', kind: 'done' },
   })
   expect(finished.notification).toEqual({ title: 'Build · Finished', body: 'All tests pass.' })
+  expect(finished.android.notification?.channelId).toBe('dovo-completed-turns')
   expect(finished.data).toEqual({
     runtimeId: 'host',
     taskId: 'thread',
@@ -107,6 +108,14 @@ it('lets the Android app draw approvals with actions and names the thread in fin
     title: 'Build · Finished',
     message: 'All tests pass.',
   })
+
+  const failed = androidNotificationPayload({
+    ...approval,
+    title: 'Build · Failed',
+    body: 'Command exited with 1.',
+    data: { runtimeId: 'host', taskId: 'thread', kind: 'failed' },
+  })
+  expect(failed.android.notification?.channelId).toBe('dovo-failures')
 })
 
 it('does not use a production-only key for a sandbox notification', async () => {

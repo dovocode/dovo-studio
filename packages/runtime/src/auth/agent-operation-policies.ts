@@ -81,6 +81,18 @@ export const AGENT_ENDPOINT_POLICIES: readonly AgentOperationPolicy[] = [
     access: 'mixed',
     scope: 'task',
     approval: 'policy',
+    readOnlyActions: [
+      'harness:__check',
+      'harness:__catalog',
+      'harness:read_tool_result',
+      'harness:read_file',
+      'harness:read_files',
+      'harness:list_files',
+      'harness:search',
+      'mcp:__servers',
+      'mcp:__catalog',
+      'mcp:call',
+    ],
   },
   {
     endpoint: '/api/agent/vision',
@@ -114,7 +126,7 @@ export const AGENT_ENDPOINT_POLICIES: readonly AgentOperationPolicy[] = [
   {
     endpoint: '/api/agent/workflow',
     tool: 'workflow',
-    access: 'mixed',
+    access: 'read',
     scope: 'task',
     approval: 'none',
   },
@@ -141,6 +153,20 @@ export const AGENT_ENDPOINT_POLICIES: readonly AgentOperationPolicy[] = [
     access: 'mixed',
     scope: 'runtime',
     approval: 'policy',
+    readOnlyActions: [
+      'list',
+      'catalog',
+      'read',
+      'validate',
+      'read-data',
+      'marketplace:list',
+      'marketplace:read',
+      'marketplace:sources',
+      'plugins:help',
+      'plugins:list',
+      'plugins:catalog',
+      'plugins:preview',
+    ],
   },
   {
     endpoint: '/api/agent/secure-input',
@@ -390,6 +416,7 @@ export const AGENT_ENDPOINT_POLICIES: readonly AgentOperationPolicy[] = [
       'summary',
       'diff_stat',
       'diff_file',
+      'list_hunks',
       'log_compact',
       'blame_range',
       'compare_worktrees',
@@ -664,6 +691,42 @@ function extractCommandAction(path: string, command: unknown): string | undefine
   if (path === '/api/agent/dashboards') return agentDashboardAction(command)
   if (!command || typeof command !== 'object' || Array.isArray(command)) return undefined
   const record = command as Record<string, unknown>
+  if (path === '/api/agent/code-tools') {
+    const source = typeof record.source === 'string' ? record.source : ''
+    const name = typeof record.name === 'string' ? record.name : ''
+    if (!source || !name) return undefined
+    if (source === 'harness') return `harness:${name}`
+    if (source === 'mcp') {
+      return name === '__servers' || name === '__catalog' ? `mcp:${name}` : 'mcp:call'
+    }
+    return `${source}:${name}`
+  }
+  if (path === '/api/agent/studio-extensions') {
+    const action = typeof record.action === 'string' ? record.action : ''
+    if (!action) return undefined
+    if (action === 'marketplace') {
+      const sub =
+        record.marketplace &&
+        typeof record.marketplace === 'object' &&
+        !Array.isArray(record.marketplace) &&
+        typeof (record.marketplace as { action?: unknown }).action === 'string'
+          ? (record.marketplace as { action: string }).action
+          : ''
+      return sub ? `marketplace:${sub}` : 'marketplace'
+    }
+    if (action === 'plugins') {
+      if (record.plugins === undefined) return 'plugins:help'
+      const sub =
+        record.plugins &&
+        typeof record.plugins === 'object' &&
+        !Array.isArray(record.plugins) &&
+        typeof (record.plugins as { action?: unknown }).action === 'string'
+          ? (record.plugins as { action: string }).action
+          : ''
+      return sub ? `plugins:${sub}` : 'plugins'
+    }
+    return action
+  }
   if (typeof record.action === 'string' && record.action) return record.action
   if (typeof record.kind === 'string' && record.kind) return record.kind
   return undefined
@@ -745,13 +808,15 @@ export function evaluateAgentEndpointPolicy(
         message: `${policy.tool} cannot run in a read-only session`,
       }
     }
-    if (policy.access === 'mixed' && policy.readOnlyActions) {
-      if (!action || !policy.readOnlyActions.includes(action)) {
+    if (policy.access === 'mixed') {
+      if (!policy.readOnlyActions || !action || !policy.readOnlyActions.includes(action)) {
         return {
           allowed: false,
           reason: 'READ_ONLY',
           message: `${policy.tool}${action ? `.${action}` : ''} is not allowed in a read-only session`,
-          recovery: `Allowed read-only actions: ${policy.readOnlyActions.join(', ')}`,
+          ...(policy.readOnlyActions?.length
+            ? { recovery: `Allowed read-only actions: ${policy.readOnlyActions.join(', ')}` }
+            : {}),
         }
       }
     }

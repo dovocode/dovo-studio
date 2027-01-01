@@ -138,6 +138,10 @@ export interface TaskToolsMcpScope {
 }
 
 const zodSchemaCache = new Map<string, ReturnType<typeof fromJSONSchema>>()
+const advertisedToolsCache = new Map<
+  string,
+  Array<{ name: string; description?: string; inputSchema: Record<string, unknown> }>
+>()
 function cachedZodInputSchema(schema: Record<string, unknown>) {
   const key = JSON.stringify(schema)
   let cached = zodSchemaCache.get(key)
@@ -402,33 +406,56 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
     const url = new URL(path, base)
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
     return new Promise((resolve, reject) => {
-      const client = new WebSocket(url)
+      const client = new WebSocket(url, { maxPayload: 4 * 1024 * 1024 })
+      let settled = false
+      let sendTimer: ReturnType<typeof setTimeout> | undefined
+      const cleanup = () => {
+        signal?.removeEventListener('abort', abort)
+        clearTimeout(timeout)
+        if (sendTimer) {
+          clearTimeout(sendTimer)
+          sendTimer = undefined
+        }
+      }
+      const fail = (error: Error) => {
+        if (settled) return
+        settled = true
+        cleanup()
+        reject(error)
+      }
       const abort = () => {
         client.terminate()
-        reject(new Error('Tool call cancelled'))
+        fail(new Error('Tool call cancelled'))
       }
       signal?.addEventListener('abort', abort, { once: true })
       client.once('close', () => {
-        signal?.removeEventListener('abort', abort)
-        clearTimeout(timeout)
-        reject(new Error('Dovo tool connection closed'))
+        fail(new Error('Dovo tool connection closed'))
       })
       const timeout = setTimeout(() => {
         client.terminate()
-        reject(new Error('Dovo tool connection timed out'))
+        fail(new Error('Dovo tool connection timed out'))
       }, 10_000)
       const finish = (value: string) => {
-        clearTimeout(timeout)
-        client.close()
+        if (settled) return
+        settled = true
+        cleanup()
+        if (client.readyState === WebSocket.OPEN) client.close()
+        else client.terminate()
         resolve(value)
       }
-      client.once('error', (error) => {
-        clearTimeout(timeout)
-        reject(error)
+      // Keep a persistent error listener so secondary errors during teardown never go uncaught.
+      client.on('error', (error) => {
+        fail(error)
       })
       client.once('open', () => {
-        for (const payload of payloads) client.send(JSON.stringify(payload))
-        if (!firstMessage) setTimeout(() => finish('Sent'), 300)
+        if (settled) return
+        try {
+          for (const payload of payloads) client.send(JSON.stringify(payload))
+        } catch (error) {
+          fail(error instanceof Error ? error : new Error(String(error)))
+          return
+        }
+        if (!firstMessage) sendTimer = setTimeout(() => finish('Sent'), 300)
       })
       if (firstMessage)
         client.once('message', (data) =>
@@ -3633,14 +3660,30 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
   // Preserve root unions (e.g. todos/list vs todos/set), which the SDK's default
   // schema exporter otherwise advertises as an empty object. Validation remains
   // registered above, including the input-size limit and the complete nested schema.
-  server.server.setRequestHandler(ListToolsRequestSchema, async () => ({
-    tools: advertisedTools.map((tool) => ({
+  // Cache the serialized ListTools payload per capability profile so repeated stateless HTTP MCP
+  // requests avoid rebuilding/transforming tool schemas while keeping per-request server/auth isolated.
+  const listToolsCacheKey = JSON.stringify([
+    schemaProfile ?? 'default',
+    compactToolsEnabled,
+    compactToolsProfile,
+    advertisedTools.map((tool) => tool.name),
+  ])
+  let cachedListTools = advertisedToolsCache.get(listToolsCacheKey)
+  if (!cachedListTools) {
+    const built = advertisedTools.map((tool) => ({
       ...tool,
-      inputSchema:
-        schemaProfile === 'muse'
-          ? { ...museToolSchema(tool.inputSchema), type: 'object' as const }
-          : tool.inputSchema,
-    })),
+      inputSchema: (schemaProfile === 'muse'
+        ? { ...museToolSchema(tool.inputSchema), type: 'object' as const }
+        : tool.inputSchema) as Record<string, unknown>,
+    }))
+    cachedListTools = built
+    if (advertisedToolsCache.size < 64) {
+      advertisedToolsCache.set(listToolsCacheKey, built)
+    }
+  }
+  const resolvedTools = cachedListTools as Tool[]
+  server.server.setRequestHandler(ListToolsRequestSchema, async () => ({
+    tools: resolvedTools,
   }))
   return server
 }

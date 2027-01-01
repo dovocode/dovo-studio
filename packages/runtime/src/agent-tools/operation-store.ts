@@ -233,45 +233,45 @@ class PersistedMap<V> extends Map<string, V> {
   }
 
   override set(key: string, value: V): this {
-    super.set(key, value)
     if (this.upsertStmt) {
       try {
         this.upsertStmt.run(this.collection, key, JSON.stringify(value), new Date().toISOString())
       } catch (error) {
         if (!/database connection is not open/i.test(String(error))) {
-          console.error(`[agent-primitives] failed to persist ${this.collection}/${key}:`, error)
+          throw error
         }
       }
     }
+    super.set(key, value)
     if (this.size > MAX_ITEMS) this.trimExcess()
     return this
   }
 
   override delete(key: string): boolean {
-    const existed = super.delete(key)
-    if (existed && this.deleteStmt) {
+    if (!super.has(key)) return false
+    if (this.deleteStmt) {
       try {
         this.deleteStmt.run(this.collection, key)
       } catch (error) {
         if (!/database connection is not open/i.test(String(error))) {
-          console.error(`[agent-primitives] failed to delete ${this.collection}/${key}:`, error)
+          throw error
         }
       }
     }
-    return existed
+    return super.delete(key)
   }
 
   override clear(): void {
-    super.clear()
     if (this.clearStmt) {
       try {
         this.clearStmt.run(this.collection)
       } catch (error) {
         if (!/database connection is not open/i.test(String(error))) {
-          console.error(`[agent-primitives] failed to clear ${this.collection}:`, error)
+          throw error
         }
       }
     }
+    super.clear()
   }
 
   private isProtected(value: V): boolean {
@@ -286,7 +286,8 @@ class PersistedMap<V> extends Map<string, V> {
       return (
         record.status === 'running' ||
         record.status === 'pending_approval' ||
-        record.status === 'queued'
+        record.status === 'queued' ||
+        record.status === 'unknown'
       )
     }
     if (this.collection === 'watches') {

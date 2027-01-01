@@ -895,10 +895,19 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
           }),
           yield* serviceResult(body(request)),
         )
-        s.store.markTaskViewed(id, turnId, expectedRevision, viewed)
-        return yield* serviceResult({
-          ok: true,
-        })
+        const result = yield* serviceResult(
+          s.toolGateway.invoke<{ ok: true }>(
+            'tasks.viewed',
+            { id, turnId, expectedRevision, viewed },
+            {
+              origin: 'app',
+              taskId: id,
+              readOnly: false,
+              recheck: () => undefined,
+            },
+          ),
+        )
+        return yield* serviceResult(result.status === 'succeeded' ? result.output : { ok: true })
       }
       if (method === 'POST' && path === '/api/tasks/checklist/clear') {
         const { id, expectedItems } = decode(
@@ -1595,6 +1604,7 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
             stagedOnly: Schema.Boolean.pipe(
               Schema.withDecodingDefaultType(Effect.sync(() => false)),
             ),
+            amend: Schema.Boolean.pipe(Schema.withDecodingDefaultType(Effect.sync(() => false))),
           }),
           yield* serviceResult(body(request)),
         )
@@ -1634,7 +1644,7 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
             } else {
               await s.git.command(cwd, ['add', '-A', '--', '.'])
             }
-            return s.git.commit(cwd, commitMessage)
+            return s.git.commit(cwd, commitMessage, { amend: input.amend })
           }),
         )
         yield* serviceResult(
@@ -1922,6 +1932,9 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
             directory: Schema.optional(maxValue(Schema.String, 4000)),
             cursor: Schema.optional(maxValue(Schema.String, 100)),
             query: Schema.optional(maxValue(minValue(Schema.String, 1), 256)),
+            caseSensitive: Schema.optional(Schema.Boolean),
+            regex: Schema.optional(Schema.Boolean),
+            pathGlob: Schema.optional(maxValue(Schema.String, 256)),
             path: Schema.optional(maxValue(minValue(Schema.String, 1), 4000)),
             contents: Schema.optional(maxValue(Schema.String, 1024 * 1024)),
             expectedContents: Schema.optional(maxValue(Schema.String, 1024 * 1024)),
@@ -1982,6 +1995,11 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
                 input.query,
                 !!repo.kind,
                 controller.signal,
+                {
+                  caseSensitive: input.caseSensitive,
+                  regex: input.regex,
+                  pathGlob: input.pathGlob,
+                },
               )
             } finally {
               request.off('aborted', aborted)

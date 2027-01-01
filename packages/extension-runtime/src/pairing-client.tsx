@@ -20,15 +20,27 @@ import {
   PAIRING_PROTOCOL_VERSION,
   pairingAddress,
   summarizeMissingCapabilities,
+  lanDiscoveryResultSchema,
+  type LanDiscoveredRuntime,
 } from '@dovo/protocol'
 import { ComputerUpdates } from './computer-updates'
-import { Effect } from 'effect'
+import { Effect, Schema } from 'effect'
 import { runtimeRequestEffect } from '@dovo/studio-core'
 import { useApplicationState } from '@dovo/studio-core/state'
-import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { RuntimeProfile, WorkspaceContextValue } from '@dovo/studio-core'
 import { RuntimeIcon } from '@dovo/studio-ui/runtime-icon'
-import { Plus, Circle, ChevronDown, ArrowRight, Pin, PinOff, Lock } from 'lucide-react'
+import {
+  Plus,
+  Circle,
+  ChevronDown,
+  ArrowRight,
+  Pin,
+  PinOff,
+  Lock,
+  Radar,
+  Activity,
+} from 'lucide-react'
 import { QuickUnlockDialog } from './locked-use/quick-unlock-dialog'
 import {
   isRuntimePinned,
@@ -49,11 +61,107 @@ import {
   DropdownMenu,
   cn,
 } from '@dovo/studio-ui'
-function ConnectionRoutes({ connection }: { connection: RuntimeConnection }) {
+function classifyRuntimeTransport(connection: RuntimeConnection): {
+  label: string
+  tone: string
+} {
+  const route = selectedRuntimeRoute(connection)
+  const routeText = runtimeRouteLabel(route).toLowerCase()
+  if (
+    routeText.includes('relay') ||
+    routeText.includes('internet') ||
+    routeText.includes('webrtc')
+  ) {
+    return { label: 'Relay / Internet', tone: 'bg-status-info/15 text-status-info' }
+  }
+  let parsed: URL | null = null
+  try {
+    parsed = new URL(connection.address)
+  } catch {
+    parsed = null
+  }
+  const host = (parsed?.hostname ?? '').toLowerCase()
+  const protocol = parsed?.protocol ?? 'http:'
+  if (host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]') {
+    return { label: 'Local', tone: 'bg-status-success/15 text-status-success' }
+  }
+  if (host.endsWith('.ts.net') || /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host)) {
+    return {
+      label: protocol === 'https:' ? 'Tailscale HTTPS' : 'Tailscale HTTP',
+      tone: 'bg-primary/15 text-primary',
+    }
+  }
+  if (host.endsWith('.netbird.cloud') || host.endsWith('.netbird.selfhosted')) {
+    return {
+      label: protocol === 'https:' ? 'NetBird HTTPS' : 'NetBird HTTP',
+      tone: 'bg-primary/15 text-primary',
+    }
+  }
+  return {
+    label: protocol === 'https:' ? 'LAN / VPN HTTPS' : 'LAN HTTP',
+    tone: 'bg-muted text-foreground',
+  }
+}
+
+function ConnectionRoutes({
+  connection,
+  profile,
+  readRuntime,
+}: {
+  connection: RuntimeConnection
+  profile: RuntimeProfile
+  readRuntime: WorkspaceContextValue['readRuntime']
+}) {
   const uiText = useInterfaceText()
   const stream = activeRuntimeStreamRoute(connection)
+  const transport = classifyRuntimeTransport(connection)
+  const [rttMs, setRttMs] = useState<number | null>(null)
+  const [pinging, setPinging] = useState(false)
+  const measureRtt = useCallback(async () => {
+    if (pinging || !readRuntime) return
+    setPinging(true)
+    const started = performance.now()
+    try {
+      await readRuntime(profile, '/health', undefined, Schema.Unknown, 'GET')
+      setRttMs(Math.max(1, Math.round(performance.now() - started)))
+    } catch {
+      setRttMs(null)
+    } finally {
+      setPinging(false)
+    }
+  }, [pinging, profile, readRuntime])
+  useEffect(() => {
+    if (!readRuntime) return
+    let active = true
+    const started = performance.now()
+    void readRuntime(profile, '/health', undefined, Schema.Unknown, 'GET')
+      .then(() => {
+        if (active) setRttMs(Math.max(1, Math.round(performance.now() - started)))
+      })
+      .catch(() => {
+        if (active) setRttMs(null)
+      })
+    return () => {
+      active = false
+    }
+  }, [profile, readRuntime])
   return (
-    <div className="break-words text-xs text-muted-foreground">
+    <div className="space-y-1 break-words text-xs text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className={cn('rounded px-1.5 py-0.5 text-micro font-medium', transport.tone)}>
+          {transport.label}
+        </span>
+        <button
+          type="button"
+          onClick={() => void measureRtt()}
+          disabled={pinging}
+          title="Measure round-trip latency"
+          className="inline-flex items-center gap-1 rounded border border-border-hairline px-1.5 py-0.5 font-mono text-micro tabular-nums text-muted-foreground hover:text-foreground"
+        >
+          <Activity aria-hidden="true" className="size-2.5" />
+          {pinging ? '…' : rttMs !== null ? `${rttMs} ms` : 'Ping'}
+        </button>
+      </div>
       <p>
         {uiText('HTTP requests: {value0}', {
           value0: runtimeRouteLabel(selectedRuntimeRoute(connection)),
@@ -129,6 +237,7 @@ function samePairingClientSelection(
       a.snapshot?.runtimeHost !== b.snapshot?.runtimeHost ||
       a.snapshot?.desktopLockSummary !== b.snapshot?.desktopLockSummary ||
       a.snapshot?.cuaLockedUseSupported !== b.snapshot?.cuaLockedUseSupported ||
+      a.snapshot?.lanDiscoverySupported !== b.snapshot?.lanDiscoverySupported ||
       (a.snapshot?.lockedUseChallenges?.length ?? 0) !==
         (b.snapshot?.lockedUseChallenges?.length ?? 0)
     )
@@ -200,6 +309,37 @@ export function PairingClient({
     } | null>(null),
     [error, setError] = useApplicationState(''),
     [busy, setBusy] = useApplicationState(false)
+  const lanDiscoveryHost = runtimes.find(
+    (entry) => entry.connected && entry.snapshot?.lanDiscoverySupported === true,
+  )
+  const [lanScanning, setLanScanning] = useState(false)
+  const [lanRuntimes, setLanRuntimes] = useState<LanDiscoveredRuntime[]>([])
+  const [lanScanError, setLanScanError] = useState('')
+  const [lanScanned, setLanScanned] = useState(false)
+  const scanLan = useCallback(async () => {
+    if (!lanDiscoveryHost || lanScanning) return
+    setLanScanning(true)
+    setLanScanError('')
+    try {
+      const res = await readRuntime(
+        lanDiscoveryHost.profile,
+        '/api/runtime/lan-discover',
+        {},
+        lanDiscoveryResultSchema,
+      )
+      setLanRuntimes(res.runtimes)
+      setLanScanned(true)
+    } catch (cause) {
+      setLanScanError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setLanScanning(false)
+    }
+  }, [lanDiscoveryHost, lanScanning, readRuntime])
+  useEffect(() => {
+    if (open && lanDiscoveryHost && !lanScanned && !lanScanning) {
+      void scanLan()
+    }
+  }, [open, lanDiscoveryHost, lanScanned, lanScanning, scanLan])
   useEffect(() => {
     if (discovered) {
       setAddress(discovered.address)
@@ -520,7 +660,11 @@ export function PairingClient({
                   )}
                   {entry.connected ? (
                     <>
-                      <ConnectionRoutes connection={entry.profile.connection} />
+                      <ConnectionRoutes
+                        connection={entry.profile.connection}
+                        profile={entry.profile}
+                        readRuntime={readRuntime}
+                      />
                       {(() => {
                         const summary = summarizeMissingCapabilities(
                           entry.snapshot,
@@ -913,6 +1057,63 @@ export function PairingClient({
             }}
           >
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain pr-1">
+              {lanDiscoveryHost && (
+                <div className="space-y-2 rounded-md border border-border-hairline bg-muted/30 p-2.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+                      <Radar aria-hidden="true" className="size-3.5 text-primary" />
+                      Nearby LAN runtimes (mDNS)
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-6.5 px-2 text-micro"
+                      disabled={lanScanning || !!pending || busy}
+                      onClick={() => void scanLan()}
+                    >
+                      {lanScanning ? 'Scanning…' : 'Scan LAN'}
+                    </Button>
+                  </div>
+                  {lanScanError && (
+                    <p role="alert" className="text-micro text-destructive">
+                      {lanScanError}
+                    </p>
+                  )}
+                  {lanRuntimes.length > 0 ? (
+                    <ul className="space-y-1">
+                      {lanRuntimes.map((item) => (
+                        <li key={`${item.runtimeId ?? item.address}`}>
+                          <button
+                            type="button"
+                            disabled={!!pending || busy}
+                            onClick={() => setAddress(item.address)}
+                            className="flex w-full items-center justify-between gap-2 rounded border border-border-hairline bg-background px-2 py-1.5 text-left transition-colors hover:bg-accent"
+                          >
+                            <span className="min-w-0 truncate">
+                              <span className="block truncate font-medium text-foreground">
+                                {item.name}
+                              </span>
+                              <span className="block truncate font-mono text-micro text-muted-foreground">
+                                {item.address}
+                              </span>
+                            </span>
+                            <span className="shrink-0 text-micro text-primary">Use</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    lanScanned &&
+                    !lanScanning && (
+                      <p className="text-micro text-muted-foreground">
+                        No nearby LAN runtimes advertised yet. Enter an HTTP or VPN address manually
+                        below.
+                      </p>
+                    )
+                  )}
+                </div>
+              )}
               <FormField label="Runtime address">
                 <Input
                   aria-label="Runtime address"

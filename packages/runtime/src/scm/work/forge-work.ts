@@ -194,6 +194,26 @@ export class ForgeWork {
       ),
     }
   }
+  async pipelineFailedLogs(repositoryId: string, runId: string, jobId?: string) {
+    const result = await this.agentPipeline(repositoryId, runId, 'failed-logs', jobId, () => {})
+    const record = result as {
+      id?: string
+      url?: string
+      log?: string
+      truncated?: boolean
+      message?: string
+      failedJobs?: Array<{ id?: string; name?: string }>
+    }
+    return {
+      runId: record.id ?? runId,
+      ...(jobId ? { jobId } : record.failedJobs?.[0]?.id ? { jobId: record.failedJobs[0].id } : {}),
+      ...(record.failedJobs?.[0]?.name ? { jobName: record.failedJobs[0].name } : {}),
+      ...(record.url ? { url: record.url } : {}),
+      logs: record.log ?? '',
+      ...(record.truncated !== undefined ? { truncated: record.truncated } : {}),
+      ...(record.message ? { message: record.message } : {}),
+    }
+  }
   async agentPipeline(
     repositoryId: string,
     runId: string,

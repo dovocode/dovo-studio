@@ -10,7 +10,12 @@ import { copyTextToClipboard } from '../clipboard'
 const DiagnosticContext = createContext<ClientDiagnosticContext>({})
 
 export class ErrorBoundary extends Component<
-  { children: ReactNode; scope?: 'view' | 'app'; diagnosticContext?: ClientDiagnosticContext },
+  {
+    children: ReactNode
+    scope?: 'view' | 'app' | 'pane' | 'inline'
+    label?: string
+    diagnosticContext?: ClientDiagnosticContext
+  },
   {
     error: string | null
     diagnostic: ReturnType<typeof clientDiagnostic> | null
@@ -33,7 +38,8 @@ export class ErrorBoundary extends Component<
   }
   componentDidCatch(error: Error, info: ErrorInfo) {
     const context = { ...this.context, ...this.props.diagnosticContext }
-    const surface = this.props.scope ?? 'view'
+    const scope = this.props.scope ?? 'view'
+    const surface = context.surface ?? scope
     // Kept in memory for "Report a problem"; it leaves the device only if a person includes it.
     recordClientError(error, surface)
     this.setState(({ diagnostic }) => ({
@@ -44,7 +50,7 @@ export class ErrorBoundary extends Component<
               ...context,
               surface,
               viewId:
-                surface === 'view' && context.viewId
+                scope === 'view' && context.viewId
                   ? diagnosticMessage(context.viewId).slice(0, 256)
                   : undefined,
             },
@@ -55,7 +61,7 @@ export class ErrorBoundary extends Component<
         : null,
     }))
     console.error(
-      this.props.scope === 'app' ? 'Workbench failed' : 'Extension view failed',
+      scope === 'app' ? 'Workbench failed' : 'Extension view failed',
       error,
       info.componentStack,
     )
@@ -110,6 +116,45 @@ export class ErrorBoundary extends Component<
               </Button>
             </div>
           </div>
+        </div>
+      )
+    if (this.props.scope === 'pane')
+      return (
+        <div role="alert" className="flex h-full min-h-[120px] items-center justify-center p-4">
+          <div className="max-w-sm space-y-2.5 rounded-lg border border-destructive/30 bg-card p-4">
+            <h2 className="text-sm font-medium">
+              {this.props.label ? `${this.props.label} hit a problem` : 'This pane hit a problem'}
+            </h2>
+            <p className="break-words text-xs text-muted-foreground">{this.state.error}</p>
+            {this.diagnostics()}
+            <Button size="sm" onClick={() => this.setState({ error: null })}>
+              Retry
+            </Button>
+          </div>
+        </div>
+      )
+    if (this.props.scope === 'inline')
+      return (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs"
+        >
+          <span className="min-w-0 break-words text-destructive">
+            Could not render this {this.props.label ?? 'item'}: {this.state.error}
+          </span>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <Button size="sm" variant="outline" onClick={() => void this.copyDiagnostic()}>
+              Copy diagnostics
+            </Button>
+            <Button size="sm" onClick={() => this.setState({ error: null })}>
+              Retry
+            </Button>
+          </div>
+          {!!this.state.copyStatus && (
+            <p role="status" className="w-full text-muted-foreground">
+              {this.state.copyStatus}
+            </p>
+          )}
         </div>
       )
     return (

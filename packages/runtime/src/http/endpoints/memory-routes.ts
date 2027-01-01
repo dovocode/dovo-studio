@@ -9,6 +9,7 @@ import {
   botSkillSourcesInputSchema,
   botMemoryConfigureSchema,
   botMemoryClearSchema,
+  memoryBulkDeleteSchema,
   memoryDeleteSchema,
   memoryListRequestSchema,
   memoryReadSchema,
@@ -90,10 +91,13 @@ export function memoryRoute(request: IncomingMessage, path: string, owner: boole
         }
         if (operation === 'read') {
           const value = decode(strictStruct({ ...base, key: memoryReadSchema.fields.key }), input)
-          const memory = s.memory.read({
-            ...s.memory.agentScope(value.taskId, value.scope),
-            key: value.key,
-          })
+          const memory = s.memory.read(
+            {
+              ...s.memory.agentScope(value.taskId, value.scope),
+              key: value.key,
+            },
+            true,
+          )
           if (memory.expiresAt && Date.parse(memory.expiresAt) <= Date.now())
             throw new HttpError(
               404,
@@ -159,6 +163,13 @@ export function memoryRoute(request: IncomingMessage, path: string, owner: boole
       if (path === '/api/memory/write')
         return { memory: s.memory.write(decode(memoryWriteSchema, input)) }
       if (path === '/api/memory/delete') return s.memory.remove(decode(memoryDeleteSchema, input))
+      if (path === '/api/memory/bulk-delete') {
+        const value = decode(memoryBulkDeleteSchema, input)
+        return s.memory.bulkRemove(
+          { scope: value.scope, repositoryId: value.repositoryId, botId: value.botId },
+          value.items,
+        )
+      }
       throw new HttpError(404, 'Unknown memory action')
     }),
   )

@@ -18,6 +18,8 @@ import {
   forgePullTarget,
   forgeLabels,
   pullLineCommentSchema,
+  pullBatchReviewSchema,
+  pullBatchReviewResponseSchema,
   type ForgeRepositoryPage,
   type PullAction,
   type PullDetailSection,
@@ -1178,6 +1180,61 @@ export class ForgePullRequests {
       await this.operation(cwd, scope, { kind: 'feedback', number }, pullDetailSchema),
       scope,
     )
+  }
+  async reviewBatch(cwd: string, value: unknown) {
+    const input = decode(pullBatchReviewSchema, value)
+    const scope = await this.guard(cwd, input)
+    scope.validate()
+    if (scope.provider === 'github') {
+      return this.scopedGithub(scope).reviewBatch(cwd, input)
+    }
+    const adapter = this.scopedAdapter(scope, cwd)
+    if (!adapter) {
+      throw new HttpError(400, 'Batched pull request reviews are not supported for this source.')
+    }
+    let lastUrl: string | undefined
+    for (const comment of input.comments) {
+      const posted = await adapter.comment({
+        number: input.number,
+        path: comment.path,
+        side: comment.side,
+        start: comment.start,
+        end: comment.end,
+        headSha: input.headSha,
+        baseSha: input.baseSha,
+        body: comment.body,
+      })
+      if (posted?.url) lastUrl = posted.url
+    }
+    if (input.event === 'APPROVE') {
+      await adapter.act({
+        number: input.number,
+        headSha: input.headSha,
+        action: 'review',
+        event: 'approve',
+        body: input.body,
+      })
+    } else if (input.event === 'REQUEST_CHANGES') {
+      await adapter.act({
+        number: input.number,
+        headSha: input.headSha,
+        action: 'review',
+        event: 'request-changes',
+        body: input.body || 'Requested changes',
+      })
+    } else if (input.body.trim()) {
+      await adapter.act({
+        number: input.number,
+        headSha: input.headSha,
+        action: 'comment',
+        body: input.body,
+      })
+    }
+    return decode(pullBatchReviewResponseSchema, {
+      ...(lastUrl ? { url: lastUrl } : {}),
+      submittedCount: input.comments.length,
+      batched: false,
+    })
   }
   async comment(cwd: string, value: unknown) {
     const input = decode(pullLineCommentSchema, value)

@@ -13,6 +13,16 @@ export type LauncherUtilitiesOptions = {
   randomBytes?: (length: number) => Uint8Array
 }
 
+import {
+  crc32Hex,
+  decodeBase64Utf8,
+  encodeBase64Utf8,
+  isIsoDateOnly,
+  isMostlyPrintableText,
+  isValidCalendarDate,
+  utf8ByteLength,
+} from './launcher-utilities-encoding'
+
 export const LAUNCHER_UTILITY_MAX_INPUT_CHARS = 65_536
 
 const MAX_OUTPUT_CHARS = 131_072
@@ -26,9 +36,6 @@ const MAX_LINES_TRANSFORM = 500
 const MAX_RESULTS = 16
 const MAX_FACTORIAL = 170
 const MAX_BASE_BITS = 256
-
-const textEncoder = new TextEncoder()
-const textDecoderStrict = new TextDecoder('utf-8', { fatal: true })
 
 // ---------------------------------------------------------------------------
 // Shared Formatting & Collection Helpers
@@ -106,144 +113,6 @@ function pushResult(
   if (seenIds.has(item.id)) return
   seenIds.add(item.id)
   results.push(item)
-}
-
-function utf8ByteLength(text: string): number {
-  return textEncoder.encode(text).length
-}
-
-function isIsoDateOnly(text: string): boolean {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text)
-  if (!m) return false
-  const year = Number(m[1])
-  const month = Number(m[2])
-  const day = Number(m[3])
-  return isValidCalendarDate(year, month, day)
-}
-
-function isValidCalendarDate(year: number, month: number, day: number): boolean {
-  if (month < 1 || month > 12 || day < 1 || day > 31) return false
-  const d = new Date(Date.UTC(year, month - 1, day))
-  return d.getUTCFullYear() === year && d.getUTCMonth() === month - 1 && d.getUTCDate() === day
-}
-
-// ---------------------------------------------------------------------------
-// Base64 / Base64URL (Pure JS, UTF-8 safe)
-// ---------------------------------------------------------------------------
-
-const BASE64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
-const BASE64_LOOKUP = new Int16Array(128).fill(-1)
-for (let i = 0; i < BASE64_CHARS.length; i++) {
-  BASE64_LOOKUP[BASE64_CHARS.charCodeAt(i)] = i
-}
-BASE64_LOOKUP['-'.charCodeAt(0)] = 62
-BASE64_LOOKUP['_'.charCodeAt(0)] = 63
-
-function bytesToBase64(bytes: Uint8Array, urlSafe = false): string {
-  let out = ''
-  const len = bytes.length
-  for (let i = 0; i < len; i += 3) {
-    const b0 = bytes[i]!
-    const b1 = i + 1 < len ? bytes[i + 1]! : 0
-    const b2 = i + 2 < len ? bytes[i + 2]! : 0
-    const triple = (b0 << 16) | (b1 << 8) | b2
-    out += BASE64_CHARS[(triple >>> 18) & 63]
-    out += BASE64_CHARS[(triple >>> 12) & 63]
-    out += i + 1 < len ? BASE64_CHARS[(triple >>> 6) & 63] : '='
-    out += i + 2 < len ? BASE64_CHARS[triple & 63] : '='
-  }
-  if (!urlSafe) return out
-  return out.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
-}
-
-function base64ToBytes(input: string): Uint8Array | null {
-  const clean = input.trim()
-  if (clean.length === 0 || clean.length % 4 === 1) return null
-  let pad = 0
-  if (clean.endsWith('==')) pad = 2
-  else if (clean.endsWith('=')) pad = 1
-
-  const dataLen = clean.length - pad
-  const effectiveMod = clean.length % 4
-  const implicitPad = pad === 0 && effectiveMod > 0 ? 4 - effectiveMod : 0
-  const totalPad = pad + implicitPad
-  if (totalPad > 2) return null
-
-  const outLen = Math.floor(((dataLen + totalPad) * 3) / 4) - totalPad
-  if (outLen < 0 || outLen > MAX_OUTPUT_CHARS) return null
-  const out = new Uint8Array(outLen)
-
-  let outIdx = 0
-  let buffer = 0
-  let bits = 0
-
-  for (let i = 0; i < dataLen; i++) {
-    const code = clean.charCodeAt(i)
-    if (code >= 128) return null
-    const val = BASE64_LOOKUP[code]!
-    if (val < 0) return null
-    buffer = (buffer << 6) | val
-    bits += 6
-    if (bits >= 8) {
-      bits -= 8
-      if (outIdx < outLen) {
-        out[outIdx++] = (buffer >>> bits) & 0xff
-      }
-    }
-  }
-
-  // Reject non-zero trailing padding bits for canonical Base64
-  if (bits > 0 && (buffer & ((1 << bits) - 1)) !== 0) {
-    return null
-  }
-  return out
-}
-
-function encodeBase64Utf8(text: string, urlSafe = false): string {
-  return bytesToBase64(textEncoder.encode(text), urlSafe)
-}
-
-function decodeBase64Utf8(encoded: string): string | null {
-  const bytes = base64ToBytes(encoded)
-  if (!bytes || bytes.length === 0) return null
-  try {
-    return textDecoderStrict.decode(bytes)
-  } catch {
-    return null
-  }
-}
-
-function isMostlyPrintableText(text: string): boolean {
-  if (text.length === 0) return false
-  let printable = 0
-  for (let i = 0; i < text.length; i++) {
-    const code = text.charCodeAt(i)
-    if (code === 9 || code === 10 || code === 13 || (code >= 32 && code !== 127)) {
-      printable++
-    } else if (code < 32 || code === 127) {
-      return false
-    }
-  }
-  return printable / text.length >= 0.9
-}
-
-// ---------------------------------------------------------------------------
-const CRC32_TABLE = new Uint32Array(256)
-for (let i = 0; i < 256; i++) {
-  let c = i
-  for (let k = 0; k < 8; k++) {
-    c = (c & 1) !== 0 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
-  }
-  CRC32_TABLE[i] = c >>> 0
-}
-
-function crc32Hex(text: string): string {
-  const bytes = textEncoder.encode(text)
-  let crc = 0xffffffff
-  for (let i = 0; i < bytes.length; i++) {
-    crc = CRC32_TABLE[(crc ^ bytes[i]!) & 0xff]! ^ (crc >>> 8)
-  }
-  return ((crc ^ 0xffffffff) >>> 0).toString(16).padStart(8, '0')
 }
 
 // ---------------------------------------------------------------------------
@@ -3543,36 +3412,36 @@ function detectCidr(text: string): LauncherUtilityResult[] {
 }
 
 const HTTP_STATUS_CODES: Record<number, string> = {
-  100: 'Continue — Client should continue sending the request',
-  101: 'Switching Protocols — Server is switching protocols as requested',
-  200: 'OK — Request succeeded',
-  201: 'Created — New resource created',
-  202: 'Accepted — Request accepted for async processing',
-  204: 'No Content — Succeeded with no response body',
-  206: 'Partial Content — Returning requested byte range',
-  301: 'Moved Permanently — Resource permanently moved to new URL',
-  302: 'Found — Temporary redirect',
-  304: 'Not Modified — Cached version is still valid',
-  307: 'Temporary Redirect — Temporary redirect preserving HTTP method',
-  308: 'Permanent Redirect — Permanent redirect preserving HTTP method',
-  400: 'Bad Request — Malformed syntax or invalid parameters',
-  401: 'Unauthorized — Authentication required or failed',
-  403: 'Forbidden — Authenticated but lacks permission',
-  404: 'Not Found — Resource does not exist',
-  405: 'Method Not Allowed — HTTP method not supported for this resource',
-  408: 'Request Timeout — Server timed out waiting for request',
-  409: 'Conflict — Request conflicts with current resource state',
-  410: 'Gone — Resource permanently removed',
-  413: 'Content Too Large — Payload exceeds server limit',
-  415: 'Unsupported Media Type — Media format not supported',
-  418: "I'm a teapot — Refuses to brew coffee with a teapot (RFC 2324)",
-  422: 'Unprocessable Content — Syntactically valid but semantically invalid',
-  429: 'Too Many Requests — Rate limit exceeded',
-  500: 'Internal Server Error — Unexpected server failure',
-  501: 'Not Implemented — Server does not support functionality',
-  502: 'Bad Gateway — Invalid response from upstream server',
-  503: 'Service Unavailable — Server temporarily overloaded or down',
-  504: 'Gateway Timeout — Upstream server did not respond in time',
+  100: 'Continue: Client should continue sending the request',
+  101: 'Switching Protocols: Server is switching protocols as requested',
+  200: 'OK: Request succeeded',
+  201: 'Created: New resource created',
+  202: 'Accepted: Request accepted for async processing',
+  204: 'No Content: Succeeded with no response body',
+  206: 'Partial Content: Returning requested byte range',
+  301: 'Moved Permanently: Resource permanently moved to new URL',
+  302: 'Found: Temporary redirect',
+  304: 'Not Modified: Cached version is still valid',
+  307: 'Temporary Redirect: Temporary redirect preserving HTTP method',
+  308: 'Permanent Redirect: Permanent redirect preserving HTTP method',
+  400: 'Bad Request: Malformed syntax or invalid parameters',
+  401: 'Unauthorized: Authentication required or failed',
+  403: 'Forbidden: Authenticated but lacks permission',
+  404: 'Not Found: Resource does not exist',
+  405: 'Method Not Allowed: HTTP method not supported for this resource',
+  408: 'Request Timeout: Server timed out waiting for request',
+  409: 'Conflict: Request conflicts with current resource state',
+  410: 'Gone: Resource permanently removed',
+  413: 'Content Too Large: Payload exceeds server limit',
+  415: 'Unsupported Media Type: Media format not supported',
+  418: "I'm a teapot: Refuses to brew coffee with a teapot (RFC 2324)",
+  422: 'Unprocessable Content: Syntactically valid but semantically invalid',
+  429: 'Too Many Requests: Rate limit exceeded',
+  500: 'Internal Server Error: Unexpected server failure',
+  501: 'Not Implemented: Server does not support functionality',
+  502: 'Bad Gateway: Invalid response from upstream server',
+  503: 'Service Unavailable: Server temporarily overloaded or down',
+  504: 'Gateway Timeout: Upstream server did not respond in time',
 }
 
 function detectHttpStatus(text: string): LauncherUtilityResult[] {

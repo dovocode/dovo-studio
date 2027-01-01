@@ -4,9 +4,11 @@ import { useDetailTransition } from '@dovo/studio-ui/detail-transition'
 import { SearchField } from '@dovo/studio-ui/search-field'
 import { RuntimeIcon } from '@dovo/studio-ui/runtime-icon'
 import {
+  artifactFile,
   artifactFormatLabels,
   artifactLabel,
   artifactLibrarySchema,
+  artifactResponseSchema,
   runtimeComputerName,
   runtimeReachability,
   type ArtifactLibraryEntry,
@@ -14,9 +16,11 @@ import {
   type RuntimeSnapshot,
 } from '@dovo/protocol'
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
-import { useWorkspace, useStudioHost, WorkspaceScope } from '@dovo/studio-core'
+import { useStudioHost, WorkspaceScope, type WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from './workspace-selector'
 import {
   Button,
+  Checkbox,
   EmptyState,
   IconButton,
   PageHeader,
@@ -29,13 +33,26 @@ import {
 import {
   ArrowLeft,
   ArrowUpRight,
+  Copy,
+  Download,
   Layers,
   LayoutGrid,
+  Link2,
   List,
   LoaderCircle,
+  Pin,
   RotateCw,
   WifiOff,
 } from 'lucide-react'
+import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
+import {
+  formatArtifactThreadLink,
+  readArtifactLibraryPrefs,
+  readPinnedArtifactKeys,
+  togglePinnedKey,
+  writeArtifactLibraryPrefs,
+  writePinnedArtifactKeys,
+} from './workspace-surfaces-refinements'
 import { ArtifactSnapshot } from './chat/artifact-snapshot'
 import { ArtifactLibraryActions } from './chat/artifact-library-actions'
 import { ArtifactBrowser } from './chat/artifacts'
@@ -77,10 +94,21 @@ const remembered: {
   search: string
   state: ThreadStateFilter
   format: FormatFilter
+  computer: string
+  thread: string
   sort: Sort
   layout: 'preview' | 'list'
   selection: Selection | null
-} = { search: '', state: 'all', format: 'all', sort: 'updated', layout: 'preview', selection: null }
+} = {
+  search: '',
+  state: 'all',
+  format: 'all',
+  computer: 'all',
+  thread: 'all',
+  sort: 'updated',
+  layout: 'preview',
+  selection: null,
+}
 const sameArtifact = (a: ArtifactLibraryEntry, b: Pick<ArtifactLibraryEntry, 'taskId' | 'id'>) =>
   a.taskId === b.taskId && a.id === b.id
 const shortDate = (value: string) =>
@@ -100,10 +128,7 @@ function ArtifactRow({ source, artifact, compact = false }: Entry & { compact?: 
         <ArtifactIcon format={artifact.format} className="mt-0.5 size-3.5 shrink-0" />
         <span className="min-w-0 flex-1">
           <span className="flex items-baseline justify-between gap-2">
-            <span
-              className="truncate text-control font-medium leading-snug text-ink-primary"
-              title={artifact.title}
-            >
+            <span className="truncate text-control font-medium leading-snug text-ink-primary">
               {artifact.title}
             </span>
             <time
@@ -118,10 +143,7 @@ function ArtifactRow({ source, artifact, compact = false }: Entry & { compact?: 
               {artifactLabel(artifact)} · v{artifact.revision}
             </span>
             <span aria-hidden="true">·</span>
-            <span
-              className="min-w-0 truncate"
-              title={`${artifact.threadTitle} · ${source.computerName}`}
-            >
+            <span className="min-w-0 truncate">
               {artifact.threadTitle} · {source.computerName}
               {!source.connected && (source.connecting ? ' · Connecting…' : ' · Offline')}
             </span>
@@ -143,10 +165,7 @@ function ArtifactRow({ source, artifact, compact = false }: Entry & { compact?: 
       </span>
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-2">
-          <span
-            className="truncate text-control font-medium leading-snug text-ink-primary"
-            title={artifact.title}
-          >
+          <span className="truncate text-control font-medium leading-snug text-ink-primary">
             {artifact.title}
           </span>
           <ArtifactSharedBadge artifact={artifact} />
@@ -156,13 +175,11 @@ function ArtifactRow({ source, artifact, compact = false }: Entry & { compact?: 
             {artifactLabel(artifact)} · v{artifact.revision}
           </span>
           <span aria-hidden="true">·</span>
-          <span className="min-w-0 truncate" title={artifact.threadTitle}>
-            {artifact.threadTitle}
-          </span>
+          <span className="min-w-0 truncate">{artifact.threadTitle}</span>
           <span aria-hidden="true">·</span>
           <span className="inline-flex min-w-0 items-center gap-1">
             <RuntimeIcon icon={source.icon} aria-hidden="true" className="size-3 shrink-0" />
-            <span className="truncate" title={source.computerName}>
+            <span className="truncate">
               {source.computerName}
               {!source.connected && (source.connecting ? ' · Connecting…' : ' · Offline')}
             </span>
@@ -190,22 +207,112 @@ export default function ArtifactsView() {
 
   const host = useStudioHost()
   const { transition, style: detailStyle } = useDetailTransition()
-  const { runtimes, readRuntime, runtimeReadCache } = useWorkspace()
+  const { runtimes, readRuntime, runtimeReadCache } = useSelectedWorkspace(
+    (store: WorkspaceContextValue) => ({
+      runtimes: store.runtimes,
+      readRuntime: store.readRuntime,
+      runtimeReadCache: store.runtimeReadCache,
+    }),
+  )
+  const storage = (() => {
+    try {
+      return typeof localStorage !== 'undefined' ? localStorage : undefined
+    } catch {
+      return undefined
+    }
+  })()
+  const storedPrefs = readArtifactLibraryPrefs(storage)
   const [sidebarVisible] = useLeftSidebar()
   const [search, setSearch] = useState(remembered.search)
   const { searchRef, onKeyDown } = useSidebarKeyboard({
     rows: '[data-artifact-row]',
     clearSearch: () => setSearch(''),
   })
-  const [state, setState] = useState(remembered.state)
-  const [format, setFormat] = useState(remembered.format)
-  const [sort, setSort] = useState(remembered.sort)
-  const [layout, setLayout] = useState(remembered.layout)
+  const [state, setState] = useState<ThreadStateFilter>(
+    remembered.state !== 'all' ? remembered.state : storedPrefs.state,
+  )
+  const [format, setFormat] = useState<FormatFilter>(
+    remembered.format !== 'all' ? remembered.format : storedPrefs.format,
+  )
+  const [computerFilter, setComputerFilter] = useState(remembered.computer)
+  const [threadFilter, setThreadFilter] = useState(remembered.thread)
+  const [sort, setSort] = useState<Sort>(
+    remembered.sort !== 'updated' ? remembered.sort : storedPrefs.sort,
+  )
+  const [layout, setLayout] = useState<'preview' | 'list'>(
+    remembered.layout !== 'preview' ? remembered.layout : storedPrefs.layout,
+  )
+  const [pinnedOnly, setPinnedOnly] = useState<boolean>(storedPrefs.pinnedOnly)
+  const [pinnedKeys, setPinnedKeys] = useState<string[]>(() => readPinnedArtifactKeys(storage))
+  const [quickActionNotice, setQuickActionNotice] = useState('')
   const [selection, setSelection] = useState(remembered.selection)
+  const [selectedKeys, setSelectedKeys] = useState<ReadonlySet<string>>(() => new Set())
+  const [batchExporting, setBatchExporting] = useState(false)
+  const [batchExportNotice, setBatchExportNotice] = useState('')
   const [reload, setReload] = useState(0)
   useEffect(() => {
-    Object.assign(remembered, { search, state, format, sort, layout, selection })
-  }, [search, state, format, sort, layout, selection])
+    Object.assign(remembered, {
+      search,
+      state,
+      format,
+      computer: computerFilter,
+      thread: threadFilter,
+      sort,
+      layout,
+      selection,
+    })
+    writeArtifactLibraryPrefs(storage, { state, format, sort, layout, pinnedOnly })
+  }, [
+    search,
+    state,
+    format,
+    computerFilter,
+    threadFilter,
+    sort,
+    layout,
+    pinnedOnly,
+    selection,
+    storage,
+  ])
+  const togglePin = (key: string) => {
+    setPinnedKeys((prev) => {
+      const next = togglePinnedKey(prev, key)
+      writePinnedArtifactKeys(storage, next)
+      return next
+    })
+  }
+  const copyArtifactContent = async (entry: Entry) => {
+    if (!entry.source.connected) {
+      setQuickActionNotice(`${entry.source.computerName} is offline. Reconnect to copy content.`)
+      return
+    }
+    try {
+      const { artifact } = await readRuntime(
+        entry.source.profile,
+        '/api/artifacts/read',
+        { taskId: entry.artifact.taskId, id: entry.artifact.id },
+        artifactResponseSchema,
+      )
+      const text =
+        artifact.format === 'mdx' ? (artifact.source ?? artifact.content) : artifact.content
+      await copyTextToClipboard(text)
+      setQuickActionNotice(`Copied "${artifact.title}" content.`)
+    } catch (cause) {
+      setQuickActionNotice(cause instanceof Error ? cause.message : 'Could not copy artifact.')
+    }
+  }
+  const copyThreadLink = (entry: Entry) => {
+    const linkText = formatArtifactThreadLink({
+      computerName: entry.source.computerName,
+      threadTitle: entry.artifact.threadTitle,
+      taskId: entry.artifact.taskId,
+      artifactTitle: entry.artifact.title,
+      artifactId: entry.artifact.id,
+    })
+    void copyTextToClipboard(linkText)
+      .then(() => setQuickActionNotice(`Copied thread link for "${entry.artifact.title}".`))
+      .catch(() => {})
+  }
   const sources: Source[] = runtimes
     .filter((runtime) => runtime.snapshot?.artifactsEnabled)
     .map((runtime) => ({
@@ -307,29 +414,145 @@ export default function ArtifactsView() {
     sources.some((source) => source.mdxSupported) ||
     entries.some(({ artifact }) => artifact.format === 'mdx')
   const visibleFormats = mdxSupported ? formats : formats.filter((value) => value !== 'mdx')
+  const entryKey = ({ source, artifact }: Entry) =>
+    `${source.owner}:${artifact.taskId}:${artifact.id}`
+  const threadOptions = Array.from(
+    new Map(entries.map(({ artifact }) => [artifact.taskId, artifact.threadTitle])).entries(),
+  ).sort((a, b) => a[1].localeCompare(b[1]))
   const query = search.trim().toLowerCase()
   const matching = entries.filter(
     ({ source, artifact }) =>
       (state === 'all' || artifact.threadState === state) &&
+      (computerFilter === 'all' || source.owner === computerFilter) &&
+      (threadFilter === 'all' || artifact.taskId === threadFilter) &&
       `${artifact.title} ${artifact.threadTitle} ${source.computerName} ${artifact.format} ${artifactLabel(artifact)} ${artifact.language ?? ''}`
         .toLowerCase()
         .includes(query),
   )
+  const pinnedSet = new Set(pinnedKeys)
   const visible = matching
-    .filter(({ artifact }) => format === 'all' || artifact.format === format)
-    .sort((a, b) =>
-      sort === 'title'
+    .filter(
+      (entry) =>
+        (format === 'all' || entry.artifact.format === format) &&
+        (!pinnedOnly || pinnedSet.has(entryKey(entry))),
+    )
+    .sort((a, b) => {
+      const pinDiff = Number(pinnedSet.has(entryKey(b))) - Number(pinnedSet.has(entryKey(a)))
+      if (pinDiff !== 0) return pinDiff
+      return sort === 'title'
         ? a.artifact.title.localeCompare(b.artifact.title, undefined, { numeric: true })
         : (Date.parse(b.artifact.updatedAt) - Date.parse(a.artifact.updatedAt)) *
-          (sort === 'oldest' ? -1 : 1),
-    )
-  const filtered = !!query || state !== 'all' || format !== 'all'
+            (sort === 'oldest' ? -1 : 1)
+    })
+  const filtered =
+    !!query ||
+    state !== 'all' ||
+    format !== 'all' ||
+    computerFilter !== 'all' ||
+    threadFilter !== 'all' ||
+    pinnedOnly
   const incomplete = failed.length > 0 || offline.length > 0
   const unavailable = !entries.length && incomplete
   const clearFilters = () => {
     setSearch('')
     setFormat('all')
     setState('all')
+    setComputerFilter('all')
+    setThreadFilter('all')
+    setPinnedOnly(false)
+  }
+  const toggleSelected = (key: string) =>
+    setSelectedKeys((previous) => {
+      const next = new Set(previous)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  const selectedEntries = visible.filter((entry) => selectedKeys.has(entryKey(entry)))
+  const exportSelected = async () => {
+    if (!selectedEntries.length || batchExporting) return
+    setBatchExporting(true)
+    setBatchExportNotice('')
+    try {
+      const exported: Array<{
+        computer: string
+        threadTitle: string
+        id: string
+        title: string
+        format: string
+        revision: number
+        updatedAt: string
+        filename: string
+        content: string
+      }> = []
+      let skipped = 0
+      for (const entry of selectedEntries) {
+        if (!entry.source.connected) {
+          skipped++
+          continue
+        }
+        try {
+          const { artifact } = await readRuntime(
+            entry.source.profile,
+            '/api/artifacts/read',
+            { taskId: entry.artifact.taskId, id: entry.artifact.id },
+            artifactResponseSchema,
+          )
+          exported.push({
+            computer: entry.source.computerName,
+            threadTitle: entry.artifact.threadTitle,
+            id: artifact.id,
+            title: artifact.title,
+            format: artifact.format,
+            revision: artifact.revision,
+            updatedAt: artifact.updatedAt,
+            filename: artifactFile(artifact).name,
+            content:
+              artifact.format === 'mdx' ? (artifact.source ?? artifact.content) : artifact.content,
+          })
+        } catch {
+          skipped++
+        }
+      }
+      if (!exported.length) {
+        setBatchExportNotice(
+          'Could not export selected artifacts (computers offline or unavailable).',
+        )
+        return
+      }
+      const single = exported.length === 1 ? exported[0] : undefined
+      const blob = single
+        ? new Blob([single.content], { type: 'text/plain;charset=utf-8' })
+        : new Blob(
+            [
+              JSON.stringify(
+                {
+                  exportedAt: new Date().toISOString(),
+                  count: exported.length,
+                  artifacts: exported,
+                },
+                null,
+                2,
+              ),
+            ],
+            { type: 'application/json' },
+          )
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = single
+        ? single.filename
+        : `dovo-artifacts-${new Date().toISOString().slice(0, 10)}.json`
+      anchor.click()
+      setTimeout(() => URL.revokeObjectURL(url), 10_000)
+      setBatchExportNotice(
+        skipped
+          ? `Exported ${exported.length} artifact${exported.length === 1 ? '' : 's'} (${skipped} skipped offline).`
+          : `Exported ${exported.length} artifact${exported.length === 1 ? '' : 's'}.`,
+      )
+    } finally {
+      setBatchExporting(false)
+    }
   }
   const selected =
     selection &&
@@ -502,9 +725,60 @@ export default function ArtifactsView() {
                       </ToggleButton>
                     )
                   })}
+                  <ToggleButton
+                    aria-label="Pinned artifacts"
+                    variant="ghost"
+                    size="sm"
+                    pressed={pinnedOnly}
+                    data-active={pinnedOnly || undefined}
+                    onPressedChange={() => setPinnedOnly((prev) => !prev)}
+                    className={cn(
+                      'studio-pane-tab rounded-[var(--radius-control)] border border-transparent font-medium transition-colors',
+                      selection ? 'h-6.5 gap-1 px-2 text-micro' : 'h-7.5 gap-1 px-2 text-xs',
+                      pinnedOnly
+                        ? 'text-ink-primary'
+                        : 'text-ink-secondary hover:bg-control-hover hover:text-ink-primary',
+                    )}
+                  >
+                    <Pin className="size-3 shrink-0" aria-hidden="true" />
+                    <span>Pinned</span>
+                    <span className="text-micro tabular-nums text-ink-tertiary">
+                      {matching.filter((entry) => pinnedSet.has(entryKey(entry))).length}
+                    </span>
+                  </ToggleButton>
                 </div>
                 {!selection && (
                   <div className="flex max-w-full flex-wrap items-center gap-1.5">
+                    {sources.length > 1 && (
+                      <ChoicePicker
+                        aria-label="Filter by computer"
+                        className="h-7.5 w-auto max-w-44 text-xs"
+                        value={computerFilter}
+                        onValueChange={setComputerFilter}
+                      >
+                        <option value="all">All computers</option>
+                        {sources.map((source) => (
+                          <option key={source.owner} value={source.owner}>
+                            {source.computerName}
+                          </option>
+                        ))}
+                      </ChoicePicker>
+                    )}
+                    {threadOptions.length > 1 && (
+                      <ChoicePicker
+                        aria-label="Filter by thread"
+                        className="h-7.5 w-auto max-w-48 text-xs"
+                        value={threadFilter}
+                        onValueChange={setThreadFilter}
+                      >
+                        <option value="all">All threads ({threadOptions.length})</option>
+                        {threadOptions.map(([taskId, threadTitle]) => (
+                          <option key={taskId} value={taskId}>
+                            {threadTitle}
+                          </option>
+                        ))}
+                      </ChoicePicker>
+                    )}
                     <ChoicePicker
                       aria-label="Artifact thread state"
                       className="h-7.5 w-auto max-w-full text-xs"
@@ -533,6 +807,40 @@ export default function ArtifactsView() {
                       <option value="oldest">Oldest updated</option>
                       <option value="title">Title A to Z</option>
                     </ChoicePicker>
+                    {visible.length > 0 && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-7.5 px-2 text-xs text-ink-secondary hover:text-ink-primary"
+                        onClick={() => {
+                          if (selectedEntries.length === visible.length) {
+                            setSelectedKeys(new Set())
+                          } else {
+                            setSelectedKeys(new Set(visible.map(entryKey)))
+                          }
+                        }}
+                      >
+                        {selectedEntries.length === visible.length && visible.length > 0
+                          ? 'Clear selection'
+                          : 'Select visible'}
+                      </Button>
+                    )}
+                    {selectedEntries.length > 0 && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-7.5 gap-1.5 px-2.5 text-xs"
+                        disabled={batchExporting}
+                        onClick={() => void exportSelected()}
+                      >
+                        {batchExporting ? (
+                          <LoaderCircle className="size-3.5 animate-spin" />
+                        ) : (
+                          <Download className="size-3.5" />
+                        )}
+                        Export selected ({selectedEntries.length})
+                      </Button>
+                    )}
                     {filtered && visible.length > 0 && (
                       <Button
                         variant="ghost"
@@ -544,6 +852,11 @@ export default function ArtifactsView() {
                       </Button>
                     )}
                   </div>
+                )}
+                {(batchExportNotice || quickActionNotice) && !selection && (
+                  <p role="status" className="w-full text-xs text-ink-secondary">
+                    {quickActionNotice || batchExportNotice}
+                  </p>
                 )}
                 {selection && filtered && visible.length > 0 && (
                   <div className="flex justify-end">
@@ -706,16 +1019,30 @@ export default function ArtifactsView() {
                 >
                   {visible.map((entry) => {
                     const { source, artifact } = entry
+                    const key = entryKey(entry)
+                    const checked = selectedKeys.has(key)
                     return (
                       <div
-                        key={`${source.owner}:${artifact.taskId}:${artifact.id}`}
+                        key={key}
                         className={cn(
                           'relative flex min-w-0',
                           layout === 'list'
                             ? 'flex-wrap items-center transition-colors hover:bg-surface-l3'
                             : 'flex-col overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2 transition-colors hover:border-border-default hover:bg-surface-l3',
+                          checked && 'ring-1 ring-primary/60',
                         )}
                       >
+                        <Checkbox
+                          aria-label={`Select artifact ${artifact.title}`}
+                          checked={checked}
+                          onCheckedChange={() => toggleSelected(key)}
+                          className={cn(
+                            'z-10 cursor-pointer',
+                            layout === 'list'
+                              ? 'ml-3 shrink-0'
+                              : 'absolute start-2.5 top-2.5 bg-surface-l2/90',
+                          )}
+                        />
                         <button
                           type="button"
                           aria-label={`Open artifact ${artifact.title}`}
@@ -740,18 +1067,12 @@ export default function ArtifactsView() {
                               />
                               <div className="flex min-w-0 flex-1 flex-col gap-1 p-3">
                                 <div className="flex items-start justify-between gap-2">
-                                  <h2
-                                    className="line-clamp-1 break-words text-control font-semibold leading-snug text-ink-primary"
-                                    title={artifact.title}
-                                  >
+                                  <h2 className="line-clamp-1 break-words text-control font-semibold leading-snug text-ink-primary">
                                     {artifact.title}
                                   </h2>
                                   <ArtifactSharedBadge artifact={artifact} />
                                 </div>
-                                <p
-                                  className="truncate text-xs text-ink-secondary"
-                                  title={artifact.threadTitle}
-                                >
+                                <p className="truncate text-xs text-ink-secondary">
                                   {artifact.threadTitle}
                                 </p>
                                 <div className="mt-auto flex min-w-0 items-center gap-1.5 pt-1.5 text-micro text-ink-tertiary">
@@ -797,10 +1118,53 @@ export default function ArtifactsView() {
                           }
                           renderMenu={(menu) => (
                             <div
-                              className={
-                                layout === 'list' ? 'shrink-0 pr-3' : 'absolute end-2 top-2'
-                              }
+                              className={cn(
+                                'flex items-center gap-0.5',
+                                layout === 'list' ? 'shrink-0 pr-3' : 'absolute end-2 top-2',
+                              )}
                             >
+                              <IconButton
+                                label={
+                                  pinnedSet.has(key)
+                                    ? `Unpin ${artifact.title}`
+                                    : `Pin ${artifact.title}`
+                                }
+                                aria-pressed={pinnedSet.has(key)}
+                                onClick={() => togglePin(key)}
+                                className={cn(
+                                  'size-7',
+                                  layout === 'preview' &&
+                                    'rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2/90',
+                                  pinnedSet.has(key)
+                                    ? 'text-ink-accent'
+                                    : 'text-ink-tertiary hover:text-ink-primary',
+                                )}
+                              >
+                                <Pin className="size-3.5" />
+                              </IconButton>
+                              <IconButton
+                                label={`Copy content of ${artifact.title}`}
+                                disabled={!source.connected}
+                                onClick={() => void copyArtifactContent(entry)}
+                                className={cn(
+                                  'size-7 text-ink-tertiary hover:text-ink-primary',
+                                  layout === 'preview' &&
+                                    'rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2/90',
+                                )}
+                              >
+                                <Copy className="size-3.5" />
+                              </IconButton>
+                              <IconButton
+                                label={`Copy thread link for ${artifact.title}`}
+                                onClick={() => copyThreadLink(entry)}
+                                className={cn(
+                                  'size-7 text-ink-tertiary hover:text-ink-primary',
+                                  layout === 'preview' &&
+                                    'rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2/90',
+                                )}
+                              >
+                                <Link2 className="size-3.5" />
+                              </IconButton>
                               {menu}
                             </div>
                           )}
@@ -871,7 +1235,9 @@ function ArtifactDetail({
   back: ReactNode
   onDeleted: () => void
 }) {
-  const { switchRuntime } = useWorkspace()
+  const { switchRuntime } = useSelectedWorkspace((store: WorkspaceContextValue) => ({
+    switchRuntime: store.switchRuntime,
+  }))
   const host = useStudioHost()
   const [error, setError] = useState('')
   const [opening, setOpening] = useState(false)

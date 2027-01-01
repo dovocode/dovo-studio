@@ -111,9 +111,11 @@ export class ThreadWatch {
       result: Omit<MovedWatchResult, 'sourceRuntimeId'>,
     ) => Promise<void>,
   ) {
-    db.exec(
-      'CREATE TABLE IF NOT EXISTS task_thread_watches (id TEXT PRIMARY KEY, value TEXT NOT NULL)',
-    )
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS task_thread_watches (id TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS task_thread_watches_parent_idx
+        ON task_thread_watches (json_extract(value, '$.parentId'));
+    `)
     // Upgrade legacy receipts once. Explicit reactivation retains its completed snapshot until read.
     db.transaction(() => {
       const parents = new Set<string>()

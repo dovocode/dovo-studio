@@ -24,6 +24,7 @@ import {
   acpHarnessName,
   resolveTaskAgent,
   resolveScopedAgents,
+  responses,
   type Task,
   type StudioThreadReference,
   type WorkspaceContextValue,
@@ -35,6 +36,7 @@ import {
   Files,
   FileCode2,
   Shapes,
+  ShieldCheck,
   GitPullRequest,
   MessageSquare,
   MessagesSquare,
@@ -56,6 +58,7 @@ import {
   HeaderContent,
   Button,
   IconButton,
+  Popover,
   ProjectIcon,
   DropdownMenu,
   AgentAvatar,
@@ -193,6 +196,7 @@ export function TaskHeader({
   const {
     connected,
     connection,
+    request,
     activeRuntimeId,
     runtimeIcon,
     executionHost,
@@ -206,6 +210,7 @@ export function TaskHeader({
     runningSubagents,
     terminals,
     parentKey,
+    activeGrants,
   } = useSelectedWorkspace((store: WorkspaceContextValue) => {
     const snap = store.snapshot
     const resolvedParent = !parentThread
@@ -224,6 +229,7 @@ export function TaskHeader({
     return {
       connected: store.connected,
       connection: store.connection,
+      request: store.request,
       activeRuntimeId: store.activeRuntimeId,
       runtimeId: snap?.runtimeId,
       runtimeIcon: snap?.runtimeIcon,
@@ -247,6 +253,12 @@ export function TaskHeader({
       terminals:
         snap?.terminals.filter((session) => session.taskId === task.id && !session.exited).length ??
         0,
+      activeGrants:
+        snap?.actionApprovalsSupported === true
+          ? (snap.activeSessionGrants ?? []).filter(
+              (grant) => !grant.taskId || grant.taskId === task.id,
+            )
+          : [],
       parentKey: resolvedParent
         ? JSON.stringify([
             resolvedParent.runtimeId,
@@ -261,6 +273,86 @@ export function TaskHeader({
   const childThreads = useThreadChildren(task.id)
   const host = useStudioHost()
   const threadInfo = useThreadInfoContext()
+  const [revokingGrantId, setRevokingGrantId] = useState<string | null>(null)
+  const revokeGrant = (grantId: string) => {
+    if (!connected || revokingGrantId) return
+    setRevokingGrantId(grantId)
+    void request('/api/approvals/session-grants/revoke', { grantId }, responses.ok)
+      .catch(() => {})
+      .finally(() => setRevokingGrantId(null))
+  }
+  const activeGrantsPill = activeGrants.length > 0 && (
+    <Popover.Root>
+      <Popover.Trigger asChild>
+        <button
+          type="button"
+          data-header-active-grants=""
+          className="inline-flex h-6 shrink-0 items-center gap-1 rounded-full border border-status-warning/35 bg-status-warning/10 px-2 text-micro font-medium text-status-warning transition-colors hover:bg-status-warning/20"
+          aria-label={`Active session grants (${activeGrants.length})`}
+        >
+          <ShieldCheck size={12} aria-hidden="true" />
+          <span className="tabular-nums">
+            {activeGrants.length === 1 ? '1 grant' : `${activeGrants.length} grants`}
+          </span>
+        </button>
+      </Popover.Trigger>
+      <Popover.Content
+        side="bottom"
+        align="end"
+        sideOffset={6}
+        className="studio-menu-surface z-50 w-72 max-w-[calc(100vw-1rem)] space-y-2 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-3 text-xs"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-medium text-foreground">Active session grants</span>
+          {activeGrants.length > 1 && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-5 px-1.5 text-micro text-destructive hover:text-destructive"
+              disabled={!connected || Boolean(revokingGrantId)}
+              onClick={() => {
+                for (const grant of activeGrants) {
+                  void request(
+                    '/api/approvals/session-grants/revoke',
+                    { grantId: grant.id },
+                    responses.ok,
+                  ).catch(() => {})
+                }
+              }}
+            >
+              Revoke all
+            </Button>
+          )}
+        </div>
+        <ul className="space-y-1.5">
+          {activeGrants.map((grant) => (
+            <li
+              key={grant.id}
+              className="flex items-center justify-between gap-2 rounded-md border border-border-hairline bg-surface-inset/50 px-2 py-1"
+            >
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <span className="min-w-0 truncate text-foreground">{grant.label}</span>
+                </TooltipTrigger>
+                <TooltipContent>{grant.label}</TooltipContent>
+              </Tooltip>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-5 shrink-0 px-1.5 text-micro text-muted-foreground hover:text-foreground"
+                disabled={!connected || revokingGrantId === grant.id}
+                onClick={() => revokeGrant(grant.id)}
+              >
+                Turn off
+              </Button>
+            </li>
+          ))}
+        </ul>
+      </Popover.Content>
+    </Popover.Root>
+  )
   const parent: StudioThreadReference | undefined =
     parentThread ??
     (parentKey
@@ -283,21 +375,25 @@ export function TaskHeader({
   const parentTitleMiddle = Math.ceil(parentTitle.length / 2)
   const parentCrumb = parent && (
     <>
-      <button
-        type="button"
-        className="studio-titlebar-parent"
-        aria-label={`Open parent thread ${parent.title}`}
-        title={parent.title}
-        disabled={!host.openThread}
-        onClick={() => host.openThread?.(parent)}
-      >
-        <span className="studio-titlebar-parent-start">
-          {parentTitle.slice(0, parentTitleMiddle).join('')}
-        </span>
-        <span className="studio-titlebar-parent-end">
-          <span>{parentTitle.slice(parentTitleMiddle).join('')}</span>
-        </span>
-      </button>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button
+            type="button"
+            className="studio-titlebar-parent"
+            aria-label={`Open parent thread ${parent.title}`}
+            disabled={!host.openThread}
+            onClick={() => host.openThread?.(parent)}
+          >
+            <span className="studio-titlebar-parent-start">
+              {parentTitle.slice(0, parentTitleMiddle).join('')}
+            </span>
+            <span className="studio-titlebar-parent-end">
+              <span>{parentTitle.slice(parentTitleMiddle).join('')}</span>
+            </span>
+          </button>
+        </TooltipTrigger>
+        <TooltipContent>{parent.title}</TooltipContent>
+      </Tooltip>
       <span hidden={!!task.bot} className="studio-titlebar-divider" aria-hidden="true">
         /
       </span>
@@ -305,18 +401,22 @@ export function TaskHeader({
   )
   const forkSource = !task.bot && !parent ? task.forkedFrom : undefined
   const forkSourceButton = forkSource && (
-    <button
-      type="button"
-      className="max-w-48 truncate text-xs text-muted-foreground hover:text-foreground hover:underline"
-      title={`Forked from ${forkSource.title}`}
-      onClick={() => {
-        if (forkSource.messageId && onOpenForkSource)
-          onOpenForkSource(forkSource.taskId, forkSource.messageId)
-        else host.navigate({ viewId: 'tasks', entityId: forkSource.taskId })
-      }}
-    >
-      Forked from {forkSource.title}
-    </button>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          className="max-w-48 truncate text-xs text-muted-foreground hover:text-foreground hover:underline"
+          onClick={() => {
+            if (forkSource.messageId && onOpenForkSource)
+              onOpenForkSource(forkSource.taskId, forkSource.messageId)
+            else host.navigate({ viewId: 'tasks', entityId: forkSource.taskId })
+          }}
+        >
+          Forked from {forkSource.title}
+        </button>
+      </TooltipTrigger>
+      <TooltipContent>Forked from {forkSource.title}</TooltipContent>
+    </Tooltip>
   )
   const repo = repositories.find((r) => r.id === task.repositoryId)
   const displayProject = taskDisplayProject(task, repositories)
@@ -595,9 +695,14 @@ export function TaskHeader({
               </span>
               {parentCrumb}
               {forkSourceButton}
-              <h1 className="studio-titlebar-task min-w-0" aria-current="page" title={task.title}>
-                {titleMenu()}
-              </h1>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <h1 className="studio-titlebar-task min-w-0" aria-current="page">
+                    {titleMenu()}
+                  </h1>
+                </TooltipTrigger>
+                <TooltipContent>{task.title}</TooltipContent>
+              </Tooltip>
             </nav>
             {addControl}
             <span className="studio-pane-shoulder" aria-hidden="true" />
@@ -620,6 +725,7 @@ export function TaskHeader({
                     </span>
                   </button>
                 )}
+                {activeGrantsPill}
                 {orchestratorBadges}
                 {pullContext}
                 {harnessContext}
@@ -664,21 +770,32 @@ export function TaskHeader({
           </nav>
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-micro text-muted-foreground">
             {hasProject && (
-              <span className="max-w-36 truncate" title={projectName}>
-                {projectName}
-              </span>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <span className="max-w-36 truncate">{projectName}</span>
+                </TooltipTrigger>
+                <TooltipContent>{projectName}</TooltipContent>
+              </Tooltip>
             )}
             {runningSubagents > 0 && (
-              <button
-                type="button"
-                className="inline-flex shrink-0 items-center gap-1 rounded-full bg-accent/70 px-1.5 py-0.5 text-micro font-medium text-foreground transition-colors hover:bg-accent"
-                title={`${runningSubagents} running ${runningSubagents === 1 ? 'worker' : 'workers'}`}
-                onClick={() => onSurface('agents')}
-              >
-                <span className="size-1.5 animate-pulse rounded-full bg-primary" aria-hidden />
-                {runningSubagents} {runningSubagents === 1 ? 'worker' : 'workers'}
-              </button>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-full bg-accent/70 px-1.5 py-0.5 text-micro font-medium text-foreground transition-colors hover:bg-accent"
+                    aria-label={uiText('{count} running workers', { count: runningSubagents })}
+                    onClick={() => onSurface('agents')}
+                  >
+                    <span className="size-1.5 animate-pulse rounded-full bg-primary" aria-hidden />
+                    {runningSubagents} {runningSubagents === 1 ? 'worker' : 'workers'}
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent>
+                  {runningSubagents} running {runningSubagents === 1 ? 'worker' : 'workers'}
+                </TooltipContent>
+              </Tooltip>
             )}
+            {activeGrantsPill}
             {!task.bot && !projectPanelOpen && (
               <>
                 {forkSourceButton}

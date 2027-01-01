@@ -5,7 +5,9 @@ import {
   usageExportSchema,
   runtimeComputerName,
   type RuntimeProfile,
+  type UsageRow,
 } from '@dovo/protocol'
+import { formatUsageHistoryCsv } from '@dovo/studio-core'
 import { Button, Input } from '@dovo/studio-ui'
 import { useSelectedWorkspace, useSelectedWorkspaceExact } from '../workspace-selector'
 
@@ -139,6 +141,126 @@ function StorageRow({ entry }: { entry: StorageHost }) {
               }
             >
               Save retention and clean up
+            </Button>
+            <Button
+              variant="outline"
+              disabled={disabled}
+              onClick={() =>
+                void act(async () => {
+                  const allRecords: unknown[] = []
+                  let nextCursor: (typeof usageExportSchema.Type)['next']
+                  let sourceId = entry.profile.id
+                  for (let i = 0; i < 200; i++) {
+                    const result = await readRuntime(
+                      entry.profile,
+                      '/api/usage/storage/export',
+                      { cursor: nextCursor },
+                      usageExportSchema,
+                    )
+                    sourceId = result.sourceId
+                    allRecords.push(...result.records)
+                    nextCursor = result.next
+                    if (!nextCursor) break
+                  }
+                  const byKey = new Map<string, UsageRow>()
+                  for (const rec of allRecords) {
+                    const r = rec as Record<string, unknown>
+                    const model = typeof r.model === 'string' && r.model ? r.model : 'unknown'
+                    const provider =
+                      typeof r.provider === 'string' && r.provider ? r.provider : 'unknown'
+                    const key = `${provider}\u0000${model}`
+                    const prev = byKey.get(key) ?? {
+                      key,
+                      label: `${provider} / ${model}`,
+                      turns: 0,
+                      failed: 0,
+                      durationMs: 0,
+                      tokens: 0,
+                      input: 0,
+                      output: 0,
+                      cacheRead: 0,
+                      cacheWrite: 0,
+                      tokenTurns: 0,
+                      estimatedCostUsd: 0,
+                      pricedTurns: 0,
+                    }
+                    prev.turns += 1
+                    const inputTok = typeof r.inputTokens === 'number' ? r.inputTokens : 0
+                    const outputTok = typeof r.outputTokens === 'number' ? r.outputTokens : 0
+                    const cacheReadTok =
+                      typeof r.cacheReadTokens === 'number' ? r.cacheReadTokens : 0
+                    const cacheWriteTok =
+                      typeof r.cacheWriteTokens === 'number' ? r.cacheWriteTokens : 0
+                    prev.input += inputTok
+                    prev.output += outputTok
+                    prev.cacheRead += cacheReadTok
+                    prev.cacheWrite += cacheWriteTok
+                    prev.tokens += inputTok + outputTok + cacheReadTok + cacheWriteTok
+                    if (inputTok + outputTok > 0) prev.tokenTurns += 1
+                    if (typeof r.estimatedCostUsd === 'number') {
+                      prev.estimatedCostUsd += r.estimatedCostUsd
+                      prev.pricedTurns += 1
+                    }
+                    byKey.set(key, prev)
+                  }
+                  const csv = formatUsageHistoryCsv([...byKey.values()])
+                  const url = URL.createObjectURL(
+                    new Blob([csv], { type: 'text/csv;charset=utf-8' }),
+                  )
+                  const link = document.createElement('a')
+                  link.href = url
+                  link.download = `dovo-usage-${sourceId}-all.csv`
+                  link.click()
+                  setTimeout(() => URL.revokeObjectURL(url), 1000)
+                  setMessage(`Exported ${allRecords.length} records as CSV.`)
+                })
+              }
+            >
+              Export all (CSV)
+            </Button>
+            <Button
+              variant="outline"
+              disabled={disabled}
+              onClick={() =>
+                void act(async () => {
+                  const allRecords: unknown[] = []
+                  let nextCursor: (typeof usageExportSchema.Type)['next']
+                  let sourceId = entry.profile.id
+                  for (let i = 0; i < 200; i++) {
+                    const result = await readRuntime(
+                      entry.profile,
+                      '/api/usage/storage/export',
+                      { cursor: nextCursor },
+                      usageExportSchema,
+                    )
+                    sourceId = result.sourceId
+                    allRecords.push(...result.records)
+                    nextCursor = result.next
+                    if (!nextCursor) break
+                  }
+                  const payload = JSON.stringify(
+                    {
+                      exportedAt: new Date().toISOString(),
+                      sourceId,
+                      count: allRecords.length,
+                      records: allRecords,
+                    },
+                    null,
+                    2,
+                  )
+                  const url = URL.createObjectURL(
+                    new Blob([payload + '\n'], { type: 'application/json' }),
+                  )
+                  const link = document.createElement('a')
+                  link.href = url
+                  link.download = `dovo-usage-${sourceId}-all.json`
+                  link.click()
+                  setTimeout(() => URL.revokeObjectURL(url), 1000)
+                  setMessage(`Exported ${allRecords.length} records as JSON.`)
+                })
+              }
+            >
+              Export all (JSON)
             </Button>
             <Button
               variant="outline"

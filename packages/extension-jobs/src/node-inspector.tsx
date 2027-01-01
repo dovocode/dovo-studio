@@ -1,5 +1,5 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { useState } from 'react'
+import { useId, useMemo, useState } from 'react'
 import {
   defaultGithubTrigger,
   defaultMcpEventTrigger,
@@ -18,10 +18,22 @@ import {
   taskHarnessSchema,
 } from '@dovo/protocol'
 import { ChoicePicker, HarnessFields, LinkedCheckoutEditor } from '@dovo/studio-ui'
-import type { AutomationData, AutomationNode, Workspace } from '@dovo/studio-core'
-import { useWorkspace } from '@dovo/studio-core'
+import {
+  formatDateTime,
+  type AutomationData,
+  type AutomationNode,
+  type Workspace,
+  type WorkspaceContextValue,
+} from '@dovo/studio-core'
+import { useSelectedWorkspace } from './workspace-selector'
 import { automationInputSources, type Automation } from '@dovo/protocol'
 import { Button, Checkbox, FormField, Input, Textarea } from '@dovo/studio-ui'
+import {
+  localSystemTimezone,
+  previewAutomationSchedule,
+  supportedIanaTimezones,
+  validateJsonText,
+} from './automation-refinements'
 export function NodeInspector({
   node,
   flow,
@@ -40,11 +52,29 @@ export function NodeInspector({
   const uiText = useInterfaceText()
 
   const data = node.data
-  const { snapshot } = useWorkspace()
+  const snapshot = useSelectedWorkspace((store: WorkspaceContextValue) => store.snapshot)
   const bots = workspace.tasks.filter(
     (task) => task.bot && !task.archivedAt && !task.replica && !task.delegation,
   )
   const [customSchedule, setCustomSchedule] = useState(false)
+  const tzListId = useId()
+  const systemTimezone = useMemo(() => localSystemTimezone(), [])
+  const timezoneChoices = useMemo(() => supportedIanaTimezones(), [])
+  const schedulePreview = useMemo(
+    () =>
+      data.kind === 'trigger' && data.trigger === 'schedule'
+        ? previewAutomationSchedule(data.schedule, data.timezone || systemTimezone, 3)
+        : { runs: [] as string[], error: '' },
+    [data.kind, data.trigger, data.schedule, data.timezone, systemTimezone],
+  )
+  const mcpArgsValidation = useMemo(
+    () => validateJsonText(data.mcpEvent?.argumentsJson ?? '{}', true),
+    [data.mcpEvent?.argumentsJson],
+  )
+  const resultSchemaValidation = useMemo(
+    () => validateJsonText(data.resultSchema ?? '', true),
+    [data.resultSchema],
+  )
   const agents = resolveScopedAgents(
     defaults,
     workspace.repositories.find((repo) => repo.id === data.repositoryId),
@@ -114,10 +144,22 @@ export function NodeInspector({
                 />
               </FormField>
               <FormField label="Time zone">
-                <Input
-                  value={data.timezone}
-                  onChange={(event) => field({ timezone: event.target.value })}
-                />
+                <div className="flex gap-1.5">
+                  <Input
+                    list={tzListId}
+                    value={data.timezone}
+                    onChange={(event) => field({ timezone: event.target.value })}
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="shrink-0"
+                    onClick={() => field({ timezone: systemTimezone })}
+                  >
+                    Use local
+                  </Button>
+                </div>
               </FormField>
               <p className="text-muted-foreground">
                 Runs once at this time, or when this computer next comes online. The trigger turns
@@ -173,13 +215,48 @@ export function NodeInspector({
                 />
               </FormField>
               <FormField label="Time zone">
-                <Input
-                  value={data.timezone}
-                  onChange={(event) => field({ timezone: event.target.value })}
-                />
+                <div className="flex gap-1.5">
+                  <Input
+                    list={tzListId}
+                    value={data.timezone}
+                    onChange={(event) => field({ timezone: event.target.value })}
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="shrink-0"
+                    onClick={() => field({ timezone: systemTimezone })}
+                  >
+                    Use local
+                  </Button>
+                </div>
               </FormField>
+              {data.schedule.trim() && (
+                <div className="rounded-md bg-muted/40 p-2 text-micro">
+                  {schedulePreview.error ? (
+                    <p role="alert" className="text-destructive">
+                      {schedulePreview.error}
+                    </p>
+                  ) : schedulePreview.runs.length > 0 ? (
+                    <div className="space-y-0.5 text-muted-foreground">
+                      <p className="font-medium text-foreground">Next scheduled runs</p>
+                      {schedulePreview.runs.map((iso) => (
+                        <p key={iso} className="tabular-nums">
+                          {formatDateTime(iso)}
+                        </p>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              )}
             </>
           )}
+          <datalist id={tzListId}>
+            {timezoneChoices.map((tz) => (
+              <option key={tz} value={tz} />
+            ))}
+          </datalist>
           {data.trigger === 'mcp-event' && snapshot?.mcpEventTriggersSupported && (
             <>
               <FormField label="MCP server">
@@ -211,18 +288,50 @@ export function NodeInspector({
                 />
               </FormField>
               <FormField label="Event arguments (JSON)">
-                <Textarea
-                  aria-label="Event arguments (JSON)"
-                  value={data.mcpEvent?.argumentsJson ?? '{}'}
-                  onChange={(event) =>
-                    field({
-                      mcpEvent: {
-                        ...(data.mcpEvent ?? defaultMcpEventTrigger),
-                        argumentsJson: event.target.value,
-                      },
-                    })
-                  }
-                />
+                <div className="space-y-1">
+                  <Textarea
+                    aria-label="Event arguments (JSON)"
+                    className="font-mono text-xs"
+                    value={data.mcpEvent?.argumentsJson ?? '{}'}
+                    onChange={(event) =>
+                      field({
+                        mcpEvent: {
+                          ...(data.mcpEvent ?? defaultMcpEventTrigger),
+                          argumentsJson: event.target.value,
+                        },
+                      })
+                    }
+                  />
+                  <div className="flex items-center justify-between gap-2 text-micro">
+                    {mcpArgsValidation.valid ? (
+                      <span className="text-muted-foreground">Valid JSON</span>
+                    ) : (
+                      <span role="alert" className="text-destructive">
+                        {mcpArgsValidation.error}
+                      </span>
+                    )}
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="ghost"
+                      disabled={
+                        !mcpArgsValidation.valid || !(data.mcpEvent?.argumentsJson ?? '').trim()
+                      }
+                      onClick={() => {
+                        if (mcpArgsValidation.valid) {
+                          field({
+                            mcpEvent: {
+                              ...(data.mcpEvent ?? defaultMcpEventTrigger),
+                              argumentsJson: mcpArgsValidation.formatted,
+                            },
+                          })
+                        }
+                      }}
+                    >
+                      Format JSON
+                    </Button>
+                  </div>
+                </div>
               </FormField>
             </>
           )}
@@ -450,14 +559,43 @@ export function NodeInspector({
             />
           </FormField>
           <FormField label={uiText('Result schema (optional)')}>
-            <Textarea
-              aria-label={uiText('Result schema (optional)')}
-              rows={4}
-              maxLength={32000}
-              value={data.resultSchema ?? ''}
-              disabled={!snapshot?.automationStepResultsSupported}
-              onChange={(event) => field({ resultSchema: event.target.value || undefined })}
-            />
+            <div className="space-y-1">
+              <Textarea
+                aria-label={uiText('Result schema (optional)')}
+                className="font-mono text-xs"
+                rows={4}
+                maxLength={32000}
+                value={data.resultSchema ?? ''}
+                disabled={!snapshot?.automationStepResultsSupported}
+                onChange={(event) => field({ resultSchema: event.target.value || undefined })}
+              />
+              {!!data.resultSchema?.trim() && (
+                <div className="flex items-center justify-between gap-2 text-micro">
+                  {resultSchemaValidation.valid ? (
+                    <span className="text-muted-foreground">Valid JSON</span>
+                  ) : (
+                    <span role="alert" className="text-destructive">
+                      {resultSchemaValidation.error}
+                    </span>
+                  )}
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    disabled={
+                      !snapshot?.automationStepResultsSupported || !resultSchemaValidation.valid
+                    }
+                    onClick={() => {
+                      if (resultSchemaValidation.valid) {
+                        field({ resultSchema: resultSchemaValidation.formatted })
+                      }
+                    }}
+                  >
+                    Format JSON
+                  </Button>
+                </div>
+              )}
+            </div>
             <p className="text-muted-foreground">
               {snapshot?.automationStepResultsSupported
                 ? uiText('Enter a JSON Schema for the final reply. Leave blank to keep plain text.')

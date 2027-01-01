@@ -95,6 +95,15 @@ export function registerInputPreview(rendererPath: string, preload: string) {
       }
       popup.webContents.on('will-navigate', guardNavigation)
       popup.webContents.on('will-redirect', guardNavigation)
+      popup.webContents.on('render-process-gone', (_event, details) => {
+        if (details.reason === 'clean-exit') return
+        console.error(
+          `Input preview renderer gone (${details.reason}, exit code ${details.exitCode})`,
+        )
+        const dead = popup
+        popup = undefined
+        if (dead && !dead.isDestroyed?.()) dead.destroy()
+      })
       popup.on('close', (event) => {
         if (quitting) return
         event.preventDefault()

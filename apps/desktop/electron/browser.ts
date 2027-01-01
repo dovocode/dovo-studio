@@ -1,6 +1,4 @@
 import { fileURLToPath } from 'node:url'
-import { readFileSync } from 'node:fs'
-import { freemem, totalmem } from 'node:os'
 import { getSharedBrowserPolicyController } from './browser-policy.js'
 import { pickAndImportChromeProfileFiles } from './browser-profile-import.js'
 import { executeBrowserPaymentFill } from './browser-payment.js'
@@ -395,100 +393,11 @@ const syncMenuShortcuts = (contents: Electron.WebContents, input: Electron.Input
     primaryModifier(input) && ['a', 'c', 'v', 'x', 'z', 'y', 'q'].includes(input.key.toLowerCase())
   contents.setIgnoreMenuShortcuts(!menu)
 }
-type SystemMemoryInfoLike = {
-  total: number
-  free: number
-  available?: number
-  fileBacked?: number
-  purgeable?: number
-}
-
-/**
- * Resolve host total and reclaimable-available memory in bytes without spawning subprocesses.
- * Uses Electron's `process.getSystemMemoryInfo()` when available (Linux `MemAvailable`,
- * macOS `free + fileBacked + purgeable`, Windows `free`), then falls back to Linux
- * `/proc/meminfo`. On macOS outside Electron, raw `os.freemem()` excludes file cache and
- * purgeable pages and routinely reports <5% on healthy machines, so host pressure stays
- * unconstrained and eviction relies on renderer working-set size.
- */
-export function readHostMemoryHeadroom(options?: {
-  platform?: NodeJS.Platform
-  getSystemMemoryInfo?: () => SystemMemoryInfoLike
-  readLinuxMeminfo?: () => string
-  totalMem?: () => number
-  freeMem?: () => number
-}): { totalBytes: number; availableBytes: number } {
-  const platform = options?.platform ?? process.platform
-  const getSystemMemoryInfo =
-    options?.getSystemMemoryInfo ??
-    (typeof process.getSystemMemoryInfo === 'function'
-      ? () => process.getSystemMemoryInfo()
-      : undefined)
-
-  if (getSystemMemoryInfo) {
-    try {
-      const info = getSystemMemoryInfo()
-      if (info && info.total > 0) {
-        const totalBytes = info.total * 1024
-        let availableKiB: number
-        if (platform === 'linux' && typeof info.available === 'number' && info.available > 0) {
-          availableKiB = info.available
-        } else if (platform === 'darwin') {
-          const reclaimable =
-            (typeof info.fileBacked === 'number' ? info.fileBacked : 0) +
-            (typeof info.purgeable === 'number' ? info.purgeable : 0)
-          availableKiB = Math.min(info.total, Math.max(0, info.free) + Math.max(0, reclaimable))
-        } else {
-          availableKiB = Math.max(0, info.free)
-        }
-        return {
-          totalBytes,
-          availableBytes: Math.min(totalBytes, availableKiB * 1024),
-        }
-      }
-    } catch {
-      // Fall through to OS fallback when process.getSystemMemoryInfo() is unavailable.
-    }
-  }
-
-  const totalBytes = Math.max(0, (options?.totalMem ?? totalmem)())
-  if (platform === 'linux') {
-    try {
-      const meminfo = (options?.readLinuxMeminfo ?? (() => readFileSync('/proc/meminfo', 'utf8')))()
-      const match = /^MemAvailable:\s+(\d+)\s+kB$/m.exec(meminfo)
-      if (match) {
-        const availableBytes = Number(match[1]) * 1024
-        if (Number.isFinite(availableBytes) && availableBytes >= 0) {
-          return { totalBytes, availableBytes: Math.min(totalBytes, availableBytes) }
-        }
-      }
-    } catch {
-      // Fall back to os.freemem() when /proc/meminfo cannot be read.
-    }
-  }
-  if (platform === 'darwin') {
-    return { totalBytes, availableBytes: totalBytes }
-  }
-  const freeBytes = Math.max(0, (options?.freeMem ?? freemem)())
-  return { totalBytes, availableBytes: Math.min(totalBytes, freeBytes) }
-}
-
-/** Adaptive tab eviction thresholds driven by host memory headroom and renderer working set. */
-export function adaptiveBrowserTabEvictionLimits(
-  totalMemBytes: number,
-  freeMemBytes: number,
-  rendererWorkingSetKiB: number,
-): { maxPerWindow: number; maxGlobal: number; idleMs: number } {
-  const freeRatio = totalMemBytes > 0 ? freeMemBytes / totalMemBytes : 1
-  const rendererGiB = rendererWorkingSetKiB / (1024 * 1024)
-  if (freeRatio < 0.08 || rendererGiB >= 4) {
-    return { maxPerWindow: 1, maxGlobal: 2, idleMs: 30_000 }
-  }
-  if (freeRatio < 0.15 || rendererGiB >= 2) {
-    return { maxPerWindow: 2, maxGlobal: 6, idleMs: 90_000 }
-  }
-  return { maxPerWindow: 4, maxGlobal: 12, idleMs: 5 * 60_000 }
-}
+import {
+  adaptiveBrowserTabEvictionLimits,
+  readHostMemoryHeadroom,
+} from './browser-memory-policy.js'
+export { adaptiveBrowserTabEvictionLimits, readHostMemoryHeadroom }
 
 export function registerBrowser(
   indexPath: string,
@@ -4458,11 +4367,13 @@ export function registerBrowser(
       const contents = entry.view.webContents
       let timer: ReturnType<typeof setTimeout> | undefined
       const operation = async () => {
+        if (contents.isDestroyed()) throw new Error('The browser tab closed.')
         if (command.action === 'element-inspect') {
           const point = { snapshot: command.snapshot, x: command.x, y: command.y }
           const value: unknown = await contents.executeJavaScript(
             `(${inspectBrowserElement.toString()})(${JSON.stringify(point)})`,
           )
+          if (contents.isDestroyed()) throw new Error('The browser tab closed.')
           if (value == null) throw new Error('No element at that point. Pick another spot.')
           const element = decode(browserElementSchema, value)
           return { url: contents.getURL(), element }
@@ -4471,14 +4382,17 @@ export function registerBrowser(
           browserElementSnapshotSchema,
           await contents.executeJavaScript(`(${readBrowserElementSnapshot.toString()})()`),
         )
+        if (contents.isDestroyed()) throw new Error('The browser tab closed.')
         if (snapshot.width * snapshot.height > 16000000)
           throw new Error('The browser viewport is too large to capture. Resize it and try again.')
         const image = await contents.capturePage(undefined, { stayHidden: true })
+        if (contents.isDestroyed()) throw new Error('The browser tab closed.')
         if (image.isEmpty()) throw new Error('The browser has no image to capture yet.')
         const current = decode(
           browserElementSnapshotSchema,
           await contents.executeJavaScript(`(${readBrowserElementSnapshot.toString()})()`),
         )
+        if (contents.isDestroyed()) throw new Error('The browser tab closed.')
         if (JSON.stringify(current) !== JSON.stringify(snapshot))
           throw new Error('The page moved or changed. Capture it again.')
         const data = image.toDataURL()
@@ -4486,8 +4400,11 @@ export function registerBrowser(
           throw new Error('The captured image is too large. Resize the browser and try again.')
         return { url: contents.getURL(), elementCapture: { snapshot, image: data } }
       }
+      const running = operation()
+      // Observe the slower promise so a timeout win never leaves an unhandled rejection.
+      void running.catch(() => {})
       return Promise.race([
-        operation(),
+        running,
         new Promise<never>((_resolve, reject) => {
           timer = setTimeout(
             () => reject(new Error('Reading the browser element timed out.')),
@@ -4498,9 +4415,12 @@ export function registerBrowser(
     }
     if (command.action === 'selection') {
       // A busy or hung page must not hold the request open; one attempt, then a clear error.
-      const reading: Promise<unknown> = entry.view.webContents.executeJavaScript(
+      const contents = entry.view.webContents
+      if (contents.isDestroyed()) throw new Error('The browser tab closed.')
+      const reading: Promise<unknown> = contents.executeJavaScript(
         `(${selectedBrowserText.toString()})()`,
       )
+      void reading.catch(() => {})
       let timer: ReturnType<typeof setTimeout> | undefined
       const selection = await Promise.race([
         reading,
@@ -4511,9 +4431,10 @@ export function registerBrowser(
           )
         }),
       ]).finally(() => clearTimeout(timer))
+      if (contents.isDestroyed()) throw new Error('The browser tab closed.')
       return {
-        url: entry.view.webContents.getURL(),
-        title: entry.view.webContents.getTitle(),
+        url: contents.getURL(),
+        title: contents.getTitle(),
         selection: typeof selection === 'string' ? selection.slice(0, 32000) : '',
         back: navigation.canGoBack(),
         forward: navigation.canGoForward(),
@@ -4542,6 +4463,7 @@ export function registerBrowser(
       }
       const version = counts.version
       async function capture<T>(reading: Promise<T>) {
+        void reading.catch(() => {})
         let timer: ReturnType<typeof setTimeout> | undefined
         const value = await Promise.race([
           reading,

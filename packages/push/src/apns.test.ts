@@ -115,6 +115,9 @@ it('uses separate alert and Live Activity topics, shares one signed provider tok
   expect(verified.payload.iss).toBe('test-team')
   await sender.sendLiveActivity('a'.repeat(64), { aps: { event: 'end' } }, 'c'.repeat(64), 10)
   expect(received.at(-1)).toMatchObject({ type: 'liveactivity', priority: '10' })
+  // Pooled HTTP/2 session should reuse a single connection across concurrent and sequential sends.
+  expect(sessions.size).toBe(1)
+  sender.close()
 })
 it('rejects immediately instead of waiting for timeout when APNs resets a stream', async () => {
   const key = await generateKeyPair('ES256', { extractable: true })

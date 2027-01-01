@@ -2,14 +2,16 @@ import { DesktopNetwork } from './desktop-network'
 import { PairingGuide } from './pairing-guide'
 import { ConnectSettings } from './connect-settings'
 import { useApplicationState } from '@dovo/studio-core/state'
-import { useEffect, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { responses, type WorkspaceContextValue } from '@dovo/studio-core'
 import { useSelectedWorkspace } from './workspace-selector'
-import { Button } from '@dovo/studio-ui'
+import { Badge, Button, Checkbox, Input } from '@dovo/studio-ui'
 import { type PeerConfig } from '@dovo/protocol'
+import { filterPairedDevices, otherActiveDevices } from './runtime-refinements'
 function selectDeviceManagerWorkspace(store: WorkspaceContextValue) {
   return {
     owner: store.snapshot?.owner,
+    runtimeHost: store.snapshot?.runtimeHost,
     pendingDevices: store.snapshot?.pendingDevices,
     pendingPeerUpgrades: store.snapshot?.pendingPeerUpgrades,
     devices: store.snapshot?.devices,
@@ -26,6 +28,7 @@ function selectDeviceManagerWorkspace(store: WorkspaceContextValue) {
 export function DeviceManager({ connectPhone = false }: { connectPhone?: boolean }) {
   const {
     owner,
+    runtimeHost,
     pendingDevices,
     pendingPeerUpgrades,
     devices,
@@ -36,6 +39,20 @@ export function DeviceManager({ connectPhone = false }: { connectPhone?: boolean
     runtimeRegistry,
     refreshRuntime,
   } = useSelectedWorkspace(selectDeviceManagerWorkspace)
+  const currentDeviceId = devices?.find(
+    (device) => !device.revokedAt && runtimeHost && device.name === runtimeHost,
+  )?.id
+  const [deviceQuery, setDeviceQuery] = useState('')
+  const [hideRevoked, setHideRevoked] = useState(false)
+  const [confirmRevokeOthers, setConfirmRevokeOthers] = useState(false)
+  const visibleDevices = useMemo(
+    () => filterPairedDevices(devices ?? [], deviceQuery, hideRevoked),
+    [devices, deviceQuery, hideRevoked],
+  )
+  const revocableOthers = useMemo(
+    () => otherActiveDevices(devices ?? [], currentDeviceId),
+    [devices, currentDeviceId],
+  )
   const profile = runtimeRegistry.profiles.find((entry) => entry.id === activeRuntimeId)
   const runtimeNetworkBridge =
     typeof window !== 'undefined' &&
@@ -83,7 +100,14 @@ export function DeviceManager({ connectPhone = false }: { connectPhone?: boolean
       <ConnectSettings key={activeRuntimeId} />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-sm font-medium">Trusted devices</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-sm font-medium">Trusted devices</h2>
+            {owner && (
+              <Badge variant="secondary" className="h-5 px-1.5 text-micro font-normal">
+                This computer (Host owner)
+              </Badge>
+            )}
+          </div>
           <p className="mt-1 text-xs text-muted-foreground">
             Phones and clients paired with this computer. Revoking a device removes its access.
           </p>
@@ -219,6 +243,12 @@ export function DeviceManager({ connectPhone = false }: { connectPhone?: boolean
           fallbackAddress={profile?.connection.address}
           pending={!!pendingDevices?.length}
           enablingNetwork={busy}
+          onRegenerate={
+            owner && connected
+              ? () =>
+                  act(async () => setCode(await request('/api/pair/code', {}, responses.pairCode)))
+              : undefined
+          }
           onEnableNetwork={
             runtimeNetworkBridge && connection
               ? () =>
@@ -232,38 +262,114 @@ export function DeviceManager({ connectPhone = false }: { connectPhone?: boolean
         />
       )}
 
-      {devices?.map((device) => (
-        <div
-          key={device.id}
-          className="flex flex-wrap items-center justify-between gap-2 border-b py-2 text-xs"
-        >
-          <span className="min-w-0 break-words">
-            {device.name} · {device.revokedAt ? 'Revoked' : 'Trusted'}
-          </span>
-          {owner && !device.revokedAt && (
-            <Button
-              size="sm"
-              variant="ghost"
-              aria-label={`Revoke access for ${device.name}`}
-              title="Remove this device’s permission to access the host"
-              disabled={!connected || busy}
-              onClick={() =>
-                act(() =>
-                  request(
-                    '/api/devices/revoke',
-                    {
-                      id: device.id,
-                    },
-                    responses.ok,
-                  ),
-                )
-              }
-            >
-              Revoke
-            </Button>
-          )}
+      {!!devices?.length && (
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          <Input
+            aria-label="Filter paired devices"
+            placeholder="Filter paired devices…"
+            value={deviceQuery}
+            onChange={(event) => setDeviceQuery(event.target.value)}
+            className="h-7.5 min-w-44 flex-1 text-xs"
+          />
+          <label className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+            <Checkbox
+              checked={hideRevoked}
+              onCheckedChange={(checked) => setHideRevoked(checked === true)}
+            />
+            Hide revoked
+          </label>
+          {owner &&
+            revocableOthers.length > 0 &&
+            (confirmRevokeOthers ? (
+              <div className="flex items-center gap-1.5">
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  className="h-7.5 text-xs"
+                  disabled={!connected || busy}
+                  onClick={() => {
+                    const targets = revocableOthers.map((d) => d.id)
+                    setConfirmRevokeOthers(false)
+                    act(async () => {
+                      for (const id of targets) {
+                        await request('/api/devices/revoke', { id }, responses.ok)
+                      }
+                      setNotice(
+                        `Revoked ${targets.length} other ${targets.length === 1 ? 'device' : 'devices'}.`,
+                      )
+                    })
+                  }}
+                >
+                  Confirm revoke ({revocableOthers.length})
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-7.5 text-xs"
+                  onClick={() => setConfirmRevokeOthers(false)}
+                >
+                  Cancel
+                </Button>
+              </div>
+            ) : (
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7.5 text-xs text-destructive hover:text-destructive"
+                disabled={!connected || busy}
+                onClick={() => setConfirmRevokeOthers(true)}
+              >
+                Revoke all other devices ({revocableOthers.length})
+              </Button>
+            ))}
         </div>
-      ))}
+      )}
+
+      {visibleDevices.map((device) => {
+        const isCurrent = Boolean(currentDeviceId && device.id === currentDeviceId)
+        return (
+          <div
+            key={device.id}
+            className="flex flex-wrap items-center justify-between gap-2 border-b py-2 text-xs"
+          >
+            <span className="flex min-w-0 flex-wrap items-center gap-1.5 break-words">
+              <span>
+                {device.name} · {device.revokedAt ? 'Revoked' : 'Trusted'}
+              </span>
+              {isCurrent && (
+                <Badge variant="secondary" className="h-4.5 px-1.5 text-micro font-normal">
+                  This device
+                </Badge>
+              )}
+            </span>
+            {owner && !device.revokedAt && !isCurrent && (
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-label={`Revoke access for ${device.name}`}
+                title="Remove this device’s permission to access the host"
+                disabled={!connected || busy}
+                onClick={() =>
+                  act(() =>
+                    request(
+                      '/api/devices/revoke',
+                      {
+                        id: device.id,
+                      },
+                      responses.ok,
+                    ),
+                  )
+                }
+              >
+                Revoke
+              </Button>
+            )}
+          </div>
+        )
+      })}
+      {!!devices?.length && !visibleDevices.length && (
+        <p className="text-xs text-muted-foreground">No paired devices match the current filter.</p>
+      )}
       {!devices?.length && (
         <p className="text-xs text-muted-foreground">
           No paired devices yet. Generate a code on the desktop host, then enter it on the

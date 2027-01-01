@@ -15,12 +15,20 @@ const sections = new Set(
 )
 type WorkbenchSearch = {
   section?: string
+  entity?: string
+  settings?: string
   thread?: string
   computer?: string
   profile?: string
 }
 type PullLocation = Extract<WorkbenchLocation, { kind: 'pull' }>
 type WorkbenchHistoryState = HistoryState & { dovoPull?: PullLocation }
+
+const settingsSectionIds = new Set(
+  extensions.flatMap((extension) =>
+    extension.views.filter((view) => view.navigationGroup === 'settings').map((view) => view.id),
+  ),
+)
 
 function pullLocation(state: unknown): PullLocation | undefined {
   if (!state || typeof state !== 'object' || !('dovoPull' in state)) return
@@ -80,17 +88,25 @@ function pullLocation(state: unknown): PullLocation | undefined {
   }
 }
 function validateSearch(search: Record<string, unknown>): WorkbenchSearch {
-  const id = (value: unknown) =>
-    typeof value === 'string' && value.length <= 200 && value.trim() === value && value.length
+  const id = (value: unknown, limit = 200) =>
+    typeof value === 'string' && value.length <= limit && value.trim() === value && value.length
       ? value
       : undefined
   const thread = id(search.thread)
   const computer = id(search.computer)
   const profile = id(search.profile)
   const section = id(search.section)
+  const entity = id(search.entity, 400)
+  const settings = id(search.settings)
   if (thread && computer) return { thread, computer }
   if (thread && profile) return { thread, profile }
-  if (section && sections.has(section) && section !== 'tasks') return { section }
+  if (settings && (settings === 'settings' || settingsSectionIds.has(settings))) {
+    return { settings, ...(entity ? { entity } : {}) }
+  }
+  if (section && (sections.has(section) || settingsSectionIds.has(section))) {
+    if (section === 'tasks' && !entity) return {}
+    return { section, ...(entity ? { entity } : {}) }
+  }
   return {}
 }
 function location(search: WorkbenchSearch, state: unknown): WorkbenchLocation {
@@ -98,8 +114,23 @@ function location(search: WorkbenchSearch, state: unknown): WorkbenchLocation {
     return { kind: 'thread', threadId: search.thread, runtimeIdentity: search.computer }
   if (search.thread && search.profile)
     return { kind: 'thread', threadId: search.thread, runtimeId: search.profile }
-  const pull = search.section === 'pulls' ? pullLocation(state) : undefined
-  return pull ?? { kind: 'section', viewId: search.section ?? 'tasks' }
+  if (search.settings) {
+    return {
+      kind: 'section',
+      viewId: search.settings,
+      settings: search.settings,
+      ...(search.entity ? { entityId: search.entity } : {}),
+    }
+  }
+  if (search.section === 'pulls') {
+    const fromState = pullLocation(state)
+    if (fromState) return fromState
+  }
+  return {
+    kind: 'section',
+    viewId: search.section ?? 'tasks',
+    ...(search.entity ? { entityId: search.entity } : {}),
+  }
 }
 function searchFor(target: WorkbenchLocation): WorkbenchSearch {
   if (target.kind === 'pull') return { section: 'pulls' }
@@ -107,7 +138,20 @@ function searchFor(target: WorkbenchLocation): WorkbenchSearch {
     return target.runtimeIdentity
       ? { thread: target.threadId, computer: target.runtimeIdentity }
       : { thread: target.threadId, profile: target.runtimeId }
-  return target.viewId !== 'tasks' && sections.has(target.viewId) ? { section: target.viewId } : {}
+  if (target.settings || settingsSectionIds.has(target.viewId)) {
+    return {
+      settings: target.settings ?? target.viewId,
+      ...(target.entityId ? { entity: target.entityId } : {}),
+    }
+  }
+  if (sections.has(target.viewId)) {
+    if (target.viewId === 'tasks' && !target.entityId) return {}
+    return {
+      section: target.viewId,
+      ...(target.entityId ? { entity: target.entityId } : {}),
+    }
+  }
+  return {}
 }
 export const Route = createRoute({
   getParentRoute: () => rootRoute,
@@ -120,7 +164,9 @@ function WebWorkbench() {
   const search = Route.useSearch()
   const router = useRouter()
   const [initial, setInitial] = useState(() =>
-    search.thread || search.section ? location(search, router.state.location.state) : undefined,
+    search.thread || search.section || search.settings
+      ? location(search, router.state.location.state)
+      : undefined,
   )
   const travel = useRef<(target: WorkbenchLocation) => Promise<boolean>>(undefined)
   useEffect(

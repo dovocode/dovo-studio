@@ -6,6 +6,14 @@ await cp(
   new URL('../packages/runtime/src/mcp-apps/a2ui-renderer.json', import.meta.url),
   new URL('../packages/runtime/dist/mcp-apps/a2ui-renderer.json', import.meta.url),
 )
+await mkdir(new URL('../packages/runtime/dist/artifacts/dovo-ui/', import.meta.url), {
+  recursive: true,
+})
+await cp(
+  new URL('../packages/runtime/src/artifacts/dovo-ui/', import.meta.url),
+  new URL('../packages/runtime/dist/artifacts/dovo-ui/', import.meta.url),
+  { recursive: true },
+)
 const directory = new URL('../packages/runtime/dist/previews/ios-device/', import.meta.url)
 await mkdir(directory, { recursive: true })
 for (const name of ['Cargo.toml', 'Cargo.lock', 'src', 'LICENSE-idevice'])

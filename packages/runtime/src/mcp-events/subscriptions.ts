@@ -295,7 +295,7 @@ export class McpEventSubscriptions {
         413,
         'MCP event batch exceeds the inbox limit. The cursor did not advance.',
       )
-    if (accepted.length > 0) this.onEvents?.(scope.taskId, sub.id, accepted)
+    return accepted
   }
 
   private startStream(scope: Scope, sub: Subscription, client: McpEventsClient) {
@@ -427,6 +427,7 @@ export class McpEventSubscriptions {
         sub.inbox = sub.inbox.filter(({ offset }) => offset > sub.ack)
         this.save(scope.taskId, sub)
       }
+      let polledEvents: Awaited<ReturnType<McpEventSubscriptions['poll']>> = []
       if (
         !sub.terminated &&
         sub.mode === 'poll' &&
@@ -434,7 +435,7 @@ export class McpEventSubscriptions {
         sub.nextPollAt <= Date.now()
       ) {
         try {
-          await this.poll(scope, sub, client)
+          polledEvents = await this.poll(scope, sub, client)
         } catch (error) {
           if (!isTerminal(error)) throw error
           scope.authorize()
@@ -460,6 +461,7 @@ export class McpEventSubscriptions {
       const nextOffset = items.at(-1)?.offset ?? sub.ack
       sub.offered = Math.max(sub.offered, nextOffset)
       this.save(scope.taskId, sub)
+      if (polledEvents.length > 0) this.onEvents?.(scope.taskId, sub.id, polledEvents)
       return {
         ...this.status(scope.taskId, sub),
         items,
@@ -528,12 +530,13 @@ export class McpEventSubscriptions {
         inbox: [],
         recent: [],
       }
-      if (mode === 'poll') await this.poll(scope, sub, client)
+      const polledEvents = mode === 'poll' ? await this.poll(scope, sub, client) : []
       scope.authorize()
       this.source(scope, sub)
       if (this.list(scope.taskId).length >= 16)
         throw new HttpError(429, 'This thread already has 16 MCP event subscriptions')
       this.save(scope.taskId, sub)
+      if (polledEvents.length > 0) this.onEvents?.(scope.taskId, sub.id, polledEvents)
       if (mode === 'push') this.startStream(scope, sub, client)
       return this.status(scope.taskId, sub)
     } finally {

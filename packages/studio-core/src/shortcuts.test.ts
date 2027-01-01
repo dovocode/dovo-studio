@@ -86,3 +86,51 @@ it('assigns unique default bindings to every application shortcut including spaw
     expect(shortcutConflict(id, binding!, {}, false)).toBeUndefined()
   }
 })
+
+it('matches shifted punctuation and macOS Option shortcuts via event.code fallback', async () => {
+  const { workspaceTabShortcutIndex } = await import('./shortcuts')
+  // Shifted comma produces "<" on US keyboards; physical code "Comma" still matches Control+Shift+,
+  expect(
+    matchesApplicationShortcut(
+      { key: '<', code: 'Comma', ctrlKey: true, metaKey: false, shiftKey: true, altKey: false },
+      'decreaseReasoning',
+      {},
+      true,
+    ),
+  ).toBe(true)
+  expect(
+    matchesApplicationShortcut(
+      { key: '>', code: 'Period', ctrlKey: true, metaKey: false, shiftKey: true, altKey: false },
+      'increaseReasoning',
+      {},
+      false,
+    ),
+  ).toBe(true)
+  // macOS Option+s produces "ß"; physical code "KeyS" still matches Mod+Alt+s
+  expect(
+    matchesApplicationShortcut(
+      { key: 'ß', code: 'KeyS', ctrlKey: false, metaKey: true, shiftKey: false, altKey: true },
+      'toggleReadAloud',
+      {},
+      true,
+    ),
+  ).toBe(true)
+  expect(
+    captureApplicationShortcut(
+      { key: '<', code: 'Comma', ctrlKey: true, metaKey: false, shiftKey: true, altKey: false },
+      true,
+    ),
+  ).toBe('Control+Shift+,')
+  expect(
+    workspaceTabShortcutIndex(
+      { key: '3', code: 'Digit3', ctrlKey: false, metaKey: true, shiftKey: false, altKey: false },
+      true,
+    ),
+  ).toBe(2)
+  expect(
+    workspaceTabShortcutIndex(
+      { key: '3', code: 'Digit3', ctrlKey: false, metaKey: true, shiftKey: true, altKey: false },
+      true,
+    ),
+  ).toBeNull()
+})

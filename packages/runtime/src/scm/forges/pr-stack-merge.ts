@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import {
@@ -115,12 +116,26 @@ export async function executePrStackMerge(input: {
   }
 }
 
+export type PreparedRuntimePrStackMerge =
+  | {
+      ok: true
+      verifiedMembers: PrStackMember[]
+      verifiedHeadShas: Record<number, string>
+      steps: Array<{ number: number; headBranch: string; baseBranch: string; headSha: string }>
+      digest: string
+      method: PrStackMergeMethod
+      deleteBranches: boolean
+    }
+  | {
+      ok: false
+      result: PrStackMergeResult
+    }
+
 /**
- * Runtime-backed PR stack merge that revalidates every stack member directly from the forge
- * before planning, propagates retarget failures instead of closing dependent PRs, and honors
- * `deleteBranches`.
+ * Verify every stack member directly from the forge, pin every open PR's `headSha`, and compute
+ * a content-bound digest so approval and merge execution operate on the exact verified commits.
  */
-export async function executeRuntimePrStackMerge(
+export async function prepareRuntimePrStackMerge(
   s: Services,
   cwd: string,
   input: {
@@ -130,7 +145,7 @@ export async function executeRuntimePrStackMerge(
     method?: PrStackMergeMethod
     deleteBranches?: boolean
   },
-): Promise<PrStackMergeResult> {
+): Promise<PreparedRuntimePrStackMerge> {
   const initialPlan = planPrStackMerge({
     members: input.members,
     targetNumber: input.targetNumber,
@@ -138,16 +153,20 @@ export async function executeRuntimePrStackMerge(
   })
   if (!initialPlan.ok) {
     return {
-      mergedNumbers: [],
-      retargetedNumbers: [],
-      ...(initialPlan.offendingNumber !== undefined
-        ? { failedNumber: initialPlan.offendingNumber }
-        : {}),
-      error: `Cannot merge stack: ${initialPlan.reason}${initialPlan.offendingNumber !== undefined ? ` (#${initialPlan.offendingNumber})` : ''}.`,
+      ok: false,
+      result: {
+        mergedNumbers: [],
+        retargetedNumbers: [],
+        ...(initialPlan.offendingNumber !== undefined
+          ? { failedNumber: initialPlan.offendingNumber }
+          : {}),
+        error: `Cannot merge stack: ${initialPlan.reason}${initialPlan.offendingNumber !== undefined ? ` (#${initialPlan.offendingNumber})` : ''}.`,
+      },
     }
   }
 
   const verifiedMembers: PrStackMember[] = []
+  const verifiedHeadShas: Record<number, string> = {}
   for (const member of input.members) {
     try {
       const detail = await s.pulls.detail(cwd, member.number)
@@ -161,6 +180,8 @@ export async function executeRuntimePrStackMerge(
         detail.pull.mergeable !== false &&
         detail.pull.mergeStateStatus !== 'DIRTY' &&
         detail.pull.mergeStateStatus !== 'BLOCKED'
+      const headSha = detail.pull.headSha?.trim() ?? ''
+      if (headSha) verifiedHeadShas[detail.pull.number] = headSha
       verifiedMembers.push({
         number: detail.pull.number,
         headBranch: detail.pull.head,
@@ -171,16 +192,123 @@ export async function executeRuntimePrStackMerge(
       })
     } catch (error) {
       return {
-        mergedNumbers: [],
-        retargetedNumbers: [],
-        failedNumber: member.number,
-        error: `Could not verify PR #${member.number} on forge: ${error instanceof Error ? error.message : String(error)}`,
+        ok: false,
+        result: {
+          mergedNumbers: [],
+          retargetedNumbers: [],
+          failedNumber: member.number,
+          error: `Could not verify PR #${member.number} on forge: ${error instanceof Error ? error.message : String(error)}`,
+        },
       }
     }
   }
 
-  return executePrStackMerge({
+  const verifiedPlan = planPrStackMerge({
     members: verifiedMembers,
+    targetNumber: input.targetNumber,
+    defaultBranch: input.defaultBranch,
+  })
+  if (!verifiedPlan.ok) {
+    return {
+      ok: false,
+      result: {
+        mergedNumbers: [],
+        retargetedNumbers: [],
+        ...(verifiedPlan.offendingNumber !== undefined
+          ? { failedNumber: verifiedPlan.offendingNumber }
+          : {}),
+        error: `Cannot merge stack: ${verifiedPlan.reason}${verifiedPlan.offendingNumber !== undefined ? ` (#${verifiedPlan.offendingNumber})` : ''}.`,
+      },
+    }
+  }
+
+  const steps: Array<{ number: number; headBranch: string; baseBranch: string; headSha: string }> =
+    []
+  for (const step of verifiedPlan.steps) {
+    const headSha = verifiedHeadShas[step.number]
+    if (!headSha) {
+      return {
+        ok: false,
+        result: {
+          mergedNumbers: [],
+          retargetedNumbers: [],
+          failedNumber: step.number,
+          error: `Cannot merge PR #${step.number}: forge did not return a head SHA to pin.`,
+        },
+      }
+    }
+    steps.push({
+      number: step.number,
+      headBranch: step.headBranch,
+      baseBranch: step.baseBranch,
+      headSha,
+    })
+  }
+
+  const method = input.method ?? 'squash'
+  const deleteBranches = input.deleteBranches ?? true
+  const digest = createHash('sha256')
+    .update(
+      JSON.stringify({
+        cwd,
+        targetNumber: input.targetNumber,
+        defaultBranch: input.defaultBranch,
+        method,
+        deleteBranches,
+        steps,
+      }),
+    )
+    .digest('hex')
+
+  return {
+    ok: true,
+    verifiedMembers,
+    verifiedHeadShas,
+    steps,
+    digest,
+    method,
+    deleteBranches,
+  }
+}
+
+/**
+ * Runtime-backed PR stack merge that revalidates every stack member directly from the forge
+ * before planning, pins each PR's verified `headSha`, propagates retarget failures instead of
+ * closing dependent PRs, and honors `deleteBranches`.
+ */
+export async function executeRuntimePrStackMerge(
+  s: Services,
+  cwd: string,
+  input: {
+    members: readonly PrStackMember[]
+    targetNumber: number
+    defaultBranch: string
+    method?: PrStackMergeMethod
+    deleteBranches?: boolean
+    expectedHeadShas?: Readonly<Record<number, string>>
+  },
+): Promise<PrStackMergeResult> {
+  const prepared = await prepareRuntimePrStackMerge(s, cwd, input)
+  if (!prepared.ok) return prepared.result
+
+  if (input.expectedHeadShas) {
+    for (const step of prepared.steps) {
+      const expected = input.expectedHeadShas[step.number]
+      if (!expected || expected !== step.headSha) {
+        return {
+          mergedNumbers: [],
+          retargetedNumbers: [],
+          failedNumber: step.number,
+          error: `PR #${step.number} head SHA changed (${expected ?? 'missing'} -> ${step.headSha}) after approval; re-verify before merging.`,
+        }
+      }
+    }
+  }
+
+  const pinnedHeadShas = input.expectedHeadShas ?? prepared.verifiedHeadShas
+
+  return executePrStackMerge({
+    members: prepared.verifiedMembers,
     targetNumber: input.targetNumber,
     defaultBranch: input.defaultBranch,
     method: input.method,
@@ -191,10 +319,19 @@ export async function executeRuntimePrStackMerge(
         if (detail.pull.state !== 'open') {
           throw new Error(`PR #${number} is ${detail.pull.state} and cannot be merged.`)
         }
-        const headSha = detail.pull.headSha ?? ''
+        const liveSha = detail.pull.headSha?.trim() ?? ''
+        const pinnedSha = pinnedHeadShas[number]?.trim() ?? ''
+        if (!liveSha || !pinnedSha) {
+          throw new Error(`PR #${number} has no verified head SHA and cannot be merged safely.`)
+        }
+        if (liveSha !== pinnedSha) {
+          throw new Error(
+            `PR #${number} head SHA changed (${pinnedSha} -> ${liveSha}) after verification; re-verify before merging.`,
+          )
+        }
         await s.pulls.act(cwd, {
           number,
-          headSha,
+          headSha: pinnedSha,
           action: 'merge',
           method,
         })

@@ -518,6 +518,43 @@ it.each([
   })
 })
 
+it('resolves DuckDuckGo-style search bangs while preserving explicit URLs and unknown bang fallbacks', () => {
+  expect(browserAddressIntent('!gh react hooks')).toMatchObject({
+    kind: 'search',
+    url: 'https://github.com/search?q=react%20hooks',
+    bang: { trigger: 'gh', query: 'react hooks', custom: false },
+  })
+  expect(browserAddressIntent('Array.prototype.map !mdn')).toMatchObject({
+    kind: 'search',
+    url: 'https://developer.mozilla.org/en-US/search?q=Array.prototype.map',
+    bang: { trigger: 'mdn', query: 'Array.prototype.map', custom: false },
+  })
+  expect(browserAddressIntent('site:react.dev hooks !g')).toMatchObject({
+    kind: 'search',
+    url: 'https://www.google.com/search?q=site%3Areact.dev%20hooks',
+    bang: { trigger: 'g', query: 'site:react.dev hooks' },
+  })
+  expect(browserAddressIntent('!gh')).toMatchObject({
+    kind: 'search',
+    url: 'https://github.com/',
+    bang: { trigger: 'gh', query: '' },
+  })
+  expect(browserAddressIntent('!important css', { engine: 'duckduckgo' })).toEqual({
+    kind: 'search',
+    url: 'https://duckduckgo.com/?q=!important%20css',
+  })
+  expect(browserAddressIntent('https://example.com/?q=!g')).toEqual({
+    kind: 'navigate',
+    url: 'https://example.com/?q=!g',
+  })
+  expect(browserAddressIntent('localhost:3000/!gh')).toEqual({
+    kind: 'navigate',
+    url: 'http://localhost:3000/!gh',
+  })
+  const custom = [{ trigger: 'docs', name: 'LAN Docs', url: 'http://docs.lan/?q=%s' }]
+  expect(browserAddress('!docs auth', undefined, custom)).toBe('http://docs.lan/?q=auth')
+})
+
 it('restores a reviewed set of links once into the chosen profile without carrying page identities', () => {
   const links = [
     local,

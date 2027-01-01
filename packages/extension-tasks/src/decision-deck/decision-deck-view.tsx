@@ -1,11 +1,16 @@
 import { useEffect, useEffectEvent, useMemo, useReducer, useRef, useState } from 'react'
-import { Check, Inbox, Sunrise } from 'lucide-react'
+import { Check, HelpCircle, Inbox, Sunrise } from 'lucide-react'
 import { randomUUID, responses } from '@dovo/protocol'
 import { questionAnswerPayload, useStudioHost, useWorkspace } from '@dovo/studio-core'
 import { resolveDecision } from '@dovo/studio-core/fleet-client'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { Button, EmptyState, Kbd, PageHeader, cn } from '@dovo/studio-ui'
+import { Button, ChoicePicker, EmptyState, Kbd, PageHeader, Popover, cn } from '@dovo/studio-ui'
 import { taskSources } from '../list/task-collection'
+import {
+  DECK_UNDO_GRACE_OPTIONS_MS,
+  readDeckUndoGraceMs,
+  writeDeckUndoGraceMs,
+} from '../workspace-surfaces-refinements'
 import { DecisionCard, decisionLabels, kindLabels } from './decision-card'
 import {
   decisionWasRejected,
@@ -24,6 +29,40 @@ const typing = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
   (target.isContentEditable || !!target.closest('input,textarea,select,[role=textbox]'))
 
+const ANSWERS_STORAGE_KEY = 'dovo.decision-deck.answers.v1'
+
+function readStoredAnswers(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(ANSWERS_STORAGE_KEY)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw) as unknown
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+    const result: Record<string, string> = {}
+    for (const [key, value] of Object.entries(parsed)) {
+      if (typeof value === 'string' && value.length > 0) result[key] = value
+    }
+    return result
+  } catch {
+    return {}
+  }
+}
+
+function writeStoredAnswers(answers: Record<string, string>) {
+  try {
+    const entries = Object.entries(answers).filter(([, value]) => value.length > 0)
+    if (!entries.length) localStorage.removeItem(ANSWERS_STORAGE_KEY)
+    else localStorage.setItem(ANSWERS_STORAGE_KEY, JSON.stringify(Object.fromEntries(entries)))
+  } catch {
+    // Ignore storage quota or private-mode errors.
+  }
+}
+
+type PendingUndo = {
+  entry: DeckEntry
+  decision: DeckDecision
+  note?: string
+}
+
 export default function DecisionDeckView() {
   const uiText = useInterfaceText()
   const store = useWorkspace()
@@ -35,13 +74,57 @@ export default function DecisionDeckView() {
   )
   const clients = useFleetClients(sources)
   const { deckSources, notices, reload } = useFleetDecks(sources, clients)
-  const entries = useMemo(() => deckEntries(deckSources), [deckSources])
+  const allEntries = useMemo(() => deckEntries(deckSources), [deckSources])
+  const [kindFilter, setKindFilter] = useState<string>('all')
+  const [computerFilter, setComputerFilter] = useState<string>('all')
+  const [pendingUndo, setPendingUndo] = useState<PendingUndo | null>(null)
+  const [shortcutsOpen, setShortcutsOpen] = useState(false)
+  const getStorage = () => {
+    try {
+      return typeof localStorage !== 'undefined' ? localStorage : undefined
+    } catch {
+      return undefined
+    }
+  }
+  const [undoGraceMs, setUndoGraceMsState] = useState<number>(() =>
+    readDeckUndoGraceMs(getStorage()),
+  )
+  const setUndoGraceMs = (ms: number) => {
+    setUndoGraceMsState(ms)
+    writeDeckUndoGraceMs(getStorage(), ms)
+  }
+  const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const entries = useMemo(
+    () =>
+      allEntries.filter(
+        (entry) =>
+          (kindFilter === 'all' || entry.item.kind === kindFilter) &&
+          (computerFilter === 'all' || entry.runtimeId === computerFilter) &&
+          entry.key !== pendingUndo?.entry.key,
+      ),
+    [allEntries, kindFilter, computerFilter, pendingUndo],
+  )
+  const availableKinds = useMemo(
+    () => [...new Set(allEntries.map((entry) => entry.item.kind))],
+    [allEntries],
+  )
+  const availableComputers = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const entry of allEntries) map.set(entry.runtimeId, entry.runtimeName)
+    return [...map.entries()]
+  }, [allEntries])
+
   const [state, dispatch] = useReducer(deckReducer, emptyDeck)
-  /** Unsent answers stay with their question while the deck moves or a computer reconnects. */
-  const [answers, setAnswers] = useState<Record<string, string>>({})
+  /** Unsent answers persist locally so drafts survive reloads and reconnects. */
+  const [answers, setAnswers] = useState<Record<string, string>>(() => readStoredAnswers())
   const [briefOpen, setBriefOpen] = useState(false)
   const answerField = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    writeStoredAnswers(answers)
+  }, [answers])
 
   const listed = JSON.stringify(entries.map((entry) => entry.key))
   useEffect(() => dispatch({ type: 'listed', keys: JSON.parse(listed) as string[] }), [listed])
@@ -54,7 +137,7 @@ export default function DecisionDeckView() {
   const queue = state.order.flatMap((key) => byKey.get(key) ?? [])
   const active = state.activeKey ? byKey.get(state.activeKey) : undefined
 
-  const send = async (entry: DeckEntry, decision: DeckDecision, note?: string) => {
+  const sendNow = async (entry: DeckEntry, decision: DeckDecision, note?: string) => {
     const previous = state.attempts[entry.key]
     if (previous?.phase === 'sending' || (previous && previous.decision !== decision)) return
     const requestId = previous?.requestId ?? randomUUID()
@@ -91,6 +174,66 @@ export default function DecisionDeckView() {
     }
   }
 
+  const sendNowRef = useRef(sendNow)
+  sendNowRef.current = sendNow
+  const pendingUndoRef = useRef<PendingUndo | null>(null)
+  pendingUndoRef.current = pendingUndo
+
+  const flushPendingUndo = () => {
+    const current = pendingUndoRef.current
+    if (!current) return
+    if (undoTimerRef.current !== null) {
+      clearTimeout(undoTimerRef.current)
+      undoTimerRef.current = null
+    }
+    pendingUndoRef.current = null
+    setPendingUndo(null)
+    void sendNowRef.current(current.entry, current.decision, current.note)
+  }
+
+  const cancelPendingUndo = () => {
+    const current = pendingUndoRef.current
+    if (!current) return
+    if (undoTimerRef.current !== null) {
+      clearTimeout(undoTimerRef.current)
+      undoTimerRef.current = null
+    }
+    pendingUndoRef.current = null
+    setPendingUndo(null)
+    dispatch({ type: 'selected', key: current.entry.key })
+  }
+
+  useEffect(() => {
+    return () => {
+      const current = pendingUndoRef.current
+      if (!current) return
+      if (undoTimerRef.current !== null) {
+        clearTimeout(undoTimerRef.current)
+        undoTimerRef.current = null
+      }
+      void sendNowRef.current(current.entry, current.decision, current.note)
+    }
+  }, [])
+
+  const send = async (entry: DeckEntry, decision: DeckDecision, note?: string) => {
+    if (decision === 'snooze' || decision === 'deny') {
+      flushPendingUndo()
+      const queued: PendingUndo = { entry, decision, note }
+      pendingUndoRef.current = queued
+      setPendingUndo(queued)
+      undoTimerRef.current = setTimeout(() => {
+        undoTimerRef.current = null
+        const current = pendingUndoRef.current
+        if (!current || current.entry.key !== entry.key) return
+        pendingUndoRef.current = null
+        setPendingUndo(null)
+        void sendNowRef.current(current.entry, current.decision, current.note)
+      }, undoGraceMs)
+      return
+    }
+    await sendNow(entry, decision, note)
+  }
+
   const openThread = async (entry: DeckEntry) => {
     const { taskId, botId } = entry.item
     if (!taskId && !botId) return
@@ -103,6 +246,11 @@ export default function DecisionDeckView() {
   const onKey = useEffectEvent((event: KeyboardEvent) => {
     if (event.defaultPrevented || typing(event.target)) return
     if (document.querySelector('[role=dialog][data-open],[role=alertdialog][data-open]')) return
+    if (event.key === '?') {
+      event.preventDefault()
+      setShortcutsOpen((prev) => !prev)
+      return
+    }
     const command = deckKeyCommand(event, active, Date.now() - shownAt.current)
     if (!command) return
     event.preventDefault()
@@ -123,6 +271,66 @@ export default function DecisionDeckView() {
       className="studio-page-pane studio-page-surface flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
     >
       <PageHeader title={uiText('Needs you')}>
+        <ChoicePicker
+          aria-label={uiText('Undo grace delay')}
+          className="h-7 w-auto text-xs"
+          value={String(undoGraceMs)}
+          onValueChange={(value) => {
+            const parsed = Number(value)
+            if (Number.isFinite(parsed)) setUndoGraceMs(parsed)
+          }}
+        >
+          {DECK_UNDO_GRACE_OPTIONS_MS.map((ms) => (
+            <option key={ms} value={String(ms)}>
+              Undo {ms / 1000}s
+            </option>
+          ))}
+        </ChoicePicker>
+        <Popover.Root open={shortcutsOpen} onOpenChange={setShortcutsOpen}>
+          <Popover.Trigger asChild>
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label={uiText('Keyboard shortcuts')}
+              title={uiText('Keyboard shortcuts (?)')}
+            >
+              <HelpCircle aria-hidden="true" className="size-3.5" />
+            </Button>
+          </Popover.Trigger>
+          <Popover.Content
+            align="end"
+            sideOffset={6}
+            className="studio-menu-surface z-50 w-64 rounded-[var(--radius-overlay)] border border-border-hairline p-3 text-xs"
+          >
+            <p className="mb-2 font-medium text-foreground">{uiText('Decision Deck shortcuts')}</p>
+            <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-muted-foreground">
+              <dt>
+                <Kbd>J</Kbd>
+              </dt>
+              <dd>{uiText('Next decision')}</dd>
+              <dt>
+                <Kbd>K</Kbd>
+              </dt>
+              <dd>{uiText('Previous decision')}</dd>
+              <dt>
+                <Kbd>A</Kbd>
+              </dt>
+              <dd>{uiText('Approve or focus answer')}</dd>
+              <dt>
+                <Kbd>R</Kbd>
+              </dt>
+              <dd>{uiText('Reject (with undo grace)')}</dd>
+              <dt>
+                <Kbd>S</Kbd>
+              </dt>
+              <dd>{uiText('Snooze for 1 hour')}</dd>
+              <dt>
+                <Kbd>?</Kbd>
+              </dt>
+              <dd>{uiText('Toggle this shortcuts guide')}</dd>
+            </dl>
+          </Popover.Content>
+        </Popover.Root>
         <Button size="sm" variant="ghost" onClick={() => setBriefOpen(true)}>
           <Sunrise aria-hidden="true" className="size-3.5" />
           {uiText('Morning brief')}
@@ -138,6 +346,119 @@ export default function DecisionDeckView() {
       </PageHeader>
       <div ref={list} className="min-h-0 flex-1 overflow-y-auto px-4 pb-8 pt-3 md:px-6">
         <div className="mx-auto grid w-full max-w-3xl gap-4">
+          {pendingUndo && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/60 px-3 py-2 text-xs"
+            >
+              <span className="min-w-0 flex-1 truncate">
+                {pendingUndo.decision === 'snooze'
+                  ? `Snoozing "${pendingUndo.entry.item.title}" in ${undoGraceMs / 1000}s.`
+                  : `Skipping "${pendingUndo.entry.item.title}" in ${undoGraceMs / 1000}s.`}
+              </span>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-7 px-2 text-xs"
+                  onClick={cancelPendingUndo}
+                >
+                  {uiText('Undo')}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 px-2 text-xs"
+                  onClick={flushPendingUndo}
+                >
+                  {uiText('Apply now')}
+                </Button>
+              </div>
+            </div>
+          )}
+          {(availableKinds.length > 1 ||
+            availableComputers.length > 1 ||
+            kindFilter !== 'all' ||
+            computerFilter !== 'all') && (
+            <div
+              role="group"
+              aria-label={uiText('Filter decisions')}
+              className="flex flex-wrap items-center gap-1.5 text-xs"
+            >
+              {(availableKinds.length > 1 || kindFilter !== 'all') && (
+                <>
+                  <button
+                    type="button"
+                    aria-pressed={kindFilter === 'all'}
+                    onClick={() => setKindFilter('all')}
+                    className={cn(
+                      'rounded-full border px-2.5 py-0.5 text-micro transition-colors',
+                      kindFilter === 'all'
+                        ? 'border-primary/50 bg-primary/10 font-medium text-foreground'
+                        : 'border-border text-muted-foreground hover:bg-control-hover hover:text-foreground',
+                    )}
+                  >
+                    {uiText('All kinds')}
+                  </button>
+                  {availableKinds.map((kind) => (
+                    <button
+                      key={kind}
+                      type="button"
+                      aria-pressed={kindFilter === kind}
+                      onClick={() => setKindFilter(kindFilter === kind ? 'all' : kind)}
+                      className={cn(
+                        'rounded-full border px-2.5 py-0.5 text-micro transition-colors',
+                        kindFilter === kind
+                          ? 'border-primary/50 bg-primary/10 font-medium text-foreground'
+                          : 'border-border text-muted-foreground hover:bg-control-hover hover:text-foreground',
+                      )}
+                    >
+                      {uiText(kindLabels[kind])}
+                    </button>
+                  ))}
+                </>
+              )}
+              {(availableComputers.length > 1 || computerFilter !== 'all') && (
+                <>
+                  <span aria-hidden="true" className="mx-1 text-border">
+                    |
+                  </span>
+                  <button
+                    type="button"
+                    aria-pressed={computerFilter === 'all'}
+                    onClick={() => setComputerFilter('all')}
+                    className={cn(
+                      'rounded-full border px-2.5 py-0.5 text-micro transition-colors',
+                      computerFilter === 'all'
+                        ? 'border-primary/50 bg-primary/10 font-medium text-foreground'
+                        : 'border-border text-muted-foreground hover:bg-control-hover hover:text-foreground',
+                    )}
+                  >
+                    {uiText('All computers')}
+                  </button>
+                  {availableComputers.map(([runtimeId, runtimeName]) => (
+                    <button
+                      key={runtimeId}
+                      type="button"
+                      aria-pressed={computerFilter === runtimeId}
+                      onClick={() =>
+                        setComputerFilter(computerFilter === runtimeId ? 'all' : runtimeId)
+                      }
+                      className={cn(
+                        'rounded-full border px-2.5 py-0.5 text-micro transition-colors',
+                        computerFilter === runtimeId
+                          ? 'border-primary/50 bg-primary/10 font-medium text-foreground'
+                          : 'border-border text-muted-foreground hover:bg-control-hover hover:text-foreground',
+                      )}
+                    >
+                      {runtimeName}
+                    </button>
+                  ))}
+                </>
+              )}
+            </div>
+          )}
           {notices.map((notice) => (
             <p key={notice.runtimeId} role="status" className="text-xs text-muted-foreground">
               <span className="font-medium text-foreground">{notice.name}</span> · {notice.text}
@@ -165,6 +486,26 @@ export default function DecisionDeckView() {
                 ? uiText('Another device resolved this item. Press J to continue.')
                 : uiText('Press J to open the first item.')}
             </p>
+          ) : allEntries.length > 0 && (kindFilter !== 'all' || computerFilter !== 'all') ? (
+            <EmptyState
+              icon={<Check aria-hidden="true" />}
+              title={uiText('No matching decisions')}
+              description={uiText(
+                'Clear the active kind or computer filters to see the rest of the queue.',
+              )}
+              action={
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setKindFilter('all')
+                    setComputerFilter('all')
+                  }}
+                >
+                  {uiText('Clear filters')}
+                </Button>
+              }
+            />
           ) : (
             <EmptyState
               icon={<Check aria-hidden="true" />}

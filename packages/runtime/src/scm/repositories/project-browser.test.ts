@@ -364,3 +364,52 @@ it('rejects replacement of a linked file target outside the listed directory', a
   })
   await expect(s.browser.directory(s.directory)).rejects.toMatchObject({ status: 409 })
 })
+
+it('supports optional case-sensitive, regex, and include/exclude pathGlob content search (#35)', async () => {
+  const s = await setup()
+  await mkdir(join(s.directory, 'src'))
+  await writeFile(join(s.directory, 'src', 'app.ts'), 'const TokenValue = 42\n')
+  await writeFile(join(s.directory, 'src', 'app.test.ts'), 'const tokenValue = 99\n')
+  await writeFile(join(s.directory, 'src', 'notes.md'), 'tokenValue docs\n')
+
+  // Default remains literal and case-insensitive for backward compatibility.
+  const defaultHits = await s.browser.search(s.directory, 'tokenValue')
+  expect(defaultHits.matches.map((m) => m.path).sort()).toEqual([
+    'src/app.test.ts',
+    'src/app.ts',
+    'src/notes.md',
+  ])
+
+  // Case-sensitive search narrows to exact case matches.
+  const csHits = await s.browser.search(s.directory, 'TokenValue', false, undefined, {
+    caseSensitive: true,
+  })
+  expect(csHits.matches.map((m) => m.path)).toEqual(['src/app.ts'])
+
+  // Regex + include/exclude pathGlob narrows to matching non-test TS files.
+  const regexGlobHits = await s.browser.search(
+    s.directory,
+    'TokenValue\\s*=\\s*\\d+',
+    false,
+    undefined,
+    {
+      caseSensitive: false,
+      regex: true,
+      pathGlob: '*.ts, !*.test.ts',
+    },
+  )
+  expect(regexGlobHits.matches).toEqual([
+    {
+      path: 'src/app.ts',
+      line: 1,
+      excerpt: 'const TokenValue = 42',
+      matchStart: 6,
+      matchEnd: 21,
+    },
+  ])
+
+  // Invalid regex returns HTTP 400.
+  await expect(
+    s.browser.search(s.directory, '[unclosed', false, undefined, { regex: true }),
+  ).rejects.toMatchObject({ status: 400 })
+})

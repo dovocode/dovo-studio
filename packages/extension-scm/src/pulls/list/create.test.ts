@@ -27,6 +27,7 @@ vi.mock('@dovo/studio-core', () => ({
   useWorkspace: () => ({ connected, workspace: { repositories: [], tasks: [] } }),
   useStudioHost: () => ({}),
   readAppPreferences: () => ({ pullDraft: true }),
+  useAppPreferences: () => ({ prePushVerifyEnabled: false, prePushVerifyCommands: {} }),
   pullCreateOptionsSchema: {},
 }))
 let resolveDetail: (value: unknown) => void

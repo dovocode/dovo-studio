@@ -38,9 +38,12 @@ const mocks = {
     export const useAppPreferences=readAppPreferences;
     export const updateAppPreferences=()=>{};
     export const resolveTaskAgent=()=>({provider:'codex',model:'model',args:[],endpoint:'',skills:[],mcpServers:[]});
+    export {startPolling} from '../client-runtime/src/effects/polling';
+    export const useRemoteBrowserProfiles=()=>({profiles:[],busy:false,error:'',save:async()=>{},apply:async()=>{},refresh:async()=>{}});
+    export const defaultAppPreferences={};
     export const formatDateTime=value=>value;
   `,
-  '@dovo/studio-ui': `export {BotAvatar} from '../studio-ui/src/bot-avatar';
+  '@dovo/studio-ui': `export const ErrorBoundary=({children})=>children;export {BotAvatar} from '../studio-ui/src/bot-avatar';
 export {Card} from '@dovo/web-ui/card';
 export {ConversationHistory,useConversationHistory} from '../studio-ui/src/components/ai-elements/conversation';
 export {permissionPolicyUIIssue} from './src/permission-policy-fields';
@@ -58,6 +61,8 @@ import {useState as useSidebarState} from 'react';export const useLeftSidebar=in
     export const cn=(...values)=>values.filter(Boolean).join(' ');
     export const useCompactLayout=()=>false;
     const Box=({children})=><div>{children}</div>;
+    export {WorkspaceRowContent} from './src/workspace-row-content';
+    export const ComposerWorkspaceBar=Box;
     export const ResizablePanel=Box,ResizablePanelGroup=Box,ResizableHandle=()=>null;
     export * from "@dovo/web-ui/dialog";
     export const SearchField=({onValueChange,...props})=><input {...props} onChange={event=>onValueChange?.(event.target.value)}/>;
@@ -137,8 +142,27 @@ for (const [path, names] of [
   ['./turn-model-controls', ['TurnModelControls']],
   ['./composer-workspace', ['ComposerWorkspace']],
   ['../chat/composer/composer-workspace', ['ComposerWorkspace']],
+  ['../bots/bot-settings', ['BotSettings']],
+  ['../race/model-race-dialog', ['ModelRaceDialog']],
+  ['./linked-projects', ['LinkedProjects']],
+  ['../chat/artifacts', ['ThreadArtifacts']],
+  ['../browser/browser-pane', ['BrowserPane', 'DevicesPane']],
+  ['../terminal/terminal-dock', ['TerminalDock']],
+  ['../dialogs/task-search-dialog', ['TaskSearchDialog', 'collectLocalStartupDraftEntries']],
+  ['../task-creation/project-selection-dialog', ['ProjectSelectionDialog']],
+  ['./task-project-panel', ['TaskProjectPanel']],
+  ['./side-thread-changes', ['ReviewSideThreadChangesButton']],
 ])
   mocks[path] = names.map((name) => `export const ${name}=()=>null;`).join('\n')
+mocks['./task-agents'] = mocks['./detail/task-agents']
+mocks['../review/review-pane'] =
+  `export const ReviewPane=({onReference})=><button onClick={()=>onReference('Selected diff reference')}>Add diff reference to composer</button>;`
+mocks['./task-files'] =
+  `export const TaskFiles=({onReference})=><button onClick={()=>onReference('Selected file reference')}>Add file reference to composer</button>;`
+mocks['../chat/thread/side-question'] =
+  `export const SideQuestion=({task,selectedChatId})=><div data-side-chat={selectedChatId??''} data-side-task={task.id}>Side question panel</div>;`
+mocks['../../dialogs/saved-prompts-dialog'] =
+  'export const SavedPromptsDialog=()=>null;export const expandSavedPromptTemplate=text=>text;export const suggestSavedPromptName=text=>text.trim().slice(0,32);'
 
 for (const name of ['ComposerHarnessControls', 'TurnModelControls'])
   mocks[

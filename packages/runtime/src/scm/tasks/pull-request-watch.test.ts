@@ -13,6 +13,7 @@ afterEach(async () => {
   vi.restoreAllMocks()
 })
 const url = 'https://github.com/team/project/pull/7'
+const FIXED_ISO = '2026-10-07T12:00:00.000Z'
 const token = 'pr-watch-test-owner-token-at-least-32-characters'
 const comment = (id: string, extra: Partial<PullComment> = {}): PullComment => ({
   id,
@@ -523,7 +524,7 @@ it.each(['settle', 'archive'] as const)(
         updatedAt: '',
       },
       jobs: [],
-      cachedAt: new Date().toISOString(),
+      cachedAt: FIXED_ISO,
     })
     await f.s.pipelineWatch.command({ taskId: f.taskId, action: 'watch', runIds: ['7'] })
     f.s.store.patch({
@@ -532,7 +533,7 @@ it.each(['settle', 'archive'] as const)(
       changes: { archived: { before: undefined, after: true } },
     })
     if (action === 'archive')
-      f.s.store.updateTask(f.taskId, (task) => ({ ...task, archivedAt: new Date().toISOString() }))
+      f.s.store.updateTask(f.taskId, (task) => ({ ...task, archivedAt: FIXED_ISO }))
     expect(await f.status()).toEqual({ watches: [] })
     expect(await f.s.pipelineWatch.command({ taskId: f.taskId, action: 'status' })).toEqual({
       watches: [],
@@ -565,7 +566,7 @@ it('keeps Waiting for a pipeline after the PR watcher ends, and cancels registra
       updatedAt: '',
     },
     jobs: [],
-    cachedAt: new Date().toISOString(),
+    cachedAt: FIXED_ISO,
   })
   await f.s.pipelineWatch.command({ taskId: f.taskId, action: 'watch', runIds: ['7'] })
   await f.s.pullRequestWatch.command({ taskId: f.taskId, action: 'stop' })
@@ -814,7 +815,7 @@ it('persists independent PR and pipeline watches for linked projects through a r
   await f.linkedWatch()
   f.s.preferences.save({ enablePipelineWatching: true })
   const pipeline = {
-    cachedAt: new Date().toISOString(),
+    cachedAt: FIXED_ISO,
     run: {
       id: '7',
       title: 'Build',
@@ -972,7 +973,7 @@ it('keeps Waiting for another enabled watcher when pipeline monitoring is disabl
       updatedAt: '2026-10-09T10:00:00Z',
     },
     jobs: [],
-    cachedAt: new Date().toISOString(),
+    cachedAt: FIXED_ISO,
   })
   await f.s.pipelineWatch.command({ taskId: f.taskId, action: 'watch', runIds: ['8'] })
   f.s.preferences.save({ enablePipelineWatching: false })
@@ -1063,7 +1064,7 @@ it('starts babysitting a linked editing PR, uses Update branch once per revision
       url,
       state: 'open',
       draft: false,
-      checkedAt: new Date().toISOString(),
+      checkedAt: FIXED_ISO,
     },
   }))
   await f.watcher.tick()
@@ -1104,7 +1105,7 @@ it.each(['account discovery', 'feedback baseline'])(
         url,
         state: 'open',
         draft: false,
-        checkedAt: new Date().toISOString(),
+        checkedAt: FIXED_ISO,
       },
     }))
     const deferred = () => {
@@ -1180,7 +1181,7 @@ it('keeps a stopped PR stopped after a different PR replaces it in the same repo
       url,
       state: 'open',
       draft: false,
-      checkedAt: new Date().toISOString(),
+      checkedAt: FIXED_ISO,
     },
   }))
   f.setDetail({ ...f.current, pull: { ...second, state: 'merged' } })
@@ -1203,7 +1204,7 @@ it('only enrolls an editable linked checkout after this thread records changes o
   const repositoryUrl = 'https://github.com/team/linked'
   const linkedUrl = `${repositoryUrl}/pull/7`
   const path = join(f.f.directory, 'linked')
-  const now = new Date().toISOString()
+  const now = FIXED_ISO
   f.s.store.update((workspace) => ({
     ...workspace,
     repositories: [
@@ -1320,7 +1321,7 @@ it.each([false, true])(
       headSha: 'c'.repeat(40),
     }
     f.setDetail({ ...f.current, pull })
-    const now = new Date().toISOString()
+    const now = FIXED_ISO
     const cwd = join(f.f.directory, 'external')
     f.s.store.updateTask(f.taskId, (task) => ({
       ...task,
@@ -1407,7 +1408,7 @@ it('discards an automatic unlinked PR registration when the user unlinks it duri
       sha: pull.headSha,
       cwd,
       turnId: 'push-turn',
-      recordedAt: new Date().toISOString(),
+      recordedAt: FIXED_ISO,
     },
   ])
   const deferred = () => {
@@ -1818,7 +1819,7 @@ it.each([false, true])(
   async (existing) => {
     const f = await careFixture()
     if (existing) await f.watch()
-    const now = new Date().toISOString()
+    const now = FIXED_ISO
     f.s.store.updateTask(f.taskId, (task) => ({
       ...task,
       status: 'review',
@@ -2001,7 +2002,7 @@ async function familyFixture() {
         url,
         state: 'open',
         draft: false,
-        checkedAt: new Date().toISOString(),
+        checkedAt: FIXED_ISO,
       },
     }))
   const receiveComment = async (id: string) => {
@@ -2091,7 +2092,7 @@ const openPull = () => ({
     url,
     state: 'open' as const,
     draft: false,
-    checkedAt: new Date().toISOString(),
+    checkedAt: FIXED_ISO,
   },
 })
 

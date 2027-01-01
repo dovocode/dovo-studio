@@ -12,12 +12,15 @@ import { useTheme } from '../ui/theme'
 import { triggerSummary } from './linear-flow'
 import type { automationRowState } from './automation-summary'
 import { Chip } from '../ui/controls/chip'
+import { canQuickRunAutomation } from '../screens/mobile-refinements'
 
 export function AutomationRow({
   flow,
   snapshot,
   onOpen,
   onOpenRun,
+  onQuickRun,
+  runningQuickAction = false,
   state,
   disabled = false,
   runtimeName,
@@ -27,6 +30,8 @@ export function AutomationRow({
   snapshot: RuntimeSnapshot
   onOpen: () => void
   onOpenRun: (runId: string) => void
+  onQuickRun?: () => void
+  runningQuickAction?: boolean
   state: ReturnType<typeof automationRowState>
   disabled?: boolean
   runtimeName?: string
@@ -163,6 +168,23 @@ export function AutomationRow({
             label={uiText('View run')}
             disabled={disabled}
             onPress={() => onOpenRun(latest.id)}
+          />
+        </View>
+      )}
+      {onQuickRun && !needsAttention && (
+        <View style={{ marginLeft: 8 }}>
+          <Chip
+            label={runningQuickAction ? uiText('Starting…') : uiText('Run')}
+            accessibilityLabel={uiText('Run {value0}', { value0: flow.name })}
+            disabled={
+              runningQuickAction ||
+              !canQuickRunAutomation({
+                reachability,
+                isRunning: latest?.status === 'running',
+                disabled,
+              })
+            }
+            onPress={onQuickRun}
           />
         </View>
       )}

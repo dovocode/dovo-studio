@@ -41,9 +41,10 @@ import { Signal } from '../scm/pulls/detail/pull-status'
 import { PullTabs } from '../scm/pulls/detail/pull-tabs'
 import { Sheet, type SheetHandle } from '../ui/layout/sheet'
 import { createPullReviewRequest } from '../scm/pulls/list/pull-route-number'
-import { useDeferredValue, useMemo, useRef } from 'react'
+import { useDeferredValue, useMemo, useRef, useState } from 'react'
 import { Alert, Keyboard, Pressable, View } from 'react-native'
-import { AppFlatList as FlatList } from '../ui/layout/scroll'
+import { AppFlatList as FlatList, AppScrollView as ScrollView } from '../ui/layout/scroll'
+import { AdaptiveSplitView, useTabletSplit } from '../ui/layout/adaptive-split'
 import { router } from 'expo-router'
 import { Text } from '../ui/content/text'
 import * as runtimeProvider from '../runtime/connection/provider'
@@ -95,6 +96,8 @@ export default function PullsScreen() {
   const [creating, setCreating] = useApplicationState(false)
   const [marked, setMarked] = useApplicationState<string[]>([])
   const [adding, setAdding] = useApplicationState<PullSummary[] | null>(null)
+  const { isTabletSplit } = useTabletSplit()
+  const [previewPullKey, setPreviewPullKey] = useState<string | null>(null)
   const { draft: preferences, setField } = useDetailDraft(
     pullPreferences,
     detailDraftKey(
@@ -233,11 +236,13 @@ export default function PullsScreen() {
     listOffset,
     focused,
   )
+  const previewPull =
+    pulls.find((pull) => `${pull.sourceKey}-${pull.number}` === previewPullKey) ?? pulls[0] ?? null
   return (
     <View style={styles.screen}>
       <ScreenHeader
         title={uiText('Pull requests')}
-        scrollUnder={!marked.length}
+        scrollUnder={!marked.length && !isTabletSplit}
         subtitle={uiText('{value0}{value1} pull request{value2}{value3}', {
           value0: !connected ? 'Offline · ' : '',
           value1: pulls.length,
@@ -299,625 +304,712 @@ export default function PullsScreen() {
           )}
         </CreationTarget>
       )}
-      <FlatList
-        {...listScroll}
-        testID="Pull requests list"
-        contentInsetAdjustmentBehavior="automatic"
-        scrollEventThrottle={32}
-        refreshing={busy}
-        onRefresh={connected ? refresh : undefined}
-        keyboardDismissMode="on-drag"
-        contentContainerStyle={[
-          styles.content,
-          contentColumn.collection,
-          {
-            gap: 0,
-            paddingTop: 0,
-            ...visibleFill({ top: marked.length ? 0 : chrome.top, bottom: chrome.bottom }),
-          },
-        ]}
-        initialNumToRender={10}
-        windowSize={7}
-        keyboardShouldPersistTaps="handled"
-        ListHeaderComponent={
-          <View
-            style={{
-              gap: 6,
-              paddingBottom: 6,
-              borderBottomWidth: hairline,
-              borderBottomColor: colors.border,
-            }}
-          >
-            <SearchField
-              label={uiText('Search PRs')}
-              clearButtonMode="while-editing"
-              returnKeyType="search"
-              placeholder={uiText('Title, repository, branch or author…')}
-              value={search}
-              onChangeText={(value) => {
-                setMarked([])
-                setSearch(value)
-              }}
-            />
-            <View
-              style={{
-                marginHorizontal: -16,
-              }}
-            >
-              <PullTabs
-                value={state}
-                onChange={(value) => {
-                  setMarked([])
-                  setState(value)
-                }}
-                items={[
-                  {
-                    id: 'open',
-                    name: uiText('Open'),
-                  },
-                  {
-                    id: 'merged',
-                    name: uiText('Merged'),
-                  },
-                  {
-                    id: 'closed',
-                    name: uiText('Closed'),
-                  },
-                  {
-                    id: 'all',
-                    name: uiText('All'),
-                  },
-                ]}
-              />
-            </View>
-            <View
-              style={[
-                styles.row,
-                {
-                  flexWrap: 'wrap',
-                  columnGap: 6,
-                  rowGap: 0,
-                },
-              ]}
-            >
-              <Chip
-                label={
-                  repositoryId
-                    ? (sources.find((source) => source.key === repositoryId)?.repository.name ??
-                      uiText('Selected repository'))
-                    : uiText('All repositories')
-                }
-                icon="projects"
-                trailingIcon="down"
-                selected={!!repositoryId}
-                onPress={() => setFilters(true)}
-              />
-              {(attentionCount > 0 || attention) && state === 'open' && (
-                <Chip
-                  label={uiText('{value0} need{value1} attention', {
-                    value0: attentionCount,
-                    value1: attentionCount === 1 ? 's' : '',
-                  })}
-                  accessibilityLabel={
-                    attention ? uiText('Show all PRs') : uiText('Show PRs needing attention')
-                  }
-                  leading={
-                    <View
-                      style={{
-                        width: 5,
-                        height: 5,
-                        borderRadius: 2.5,
-                        backgroundColor: colors.accent,
-                      }}
-                    />
-                  }
-                  tone="accent"
-                  trailingIcon={attention ? 'check' : undefined}
-                  selected={attention}
-                  onPress={() => {
-                    setMarked([])
-                    setAttention(!attention)
-                  }}
-                />
-              )}
-              <Chip
-                label={uiText(savedViewsOpen ? 'Hide saved views' : 'Saved views')}
-                icon="star"
-                expanded={savedViewsOpen}
-                selected={savedViewsOpen}
-                onPress={() => setSavedViewsOpen(!savedViewsOpen)}
-              />
-              {!!failedPages.length && (
-                <Chip
-                  label={uiText('Sources · {value0} pending', { value0: failedPages.length })}
-                  icon="error"
-                  tone="warning"
-                  expanded={sourceStatus}
-                  selected={sourceStatus}
-                  onPress={() => setSourceStatus(!sourceStatus)}
-                />
-              )}
-            </View>
-            {filtersActive && (
-              <View style={[styles.row, chipRow, { justifyContent: 'space-between', gap: 8 }]}>
-                <Text style={[styles.muted, { flex: 1, minWidth: 0, fontSize: 12 }]}>
-                  {[
-                    draft === 'draft' ? 'Drafts' : draft === 'ready' ? 'Ready for review' : '',
-                    attention ? 'Needs attention' : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' · ') || uiText('Filtered results')}
-                </Text>
-                {pulls.length > 0 && (
-                  <Chip label={uiText('Clear filters')} icon="close" onPress={clearFilters} />
-                )}
-              </View>
-            )}
-            <SavedFilterViews
-              hideToggle
-              open={savedViewsOpen}
-              onOpenChange={setSavedViewsOpen}
-              kind="pulls"
-              scope={savedFilterScope(
-                overviews.map(({ profile }) => JSON.stringify([profile.id, profile.connection])),
-              )}
-              sources={collectionSources(overviews).map((source) => ({
-                key: source.key,
-                identity: projectContentIdentity(source),
-              }))}
-              value={{ source: repositoryId, state, search, draft, attention, sort, pullLabels }}
-              onApply={(value) => {
-                setRepository(value.source)
-                setState(value.state)
-                setSearch(value.search)
-                setDraft(value.draft ?? 'all')
-                setField('pullLabels', savedPullLabels(value))
-                setField('attention', value.attention ?? false)
-                setField('sort', value.sort)
-                setMarked([])
-              }}
-            />
-            {sourceStatus && !!failedPages.length && (
+      <AdaptiveSplitView
+        master={
+          <FlatList
+            {...listScroll}
+            testID="Pull requests list"
+            contentInsetAdjustmentBehavior="automatic"
+            scrollEventThrottle={32}
+            refreshing={busy}
+            onRefresh={connected ? refresh : undefined}
+            keyboardDismissMode="on-drag"
+            contentContainerStyle={[
+              styles.content,
+              contentColumn.collection,
+              {
+                gap: 0,
+                paddingTop: 0,
+                ...visibleFill({ top: marked.length ? 0 : chrome.top, bottom: chrome.bottom }),
+              },
+            ]}
+            initialNumToRender={10}
+            windowSize={7}
+            keyboardShouldPersistTaps="handled"
+            ListHeaderComponent={
               <View
                 style={{
-                  backgroundColor: colors.surface,
-                  borderRadius: 14,
-                  borderWidth: highContrast ? 1 : 0,
-                  borderColor: colors.border,
-                  padding: 12,
-                  gap: 10,
+                  gap: 6,
+                  paddingBottom: 6,
+                  borderBottomWidth: hairline,
+                  borderBottomColor: colors.border,
                 }}
               >
-                {failedPages.map((page, index) => (
-                  <View
-                    key={page.sourceKey}
-                    style={{
-                      gap: 6,
-                      paddingTop: index > 0 ? 10 : 0,
-                      borderTopWidth: index > 0 ? hairline : 0,
-                      borderTopColor: colors.border,
+                <SearchField
+                  label={uiText('Search PRs')}
+                  clearButtonMode="while-editing"
+                  returnKeyType="search"
+                  placeholder={uiText('Title, repository, branch or author…')}
+                  value={search}
+                  onChangeText={(value) => {
+                    setMarked([])
+                    setSearch(value)
+                  }}
+                />
+                <View
+                  style={{
+                    marginHorizontal: -16,
+                  }}
+                >
+                  <PullTabs
+                    value={state}
+                    onChange={(value) => {
+                      setMarked([])
+                      setState(value)
                     }}
-                  >
-                    <Text accessibilityRole="alert" style={styles.error}>
-                      {page.name} · {page.runtimeName}: {page.error}
-                    </Text>
-                    {!sources.some(
-                      (source) => source.key === page.sourceKey && source.connected,
-                    ) && (
-                      <Text style={styles.muted}>
-                        <InterfaceText>{'Reconnect this source to retry.'}</InterfaceText>
-                      </Text>
-                    )}
-                    <Action
-                      secondary
-                      label={uiText('Retry · {value0} · {value1}', {
-                        value0: page.name,
-                        value1: page.runtimeName,
+                    items={[
+                      {
+                        id: 'open',
+                        name: uiText('Open'),
+                      },
+                      {
+                        id: 'merged',
+                        name: uiText('Merged'),
+                      },
+                      {
+                        id: 'closed',
+                        name: uiText('Closed'),
+                      },
+                      {
+                        id: 'all',
+                        name: uiText('All'),
+                      },
+                    ]}
+                  />
+                </View>
+                <View
+                  style={[
+                    styles.row,
+                    {
+                      flexWrap: 'wrap',
+                      columnGap: 6,
+                      rowGap: 0,
+                    },
+                  ]}
+                >
+                  <Chip
+                    label={
+                      repositoryId
+                        ? (sources.find((source) => source.key === repositoryId)?.repository.name ??
+                          uiText('Selected repository'))
+                        : uiText('All repositories')
+                    }
+                    icon="projects"
+                    trailingIcon="down"
+                    selected={!!repositoryId}
+                    onPress={() => setFilters(true)}
+                  />
+                  {(attentionCount > 0 || attention) && state === 'open' && (
+                    <Chip
+                      label={uiText('{value0} need{value1} attention', {
+                        value0: attentionCount,
+                        value1: attentionCount === 1 ? 's' : '',
                       })}
-                      disabled={
-                        busy ||
-                        !sources.some((source) => source.key === page.sourceKey && source.connected)
+                      accessibilityLabel={
+                        attention ? uiText('Show all PRs') : uiText('Show PRs needing attention')
                       }
-                      onPress={refresh}
-                    />
-                  </View>
-                ))}
-              </View>
-            )}
-          </View>
-        }
-        data={pulls}
-        keyExtractor={(p) => `${p.sourceKey}-${p.number}`}
-        renderItem={({ item: p }) => {
-          const itemKey = `${p.sourceKey}-${p.number}`
-          const isMarked = marked.includes(itemKey)
-          const branches = formatPullBranches(p.head, p.base, p.repositoryName)
-          const showRuntime = overviews.length > 1 || !p.online
-          const hasStats = p.additions != null || p.deletions != null || p.commentCount != null
-          const checksSignal =
-            p.checksState !== undefined || p.statusError ? pullChecks(p) : undefined
-          const reviewSignal =
-            p.reviewDecision !== undefined || p.statusError ? pullReview(p) : undefined
-          const statusSignals = pullRowSignals(p)
-          const failedChecks = pullChecks(p).tone === 'danger'
-          const reviewRequested = p.state === 'open' && !p.draft && p.viewerReviewRequested
-          const showQuickActions = !marked.length && (failedChecks || reviewRequested)
-          return (
-            <View
-              style={{
-                backgroundColor: isMarked ? colors.selection : 'transparent',
-                borderBottomWidth: hairline,
-                borderBottomColor: colors.border,
-              }}
-            >
-              <Pressable
-                accessibilityRole="button"
-                accessibilityState={{ selected: isMarked }}
-                accessibilityLabel={uiText(
-                  '{value0}{value1}, {value2}, PR {value3}. {value4}. {value5}. {value6}{value7} {value8} into {value9}. {value10}. {value11}{value12}{value13}',
-                  {
-                    value0: p.runtimeName,
-                    value1: p.online ? '' : ', offline',
-                    value2: p.repositoryName,
-                    value3: p.number,
-                    value4: p.title,
-                    value5: pullState(p).label,
-                    value6: checksSignal ? checksSignal.label + '. ' : '',
-                    value7: reviewSignal ? reviewSignal.label + '. ' : '',
-                    value8: p.head,
-                    value9: p.base,
-                    value10: p.state === 'open' ? pullNextStep(p).label : '',
-                    value11: p.additions != null ? `${p.additions} lines added. ` : '',
-                    value12: p.deletions != null ? `${p.deletions} lines deleted. ` : '',
-                    value13:
-                      p.commentCount != null
-                        ? `${p.commentCount} ${p.commentCount === 1 ? 'comment' : 'comments'}.`
-                        : '',
-                  },
-                )}
-                onPress={() => {
-                  if (marked.length)
-                    setMarked((current) =>
-                      current.includes(itemKey)
-                        ? current.filter((item) => item !== itemKey)
-                        : [...current, itemKey],
-                    )
-                  else openPull(p.runtimeId, p.repositoryId, p.number)
-                }}
-                onLongPress={() => setRowActions(p)}
-                style={({ pressed }) => ({
-                  gap: 4,
-                  paddingVertical: 10,
-                  paddingHorizontal: 2,
-                  borderRadius: 8,
-                  backgroundColor: pressed ? colors.selection : 'transparent',
-                })}
-              >
-                <View
-                  style={[
-                    styles.row,
-                    {
-                      flexWrap: 'nowrap',
-                      gap: 6,
-                    },
-                  ]}
-                >
-                  <View style={[styles.row, { flexWrap: 'nowrap', gap: 4, flexShrink: 0 }]}>
-                    <PullRequestIcon state={p.state} draft={p.draft} size={13} />
-                    <Signal signal={pullState(p)} emphasis />
-                  </View>
-                  <Text
-                    style={[
-                      styles.muted,
-                      {
-                        flexShrink: 0,
-                        fontSize: 12,
-                        fontWeight: '500',
-                        fontVariant: ['tabular-nums'],
-                      },
-                    ]}
-                  >
-                    #{p.number}
-                  </Text>
-                  <Text
-                    numberOfLines={1}
-                    style={[styles.muted, { flex: 1, minWidth: 0, fontSize: 12 }]}
-                  >
-                    {p.repositoryName}
-                  </Text>
-                  <Text
-                    style={[
-                      styles.muted,
-                      { fontSize: 12, flexShrink: 0, fontVariant: ['tabular-nums'] },
-                    ]}
-                  >
-                    {formatShortDate(p.updatedAt)}
-                  </Text>
-                </View>
-                <View
-                  style={[
-                    styles.row,
-                    {
-                      flexWrap: 'nowrap',
-                      alignItems: 'flex-start',
-                      gap: 8,
-                    },
-                  ]}
-                >
-                  <Text
-                    numberOfLines={2}
-                    style={[
-                      styles.text,
-                      {
-                        flex: 1,
-                        minWidth: 0,
-                        fontSize: 15,
-                        fontWeight: '600',
-                        letterSpacing: -0.2,
-                      },
-                    ]}
-                  >
-                    {p.title}
-                  </Text>
-                  <View style={{ paddingTop: 3, flexShrink: 0 }}>
-                    <Icon name="next" size={13} color={colors.muted} />
-                  </View>
-                </View>
-                <View style={[styles.row, { flexWrap: 'nowrap', gap: 6 }]}>
-                  <AuthorAvatar author={p.author} url={p.authorAvatarUrl} />
-                  <Text numberOfLines={1} style={[styles.muted, { flex: 1, fontSize: 12 }]}>
-                    {p.author} · {branches.head} → {branches.base}
-                  </Text>
-                </View>
-                {(showRuntime || hasStats || !!p.stack) && (
-                  <View style={[styles.row, { flexWrap: 'wrap', gap: 8 }]}>
-                    {showRuntime && (
-                      <View style={[styles.row, { flexWrap: 'nowrap', gap: 4, flexShrink: 1 }]}>
-                        <Icon name="device" size={11} color={colors.muted} />
-                        <Text
-                          numberOfLines={1}
-                          style={[styles.muted, { flexShrink: 1, minWidth: 0, fontSize: 12 }]}
-                        >
-                          {p.runtimeName}
-                          {!p.online ? uiText(' · Offline') : ''}
-                        </Text>
-                      </View>
-                    )}
-                    {hasStats && (
-                      <View style={[styles.row, { flexWrap: 'nowrap', gap: 6 }]}>
-                        {p.additions != null && (
-                          <Text
-                            accessibilityLabel={uiText('{value0} lines added', {
-                              value0: p.additions,
-                            })}
-                            style={[
-                              styles.muted,
-                              {
-                                color: colors.success,
-                                fontSize: 12,
-                                fontWeight: '500',
-                                fontVariant: ['tabular-nums'],
-                              },
-                            ]}
-                          >
-                            +{p.additions.toLocaleString()}
-                          </Text>
-                        )}
-                        {p.deletions != null && (
-                          <Text
-                            accessibilityLabel={uiText('{value0} lines deleted', {
-                              value0: p.deletions,
-                            })}
-                            style={[
-                              styles.muted,
-                              {
-                                color: colors.error,
-                                fontSize: 12,
-                                fontWeight: '500',
-                                fontVariant: ['tabular-nums'],
-                              },
-                            ]}
-                          >
-                            −{p.deletions.toLocaleString()}
-                          </Text>
-                        )}
-                        {p.commentCount != null && (
-                          <View style={[styles.row, { gap: 3 }]}>
-                            <Icon name="chat" size={11} color={colors.muted} />
-                            <Text
-                              accessibilityLabel={uiText(
-                                p.commentCount === 1 ? '{value0} comment' : '{value0} comments',
-                                {
-                                  value0: p.commentCount,
-                                },
-                              )}
-                              style={[
-                                styles.muted,
-                                { fontSize: 12, fontVariant: ['tabular-nums'] },
-                              ]}
-                            >
-                              {p.commentCount.toLocaleString()}
-                            </Text>
-                          </View>
-                        )}
-                      </View>
-                    )}
-                    {p.stack && (
-                      <View style={[styles.row, { flexWrap: 'nowrap', gap: 4 }]}>
-                        <Icon name="stack" size={12} color={colors.accent} />
-                        <Text
-                          style={[
-                            styles.muted,
-                            { color: colors.accent, fontSize: 12, fontWeight: '500' },
-                          ]}
-                        >
-                          {pullStackLabel(p.stack)}
-                          {p.stack.nativeNumber
-                            ? uiText(' · Stack #{value0}', { value0: p.stack.nativeNumber })
-                            : p.stack.rootNumber
-                              ? ` · #${p.stack.rootNumber}`
-                              : ''}
-                        </Text>
-                        <Text style={[styles.muted, { fontSize: 12 }]}>
-                          {p.stack.parentNumber
-                            ? `#${p.stack.parentNumber} → #${p.number}`
-                            : p.stack.position === 1
-                              ? uiText('Base PR')
-                              : p.stack.baseRef
-                                ? uiText('onto {value0}', { value0: p.stack.baseRef })
-                                : ''}
-                        </Text>
-                      </View>
-                    )}
-                  </View>
-                )}
-                {(statusSignals.length > 0 || p.labels.length > 0) && (
-                  <View style={[styles.row, { flexWrap: 'wrap', gap: 8, paddingTop: 1 }]}>
-                    {statusSignals.map((signal, index) => (
-                      <View
-                        key={`${signal.label}-${index}`}
-                        style={{
-                          flexDirection: 'row',
-                          alignItems: 'center',
-                          gap: 4,
-                          maxWidth: '100%',
-                        }}
-                      >
+                      leading={
                         <View
                           style={{
                             width: 5,
                             height: 5,
                             borderRadius: 2.5,
-                            backgroundColor: signalDotColor(signal),
-                            flexShrink: 0,
+                            backgroundColor: colors.accent,
                           }}
                         />
-                        <Signal signal={signal} />
-                      </View>
-                    ))}
-                    {!!p.labels.length && (
-                      <View
-                        accessibilityLabel={uiText('Labels')}
-                        style={[styles.row, { flexWrap: 'wrap', gap: 6 }]}
-                      >
-                        {p.labels.slice(0, 2).map((label) => (
-                          <Text
-                            key={label}
-                            numberOfLines={1}
-                            style={[styles.muted, { maxWidth: 160, fontSize: 12 }]}
-                          >
-                            {label}
-                          </Text>
-                        ))}
-                        {p.labels.length > 2 && (
-                          <Text style={[styles.muted, { fontSize: 12 }]}>
-                            +{p.labels.length - 2}
-                          </Text>
-                        )}
-                      </View>
-                    )}
-                  </View>
-                )}
-              </Pressable>
-              {showQuickActions && (
-                <View
-                  style={{
-                    flexDirection: 'row',
-                    flexWrap: 'wrap',
-                    alignItems: 'center',
-                    columnGap: 8,
-                    paddingHorizontal: 2,
-                    marginTop: chipRow.marginVertical,
-                    paddingBottom: 2,
-                  }}
-                >
-                  {failedChecks && (
-                    <Chip
-                      label={uiText('View failed checks')}
-                      icon="error"
-                      tone="danger"
-                      onPress={() => openPull(p.runtimeId, p.repositoryId, p.number, 'checks')}
+                      }
+                      tone="accent"
+                      trailingIcon={attention ? 'check' : undefined}
+                      selected={attention}
+                      onPress={() => {
+                        setMarked([])
+                        setAttention(!attention)
+                      }}
                     />
                   )}
-                  {reviewRequested && (
+                  <Chip
+                    label={uiText(savedViewsOpen ? 'Hide saved views' : 'Saved views')}
+                    icon="star"
+                    expanded={savedViewsOpen}
+                    selected={savedViewsOpen}
+                    onPress={() => setSavedViewsOpen(!savedViewsOpen)}
+                  />
+                  {!!failedPages.length && (
                     <Chip
-                      label={uiText('Review changes')}
-                      icon="changes"
-                      tone="accent"
-                      onPress={() => openPull(p.runtimeId, p.repositoryId, p.number, 'changes')}
+                      label={uiText('Sources · {value0} pending', { value0: failedPages.length })}
+                      icon="error"
+                      tone="warning"
+                      expanded={sourceStatus}
+                      selected={sourceStatus}
+                      onPress={() => setSourceStatus(!sourceStatus)}
                     />
                   )}
                 </View>
-              )}
-            </View>
-          )
-        }}
-        ListEmptyComponent={
-          busy ? (
-            <Text
-              accessibilityLiveRegion="polite"
-              style={[styles.empty, styles.muted, { textAlign: 'center' }]}
-            >
-              <InterfaceText>{'Loading pull requests…'}</InterfaceText>
-            </Text>
-          ) : (
-            <EmptyState
-              icon="pulls"
-              title={
-                unavailable
-                  ? uiText('Waiting for project sources')
-                  : filtersActive
-                    ? uiText('No matching pull requests')
-                    : connected
-                      ? uiText('No pull requests to show')
-                      : uiText('Connect to a computer')
-              }
-              description={
-                unavailable
-                  ? uiText('Sources refresh automatically. Pull down to check again.')
-                  : failedPages.length
-                    ? uiText('No matches in the available results.')
-                    : filtersActive
-                      ? uiText('Try another search or clear your filters.')
-                      : connected
-                        ? uiText('Pull down to refresh, or create a pull request.')
-                        : uiText('Your saved pull requests will appear here when available.')
-              }
-              action={
-                filtersActive && (
-                  <Action secondary label={uiText('Clear filters')} onPress={clearFilters} />
-                )
-              }
-            />
-          )
-        }
-        ListFooterComponent={
-          <View
-            style={{
-              gap: 10,
-            }}
-          >
-            {pages.map((page) => (
-              <View key={page.sourceKey}>
-                {page.paginationNotice && (
-                  <Text style={styles.muted}>
-                    {page.name} · {page.paginationNotice}
-                  </Text>
+                {filtersActive && (
+                  <View style={[styles.row, chipRow, { justifyContent: 'space-between', gap: 8 }]}>
+                    <Text style={[styles.muted, { flex: 1, minWidth: 0, fontSize: 12 }]}>
+                      {[
+                        draft === 'draft' ? 'Drafts' : draft === 'ready' ? 'Ready for review' : '',
+                        attention ? 'Needs attention' : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ') || uiText('Filtered results')}
+                    </Text>
+                    {pulls.length > 0 && (
+                      <Chip label={uiText('Clear filters')} icon="close" onPress={clearFilters} />
+                    )}
+                  </View>
                 )}
-                {page.hasMore && !page.error && (
-                  <Action
-                    secondary
-                    label={uiText('Load more · {value0} · {value1}', {
-                      value0: page.name,
-                      value1: page.runtimeName,
-                    })}
-                    disabled={busy || !page.readConnected}
-                    onPress={() => void more(page.sourceKey)}
-                  />
+                <SavedFilterViews
+                  hideToggle
+                  open={savedViewsOpen}
+                  onOpenChange={setSavedViewsOpen}
+                  kind="pulls"
+                  scope={savedFilterScope(
+                    overviews.map(({ profile }) =>
+                      JSON.stringify([profile.id, profile.connection]),
+                    ),
+                  )}
+                  sources={collectionSources(overviews).map((source) => ({
+                    key: source.key,
+                    identity: projectContentIdentity(source),
+                  }))}
+                  value={{
+                    source: repositoryId,
+                    state,
+                    search,
+                    draft,
+                    attention,
+                    sort,
+                    pullLabels,
+                  }}
+                  onApply={(value) => {
+                    setRepository(value.source)
+                    setState(value.state)
+                    setSearch(value.search)
+                    setDraft(value.draft ?? 'all')
+                    setField('pullLabels', savedPullLabels(value))
+                    setField('attention', value.attention ?? false)
+                    setField('sort', value.sort)
+                    setMarked([])
+                  }}
+                />
+                {sourceStatus && !!failedPages.length && (
+                  <View
+                    style={{
+                      backgroundColor: colors.surface,
+                      borderRadius: 14,
+                      borderWidth: highContrast ? 1 : 0,
+                      borderColor: colors.border,
+                      padding: 12,
+                      gap: 10,
+                    }}
+                  >
+                    {failedPages.map((page, index) => (
+                      <View
+                        key={page.sourceKey}
+                        style={{
+                          gap: 6,
+                          paddingTop: index > 0 ? 10 : 0,
+                          borderTopWidth: index > 0 ? hairline : 0,
+                          borderTopColor: colors.border,
+                        }}
+                      >
+                        <Text accessibilityRole="alert" style={styles.error}>
+                          {page.name} · {page.runtimeName}: {page.error}
+                        </Text>
+                        {!sources.some(
+                          (source) => source.key === page.sourceKey && source.connected,
+                        ) && (
+                          <Text style={styles.muted}>
+                            <InterfaceText>{'Reconnect this source to retry.'}</InterfaceText>
+                          </Text>
+                        )}
+                        <Action
+                          secondary
+                          label={uiText('Retry · {value0} · {value1}', {
+                            value0: page.name,
+                            value1: page.runtimeName,
+                          })}
+                          disabled={
+                            busy ||
+                            !sources.some(
+                              (source) => source.key === page.sourceKey && source.connected,
+                            )
+                          }
+                          onPress={refresh}
+                        />
+                      </View>
+                    ))}
+                  </View>
                 )}
               </View>
-            ))}
-          </View>
+            }
+            data={pulls}
+            keyExtractor={(p) => `${p.sourceKey}-${p.number}`}
+            renderItem={({ item: p }) => {
+              const itemKey = `${p.sourceKey}-${p.number}`
+              const isMarked = marked.includes(itemKey)
+              const branches = formatPullBranches(p.head, p.base, p.repositoryName)
+              const showRuntime = overviews.length > 1 || !p.online
+              const hasStats = p.additions != null || p.deletions != null || p.commentCount != null
+              const checksSignal =
+                p.checksState !== undefined || p.statusError ? pullChecks(p) : undefined
+              const reviewSignal =
+                p.reviewDecision !== undefined || p.statusError ? pullReview(p) : undefined
+              const statusSignals = pullRowSignals(p)
+              const failedChecks = pullChecks(p).tone === 'danger'
+              const reviewRequested = p.state === 'open' && !p.draft && p.viewerReviewRequested
+              const showQuickActions = !marked.length && (failedChecks || reviewRequested)
+              return (
+                <View
+                  style={{
+                    backgroundColor: isMarked ? colors.selection : 'transparent',
+                    borderBottomWidth: hairline,
+                    borderBottomColor: colors.border,
+                  }}
+                >
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: isMarked }}
+                    accessibilityLabel={uiText(
+                      '{value0}{value1}, {value2}, PR {value3}. {value4}. {value5}. {value6}{value7} {value8} into {value9}. {value10}. {value11}{value12}{value13}',
+                      {
+                        value0: p.runtimeName,
+                        value1: p.online ? '' : ', offline',
+                        value2: p.repositoryName,
+                        value3: p.number,
+                        value4: p.title,
+                        value5: pullState(p).label,
+                        value6: checksSignal ? checksSignal.label + '. ' : '',
+                        value7: reviewSignal ? reviewSignal.label + '. ' : '',
+                        value8: p.head,
+                        value9: p.base,
+                        value10: p.state === 'open' ? pullNextStep(p).label : '',
+                        value11: p.additions != null ? `${p.additions} lines added. ` : '',
+                        value12: p.deletions != null ? `${p.deletions} lines deleted. ` : '',
+                        value13:
+                          p.commentCount != null
+                            ? `${p.commentCount} ${p.commentCount === 1 ? 'comment' : 'comments'}.`
+                            : '',
+                      },
+                    )}
+                    onPress={() => {
+                      if (marked.length)
+                        setMarked((current) =>
+                          current.includes(itemKey)
+                            ? current.filter((item) => item !== itemKey)
+                            : [...current, itemKey],
+                        )
+                      else if (isTabletSplit) setPreviewPullKey(itemKey)
+                      else openPull(p.runtimeId, p.repositoryId, p.number)
+                    }}
+                    onLongPress={() => setRowActions(p)}
+                    style={({ pressed }) => ({
+                      gap: 4,
+                      paddingVertical: 10,
+                      paddingHorizontal: 2,
+                      borderRadius: 8,
+                      backgroundColor:
+                        pressed ||
+                        (isTabletSplit &&
+                          previewPull &&
+                          `${previewPull.sourceKey}-${previewPull.number}` === itemKey)
+                          ? colors.selection
+                          : 'transparent',
+                    })}
+                  >
+                    <View
+                      style={[
+                        styles.row,
+                        {
+                          flexWrap: 'nowrap',
+                          gap: 6,
+                        },
+                      ]}
+                    >
+                      <View style={[styles.row, { flexWrap: 'nowrap', gap: 4, flexShrink: 0 }]}>
+                        <PullRequestIcon state={p.state} draft={p.draft} size={13} />
+                        <Signal signal={pullState(p)} emphasis />
+                      </View>
+                      <Text
+                        style={[
+                          styles.muted,
+                          {
+                            flexShrink: 0,
+                            fontSize: 12,
+                            fontWeight: '500',
+                            fontVariant: ['tabular-nums'],
+                          },
+                        ]}
+                      >
+                        #{p.number}
+                      </Text>
+                      <Text
+                        numberOfLines={1}
+                        style={[styles.muted, { flex: 1, minWidth: 0, fontSize: 12 }]}
+                      >
+                        {p.repositoryName}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.muted,
+                          { fontSize: 12, flexShrink: 0, fontVariant: ['tabular-nums'] },
+                        ]}
+                      >
+                        {formatShortDate(p.updatedAt)}
+                      </Text>
+                    </View>
+                    <View
+                      style={[
+                        styles.row,
+                        {
+                          flexWrap: 'nowrap',
+                          alignItems: 'flex-start',
+                          gap: 8,
+                        },
+                      ]}
+                    >
+                      <Text
+                        numberOfLines={2}
+                        style={[
+                          styles.text,
+                          {
+                            flex: 1,
+                            minWidth: 0,
+                            fontSize: 15,
+                            fontWeight: '600',
+                            letterSpacing: -0.2,
+                          },
+                        ]}
+                      >
+                        {p.title}
+                      </Text>
+                      <View style={{ paddingTop: 3, flexShrink: 0 }}>
+                        <Icon name="next" size={13} color={colors.muted} />
+                      </View>
+                    </View>
+                    <View style={[styles.row, { flexWrap: 'nowrap', gap: 6 }]}>
+                      <AuthorAvatar author={p.author} url={p.authorAvatarUrl} />
+                      <Text numberOfLines={1} style={[styles.muted, { flex: 1, fontSize: 12 }]}>
+                        {p.author} · {branches.head} → {branches.base}
+                      </Text>
+                    </View>
+                    {(showRuntime || hasStats || !!p.stack) && (
+                      <View style={[styles.row, { flexWrap: 'wrap', gap: 8 }]}>
+                        {showRuntime && (
+                          <View style={[styles.row, { flexWrap: 'nowrap', gap: 4, flexShrink: 1 }]}>
+                            <Icon name="device" size={11} color={colors.muted} />
+                            <Text
+                              numberOfLines={1}
+                              style={[styles.muted, { flexShrink: 1, minWidth: 0, fontSize: 12 }]}
+                            >
+                              {p.runtimeName}
+                              {!p.online ? uiText(' · Offline') : ''}
+                            </Text>
+                          </View>
+                        )}
+                        {hasStats && (
+                          <View style={[styles.row, { flexWrap: 'nowrap', gap: 6 }]}>
+                            {p.additions != null && (
+                              <Text
+                                accessibilityLabel={uiText('{value0} lines added', {
+                                  value0: p.additions,
+                                })}
+                                style={[
+                                  styles.muted,
+                                  {
+                                    color: colors.success,
+                                    fontSize: 12,
+                                    fontWeight: '500',
+                                    fontVariant: ['tabular-nums'],
+                                  },
+                                ]}
+                              >
+                                +{p.additions.toLocaleString()}
+                              </Text>
+                            )}
+                            {p.deletions != null && (
+                              <Text
+                                accessibilityLabel={uiText('{value0} lines deleted', {
+                                  value0: p.deletions,
+                                })}
+                                style={[
+                                  styles.muted,
+                                  {
+                                    color: colors.error,
+                                    fontSize: 12,
+                                    fontWeight: '500',
+                                    fontVariant: ['tabular-nums'],
+                                  },
+                                ]}
+                              >
+                                −{p.deletions.toLocaleString()}
+                              </Text>
+                            )}
+                            {p.commentCount != null && (
+                              <View style={[styles.row, { gap: 3 }]}>
+                                <Icon name="chat" size={11} color={colors.muted} />
+                                <Text
+                                  accessibilityLabel={uiText(
+                                    p.commentCount === 1 ? '{value0} comment' : '{value0} comments',
+                                    {
+                                      value0: p.commentCount,
+                                    },
+                                  )}
+                                  style={[
+                                    styles.muted,
+                                    { fontSize: 12, fontVariant: ['tabular-nums'] },
+                                  ]}
+                                >
+                                  {p.commentCount.toLocaleString()}
+                                </Text>
+                              </View>
+                            )}
+                          </View>
+                        )}
+                        {p.stack && (
+                          <View style={[styles.row, { flexWrap: 'nowrap', gap: 4 }]}>
+                            <Icon name="stack" size={12} color={colors.accent} />
+                            <Text
+                              style={[
+                                styles.muted,
+                                { color: colors.accent, fontSize: 12, fontWeight: '500' },
+                              ]}
+                            >
+                              {pullStackLabel(p.stack)}
+                              {p.stack.nativeNumber
+                                ? uiText(' · Stack #{value0}', { value0: p.stack.nativeNumber })
+                                : p.stack.rootNumber
+                                  ? ` · #${p.stack.rootNumber}`
+                                  : ''}
+                            </Text>
+                            <Text style={[styles.muted, { fontSize: 12 }]}>
+                              {p.stack.parentNumber
+                                ? `#${p.stack.parentNumber} → #${p.number}`
+                                : p.stack.position === 1
+                                  ? uiText('Base PR')
+                                  : p.stack.baseRef
+                                    ? uiText('onto {value0}', { value0: p.stack.baseRef })
+                                    : ''}
+                            </Text>
+                          </View>
+                        )}
+                      </View>
+                    )}
+                    {(statusSignals.length > 0 || p.labels.length > 0) && (
+                      <View style={[styles.row, { flexWrap: 'wrap', gap: 8, paddingTop: 1 }]}>
+                        {statusSignals.map((signal, index) => (
+                          <View
+                            key={`${signal.label}-${index}`}
+                            style={{
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              gap: 4,
+                              maxWidth: '100%',
+                            }}
+                          >
+                            <View
+                              style={{
+                                width: 5,
+                                height: 5,
+                                borderRadius: 2.5,
+                                backgroundColor: signalDotColor(signal),
+                                flexShrink: 0,
+                              }}
+                            />
+                            <Signal signal={signal} />
+                          </View>
+                        ))}
+                        {!!p.labels.length && (
+                          <View
+                            accessibilityLabel={uiText('Labels')}
+                            style={[styles.row, { flexWrap: 'wrap', gap: 6 }]}
+                          >
+                            {p.labels.slice(0, 2).map((label) => (
+                              <Text
+                                key={label}
+                                numberOfLines={1}
+                                style={[styles.muted, { maxWidth: 160, fontSize: 12 }]}
+                              >
+                                {label}
+                              </Text>
+                            ))}
+                            {p.labels.length > 2 && (
+                              <Text style={[styles.muted, { fontSize: 12 }]}>
+                                +{p.labels.length - 2}
+                              </Text>
+                            )}
+                          </View>
+                        )}
+                      </View>
+                    )}
+                  </Pressable>
+                  {showQuickActions && (
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        flexWrap: 'wrap',
+                        alignItems: 'center',
+                        columnGap: 8,
+                        paddingHorizontal: 2,
+                        marginTop: chipRow.marginVertical,
+                        paddingBottom: 2,
+                      }}
+                    >
+                      {failedChecks && (
+                        <Chip
+                          label={uiText('View failed checks')}
+                          icon="error"
+                          tone="danger"
+                          onPress={() => openPull(p.runtimeId, p.repositoryId, p.number, 'checks')}
+                        />
+                      )}
+                      {reviewRequested && (
+                        <Chip
+                          label={uiText('Review changes')}
+                          icon="changes"
+                          tone="accent"
+                          onPress={() => openPull(p.runtimeId, p.repositoryId, p.number, 'changes')}
+                        />
+                      )}
+                    </View>
+                  )}
+                </View>
+              )
+            }}
+            ListEmptyComponent={
+              busy ? (
+                <Text
+                  accessibilityLiveRegion="polite"
+                  style={[styles.empty, styles.muted, { textAlign: 'center' }]}
+                >
+                  <InterfaceText>{'Loading pull requests…'}</InterfaceText>
+                </Text>
+              ) : (
+                <EmptyState
+                  icon="pulls"
+                  title={
+                    unavailable
+                      ? uiText('Waiting for project sources')
+                      : filtersActive
+                        ? uiText('No matching pull requests')
+                        : connected
+                          ? uiText('No pull requests to show')
+                          : uiText('Connect to a computer')
+                  }
+                  description={
+                    unavailable
+                      ? uiText('Sources refresh automatically. Pull down to check again.')
+                      : failedPages.length
+                        ? uiText('No matches in the available results.')
+                        : filtersActive
+                          ? uiText('Try another search or clear your filters.')
+                          : connected
+                            ? uiText('Pull down to refresh, or create a pull request.')
+                            : uiText('Your saved pull requests will appear here when available.')
+                  }
+                  action={
+                    filtersActive && (
+                      <Action secondary label={uiText('Clear filters')} onPress={clearFilters} />
+                    )
+                  }
+                />
+              )
+            }
+            ListFooterComponent={
+              <View
+                style={{
+                  gap: 10,
+                }}
+              >
+                {pages.map((page) => (
+                  <View key={page.sourceKey}>
+                    {page.paginationNotice && (
+                      <Text style={styles.muted}>
+                        {page.name} · {page.paginationNotice}
+                      </Text>
+                    )}
+                    {page.hasMore && !page.error && (
+                      <Action
+                        secondary
+                        label={uiText('Load more · {value0} · {value1}', {
+                          value0: page.name,
+                          value1: page.runtimeName,
+                        })}
+                        disabled={busy || !page.readConnected}
+                        onPress={() => void more(page.sourceKey)}
+                      />
+                    )}
+                  </View>
+                ))}
+              </View>
+            }
+          />
+        }
+        detail={
+          <ScrollView contentContainerStyle={{ padding: 20, gap: 14 }}>
+            {previewPull ? (
+              <View style={[styles.card, { gap: 12 }]}>
+                <View style={[styles.row, { gap: 8 }]}>
+                  <PullRequestIcon state={previewPull.state} draft={previewPull.draft} size={15} />
+                  <Signal signal={pullState(previewPull)} emphasis />
+                  <Text style={styles.muted}>
+                    #{previewPull.number} · {previewPull.repositoryName}
+                  </Text>
+                </View>
+                <Text style={[styles.text, { fontSize: 18, fontWeight: '700' }]}>
+                  {previewPull.title}
+                </Text>
+                <View style={[styles.row, { gap: 8 }]}>
+                  <AuthorAvatar author={previewPull.author} url={previewPull.authorAvatarUrl} />
+                  <Text style={styles.muted}>
+                    {previewPull.author} · {previewPull.head} → {previewPull.base}
+                  </Text>
+                </View>
+                <Text style={styles.muted}>
+                  {previewPull.runtimeName}
+                  {!previewPull.online ? uiText(' · Offline') : ''}
+                </Text>
+                <View style={[styles.row, { flexWrap: 'wrap', gap: 10 }]}>
+                  <Action
+                    label={uiText('Open')}
+                    onPress={() =>
+                      openPull(previewPull.runtimeId, previewPull.repositoryId, previewPull.number)
+                    }
+                  />
+                  {pullChecks(previewPull).tone === 'danger' && (
+                    <Action
+                      secondary
+                      label={uiText('View failed checks')}
+                      onPress={() =>
+                        openPull(
+                          previewPull.runtimeId,
+                          previewPull.repositoryId,
+                          previewPull.number,
+                          'checks',
+                        )
+                      }
+                    />
+                  )}
+                  <Action
+                    secondary
+                    label={uiText('Review changes')}
+                    onPress={() =>
+                      openPull(
+                        previewPull.runtimeId,
+                        previewPull.repositoryId,
+                        previewPull.number,
+                        'changes',
+                      )
+                    }
+                  />
+                </View>
+              </View>
+            ) : (
+              <EmptyState icon="pulls" title={uiText('Pull requests')} description="" />
+            )}
+          </ScrollView>
         }
       />
       {rowActions && (

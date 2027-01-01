@@ -153,7 +153,7 @@ export function ComputerRules({ source }: { source: TaskSource }) {
                 ].map(({ id, paths }) => (
                   <div key={id}>
                     {source.workspace.tasks.find((t) => t.id === id)?.title ?? id} ·{' '}
-                    {paths.join(', ') || '—'}
+                    {paths.join(', ') || 'None'}
                   </div>
                 ))}
               </div>

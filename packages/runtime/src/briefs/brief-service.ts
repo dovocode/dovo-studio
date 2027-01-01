@@ -129,7 +129,9 @@ export class BriefService {
     const repo = this.repositoryFor(brief)
     const ref = this.gitRefFor(brief, repo)
     const syncState = repo ? this.store.getGitSyncState(repo.id, ref) : undefined
-    const gitRecords = repo ? this.store.listGitIndex(repo.id, ref, 'decision') : []
+    const gitRecords = repo
+      ? this.store.listGitIndex(repo.id, ref, 'decision', brief.decisionsPath)
+      : []
     const localDecisions = this.store.listLocalDecisions(brief.id)
 
     const byKey = new Map<string, BriefDecision>()
@@ -210,7 +212,7 @@ export class BriefService {
   mergedPages(brief: Brief): BriefPage[] {
     const repo = this.repositoryFor(brief)
     const ref = this.gitRefFor(brief, repo)
-    const gitRecords = repo ? this.store.listGitIndex(repo.id, ref, 'page') : []
+    const gitRecords = repo ? this.store.listGitIndex(repo.id, ref, 'page', brief.pagesPath) : []
     const localPages = this.store.listLocalPages(brief.id)
     const bySlug = new Map<string, BriefPage>()
 
@@ -339,6 +341,7 @@ export class BriefService {
         snapshot.commitSha,
         entries,
         snapshot.diagnostics,
+        [brief.decisionsPath, brief.pagesPath],
       )
     } catch (error) {
       // Offline / fetch failure safety: preserve last verified SHA and never treat decisions as deleted.
@@ -561,7 +564,7 @@ export class BriefService {
       content: markdown,
       commitMessage:
         input.commitMessage ??
-        `brief(${brief.slug}): accept decision ${decision.decisionKey} — ${decision.title}`,
+        `brief(${brief.slug}): accept decision ${decision.decisionKey}: ${decision.title}`,
     })
     this.store.markDecisionPromoted(decision.id, result.commitSha, result.filePath)
     if (input.mode === 'direct') {
@@ -639,7 +642,7 @@ export class BriefService {
         skippedTaskIds.push(taskId)
         continue
       }
-      if (this.store.hasDeliveryReceipt(taskId, replacement.decisionKey, revisionKey)) {
+      if (this.store.hasDeliveryReceipt(taskId, replacement.decisionKey, revisionKey, brief.id)) {
         skippedTaskIds.push(taskId)
         continue
       }
@@ -651,7 +654,7 @@ export class BriefService {
       }
       const messageId = `brief-supersede:${replacement.decisionKey}:${revisionKey}`
       const text = [
-        `[Brief Update — ${brief.title}]`,
+        `[Brief Update: ${brief.title}]`,
         `Decision ${replacement.decisionKey} (${replacement.title}) supersedes ${replacement.supersedes.join(', ') || 'an earlier ruling'}${replacement.promotedCommitSha ? ` (authoritative Git SHA ${replacement.promotedCommitSha.slice(0, 12)})` : ''}.`,
         `New ruling: ${replacement.ruling}`,
         `If your working branch contains an older decision copy on disk, follow this newer ruling.`,
@@ -707,10 +710,25 @@ export class BriefService {
 
     const existingReceipts = this.store.listReceiptsForTask(task.id)
     const isFirstDelivery = existingReceipts.length === 0
-    const receivedPair = new Set(existingReceipts.map((r) => `${r.decisionKey}:${r.revisionKey}`))
-    const receivedKeys = new Set(existingReceipts.map((r) => r.decisionKey))
+    const receivedPair = new Set(
+      existingReceipts.map((r) => `${r.briefId}:${r.decisionKey}:${r.revisionKey}`),
+    )
+    const receivedKeys = new Set(existingReceipts.map((r) => `${r.briefId}:${r.decisionKey}`))
+
+    const tag = isFirstDelivery ? 'brief_context' : 'brief_update'
+    const maxBytes = isFirstDelivery ? BRIEF_CONTEXT_MAX_BYTES : BRIEF_UPDATE_MAX_BYTES
+    const header = isFirstDelivery
+      ? 'Authoritative project Brief decisions (if files on your branch are older than the noted SHA, follow these rulings; use the `brief` tool for full details or to propose new decisions):'
+      : 'Updated Brief decisions since your previous turn (follow these newer rulings even if older copies exist on your branch):'
+    const wrapperOpen = `<${tag}>\n${header}\n`
+    const wrapperClose = `\n</${tag}>`
+    const overheadBytes =
+      Buffer.byteLength(wrapperOpen, 'utf8') + Buffer.byteLength(wrapperClose, 'utf8')
+    const contentBudget = Math.max(0, maxBytes - overheadBytes)
 
     const lines: string[] = []
+    let usedBytes = 0
+    let budgetExhausted = false
     const toRecord: Array<{
       briefId: string
       decisionKey: string
@@ -719,6 +737,7 @@ export class BriefService {
     }> = []
 
     for (const brief of briefs) {
+      if (budgetExhausted) break
       const { decisions, syncState } = this.mergedDecisions(brief)
       const activeAccepted = decisions.filter(
         (d) => d.status === 'local-accepted' || d.status === 'git-accepted',
@@ -727,18 +746,20 @@ export class BriefService {
 
       const pendingDecisions = activeAccepted.filter((decision) => {
         const revKey = decisionRevisionKey(decision)
-        if (receivedPair.has(`${decision.decisionKey}:${revKey}`)) return false
+        if (receivedPair.has(`${brief.id}:${decision.decisionKey}:${revKey}`)) return false
         if (isFirstDelivery) return true
         // On resumed turns, deliver newly accepted decisions or supersessions of decisions this thread received.
         return (
-          !receivedKeys.has(decision.decisionKey) ||
-          decision.supersedes.some((oldKey) => receivedKeys.has(oldKey))
+          !receivedKeys.has(`${brief.id}:${decision.decisionKey}`) ||
+          decision.supersedes.some((oldKey) => receivedKeys.has(`${brief.id}:${oldKey}`))
         )
       })
       if (!pendingDecisions.length) continue
 
       const shaNote = syncState?.lastSha ? ` @ ${syncState.lastSha.slice(0, 12)}` : ''
-      lines.push(`Brief: ${brief.title} (${brief.slug}${shaNote})`)
+      const briefHeading = `Brief: ${brief.title} (${brief.slug}${shaNote})`
+      let briefHeadingAdded = false
+
       for (const decision of pendingDecisions) {
         const revKey = decisionRevisionKey(decision)
         const supersedesNote = decision.supersedes.length
@@ -747,28 +768,47 @@ export class BriefService {
         const shaTag = decision.promotedCommitSha
           ? ` (sha ${decision.promotedCommitSha.slice(0, 12)})`
           : ' (local)'
-        lines.push(
-          `- [${decision.decisionKey}] ${decision.title}${supersedesNote}${shaTag}: ${decision.ruling}`,
-        )
-        toRecord.push({
-          briefId: brief.id,
-          decisionKey: decision.decisionKey,
-          revisionKey: revKey,
-          deliveryKind: isFirstDelivery ? 'context' : 'update',
-        })
+        const line = `- [${decision.decisionKey}] ${decision.title}${supersedesNote}${shaTag}: ${decision.ruling}`
+        const chunkLines = briefHeadingAdded ? [line] : [briefHeading, line]
+        const separatorBytes = lines.length > 0 ? 1 : 0
+        const chunkText = chunkLines.join('\n')
+        const chunkBytes = separatorBytes + Buffer.byteLength(chunkText, 'utf8')
+
+        if (usedBytes + chunkBytes <= contentBudget) {
+          lines.push(...chunkLines)
+          usedBytes += chunkBytes
+          briefHeadingAdded = true
+          toRecord.push({
+            briefId: brief.id,
+            decisionKey: decision.decisionKey,
+            revisionKey: revKey,
+            deliveryKind: isFirstDelivery ? 'context' : 'update',
+          })
+        } else if (toRecord.length === 0 && contentBudget > 0) {
+          // A single ruling exceeds the entire budget: include a bounded summary of ONLY this ruling.
+          lines.push(truncateUtf8(chunkText, contentBudget))
+          usedBytes = contentBudget
+          briefHeadingAdded = true
+          toRecord.push({
+            briefId: brief.id,
+            decisionKey: decision.decisionKey,
+            revisionKey: revKey,
+            deliveryKind: isFirstDelivery ? 'context' : 'update',
+          })
+          budgetExhausted = true
+          break
+        } else {
+          // Leave remaining rulings undelivered so they are packed into a future turn instead of silently truncated.
+          budgetExhausted = true
+          break
+        }
       }
     }
 
-    if (!lines.length) return { prefix: '', receipts: [] }
+    if (!lines.length || !toRecord.length) return { prefix: '', receipts: [] }
 
-    const tag = isFirstDelivery ? 'brief_context' : 'brief_update'
-    const maxBytes = isFirstDelivery ? BRIEF_CONTEXT_MAX_BYTES : BRIEF_UPDATE_MAX_BYTES
-    const header = isFirstDelivery
-      ? 'Authoritative project Brief decisions (if files on your branch are older than the noted SHA, follow these rulings; use the `brief` tool for full details or to propose new decisions):'
-      : 'Updated Brief decisions since your previous turn (follow these newer rulings even if older copies exist on your branch):'
-    const raw = `<${tag}>\n${header}\n${lines.join('\n')}\n</${tag}>`
     return {
-      prefix: truncateUtf8(raw, maxBytes),
+      prefix: `${wrapperOpen}${lines.join('\n')}${wrapperClose}`,
       receipts: toRecord,
     }
   }

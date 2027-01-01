@@ -13,6 +13,7 @@ import {
   Pressable,
   ScrollView,
   Text,
+  TextInput,
   View,
   type StyleProp,
   type ViewStyle,
@@ -96,7 +97,7 @@ export type NativeTerminalSessionProps = {
    * function identity reconnects, which is how hosts react to connection/auth changes.
    */
   openSocket: (signal: AbortSignal) => Promise<string>
-  /** Integer 8 to 32; other values use 12. iOS remounts and replays on change. */
+  /** Integer 8 to 32; other values use 12. Updates in place on both iOS and Android without remounting. */
   fontSize?: number
   font?: NativeTerminalFont
   theme?: TerminalTheme
@@ -116,6 +117,15 @@ export type NativeTerminalSessionProps = {
   protocol?: TerminalStreamProtocol
 }
 
+const ANSI_ESCAPE_RE = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])/g
+const MAX_NATIVE_SEARCH_LINES = 2000
+
+/** Persisted per-session in-memory default so collapsed state survives switching tabs. */
+let persistedKeyBarCollapsed = false
+
+export function stripAnsiForSearch(text: string): string {
+  return text.replace(ANSI_ESCAPE_RE, '')
+}
 /** The terminal socket URL for a ticket; keeps HTTP LAN/VPN runtimes on plain ws://. */
 export function terminalSocketUrl(connection: RuntimeConnection, ticket: { ticket: string }) {
   return createRuntimeClient(connection).socketUrl('/ws/terminal', ticket).toString()
@@ -149,10 +159,9 @@ export function NativeTerminalSession({
       ? requestedFontSize
       : 12
   const fontFamily = nativeTerminalFontFamily(platform, font)
-  // iOS rebuilds the Ghostty surface (and clears its grid) when the font size changes, so a
-  // size change remounts the view and reconnects to receive the runtime replay. Android
-  // reflows in place. Family changes are a live config update on both platforms.
-  const viewKey = platform === 'ios' ? `font-${fontSize}` : 'terminal'
+  // Keep a stable view key across font size changes on both iOS and Android so Ghostty
+  // reflows in place instead of remounting and replaying scrollback.
+  const viewKey = 'terminal'
   const [status, setStatus] = useState('Loading terminal…')
   const [error, setError] = useState('')
   const surface = theme.background ?? defaultTerminalTheme.background
@@ -179,6 +188,16 @@ export function NativeTerminalSession({
   const [keyboardVisible, setKeyboardVisible] = useState(false)
   const [message, setMessage] = useState('')
   const [keys, setKeys] = useState(noModifiers)
+  const [keyBarCollapsed, setKeyBarCollapsed] = useState(() => persistedKeyBarCollapsed)
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [searchMatches, setSearchMatches] = useState<Array<{ lineNumber: number; text: string }>>(
+    [],
+  )
+  const [searchIndex, setSearchIndex] = useState(0)
+  const [showJumpPill, setShowJumpPill] = useState(false)
+  const scrollbackLinesRef = useRef<string[]>([])
+  const textDecoderRef = useRef<TextDecoder | null>(null)
   const modifiers = useRef(noModifiers)
   const changeKeys = (next: typeof keys) => {
     modifiers.current = next
@@ -253,6 +272,7 @@ export function NativeTerminalSession({
             setInputReady(false)
             setSocketOpen(false)
             scanner.reset()
+            scrollbackLinesRef.current = []
             clearTimeout(timeout)
             signal.removeEventListener('abort', abort)
             if (stream.current === opened) stream.current = null
@@ -289,6 +309,25 @@ export function NativeTerminalSession({
               const view = terminal.current
               if (!view) return Promise.reject(new Error('The terminal view is not ready.'))
               scanner.append(output)
+              const chunkText =
+                typeof output === 'string'
+                  ? output
+                  : (textDecoderRef.current ??= new TextDecoder()).decode(output, { stream: true })
+              const cleaned = stripAnsiForSearch(chunkText)
+              if (cleaned) {
+                const incoming = cleaned.split(/\r\n|\n/)
+                const buf = scrollbackLinesRef.current
+                if (buf.length && incoming.length) {
+                  buf[buf.length - 1] = `${buf[buf.length - 1]}${incoming[0]}`
+                  for (let i = 1; i < incoming.length; i++) buf.push(incoming[i]!)
+                } else {
+                  buf.push(...incoming)
+                }
+                if (buf.length > MAX_NATIVE_SEARCH_LINES) {
+                  buf.splice(0, buf.length - MAX_NATIVE_SEARCH_LINES)
+                }
+                if (buf.length > 40) setShowJumpPill(true)
+              }
               return typeof output === 'string'
                 ? view.writeText(output)
                 : view.write(bytesToBase64(output))
@@ -330,6 +369,27 @@ export function NativeTerminalSession({
     scanner,
   ])
 
+  useEffect(() => {
+    const trimmed = searchQuery.trim().toLowerCase()
+    if (!searchOpen || !trimmed) {
+      setSearchMatches([])
+      setSearchIndex(0)
+      return
+    }
+    const found: Array<{ lineNumber: number; text: string }> = []
+    const lines = scrollbackLinesRef.current
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i] ?? ''
+      if (line.toLowerCase().includes(trimmed)) {
+        found.push({ lineNumber: i + 1, text: line.trim() })
+        if (found.length >= 200) break
+      }
+    }
+    setSearchMatches(found)
+    setSearchIndex(found.length ? found.length - 1 : 0)
+  }, [searchOpen, searchQuery])
+
+  const activeSearchMatch = searchMatches[searchIndex]
   const connectionStatus = offline
     ? 'Computer offline. Showing retained terminal output.'
     : error || status || (exited ? 'Process exited' : '')
@@ -421,6 +481,154 @@ export function NativeTerminalSession({
           </Pressable>
         </View>
       )}
+      {searchOpen && (
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 6,
+            paddingHorizontal: 8,
+            paddingVertical: 6,
+            backgroundColor: colors.surface,
+            borderTopWidth: 1,
+            borderColor: colors.border,
+          }}
+        >
+          <TextInput
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            placeholder="Find in scrollback…"
+            placeholderTextColor={colors.muted}
+            accessibilityLabel="Find in terminal scrollback"
+            autoCapitalize="none"
+            autoCorrect={false}
+            style={{
+              flex: 1,
+              minHeight: 34,
+              paddingHorizontal: 8,
+              borderRadius: 8,
+              borderWidth: 1,
+              borderColor: colors.border,
+              backgroundColor: colors.elevated,
+              color: colors.text,
+              fontSize: 13,
+            }}
+          />
+          <Text style={{ color: colors.muted, fontSize: 12 }}>
+            {searchQuery.trim()
+              ? searchMatches.length
+                ? `${searchIndex + 1}/${searchMatches.length}`
+                : '0/0'
+              : ''}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Previous match"
+            disabled={!searchMatches.length}
+            onPress={() =>
+              setSearchIndex(
+                (current) =>
+                  (current - 1 + searchMatches.length) % Math.max(1, searchMatches.length),
+              )
+            }
+            style={{ paddingHorizontal: 8, paddingVertical: 6 }}
+          >
+            <Text style={{ color: colors.text, fontSize: 14 }}>↑</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Next match"
+            disabled={!searchMatches.length}
+            onPress={() =>
+              setSearchIndex((current) => (current + 1) % Math.max(1, searchMatches.length))
+            }
+            style={{ paddingHorizontal: 8, paddingVertical: 6 }}
+          >
+            <Text style={{ color: colors.text, fontSize: 14 }}>↓</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Close terminal search"
+            onPress={() => {
+              setSearchOpen(false)
+              setSearchQuery('')
+            }}
+            style={{ paddingHorizontal: 8, paddingVertical: 6 }}
+          >
+            <Text style={{ color: colors.muted, fontSize: 16 }}>×</Text>
+          </Pressable>
+        </View>
+      )}
+      {searchOpen && activeSearchMatch && (
+        <View
+          style={{
+            paddingHorizontal: 10,
+            paddingVertical: 4,
+            backgroundColor: colors.elevated,
+            borderTopWidth: 1,
+            borderColor: colors.border,
+          }}
+        >
+          <Text numberOfLines={2} style={{ color: colors.text, fontSize: 12 }}>
+            L{activeSearchMatch.lineNumber}: {activeSearchMatch.text}
+          </Text>
+        </View>
+      )}
+      {!keyboardVisible && (
+        <View
+          pointerEvents="box-none"
+          style={{
+            position: 'absolute',
+            right: 8,
+            bottom: keyBarCollapsed ? 54 : 58,
+            flexDirection: 'row',
+            gap: 6,
+          }}
+        >
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={searchOpen ? 'Hide terminal search' : 'Find in terminal'}
+            onPress={() => setSearchOpen((prev) => !prev)}
+            style={{
+              minHeight: 32,
+              paddingHorizontal: 10,
+              borderRadius: 16,
+              justifyContent: 'center',
+              backgroundColor: colors.elevated,
+              borderWidth: 1,
+              borderColor: searchOpen ? colors.accent : colors.border,
+            }}
+          >
+            <Text style={{ color: searchOpen ? colors.accent : colors.text, fontSize: 12 }}>
+              Find
+            </Text>
+          </Pressable>
+          {showJumpPill && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Jump to latest terminal output"
+              onPress={() => {
+                setShowJumpPill(false)
+                void terminal.current?.focus().catch(() => {})
+                if (writable) sendKey('')
+              }}
+              style={{
+                minHeight: 32,
+                paddingHorizontal: 10,
+                borderRadius: 16,
+                justifyContent: 'center',
+                backgroundColor: colors.selection,
+                borderWidth: 1,
+                borderColor: colors.accent,
+              }}
+            >
+              <Text style={{ color: colors.accent, fontSize: 12, fontWeight: '600' }}>
+                ↓ Latest
+              </Text>
+            </Pressable>
+          )}
+        </View>
+      )}
       <TerminalKeyBar
         colors={colors}
         keys={keys}
@@ -430,6 +638,11 @@ export function NativeTerminalSession({
         readOnly={readOnly}
         keyboardVisible={keyboardVisible}
         clipboard={!!nativeModule?.clipboardActions}
+        collapsed={keyBarCollapsed}
+        onCollapsedChange={(next) => {
+          persistedKeyBarCollapsed = next
+          setKeyBarCollapsed(next)
+        }}
         onHaptic={onHaptic}
         onModifier={(key) => changeKeys(toggleModifier(modifiers.current, key, Date.now()))}
         onKey={sendKey}

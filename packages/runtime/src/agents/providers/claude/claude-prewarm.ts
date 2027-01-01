@@ -31,12 +31,15 @@ export class ClaudePrewarmer {
   private slotSequence = 0
   private stopped = false
   private generation = 0
-  private unavailableKey?: string
+  private unavailableBackoff = new Map<string, { until: number; failures: number }>()
   private pendingKey?: string
   private template?: () => { options: Options; bind: (value: ClaudeBinding) => void }
   constructor(
     private start = prewarm,
     private maxSpares = 3,
+    private now: () => number = Date.now,
+    private baseCooldownMs = 60_000,
+    private maxCooldownMs = 5 * 60_000,
   ) {}
   private host(options: Options): Options {
     const {
@@ -90,7 +93,8 @@ export class ClaudePrewarmer {
       this.pending.clear()
       this.pendingKey = undefined
     }
-    if (this.unavailableKey === key) return
+    const backoff = this.unavailableBackoff.get(key)
+    if (backoff && this.now() < backoff.until) return
     const needed = desired - matching - this.pending.size
     if (needed <= 0) return
     this.pendingKey = key
@@ -109,6 +113,7 @@ export class ClaudePrewarmer {
             spare.close()
             return
           }
+          this.unavailableBackoff.delete(key)
           const slotId = `spare:${++this.slotSequence}`
           const record = { spare, key, bind: template.bind }
           this.idle.set(slotId, record)
@@ -117,7 +122,10 @@ export class ClaudePrewarmer {
           })
           await this.idle.prune()
         } catch (error) {
-          this.unavailableKey = key
+          const prev = this.unavailableBackoff.get(key)?.failures ?? 0
+          const failures = prev + 1
+          const delayMs = Math.min(this.maxCooldownMs, this.baseCooldownMs * 2 ** (failures - 1))
+          this.unavailableBackoff.set(key, { until: this.now() + delayMs, failures })
           console.warn(
             'Claude prewarming unavailable:',
             error instanceof Error ? error.message : String(error),

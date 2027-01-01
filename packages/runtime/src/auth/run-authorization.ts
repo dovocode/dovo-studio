@@ -1,8 +1,9 @@
 import { readBrowserActions } from '../previews/agent-browser.js'
 import { requireStudioPart, studioReadAction } from '../studio/tools.js'
 import { matchesTargetedChild } from '../studio/subagent-target.js'
-import { decode, permissionPolicyWithinCeiling } from '@dovo/protocol'
+import { containerSandboxEnabled, decode, permissionPolicyWithinCeiling } from '@dovo/protocol'
 import { activeTurnAgent } from '../agent-tools/code-access.js'
+import { threadContainerSandbox } from '../sandbox/thread-terminal.js'
 import { Schema } from 'effect'
 import type { Services } from '../services.js'
 import { HttpError } from '../errors.js'
@@ -175,6 +176,15 @@ export function authorizeRunRoute(
     )
       denied()
   } else if (path === '/api/previews/browser/agent') {
+    const sandbox = threadContainerSandbox(s.store, grant.taskId)
+    const sandboxNetwork =
+      grant.containerNetwork ??
+      (containerSandboxEnabled(sandbox) ? (sandbox?.network ?? 'full') : undefined)
+    if (sandboxNetwork === 'none') {
+      denied(
+        '[OUTSIDE_SCOPE] Browser agent actions are blocked while this thread runs in a container sandbox with network="none".',
+      )
+    }
     const command = record(input.command)
     const isReadOnlyBrowser =
       command.action === 'batch'

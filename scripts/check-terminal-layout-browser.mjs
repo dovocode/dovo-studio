@@ -87,6 +87,8 @@ export const canChangeTaskCheckout=()=>false;
 export const responses={terminal:{},ticket:{}};
 export const useWorkspace=()=>window.runtime;
 export const useAppPreferences=()=>({terminalFontFamily:'monospace',terminalFontSize:12});
+export const updateAppPreferences=()=>{};
+export const isNotificationMuted=()=>false;
 export const useStudioTheme=()=>({card:'#101113',foreground:'#eeeeee',primary:'#eeeeee',background:'#101113'});
 export const statusColors=()=>({info:'#60a5fa',success:'#34d399',warning:'#fbbf24',error:'#f87171',done:'#c084fc'});
 export const useResolvedTheme=()=> 'dark';
@@ -99,10 +101,14 @@ export const startReconnecting=(connect,onError)=>{const controller=new AbortCon
     {
       path: '@dovo/studio-ui',
       contents: `
+export const ErrorBoundary=({children})=>children;
 export * from '${root}/packages/studio-ui/src/components/ui/dialog';
 export * as ContextMenu from '${root}/packages/studio-ui/src/components/ui/context-menu';
+export * as DropdownMenu from '${root}/packages/studio-ui/src/components/ui/dropdown-menu';
+export const Tooltip=({children})=><>{children}</>;export const TooltipTrigger=({children})=>children;export const TooltipContent=()=>null;
 export const cn=(...parts)=>parts.filter(Boolean).join(' ');
 export const Input=props=><input {...props}/>;
+export const Checkbox=({checked,onCheckedChange,...props})=><input type="checkbox" checked={!!checked} onChange={event=>onCheckedChange?.(event.target.checked)} {...props}/>;
 export const Button=({children,variant,size,...props})=><button {...props}>{children}</button>;
 export const IconButton=({label,children,...props})=><button aria-label={label} {...props}>{children}</button>;
 export const ChoicePicker=({children,onValueChange,...props})=><select {...props} onChange={event=>onValueChange(event.target.value)}>{children}</select>;`,

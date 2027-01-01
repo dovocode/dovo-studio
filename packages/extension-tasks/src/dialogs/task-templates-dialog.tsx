@@ -3,7 +3,8 @@ import { useEffect, useRef, useState } from 'react'
 import { useConfirmDiscardChanges } from './unsaved-changes'
 import { ChevronRight, Trash2 } from 'lucide-react'
 import type { TaskTemplate } from '@dovo/protocol'
-import { useWorkspace } from '@dovo/studio-core'
+import type { WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import {
   Button,
   Dialog,
@@ -26,7 +27,10 @@ export function TaskTemplatesDialog({
 }) {
   const uiText = useInterfaceText()
 
-  const { workspace, setWorkspace } = useWorkspace()
+  const { workspace, setWorkspace } = useSelectedWorkspace((store: WorkspaceContextValue) => ({
+    workspace: store.workspace,
+    setWorkspace: store.setWorkspace,
+  }))
   const repository = workspace.repositories.find((item) => item.id === repositoryId)
   const [rows, setRows] = useState<TaskTemplate[]>(() => repository?.templates ?? [])
   const [initialRows] = useState(rows)

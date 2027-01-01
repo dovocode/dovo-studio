@@ -204,6 +204,7 @@ export default defineConfig({
       'apps/artifact-server/src/**/*.test.ts',
       'apps/review-demo/src/**/*.test.ts',
       'apps/site/src/**/*.test.ts',
+      'apps/web/src/**/*.test.ts',
       'apps/desktop/electron/**/*.test.ts',
     ],
   },

@@ -152,6 +152,7 @@ export { EmptyState } from '${root}packages/studio-ui/src/components/empty-state
 export { Dialog, DialogContent, DialogDescription, DialogTitle } from '${root}packages/studio-ui/src/components/ui/dialog'
 export { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '${root}packages/studio-ui/src/components/ui/select'
 export { cn } from '${root}packages/studio-ui/src/lib/utils'
+export const MessageResponse = ({ children }) => <div>{children}</div>
 `,
       },
     ],

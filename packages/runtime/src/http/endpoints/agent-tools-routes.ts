@@ -12,7 +12,10 @@ import {
 import { RuntimeServices } from '../../runtime-services.js'
 import { HttpError } from '../../errors.js'
 import { isUnrestrictedCommandGrant } from '../../auth/agent-operation-policies.js'
-import { executeRuntimePrStackMerge } from '../../scm/forges/pr-stack-merge.js'
+import {
+  executeRuntimePrStackMerge,
+  prepareRuntimePrStackMerge,
+} from '../../scm/forges/pr-stack-merge.js'
 import { body } from '../support/body.js'
 import { routeProgram, serviceResult } from '../support/effect.js'
 import { runBotMcpTool } from '../../agent-tools/bot-mcp.js'
@@ -413,8 +416,8 @@ export function agentToolsRoute(
             '[OUTSIDE_SCOPE] pr_stack_merge cwd must match an authorized writable checkout for this thread.',
           )
         }
-        return yield* serviceResult(
-          executeRuntimePrStackMerge(s, requestedCwd, {
+        const prepared = yield* serviceResult(
+          prepareRuntimePrStackMerge(s, requestedCwd, {
             members: command.members,
             targetNumber: command.targetNumber,
             defaultBranch: command.defaultBranch,
@@ -422,6 +425,70 @@ export function agentToolsRoute(
             deleteBranches: command.deleteBranches,
           }),
         )
+        if (!prepared.ok) return prepared.result
+        const stackSummary = prepared.steps
+          .map(
+            (step) =>
+              `#${step.number} (${step.headBranch} -> ${step.baseBranch} @ ${step.headSha.slice(0, 12)})`,
+          )
+          .join('\n')
+        const journalOp = s.operationJournal.prepare({
+          actionKey: 'pr_stack_merge.execute',
+          taskId: run.taskId,
+          kind: 'pr_stack_merge',
+          title: `Merge PR stack up to #${command.targetNumber} (${prepared.method})`,
+          target: { cwd: requestedCwd, targetNumber: command.targetNumber },
+          input: {
+            members: command.members,
+            method: prepared.method,
+            deleteBranches: prepared.deleteBranches,
+            verifiedHeadShas: prepared.verifiedHeadShas,
+          },
+          digest: `sha256:${prepared.digest}`,
+          requiresDecision: true,
+        })
+        const decision = yield* serviceResult(
+          s.approvals.request(
+            run.taskId,
+            `Merge PR stack up to #${command.targetNumber} (${prepared.method})`,
+            [
+              `Checkout: ${requestedCwd}`,
+              `Method: ${prepared.method}`,
+              `Delete merged branches: ${prepared.deleteBranches ? 'yes' : 'no'}`,
+              `Verified digest: ${prepared.digest.slice(0, 16)}`,
+              `Operation: ${journalOp.id}`,
+              stackSummary,
+            ].join('\n'),
+            run.signal ?? new AbortController().signal,
+            'command',
+          ),
+        )
+        if (decision === 'deny') {
+          s.operationJournal.cancel(journalOp.id, { note: 'Human approval declined' })
+          throw new HttpError(
+            403,
+            '[APPROVAL_REQUIRED] Human approval was declined for pr_stack_merge.',
+          )
+        }
+        s.operationJournal.approve(journalOp.id, {
+          deviceId: 'approval-gate',
+          expectedDigest: journalOp.digest,
+        })
+        const { output } = yield* serviceResult(
+          s.operationJournal.runDispatched(journalOp.id, {
+            expectedDigest: journalOp.digest,
+            executor: () =>
+              executeRuntimePrStackMerge(s, requestedCwd, {
+                members: command.members,
+                targetNumber: command.targetNumber,
+                defaultBranch: command.defaultBranch,
+                method: command.method,
+                deleteBranches: command.deleteBranches,
+                expectedHeadShas: prepared.verifiedHeadShas,
+              }),
+          }),
+        )
+        return output
       }
       if (path === '/api/agent/diff-hunks') {
         if (!run) throw new HttpError(403, 'Diff hunk tools require an active agent run.')

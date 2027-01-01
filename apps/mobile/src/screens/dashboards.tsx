@@ -11,6 +11,7 @@ import * as DocumentPicker from 'expo-document-picker'
 import { File } from 'expo-file-system'
 import { Alert, Pressable, View } from 'react-native'
 import { AppScrollView as ScrollView } from '../ui/layout/scroll'
+import { useWebViewRecovery } from '../ui/content/use-webview-recovery'
 import WebView from 'react-native-webview'
 import {
   STUDIO_BROWSER_SCOPE,
@@ -1138,24 +1139,7 @@ function TileContent({ dashboard, tile }: { dashboard: Dashboard; tile: Dashboar
             <SafeModal visible onRequestClose={close}>
               <View style={{ flex: 1, backgroundColor: colors.background }}>
                 <ScreenHeader title={tile.title} onBack={close} />
-                <WebView
-                  source={{
-                    html:
-                      '<meta name="viewport" content="width=device-width,initial-scale=1"><iframe referrerpolicy="no-referrer" sandbox="allow-scripts allow-forms" style="position:fixed;inset:0;width:100%;height:100%;border:0" src="' +
-                      tile.url
-                        .replaceAll('&', '&amp;')
-                        .replaceAll('"', '&quot;')
-                        .replaceAll('<', '&lt;') +
-                      '"></iframe>',
-                  }}
-                  originWhitelist={['*']}
-                  allowFileAccess={false}
-                  sharedCookiesEnabled={false}
-                  javaScriptCanOpenWindowsAutomatically={false}
-                  onShouldStartLoadWithRequest={(entry) =>
-                    !entry.isTopFrame || entry.url === 'about:blank'
-                  }
-                />
+                <DashboardIframeWebView url={tile.url} />
               </View>
             </SafeModal>
           )}
@@ -1260,5 +1244,40 @@ function TileContent({ dashboard, tile }: { dashboard: Dashboard; tile: Dashboar
         </Text>
       )}
     </>
+  )
+}
+
+function DashboardIframeWebView({ url }: { url: string }) {
+  const uiText = useInterfaceText()
+  const { colors } = useTheme()
+  const recovery = useWebViewRecovery(url)
+  if (recovery.failed) {
+    return (
+      <View
+        style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24, gap: 12 }}
+      >
+        <Text accessibilityRole="alert" style={{ color: colors.error }}>
+          {uiText('This page stopped unexpectedly. Reload to try again.')}
+        </Text>
+        <Action label={uiText('Retry')} onPress={recovery.retry} />
+      </View>
+    )
+  }
+  return (
+    <WebView
+      key={recovery.generation}
+      source={{
+        html:
+          '<meta name="viewport" content="width=device-width,initial-scale=1"><iframe referrerpolicy="no-referrer" sandbox="allow-scripts allow-forms" style="position:fixed;inset:0;width:100%;height:100%;border:0" src="' +
+          url.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;') +
+          '"></iframe>',
+      }}
+      originWhitelist={['*']}
+      allowFileAccess={false}
+      sharedCookiesEnabled={false}
+      javaScriptCanOpenWindowsAutomatically={false}
+      onShouldStartLoadWithRequest={(entry) => !entry.isTopFrame || entry.url === 'about:blank'}
+      {...recovery.webViewProps}
+    />
   )
 }

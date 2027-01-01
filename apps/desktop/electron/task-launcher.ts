@@ -1,3 +1,4 @@
+import { join } from 'node:path'
 import { LauncherLayouts } from './launcher-layouts.js'
 import type { registerThreadWindows } from './thread-window.js'
 import type { registerSettingsWindow } from './settings-window.js'
@@ -227,6 +228,18 @@ export function registerTaskLauncher(
       }
       popup.webContents.on('will-navigate', guardNavigation)
       popup.webContents.on('will-redirect', guardNavigation)
+      popup.webContents.on('render-process-gone', (_event, details) => {
+        if (details.reason === 'clean-exit') return
+        console.error(
+          `Task launcher renderer gone (${details.reason}, exit code ${details.exitCode})`,
+        )
+        clearIdleDestroy()
+        const dead = popup
+        popup = undefined
+        ready = false
+        pending = false
+        if (dead && !dead.isDestroyed?.()) dead.destroy()
+      })
       popup.on('hide', () => {
         if (owner && !owner.isDestroyed())
           owner.send('task-launcher:query', { mode: 'hide', text: '', key: '' })
@@ -429,6 +442,7 @@ export function registerTaskLauncher(
       ),
       items,
     )
+    if (!popup || popup.isDestroyed?.() || popup.webContents.isDestroyed?.()) return
     popup.webContents.send('task-launcher:entries', { key: decode(Schema.String, key), entries })
   })
   ipcMain.handle('task-launcher:run', (event, value: unknown) => {
@@ -499,7 +513,8 @@ export function registerTaskLauncher(
     authorizePopup(event)
     const { from, to } = decode(strictStruct({ from: Schema.String, to: Schema.String }), value)
     if (!popup?.isVisible()) throw new Error('Open the launcher first.')
-    const { convertCurrency } = await import('./launcher-rates.js')
+    const { configureCurrencyRateCacheFile, convertCurrency } = await import('./launcher-rates.js')
+    configureCurrencyRateCacheFile(join(app.getPath('userData'), 'launcher-rates-cache.json'))
     return convertCurrency(from, to)
   })
   ipcMain.handle('task-launcher:context', async (event) => {
@@ -624,6 +639,7 @@ export function registerTaskLauncher(
     }
   })
   return {
+    open: () => open(),
     recentClipboardTexts: (limit = 8) => palette.recentClipTexts(limit),
     setQuitting: (ready: boolean) => {
       quitting = ready

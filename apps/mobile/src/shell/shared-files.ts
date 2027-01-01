@@ -47,7 +47,15 @@ const nativeHandoffSchema = mutableStruct({
 })
 export async function pendingSharedHandoffs(): Promise<SharedHandoff[]> {
   if (!bridge) return []
-  const envelopes = decode(mutableArray(nativeHandoffSchema), JSON.parse(await bridge.pending()))
+  let raw: unknown
+  try {
+    raw = JSON.parse(await bridge.pending())
+  } catch {
+    return []
+  }
+  const decodedEnvelopes = decodeResult(mutableArray(nativeHandoffSchema), raw)
+  if (!decodedEnvelopes.success) return []
+  const envelopes = decodedEnvelopes.data
   return envelopes.map((envelope) => {
     const damaged = {
       id: envelope.id,

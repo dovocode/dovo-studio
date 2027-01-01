@@ -189,7 +189,7 @@ try {
   await threadSearch.fill('Child thread')
   await page.getByText('Parent thread', { exact: true }).waitFor()
   await page
-    .locator('[title="Subthreads for Parent thread, 2"]')
+    .locator('[data-subthread-label="Subthreads for Parent thread, 2"]')
     .getByText('2', { exact: true })
     .waitFor()
   assert.equal(

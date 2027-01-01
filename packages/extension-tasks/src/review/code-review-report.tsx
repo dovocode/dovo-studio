@@ -12,7 +12,8 @@ import {
   MenuSubTrigger,
 } from '@dovo/studio-ui'
 import { Tabs, TabsList, TabsTab } from '@dovo/studio-ui/tabs'
-import { useWorkspace, type Task } from '@dovo/studio-core'
+import type { Task, WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import {
   randomUUID,
   compareCodeReviews,
@@ -93,7 +94,13 @@ export function CodeReviewReport({
 }) {
   const uiText = useInterfaceText()
 
-  const { workspace, connected, snapshot } = useWorkspace()
+  const { workspace, connected, snapshot } = useSelectedWorkspace(
+    (store: WorkspaceContextValue) => ({
+      workspace: store.workspace,
+      connected: store.connected,
+      snapshot: store.snapshot,
+    }),
+  )
   const [ownAgentId, setOwnAgentId] = useState(''),
     [selectedId, setSelectedId] = useState('')
   const { agentId, onAgent } = reviewer ?? { agentId: ownAgentId, onAgent: setOwnAgentId }

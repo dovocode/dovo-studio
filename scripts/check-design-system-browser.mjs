@@ -5,6 +5,7 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, extname, resolve, sep } from 'node:path'
 import { chromium } from './browser/harness.mjs'
+import { assertAccessibilitySmoke, assertDialogFocusTrap } from './browser/a11y-smoke.mjs'
 import { checkMobileSettingsAndThreads } from './design-system-mobile-interactions.mjs'
 import { checkHostedScreens } from './catalog-hosted-interactions.mjs'
 import { checkScreenInteractions, waitForCatalogScreen } from './catalog-screen-interactions.mjs'
@@ -248,6 +249,17 @@ try {
     await page.getByRole('option', { name: 'All computers', exact: true }).waitFor()
     await page.getByRole('option', { name: 'Preview computer', exact: true }).waitFor()
     await page.keyboard.press('Escape')
+    await assertAccessibilitySmoke(page, {
+      rootSelector: '#storybook-root',
+      label: 'desktop-settings',
+    })
+    const openDialog = page.locator('#storybook-root [role="dialog"]').first()
+    if (await openDialog.isVisible().catch(() => false)) {
+      await assertDialogFocusTrap(page, {
+        dialogSelector: '#storybook-root [role="dialog"]',
+        closeWithEscape: false,
+      })
+    }
     const inactiveSetting = page.getByRole('combobox', {
       name: 'Auto-settle inactive threads',
       exact: true,
@@ -541,13 +553,17 @@ try {
     await page.getByRole('button', { name: 'Cancel edit', exact: true }).click()
     assert.equal(await composerText(queueComposer), 'Keep my ordinary draft')
     await page
-      .getByTitle('Keep the existing blue accent, but soften the background.', { exact: true })
+      .locator('[data-queue-preview]')
+      .getByText('Keep the existing blue accent, but soften the background.', { exact: true })
       .waitFor()
     await page.getByRole('listitem', { name: /^Queued message 1 of/ }).hover()
     await page.getByRole('button', { name: 'Edit queued message 1', exact: true }).click()
     await queueComposer.fill('Edited local follow-up')
     await page.getByRole('button', { name: 'Save changes', exact: true }).click()
-    await page.getByTitle('Edited local follow-up', { exact: true }).waitFor()
+    await page
+      .locator('[data-queue-preview]')
+      .getByText('Edited local follow-up', { exact: true })
+      .waitFor()
     assert.equal(await composerText(queueComposer), 'Keep my ordinary draft')
     await page
       .getByRole('button', { name: 'Drag queued message 2 to reorder', exact: true })

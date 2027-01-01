@@ -25,6 +25,7 @@ import {
 } from '../../configuration/mcp-settings.js'
 import { updateSubagents } from '../../execution/subagents.js'
 import { IdleProviders, releaseIdleProvider } from '../../execution/warm-processes.js'
+import { serializeWarmConfigKey } from '../../execution/secret-scrubber.js'
 import { nativeObject as object, nativeText as text, nativeWait } from '../shared/native.js'
 
 const clientInfo = { name: 'dovo_studio', version: '0.1.0' }
@@ -453,10 +454,9 @@ export function createMuseAdapter(): AgentAdapter {
     },
     async run(inputRun) {
       let run = checkedPolicyRun(inputRun, 'muse')
-      const config = JSON.stringify(
+      const config = serializeWarmConfigKey(
         [run.agent, run.cwd, run.tools, run.sandbox?.container],
-        (key, value: unknown) =>
-          key === 'DOVO_TASK_RUN_ID' || key === 'X-Dovo-Run-Id' ? undefined : value,
+        new Set(['DOVO_TASK_RUN_ID', 'X-Dovo-Run-Id']),
       )
       const previous = run.taskId ? idle.get(run.taskId) : undefined
       if (previous && previous.sessionId === run.sessionId && previous.config === config) {

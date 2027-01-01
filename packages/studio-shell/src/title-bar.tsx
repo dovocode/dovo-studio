@@ -9,6 +9,7 @@ import {
 } from '@dovo/studio-core'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { useEffect } from 'react'
+import { formatCountdown, useBackgroundFocusTimer } from './launcher-timer'
 import {
   Anchor,
   Atom,
@@ -43,6 +44,7 @@ import {
   Star,
   Sun,
   Terminal,
+  Timer,
   WandSparkles,
   Zap,
 } from 'lucide-react'
@@ -81,6 +83,7 @@ export function TitleBar({
   const uiText = useInterfaceText()
 
   const [recoveringRuntime, setRecoveringRuntime] = useApplicationState(false)
+  const focusTimer = useBackgroundFocusTimer()
   const { appInfo } = useStudioHost()
   const { shortcutOverrides, skin, customSkins } = useAppPreferences()
   const previewSkin = useSkinPreviewOverride()
@@ -212,6 +215,33 @@ export function TitleBar({
             <HeaderMainSlot />
           </div>
           <div className="studio-titlebar-actions">
+            {(focusTimer.running || focusTimer.finished) && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant={focusTimer.finished ? 'secondary' : 'ghost'}
+                    size="sm"
+                    className="studio-titlebar-button h-6 gap-1 px-2 font-mono text-micro tabular-nums"
+                    onClick={() => {
+                      if (focusTimer.finished) focusTimer.clearFinished()
+                      else onSearch()
+                    }}
+                  >
+                    <Timer size={12} aria-hidden="true" />
+                    <span>
+                      {focusTimer.finished
+                        ? `${focusTimer.timer.label} done`
+                        : formatCountdown(focusTimer.remainingMs)}
+                    </span>
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>
+                  {focusTimer.finished
+                    ? `${focusTimer.timer.label} finished. Click to clear.`
+                    : `${focusTimer.timer.label} timer running. Click to open launcher.`}
+                </TooltipContent>
+              </Tooltip>
+            )}
             {localOffline && onRecoverLocalRuntime && (
               <Tooltip>
                 <TooltipTrigger asChild>

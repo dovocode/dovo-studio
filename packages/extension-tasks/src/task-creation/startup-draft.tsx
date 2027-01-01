@@ -14,7 +14,7 @@ import {
   useWorkspace,
   type Task,
 } from '@dovo/studio-core'
-import { Button, useHarnessAvailability } from '@dovo/studio-ui'
+import { Button, ErrorBoundary, useHarnessAvailability } from '@dovo/studio-ui'
 import { ComposerWorkspace } from '../chat/composer/composer-workspace'
 import { Composer } from '../chat/composer/composer'
 import type { SelectRemoteProject } from '../chat/composer/composer-project'
@@ -632,18 +632,24 @@ function StartupComposer({
         }
       />
       <div className="mb-auto w-full shrink-0 pb-8">
-        <Composer
-          startup
-          composerInsert={launch.insert}
-          onComposerInsertApplied={launch.onInsertApplied}
-          onStartBackground={onStartBackground}
-          onSelectRemote={temporary ? onSelectRemote : undefined}
-          task={task}
-          temporary={temporary}
-          workspaceMoving={switching}
-          onPending={() => {}}
-          workspaceControls={workspaceControls}
-        />
+        <ErrorBoundary
+          scope="pane"
+          label="Composer"
+          diagnosticContext={{ surface: 'startup composer' }}
+        >
+          <Composer
+            startup
+            composerInsert={launch.insert}
+            onComposerInsertApplied={launch.onInsertApplied}
+            onStartBackground={onStartBackground}
+            onSelectRemote={temporary ? onSelectRemote : undefined}
+            task={task}
+            temporary={temporary}
+            workspaceMoving={switching}
+            onPending={() => {}}
+            workspaceControls={workspaceControls}
+          />
+        </ErrorBoundary>
         {launch.content}
       </div>
     </div>

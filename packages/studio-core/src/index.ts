@@ -61,6 +61,7 @@ export * from './host-context'
 export * from './providers'
 export * from './workspace/schema'
 export * from './workspace/provider'
+export { browserMutationStorage, readWorkspaceOutbox } from './workspace/read-cache'
 export { WorkspaceRuntimeScope } from './workspace/runtime-scope'
 export * from './workspace/actions'
 export * from './runtime/client'
@@ -212,12 +213,19 @@ export {
   startSocketHeartbeat,
   startMcpAppTools,
   clientTaskScope,
+  type ReconnectState,
+  type ReconnectStatus,
 } from '@dovo/client-runtime'
 export {
   defaultAppPreferences,
+  exportAppPreferencesJson,
   formatDateTime,
+  importAppPreferencesJson,
+  isNotificationMuted,
+  modifiedPreferenceKeys,
   readAppPreferences,
   reducedMotion,
+  resetPreferenceSection,
   updateAppPreferences,
   retryAppPreferences,
   useAppPreferenceSaveError,
@@ -226,7 +234,9 @@ export {
   useResolvedTheme,
   useStudioTheme,
   type AppPreferences,
+  type NotificationQuietHours,
 } from './preferences'
+export { formatUsageHistoryCsv, formatUsageHistoryJson } from './usage-export-format'
 export * from './themes'
 export * from './skins'
 export {
@@ -241,7 +251,7 @@ export {
   type DensityMetrics,
 } from '@dovo/design'
 export * from './skin-svg'
-export * from './skin-audio'
+export * from './skin-audio-defaults'
 
 export { LauncherWorkspaceProvider } from './workspace/launcher-provider'
 

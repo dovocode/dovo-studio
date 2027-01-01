@@ -9,10 +9,18 @@ it('retains layouts per computer and task and handles unavailable or malformed s
   })
   const groups = [{ id: 'first', sessions: ['one', 'two'], layout: 'rows' as const }]
   saveTerminalLayout('computer-a:task', 'two', groups)
-  expect(readTerminalLayout('computer-a:task')).toEqual({ selected: 'two', groups })
-  expect(readTerminalLayout('computer-b:task')).toEqual({ selected: '', groups: [] })
+  expect(readTerminalLayout('computer-a:task')).toEqual({
+    selected: 'two',
+    groups,
+    splitWeights: {},
+  })
+  expect(readTerminalLayout('computer-b:task')).toEqual({
+    selected: '',
+    groups: [],
+    splitWeights: {},
+  })
   data.set('dovo.terminal-layout:bad', '{"selected":1,"groups":[]}')
-  expect(readTerminalLayout('bad')).toEqual({ selected: '', groups: [] })
+  expect(readTerminalLayout('bad')).toEqual({ selected: '', groups: [], splitWeights: {} })
   vi.stubGlobal('localStorage', {
     getItem() {
       throw Error('Blocked')
@@ -22,7 +30,7 @@ it('retains layouts per computer and task and handles unavailable or malformed s
     },
   })
   expect(() => saveTerminalLayout('a', 'one', groups)).not.toThrow()
-  expect(readTerminalLayout('a')).toEqual({ selected: '', groups: [] })
+  expect(readTerminalLayout('a')).toEqual({ selected: '', groups: [], splitWeights: {} })
 })
 it('cycles panes in visual group order', () => {
   expect(nextTerminalPane(['one', 'three', 'two'], 'three', 1)).toBe('two')

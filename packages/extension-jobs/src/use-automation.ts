@@ -1,8 +1,15 @@
 import { useApplicationState } from '@dovo/studio-core/state'
-import { createTask, useWorkspace, type Automation } from '@dovo/studio-core'
+import { createTask, type Automation } from '@dovo/studio-core'
+import { randomUUID } from '@dovo/protocol'
+import { duplicateAutomation } from './automation-helpers'
 import { validateGraph } from './graph'
+import { useSelectedWorkspace } from './workspace-selector'
+
 export function useAutomation(automationId: string) {
-  const { workspace, setWorkspace } = useWorkspace()
+  const { workspace, setWorkspace } = useSelectedWorkspace((store) => ({
+    workspace: store.workspace,
+    setWorkspace: store.setWorkspace,
+  }))
   const [selectedNode, selectNode] = useApplicationState<string | null>(null)
   const [messages, setMessages] = useApplicationState<string[]>([])
   const flow = workspace.automations.find((item) => item.id === automationId)
@@ -15,6 +22,16 @@ export function useAutomation(automationId: string) {
         item.id === flow.id ? transform(item) : item,
       ),
     }))
+  }
+  function duplicate(): Automation | undefined {
+    if (!flow) return undefined
+    const copy = duplicateAutomation(flow, randomUUID())
+    setWorkspace((current) => ({
+      ...current,
+      automations: [copy, ...current.automations],
+    }))
+    setMessages([`Created duplicate "${copy.name}" (paused by default).`])
+    return copy
   }
   function drafts() {
     if (!flow) return
@@ -54,6 +71,7 @@ export function useAutomation(automationId: string) {
     messages,
     setMessages,
     update,
+    duplicate,
     drafts,
   }
 }

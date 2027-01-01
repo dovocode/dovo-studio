@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import {
   isWorkspaceRowSpacer,
   type WorkspaceRowField,
+  type WorkspaceRowItem,
   type WorkspaceRowLayout,
 } from '@dovo/protocol'
 import { cn } from './lib/utils'
@@ -52,6 +53,7 @@ export function WorkspaceRowContent({
   const renderField = (
     item: WorkspaceRowField,
     reserveLabelSpace: boolean,
+    hasSpacer: boolean,
     extraClassName?: string,
     previous?: WorkspaceRowField,
   ) => {
@@ -61,6 +63,14 @@ export function WorkspaceRowContent({
     const text = item === 'status' && layout.statusFormat === 'icon-time' ? '' : value.text
     const separatedByDot =
       item === 'branch' && !iconOnly && previous === 'project' && !value.keepIcon && !!text
+    const keepWhole =
+      iconOnly ||
+      item === 'icon' ||
+      item === 'pulls' ||
+      item === 'terminals' ||
+      item === 'subthreads' ||
+      item === 'subagents' ||
+      (item === 'status' && layout.statusFormat === 'icon-time')
     return (
       <span
         key={item}
@@ -71,22 +81,15 @@ export function WorkspaceRowContent({
           'inline-flex min-w-0 items-center gap-1 text-micro leading-[15px]',
           !(item === 'title' || (item === 'project' && !iconOnly && !value.dimmed)) && quietText,
           item === 'title' &&
-            'min-w-8 flex-1 text-control font-medium leading-[18px] tracking-[-0.01em] text-foreground',
-          item === 'project' &&
-            !iconOnly &&
-            (value.dimmed
-              ? 'max-w-[58%] shrink-0'
-              : 'max-w-[58%] shrink-0 font-medium text-muted-foreground'),
-          item === 'branch' && !iconOnly && 'min-w-8',
+            cn(
+              'min-w-8 text-control font-medium leading-[18px] tracking-[-0.01em] text-foreground',
+              hasSpacer ? 'shrink' : 'flex-1',
+            ),
+          item === 'project' && !iconOnly && !value.dimmed && 'font-medium text-muted-foreground',
           iconOnly &&
             quietIconFields.has(item) &&
             'opacity-80 transition-opacity group-hover:opacity-100 group-hover/task:opacity-100 group-focus-within:opacity-100',
-          (iconOnly ||
-            item === 'icon' ||
-            item === 'pulls' ||
-            item === 'terminals' ||
-            item === 'subthreads') &&
-            'shrink-0',
+          keepWhole && 'shrink-0',
           !iconOnly && item !== 'icon' && 'overflow-hidden',
           reserveLabelSpace &&
             item !== 'title' &&
@@ -138,28 +141,86 @@ export function WorkspaceRowContent({
     const rawItems = layout.lines[line]
     const items = separateLeadingIcon && line === 'top' ? rawItems.slice(1) : rawItems
     if (!items.length) return null
+    const visibleItems: WorkspaceRowItem[] = []
+    for (const item of items) {
+      if (isWorkspaceRowSpacer(item)) {
+        if (!visibleItems.length || !isWorkspaceRowSpacer(visibleItems[visibleItems.length - 1]!)) {
+          visibleItems.push(item)
+        }
+        continue
+      }
+      const value = values[item]
+      if (!value || !(value.text || value.time || value.icon || value.content)) continue
+      visibleItems.push(item)
+    }
+    while (visibleItems.length && isWorkspaceRowSpacer(visibleItems[visibleItems.length - 1]!)) {
+      visibleItems.pop()
+    }
+    if (layout.height === 'fit' && !visibleItems.length) return null
     const reserveLabelSpace = items.includes('title') && items.length <= 5
+    const hasSpacer = visibleItems.some(isWorkspaceRowSpacer)
     let previous: WorkspaceRowField | undefined
-    const children = items.map((item) => {
+    const children: ReactNode[] = []
+    for (let index = 0; index < visibleItems.length; index++) {
+      const item = visibleItems[index]!
       if (isWorkspaceRowSpacer(item)) {
         previous = undefined
-        return <span key={item} aria-hidden className="min-w-1 grow" />
+        children.push(<span key={item} aria-hidden className="min-w-0 flex-1" />)
+        continue
       }
-      const field = renderField(item, reserveLabelSpace, undefined, previous)
-      if (field) previous = item
-      return field
-    })
-    if (
-      layout.height === 'fit' &&
-      !children.some((child, index) => child && !isWorkspaceRowSpacer(items[index]))
-    )
-      return null
+      const next = visibleItems[index + 1]
+      if (item === 'project' && next === 'branch') {
+        const projectValue = values.project
+        const branchValue = values.branch
+        const projectPlain =
+          !!projectValue?.text &&
+          !projectValue.content &&
+          !projectValue.icon &&
+          !projectValue.time &&
+          !layout.iconOnly.includes('project')
+        const branchPlain =
+          !!branchValue?.text &&
+          !branchValue.content &&
+          !branchValue.time &&
+          !branchValue.keepIcon &&
+          !layout.iconOnly.includes('branch')
+        if (projectPlain && branchPlain) {
+          children.push(
+            <span
+              key="project-branch"
+              data-row-pair="project-branch"
+              className={cn('block min-w-0 shrink truncate text-micro leading-[15px]', quietText)}
+            >
+              <span
+                data-row-field="project"
+                aria-label={projectValue.label}
+                className={cn(!projectValue.dimmed && 'font-medium text-muted-foreground')}
+              >
+                {projectValue.text}
+              </span>
+              <span aria-hidden="true"> · </span>
+              <span data-row-field="branch" aria-label={branchValue.label}>
+                {branchValue.text}
+              </span>
+            </span>,
+          )
+          previous = 'branch'
+          index++
+          continue
+        }
+      }
+      const field = renderField(item, reserveLabelSpace, hasSpacer, undefined, previous)
+      if (field) {
+        previous = item
+        children.push(field)
+      }
+    }
     return (
       <span
         key={line}
         data-row-line={line}
         className={cn(
-          'flex min-w-0 items-center gap-1',
+          'flex w-full min-w-0 items-center gap-1 overflow-hidden',
           layout.height === 'uniform' &&
             (items.includes('title') && layout.titleLines === 2 ? 'min-h-9' : 'min-h-5'),
         )}
@@ -175,7 +236,7 @@ export function WorkspaceRowContent({
         className={cn('flex w-full min-w-0 flex-1 items-center gap-2.5', className)}
         data-custom-row
       >
-        {renderField('icon', false, 'self-center')}
+        {renderField('icon', false, false, 'self-center')}
         <span className="flex min-w-0 flex-1 flex-col justify-center gap-0.5">{lines}</span>
       </span>
     )

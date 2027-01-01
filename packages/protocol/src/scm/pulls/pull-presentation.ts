@@ -232,17 +232,36 @@ export function comparePulls(a: PullSummary, b: PullSummary, attention = true) {
   )
 }
 export function matchesPull(pull: PullSummary, repository: string, query: string) {
+  const trimmed = query.toLowerCase().trim()
+  if (!trimmed) return true
   const text =
     `${repository} #${pull.number} ${pull.title} ${pull.author} ${pull.head} ${pull.base} ${pull.labels.join(' ')}`.toLowerCase()
-  return query
-    .toLowerCase()
-    .trim()
-    .split(/\s+/)
-    .every(
-      (part) =>
-        text.includes(part) ||
-        (/^#?0+\d+$/.test(part) && Number(part.replace(/^#/, '')) === pull.number),
+  const authorLower = pull.author.toLowerCase()
+  const repoLower = repository.toLowerCase()
+  const branchLower = `${pull.head} ${pull.base}`.toLowerCase()
+  const labelsLower = pull.labels.map((label) => label.toLowerCase())
+  return trimmed.split(/\s+/).every((part) => {
+    if (part.startsWith('author:')) {
+      const target = part.slice('author:'.length).replace(/^@/, '')
+      return !target || authorLower === target || authorLower.includes(target)
+    }
+    if (part.startsWith('label:')) {
+      const target = part.slice('label:'.length)
+      return !target || labelsLower.some((label) => label.includes(target))
+    }
+    if (part.startsWith('branch:')) {
+      const target = part.slice('branch:'.length)
+      return !target || branchLower.includes(target)
+    }
+    if (part.startsWith('repo:')) {
+      const target = part.slice('repo:'.length)
+      return !target || repoLower.includes(target)
+    }
+    return (
+      text.includes(part) ||
+      (/^#?0+\d+$/.test(part) && Number(part.replace(/^#/, '')) === pull.number)
     )
+  })
 }
 export function checkSignal(status: string): PullSignal {
   status = status.toUpperCase()

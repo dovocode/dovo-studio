@@ -40,9 +40,13 @@ const mocks = {
     export const useAppPreferences=readAppPreferences;
     export const updateAppPreferences=()=>{};
     export const resolveTaskAgent=()=>({provider:'codex',model:'model',args:[],endpoint:'',skills:[],mcpServers:[]});
+    export {imageEditorDocument,parseImageEditorResult} from '../client-runtime/src/images/image-editor';
+    export {startPolling} from '../client-runtime/src/effects/polling';
+    export const useRemoteBrowserProfiles=()=>({profiles:[],busy:false,error:'',save:async()=>{},apply:async()=>{},refresh:async()=>{}});
+    export const defaultAppPreferences={};
     export const formatDateTime=value=>value;
   `,
-  '@dovo/studio-ui': `export {BotAvatar} from '../studio-ui/src/bot-avatar';
+  '@dovo/studio-ui': `export const ErrorBoundary=({children})=>children;export {BotAvatar} from '../studio-ui/src/bot-avatar';
 export {EmptyState} from '../studio-ui/src/components/empty-state';
 export {Card} from '@dovo/web-ui/card';
 export {ConversationHistory,useConversationHistory} from '../studio-ui/src/components/ai-elements/conversation';
@@ -63,7 +67,8 @@ import {useState as useSidebarState} from 'react';export const useLeftSidebar=in
     const Box=({children})=><div>{children}</div>;
     export const ResizablePanel=Box,ResizablePanelGroup=Box,ResizableHandle=()=>null;
     export const Dialog=({open,children})=>open?<div>{children}</div>:null;
-    export const DialogContent=Box,DialogHeader=Box,DialogTitle=Box,DialogDescription=Box,DialogFooter=Box;
+    export {WorkspaceRowContent} from './src/workspace-row-content';
+    export const DialogContent=Box,DialogHeader=Box,DialogTitle=Box,DialogDescription=Box,DialogFooter=Box,ComposerWorkspaceBar=Box;
     export const ProjectIcon=()=>null;
     export const Badge=({children,...props})=><span {...props}>{children}</span>;
     export const Button=({children,onClick,disabled,type,variant,size,...props})=><button {...props} type={type} disabled={disabled} onClick={onClick}>{children}</button>;
@@ -76,6 +81,7 @@ import {useState as useSidebarState} from 'react';export const useLeftSidebar=in
     export {FormField} from '../studio-ui/src/components/form-field';
     export const Textarea=props=><textarea {...props}/>;
     export const ChoicePicker=({children,onValueChange,...props})=><select {...props} onChange={event=>onValueChange(event.target.value)}>{children}</select>;
+    export const Tooltip=({children})=><>{children}</>;export const TooltipTrigger=({children})=>children;export const TooltipContent=()=>null;
     export const ComposerSurface=({children,controls,leadingActions,actions,onSubmit})=><form onSubmit={onSubmit}>{children}{leadingActions}{controls}{actions}</form>;
     export const ComposerSubmit=props=><button {...props}/>;
     export const ComposerTextarea=props=><textarea {...props}/>;
@@ -125,8 +131,24 @@ for (const [path, names] of [
   ['./turn-model-controls', ['TurnModelControls']],
   ['./composer-workspace', ['ComposerWorkspace']],
   ['../chat/composer/composer-workspace', ['ComposerWorkspace']],
+  ['../bots/bot-settings', ['BotSettings']],
+  ['../race/model-race-dialog', ['ModelRaceDialog']],
+  ['./linked-projects', ['LinkedProjects']],
+  ['../chat/artifacts', ['ThreadArtifacts']],
+  ['../browser/browser-pane', ['BrowserPane', 'DevicesPane']],
+  ['../review/review-pane', ['ReviewPane']],
+  ['./task-files', ['TaskFiles']],
+  ['../terminal/terminal-dock', ['TerminalDock']],
+  ['../dialogs/task-search-dialog', ['TaskSearchDialog', 'collectLocalStartupDraftEntries']],
+  ['../task-creation/project-selection-dialog', ['ProjectSelectionDialog']],
+  ['./task-project-panel', ['TaskProjectPanel']],
 ])
   mocks[path] = names.map((name) => `export const ${name}=()=>null;`).join('\n')
+mocks['./side-thread-changes'] = mocks['./detail/side-thread-changes']
+mocks['../chat/thread/side-question'] = mocks['./chat/thread/side-question']
+mocks['./task-agents'] = mocks['./detail/task-agents']
+mocks['../../dialogs/saved-prompts-dialog'] =
+  'export const SavedPromptsDialog=()=>null;export const expandSavedPromptTemplate=text=>text;export const suggestSavedPromptName=text=>text.trim().slice(0,32);'
 
 // The normal approval and question controls, reduced to what attention navigation focuses.
 mocks['../chat/actions/run-controls'] =

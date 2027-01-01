@@ -12,6 +12,7 @@ import {
 import { updateAppPreferences, useSettingsDraft } from '@dovo/studio-core'
 import { SettingRow, Toggle } from './layout'
 import { SettingsSelect } from './settings-select'
+import { formatSnoozePresetPreview } from './settings-refinements'
 
 export function SnoozeSchedule({ schedule }: { schedule: TaskSnoozeSchedule }) {
   const uiText = useInterfaceText()
@@ -59,8 +60,13 @@ export function SnoozeSchedule({ schedule }: { schedule: TaskSnoozeSchedule }) {
       {presets.map((id) => {
         const label = taskSnoozeCalendarPresets.find(([key]) => key === id)![1]
         const index = draft.presets.indexOf(id)
+        const resolvedPreview = index >= 0 ? formatSnoozePresetPreview(id, draft) : undefined
         return (
-          <SettingRow key={id} label={label}>
+          <SettingRow
+            key={id}
+            label={label}
+            description={resolvedPreview ? `Resolves to: ${resolvedPreview}` : undefined}
+          >
             <div className="flex items-center gap-2">
               {([-1, 1] as const).map((direction) => (
                 <Button

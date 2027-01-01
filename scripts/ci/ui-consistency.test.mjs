@@ -913,12 +913,12 @@ void test('desktop, web, and embedded surfaces use dvh units, overscroll-contain
   assert.match(a2uiCss, /\.a2ui-modal\s*\{[^}]*overscroll-behavior:\s*contain/s)
   assert.match(a2uiCss, /min\(480px,\s*65dvh\)/)
 
-  const artifactMdx = readFileSync(
-    join(root, 'packages/runtime/src/artifacts/artifact-mdx.ts'),
+  const artifactDovoUi = readFileSync(
+    join(root, 'packages/runtime/src/artifacts/dovo-ui/dovo-ui-module.js'),
     'utf8',
   )
-  assert.match(artifactMdx, /min\(320px, 50dvh\)/)
-  assert.match(artifactMdx, /overscrollBehavior:\s*'contain'/)
+  assert.match(artifactDovoUi, /min\(320px, 50dvh\)/)
+  assert.match(artifactDovoUi, /overscrollBehavior:\s*'contain'/)
 
   const richUi = readFileSync(
     join(root, 'packages/studio-ui/src/components/ai-elements/rich-ui-blocks.tsx'),

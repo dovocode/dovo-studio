@@ -26,6 +26,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Alert, Linking, View } from 'react-native'
 import { Action } from '../controls/action'
 import { IconButton } from '../controls/icon-button'
+import { useWebViewRecovery } from './use-webview-recovery'
 import WebView from 'react-native-webview'
 import { Text } from './text'
 import { useTheme } from '../theme'
@@ -292,15 +293,36 @@ export function LinkBrowser() {
               onPress={() => setUrl(null)}
             />
           </View>
-          {url && (
-            <WebView
-              source={{ uri: url }}
-              originWhitelist={['http://*', 'https://*']}
-              onShouldStartLoadWithRequest={(request) => /^https?:\/\//i.test(request.url)}
-            />
-          )}
+          {url && <LinkModalWebView url={url} />}
         </View>
       </SafeModal>
     </>
+  )
+}
+
+function LinkModalWebView({ url }: { url: string }) {
+  const uiText = useInterfaceText()
+  const { styles } = useTheme()
+  const recovery = useWebViewRecovery(url)
+  if (recovery.failed) {
+    return (
+      <View
+        style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24, gap: 12 }}
+      >
+        <Text accessibilityRole="alert" style={styles.error}>
+          {uiText('This page stopped unexpectedly. Reload to try again.')}
+        </Text>
+        <Action label={uiText('Retry')} onPress={recovery.retry} />
+      </View>
+    )
+  }
+  return (
+    <WebView
+      key={recovery.generation}
+      source={{ uri: url }}
+      originWhitelist={['http://*', 'https://*']}
+      onShouldStartLoadWithRequest={(request) => /^https?:\/\//i.test(request.url)}
+      {...recovery.webViewProps}
+    />
   )
 }

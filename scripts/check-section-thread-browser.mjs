@@ -11,7 +11,8 @@ export * from '${root}packages/studio-core/src/skins.ts';
 export {ConfirmationContext,useConfirmation} from '${root}packages/studio-core/src/confirmation.tsx';
 export {composerRecoveryKey,createComposerRecovery,composerCaretRecoveryKey} from '${root}packages/studio-core/src/workspace/composer-recovery.ts';
     import {decode,runtimeDefaultsSchema,defaultTaskHarness} from '@dovo/protocol';
-    export {responses} from '@dovo/protocol';
+    export {responses,createRuntimeClient} from '@dovo/protocol';
+    export {browserMutationStorage,readWorkspaceOutbox} from '${root}packages/studio-core/src/workspace/read-cache.ts';
     import {WorkspaceContext} from '${root}packages/studio-core/src/workspace/context.ts';
     // This navigation fixture has no active remote desktop sessions.
     export const useRuntimeSources=()=>[];
@@ -26,7 +27,7 @@ export {composerRecoveryKey,createComposerRecovery,composerCaretRecoveryKey} fro
     import {useConfirmSettingsNavigation as useDraftConfirmation} from '${root}packages/studio-core/src/settings-target.tsx';
     export * from '${root}packages/studio-core/src/shortcuts.ts';
 export {useStudioExtensions,extensionComponentVersion,studioExtensionPageTarget} from '${root}packages/studio-core/src/studio-extensions.ts';
-export const readAppPreferences=()=>({shortcutOverrides:{},savedFilterViews:[],interfaceLanguage:'en-US',botsOverviewEnabled:true,lastThreadId:'mac-a',showIssues:true,showJira:true,browserWorkspaceEnabled:true,browserProfiles:[]});
+export const readAppPreferences=()=>({shortcutOverrides:{},savedFilterViews:[],interfaceLanguage:'en-US',botsOverviewEnabled:true,lastThreadId:'mac-a',showIssues:true,showJira:true,browserWorkspaceEnabled:true,browserProfiles:[],sendWith:'enter',taskLauncherShortcut:'CommandOrControl+Shift+Space'});
     export const useAppPreferences=readAppPreferences;export const updateAppPreferences=changes=>{(window.preferenceWrites??=[]).push(changes)};
     export const useAppPreferenceSaveError=()=>null;export const retryAppPreferences=()=>true;
     export function useConfirmSettingsNavigation(){const confirm=useDraftConfirmation();return scope=>window.holdSettings ? new Promise(resolve=>window.finishSettings=resolve) : window.allowSettings ? confirm(scope) : Promise.resolve(false)}
@@ -46,7 +47,7 @@ export const readAppPreferences=()=>({shortcutOverrides:{},savedFilterViews:[],i
       return <WorkspaceContext.Provider value={store}>{children}</WorkspaceContext.Provider>;
     }
   `,
-  '@dovo/studio-ui': `export {StudioConfirmationProvider} from '${root}packages/studio-ui/src/confirmation-provider.tsx';export const StudioToastProvider=({children})=>children;export * from '${root}packages/studio-ui/src/sidebar-header.tsx';export * from '${root}packages/studio-ui/src/components/ui/dialog.tsx';export const Button=({children,onClick,disabled,...props})=><button onClick={onClick} disabled={disabled} aria-label={props['aria-label']}>{children}</button>;export const Textarea=(props)=><textarea {...props}/>;export const ErrorBoundary=({children})=>children;export const TooltipProvider=({children})=>children;export const useCompactLayout=()=>false;`,
+  '@dovo/studio-ui': `export * from '${root}packages/studio-ui/src/components/ui/select.tsx';export {StudioConfirmationProvider} from '${root}packages/studio-ui/src/confirmation-provider.tsx';export const StudioToastProvider=({children})=>children;export * from '${root}packages/studio-ui/src/sidebar-header.tsx';export * from '${root}packages/studio-ui/src/components/ui/dialog.tsx';export const Badge=({children,...props})=><span {...props}>{children}</span>;export const Button=({children,onClick,disabled,...props})=><button onClick={onClick} disabled={disabled} aria-label={props['aria-label']}>{children}</button>;export const Input=props=><input {...props}/>;export const Textarea=(props)=><textarea {...props}/>;export const ErrorBoundary=({children})=>children;export const TooltipProvider=({children})=>children;export const useCompactLayout=()=>false;`,
   // Pair registration has its own browser suite; this fixture tests thread navigation.
   './studio-paired-computers-bridge': 'export const StudioPairedComputersBridge=()=>null;',
   // External-link destinations are covered by check-browser-profile-settings-browser.mjs.
@@ -153,6 +154,9 @@ try {
     await page.keyboard.press('Escape')
     await dialog.waitFor({ state: 'hidden' })
     await page.keyboard.press(`${modifier}+/`)
+    const cheatsheet = page.getByRole('dialog', { name: 'Keyboard shortcuts', exact: true })
+    await cheatsheet.waitFor()
+    await cheatsheet.getByRole('button', { name: 'Customize in Settings', exact: true }).click()
     await page.getByText('Shortcuts section', { exact: true }).waitFor()
     await section('Threads')
     await selected('fresh')

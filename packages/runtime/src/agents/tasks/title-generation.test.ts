@@ -13,6 +13,8 @@ import { WorkspaceRouter } from './workspace-router'
 import { decode, defaultTaskHarness, taskSchema } from '@dovo/protocol'
 import { runClientEffect } from '@dovo/client-runtime'
 import type { AgentAdapter, AgentRun } from '../execution/types'
+
+const FIXED_ISO = '2026-10-16T00:00:00.000Z'
 function setup(checkouts?: ConstructorParameters<typeof TitleGeneration>[3]) {
   const db = openDatabase(':memory:')
   const store = new WorkspaceStore(db)
@@ -185,7 +187,7 @@ it('answers side questions in an ephemeral session without joining the task', as
     repositoryId: 'repo',
     agentId: 'harness',
     status: 'draft',
-    createdAt: new Date().toISOString(),
+    createdAt: FIXED_ISO,
     messages: [],
     files: [],
     draft: '',
@@ -219,7 +221,7 @@ it('persists separate side chats, includes their history, and follows archive an
     repositoryId: 'repo',
     agentId: 'harness',
     status: 'draft',
-    createdAt: new Date().toISOString(),
+    createdAt: FIXED_ISO,
     messages: [],
     files: [],
     draft: '',
@@ -272,14 +274,14 @@ it('persists separate side chats, includes their history, and follows archive an
                   question: 'Old question',
                   answer: 'x'.repeat(39000),
                   status: 'completed',
-                  createdAt: new Date().toISOString(),
+                  createdAt: FIXED_ISO,
                 },
                 {
                   id: 'recent',
                   question: 'Recent question',
                   answer: 'y'.repeat(2000),
                   status: 'completed',
-                  createdAt: new Date().toISOString(),
+                  createdAt: FIXED_ISO,
                 },
               ],
             }
@@ -294,7 +296,7 @@ it('persists separate side chats, includes their history, and follows archive an
     expect(JSON.parse(prompt.history)).toEqual([
       { question: 'Recent question', answer: 'y'.repeat(2000) },
     ])
-    s.store.updateTask(task.id, (current) => ({ ...current, archivedAt: new Date().toISOString() }))
+    s.store.updateTask(task.id, (current) => ({ ...current, archivedAt: FIXED_ISO }))
     expect(() => s.titles.saveSideChat({ id: task.id })).toThrow('Restore this thread')
     await expect(
       runClientEffect(
@@ -349,7 +351,7 @@ it('cancels a deleted parent’s side request without recreating its saved data'
     repositoryId: 'repo',
     agentId: 'harness',
     status: 'draft',
-    createdAt: new Date().toISOString(),
+    createdAt: FIXED_ISO,
     messages: [],
     files: [],
     draft: '',
@@ -428,7 +430,7 @@ it('side chats read the existing task checkout without sharing the coding sessio
     status: 'running',
     sessionId: 'main-session',
     execution: 'worktree',
-    createdAt: new Date().toISOString(),
+    createdAt: FIXED_ISO,
     messages: [{ id: 'context', role: 'user', text: 'Explain our new feature' }],
     files: [],
     draft: '',
@@ -493,7 +495,7 @@ it('fails a side-chat answer when its checkout is unavailable instead of using a
     repositoryId: 'repo',
     agentId: 'harness',
     status: 'draft',
-    createdAt: new Date().toISOString(),
+    createdAt: FIXED_ISO,
     messages: [],
     files: [],
     draft: '',
@@ -1312,7 +1314,7 @@ it('uses a direct API target for utility text without launching a coding harness
 })
 
 function suggestionTask() {
-  const at = new Date().toISOString()
+  const at = FIXED_ISO
   return decode(taskSchema, {
     id: 'suggestion',
     archived: true,
@@ -1437,7 +1439,7 @@ it('discards an outdated suggestion and ignores automation turns', async () => {
 
 it('suggests the next prompt for completed ACP and Antigravity turns', async () => {
   const s = setup()
-  const at = new Date().toISOString()
+  const at = FIXED_ISO
   const agyAgent = {
     ...defaultTaskHarness('acp'),
     id: 'dovo:antigravity',

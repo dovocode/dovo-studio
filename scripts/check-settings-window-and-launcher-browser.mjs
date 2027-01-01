@@ -10,7 +10,8 @@ const core = `
 export * from '${root}/packages/studio-core/src/shortcuts.ts';
 import { createContext, useContext } from 'react';
 export { ConfirmationContext, useConfirmation } from '${root}/packages/studio-core/src/confirmation.tsx';
-export { useAppPreferences, updateAppPreferences, readAppPreferences, useStudioTheme, useResolvedTheme, useDiffOptions, useAppPreferenceSaveError, retryAppPreferences, formatDateTime } from '${root}/packages/studio-core/src/preferences.ts';
+export * from '${root}/packages/studio-core/src/preferences.ts';
+export { formatUsageHistoryCsv, formatUsageHistoryJson } from '${root}/packages/studio-core/src/usage-export-format.ts';
 export { importCodeTheme, maxCodeThemeBytes } from '${root}/packages/studio-core/src/code-themes.ts';
 export { SettingsTargetProvider, useSettingsTarget, useOptionalSettingsTarget, useSettingsDraft, useConfirmSettingsNavigation } from '${root}/packages/studio-core/src/settings-target.tsx';
 export * from '@dovo/protocol';

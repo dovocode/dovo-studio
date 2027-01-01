@@ -18,6 +18,58 @@ export const TRANSLATE_TARGET_LANGUAGES = [
 
 export type TranslateSegment = { id: number; text: string }
 
+export interface TranslateSitePreferences {
+  readonly targetLanguage: string
+  readonly neverTranslateOrigins: readonly string[]
+}
+
+export function normalizeTranslateOrigin(urlOrOrigin: string): string | null {
+  try {
+    const parsed = new URL(urlOrOrigin)
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null
+    return parsed.origin
+  } catch {
+    return null
+  }
+}
+
+export function isOriginExcludedFromTranslate(
+  prefs: TranslateSitePreferences,
+  urlOrOrigin: string,
+): boolean {
+  const origin = normalizeTranslateOrigin(urlOrOrigin)
+  return origin !== null && prefs.neverTranslateOrigins.includes(origin)
+}
+
+export function toggleNeverTranslateOrigin(
+  prefs: TranslateSitePreferences,
+  urlOrOrigin: string,
+): TranslateSitePreferences {
+  const origin = normalizeTranslateOrigin(urlOrOrigin)
+  if (!origin) return prefs
+  const exists = prefs.neverTranslateOrigins.includes(origin)
+  return {
+    ...prefs,
+    neverTranslateOrigins: exists
+      ? prefs.neverTranslateOrigins.filter((item) => item !== origin)
+      : [...prefs.neverTranslateOrigins, origin],
+  }
+}
+
+export function rememberTranslateLanguage(
+  prefs: TranslateSitePreferences,
+  languageCode: string,
+): TranslateSitePreferences {
+  const valid = TRANSLATE_TARGET_LANGUAGES.some((item) => item.code === languageCode)
+  return valid ? { ...prefs, targetLanguage: languageCode } : prefs
+}
+
+type TranslateRuntimeState = {
+  nodes: Map<Text, number[]>
+  originals: Map<Text, string>
+  elements: Map<HTMLElement, { hadTitle: boolean; previousTitle: string | null }>
+}
+
 /** Runs inside the page's isolated world to index and return visible translatable text segments. */
 export function extractTranslatableSegments(
   maxSegments = 240,
@@ -40,22 +92,14 @@ export function extractTranslatableSegments(
     'MATH',
     'CANVAS',
   ])
-  const state = (
-    globalThis as unknown as {
-      __dovoTranslate?: {
-        nodes: Map<Text, number[]>
-        originals: Map<Text, string>
-      }
-    }
-  ).__dovoTranslate ?? { nodes: new Map<Text, number[]>(), originals: new Map<Text, string>() }
-  ;(
-    globalThis as unknown as {
-      __dovoTranslate?: {
-        nodes: Map<Text, number[]>
-        originals: Map<Text, string>
-      }
-    }
-  ).__dovoTranslate = state
+  const host = globalThis as unknown as { __dovoTranslate?: TranslateRuntimeState }
+  const state: TranslateRuntimeState = host.__dovoTranslate ?? {
+    nodes: new Map<Text, number[]>(),
+    originals: new Map<Text, string>(),
+    elements: new Map<HTMLElement, { hadTitle: boolean; previousTitle: string | null }>(),
+  }
+  if (!state.elements) state.elements = new Map()
+  host.__dovoTranslate = state
 
   state.nodes.clear()
   const segments: TranslateSegment[] = []
@@ -107,14 +151,8 @@ export function extractTranslatableSegments(
 
 /** Applies translated text back to indexed text nodes, preserving surrounding whitespace. */
 export function applyTranslatedSegments(translations: TranslateSegment[]): number {
-  const state = (
-    globalThis as unknown as {
-      __dovoTranslate?: {
-        nodes: Map<Text, number[]>
-        originals: Map<Text, string>
-      }
-    }
-  ).__dovoTranslate
+  const state = (globalThis as unknown as { __dovoTranslate?: TranslateRuntimeState })
+    .__dovoTranslate
   if (!state) return 0
   let applied = 0
   const byId = new Map(translations.map(({ id, text }) => [id, text.trim()]))
@@ -124,6 +162,20 @@ export function applyTranslatedSegments(translations: TranslateSegment[]): numbe
     const leading = original.match(/^\s*/)?.[0] ?? ''
     const trailing = original.match(/\s*$/)?.[0] ?? ''
     node.nodeValue = leading + ids.map((id) => byId.get(id)).join(' ') + trailing
+    const parent = node.parentElement
+    if (parent && typeof parent.setAttribute === 'function') {
+      const trimmedOriginal = original.trim()
+      if (!state.elements.has(parent)) {
+        const hadTitle = typeof parent.hasAttribute === 'function' && parent.hasAttribute('title')
+        const previousTitle =
+          typeof parent.getAttribute === 'function' ? parent.getAttribute('title') : null
+        state.elements.set(parent, { hadTitle, previousTitle })
+      }
+      parent.setAttribute('data-dovo-original', trimmedOriginal)
+      if (!state.elements.get(parent)?.hadTitle) {
+        parent.setAttribute('title', `Original: ${trimmedOriginal.slice(0, 300)}`)
+      }
+    }
     applied++
   }
   return applied
@@ -131,20 +183,31 @@ export function applyTranslatedSegments(translations: TranslateSegment[]): numbe
 
 /** Restores every modified text node verbatim to its original content. */
 export function restoreTranslatedPage(): number {
-  const state = (
-    globalThis as unknown as {
-      __dovoTranslate?: {
-        nodes: Map<Text, number[]>
-        originals: Map<Text, string>
-      }
-    }
-  ).__dovoTranslate
+  const state = (globalThis as unknown as { __dovoTranslate?: TranslateRuntimeState })
+    .__dovoTranslate
   if (!state) return 0
   let restored = 0
   for (const [node, original] of state.originals) {
     if (!node.isConnected) continue
     node.nodeValue = original
     restored++
+  }
+  if (state.elements) {
+    for (const [element, meta] of state.elements) {
+      if (typeof element.removeAttribute === 'function') {
+        element.removeAttribute('data-dovo-original')
+        if (
+          meta.hadTitle &&
+          meta.previousTitle !== null &&
+          typeof element.setAttribute === 'function'
+        ) {
+          element.setAttribute('title', meta.previousTitle)
+        } else if (!meta.hadTitle) {
+          element.removeAttribute('title')
+        }
+      }
+    }
+    state.elements.clear()
   }
   state.originals.clear()
   state.nodes.clear()

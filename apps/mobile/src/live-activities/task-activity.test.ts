@@ -99,7 +99,10 @@ it.each([
 
 it('keeps approval targets intact in both banners and the Island', () => {
   const input = { ...task, status: 'Needs input' } as const
-  expect(view(render(input))).not.toContain('live-action/')
+  const questionLayout = render(input)
+  expect(view(questionLayout)).not.toContain('live-action/')
+  expect(view(questionLayout.banner)).toContain('dovo://task?runtimeId=r%201&taskId=a%2Fb')
+  expect(view(questionLayout.banner)).toContain('"Answer"')
   const layout = render({ ...input, approvalId: 'q?' })
   for (const region of [layout.banner, layout.bannerSmall, layout.expandedBottom]) {
     for (const action of ['allow', 'deny'])

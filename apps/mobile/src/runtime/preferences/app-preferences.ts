@@ -57,10 +57,11 @@ import {
   mutableStruct,
   browserTabCleanupSettingsFields,
   browserProfilesSchema,
+  customBrowserSearchBangsSchema,
 } from '@dovo/protocol'
 
 /** Local preferences for this phone. Never synced to computers. */
-const schema = mutableStruct({
+export const mobilePreferencesSchema = mutableStruct({
   savedFilterViews: savedFilterViewsSchema,
   turnAnnouncements: turnAnnouncementsSchema,
   interfaceLanguage: interfaceLanguageSchema,
@@ -125,6 +126,19 @@ const schema = mutableStruct({
   launchTab: Schema.Literals(['tasks', 'inbox', 'issues', 'pulls', 'jobs']),
   syncAppearanceAcrossDevices: Schema.Boolean,
   biometricAppLock: Schema.Boolean,
+  biometricLockGraceSeconds: Schema.Literals([0, 30, 60, 300]),
+  notificationQuietHours: mutableStruct({
+    enabled: Schema.Boolean,
+    startHour: Schema.Number.pipe(
+      Schema.check(Schema.isInt()),
+      Schema.check(Schema.isBetween({ minimum: 0, maximum: 23 })),
+    ),
+    endHour: Schema.Number.pipe(
+      Schema.check(Schema.isInt()),
+      Schema.check(Schema.isBetween({ minimum: 0, maximum: 23 })),
+    ),
+  }),
+  mutedProjectIds: mutableArray(Schema.String),
   hapticsEnabled: Schema.Boolean,
   timeFormat: Schema.Literals(['auto', '12h', '24h']),
   collapseChangedFiles: Schema.Boolean,
@@ -142,6 +156,7 @@ const schema = mutableStruct({
   terminalWorkspaceEnabled: Schema.Boolean,
   unifiedWorkspaceEnabled: Schema.Boolean,
   browserProfiles: browserProfilesSchema,
+  browserSearchBangs: customBrowserSearchBangsSchema,
   ...browserTabCleanupSettingsFields,
   computerRefresh: Schema.Literals(['normal', 'reduced', 'manual']),
   widgetUpdates: Schema.Boolean,
@@ -171,8 +186,8 @@ const schema = mutableStruct({
   threadSwipeSecondary: Schema.Literals(['settle', 'snooze', 'pin', 'read', 'archive', 'none']),
 })
 export type ThreadSwipeAction = MobilePreferences['threadSwipePrimary']
-export type MobilePreferences = Schema.Schema.Type<typeof schema>
-const defaults: MobilePreferences = {
+export type MobilePreferences = Schema.Schema.Type<typeof mobilePreferencesSchema>
+export const defaultMobilePreferences: MobilePreferences = {
   savedFilterViews: [],
   hiddenNavSections: [],
   navSectionOrder: [],
@@ -239,6 +254,9 @@ const defaults: MobilePreferences = {
   launchTab: 'tasks',
   syncAppearanceAcrossDevices: false,
   biometricAppLock: false,
+  biometricLockGraceSeconds: 0,
+  notificationQuietHours: { enabled: false, startHour: 22, endHour: 8 },
+  mutedProjectIds: [],
   hapticsEnabled: true,
   timeFormat: 'auto',
   collapseChangedFiles: true,
@@ -259,6 +277,7 @@ const defaults: MobilePreferences = {
     { id: 'default', name: 'Default' },
     { id: 'device', name: 'Device' },
   ],
+  browserSearchBangs: [],
   browserAutoSettleMinutes: 0,
   browserCloseSettledMinutes: 0,
   computerRefresh: 'reduced',
@@ -285,7 +304,7 @@ const defaults: MobilePreferences = {
   rawAudioAttachments: false,
 }
 const key = 'dovo.mobile-preferences.v1'
-let current = defaults
+let current = defaultMobilePreferences
 // Retain fields written by a newer app without exposing unvalidated values to callers.
 let unknownPreferences: Record<string, unknown> = {}
 let loaded = false
@@ -337,15 +356,21 @@ function restoredPreferences(raw: string | null): MobilePreferences {
   const saved: unknown = raw ? JSON.parse(raw) : {}
   const record = saved && typeof saved === 'object' ? (saved as Record<string, unknown>) : {}
   unknownPreferences = Object.fromEntries(
-    Object.entries(record).filter(([field]) => !Object.hasOwn(defaults, field)),
+    Object.entries(record).filter(([field]) => !Object.hasOwn(defaultMobilePreferences, field)),
   )
   // Field by field: one outdated value never resets the rest.
-  const merged: Record<string, unknown> = { ...defaults }
-  for (const field of Object.keys(defaults))
-    if (field in record && decodeResult(schema, { ...defaults, [field]: record[field] }).success)
+  const merged: Record<string, unknown> = { ...defaultMobilePreferences }
+  for (const field of Object.keys(defaultMobilePreferences))
+    if (
+      field in record &&
+      decodeResult(mobilePreferencesSchema, {
+        ...defaultMobilePreferences,
+        [field]: record[field],
+      }).success
+    )
       merged[field] = record[field]
-  const result = decodeResult(schema, merged)
-  return result.success ? result.data : defaults
+  const result = decodeResult(mobilePreferencesSchema, merged)
+  return result.success ? result.data : defaultMobilePreferences
 }
 
 /** Failed reads preserve pending edits and can be retried without overwriting unread settings. */
@@ -470,4 +495,18 @@ export function formatTime(date: Date, options: Intl.DateTimeFormatOptions = {})
     ...options,
     ...(timeFormat === 'auto' ? {} : { hour12: timeFormat === '12h' }),
   })
+}
+
+/** Check whether notifications are muted by Quiet Hours or a per-project mute rule (#73). */
+export function isMobileNotificationMuted(
+  prefs: Pick<MobilePreferences, 'notificationQuietHours' | 'mutedProjectIds'>,
+  options?: { projectId?: string; now?: Date },
+): boolean {
+  if (options?.projectId && prefs.mutedProjectIds.includes(options.projectId)) return true
+  const quiet = prefs.notificationQuietHours
+  if (!quiet.enabled) return false
+  const hour = (options?.now ?? new Date()).getHours()
+  if (quiet.startHour === quiet.endHour) return true
+  if (quiet.startHour < quiet.endHour) return hour >= quiet.startHour && hour < quiet.endHour
+  return hour >= quiet.startHour || hour < quiet.endHour
 }

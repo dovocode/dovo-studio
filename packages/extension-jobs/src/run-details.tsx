@@ -1,5 +1,5 @@
 import { useApplicationState } from '@dovo/studio-core/state'
-import { useEffect, useRef, useState, type MouseEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import {
   automationReviewLink,
   automationRunNeedsReview,
@@ -15,6 +15,9 @@ import {
   Check,
   Circle,
   Clock3,
+  Copy,
+  FlaskConical,
+  GitCompareArrows,
   LoaderCircle,
   OctagonX,
   RotateCw,
@@ -23,12 +26,19 @@ import {
 import {
   clientScopeKey,
   useStudioHost,
-  useWorkspace,
   type Automation,
   type JobRun,
+  type WorkspaceContextValue,
   formatDateTime,
 } from '@dovo/studio-core'
-import { Button, Textarea, cn } from '@dovo/studio-ui'
+import { Button, ChoicePicker, Textarea, cn } from '@dovo/studio-ui'
+import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
+import {
+  compareAutomationRuns,
+  formatDurationDelta,
+  formatRunSummaryMarkdown,
+  stepDurationMs,
+} from './automation-refinements'
 import {
   elapsed,
   liveRun,
@@ -38,6 +48,7 @@ import {
   stepLabels,
   type RunStep,
 } from './run-progress'
+import { useSelectedWorkspace } from './workspace-selector'
 import type { JobActions } from './use-job-actions'
 const stepIcons = {
   pending: Circle,
@@ -93,6 +104,7 @@ export function RunDetails({
   selectRun,
   actions,
   onStep,
+  onDryRunFromRun,
 }: {
   flow: Automation
   runs: JobRun[]
@@ -101,14 +113,26 @@ export function RunDetails({
   selectRun: (id: string) => void
   actions: JobActions
   onStep: (id: string) => void
+  onDryRunFromRun?: (run: JobRun) => void
 }) {
   const { workspace, connected, connection, syncError, snapshot, activeRuntimeId, request } =
-    useWorkspace()
+    useSelectedWorkspace((store: WorkspaceContextValue) => ({
+      workspace: store.workspace,
+      connected: store.connected,
+      connection: store.connection,
+      syncError: store.syncError,
+      snapshot: store.snapshot,
+      activeRuntimeId: store.activeRuntimeId,
+      request: store.request,
+    }))
   const host = useStudioHost()
   const [now, setNow] = useApplicationState(Date.now)
   const [explaining, setExplaining] = useState(false)
   const [explainError, setExplainError] = useState('')
   const [reviewInput, setReviewInput] = useState<{ key: string; text: string }>()
+  const [copiedSummary, setCopiedSummary] = useState(false)
+  const [compareOpen, setCompareOpen] = useState(false)
+  const [compareRunId, setCompareRunId] = useState('')
   const attemptRequests = useRef(new Map<string, string>())
   const pairing = clientScopeKey(connection)
   const explainScope = useRef(0)
@@ -202,6 +226,28 @@ export function RunDetails({
     const origin = { runtimeId: activeRuntimeId ?? undefined }
     if (host.openPullLink?.(url, origin) || host.openPipelineLink?.(url, origin))
       event.preventDefault()
+  }
+  const otherRuns = useMemo(() => runs.filter((item) => item.id !== run.id), [runs, run.id])
+  const baselineRun = useMemo(() => {
+    if (!otherRuns.length) return undefined
+    if (compareRunId) {
+      const explicit = otherRuns.find((item) => item.id === compareRunId)
+      if (explicit) return explicit
+    }
+    return otherRuns.find((item) => item.status === 'completed') ?? otherRuns[0]
+  }, [otherRuns, compareRunId])
+  const comparison = useMemo(
+    () => (compareOpen && baselineRun ? compareAutomationRuns(run, baselineRun, flow, now) : null),
+    [compareOpen, baselineRun, run, flow, now],
+  )
+  const stepDurationsMs = steps.map((step) => stepDurationMs(step, now) ?? 0)
+  const maxStepMs = Math.max(0, ...stepDurationsMs)
+  const copySummary = () => {
+    const markdown = formatRunSummaryMarkdown(flow, run, steps, tasks, now)
+    void copyTextToClipboard(markdown).then(() => {
+      setCopiedSummary(true)
+      setTimeout(() => setCopiedSummary(false), 1800)
+    })
   }
   const details = (
     <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
@@ -307,6 +353,11 @@ export function RunDetails({
         {run.error && (
           <p role="alert" className="break-words text-xs leading-relaxed text-destructive">
             {run.error}
+          </p>
+        )}
+        {run.status === 'failed' && snapshot && !snapshot.deadLetterReplaySupported && (
+          <p className="text-micro text-muted-foreground">
+            Update Dovo on this computer to replay dead-letter automation runs.
           </p>
         )}
         {!run.steps && (
@@ -447,7 +498,99 @@ export function RunDetails({
               Cancel run
             </Button>
           )}
+          <Button size="sm" variant="ghost" onClick={copySummary}>
+            <Copy className="size-3.5" aria-hidden="true" />
+            {copiedSummary ? 'Copied summary' : 'Copy summary'}
+          </Button>
+          {onDryRunFromRun && snapshot?.automationDryRunSupported && (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={!connected}
+              onClick={() => onDryRunFromRun(run)}
+            >
+              <FlaskConical className="size-3.5" aria-hidden="true" />
+              Test in dry run
+            </Button>
+          )}
+          {otherRuns.length > 0 && (
+            <Button
+              size="sm"
+              variant={compareOpen ? 'secondary' : 'ghost'}
+              aria-pressed={compareOpen}
+              onClick={() => setCompareOpen((open) => !open)}
+            >
+              <GitCompareArrows className="size-3.5" aria-hidden="true" />
+              {compareOpen ? 'Hide comparison' : 'Compare run'}
+            </Button>
+          )}
         </div>
+        {compareOpen && baselineRun && comparison && (
+          <section
+            aria-label="Run comparison"
+            className="space-y-2 rounded-lg border border-border-hairline bg-surface-l2/60 p-3 text-xs"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-medium">Compare against</span>
+                <ChoicePicker
+                  aria-label="Baseline run"
+                  className="h-7 w-auto text-xs"
+                  value={baselineRun.id}
+                  onValueChange={setCompareRunId}
+                >
+                  {otherRuns.map((candidate) => (
+                    <option key={candidate.id} value={candidate.id}>
+                      {runLabel(candidate)} · {formatDateTime(candidate.createdAt)}
+                    </option>
+                  ))}
+                </ChoicePicker>
+              </div>
+              {comparison.totalDeltaMs !== null && (
+                <span
+                  className={cn(
+                    'font-mono text-micro tabular-nums',
+                    comparison.totalDeltaMs > 0 ? 'text-status-warning' : 'text-status-success',
+                  )}
+                >
+                  Total {formatDurationDelta(comparison.totalDeltaMs)}
+                </span>
+              )}
+            </div>
+            <ul className="divide-y divide-border-hairline">
+              {comparison.rows.map((row) => (
+                <li
+                  key={row.nodeId}
+                  className="flex flex-wrap items-center justify-between gap-2 py-1"
+                >
+                  <span
+                    className={cn(
+                      'min-w-0 flex-1 truncate',
+                      row.regressed && 'font-medium text-destructive',
+                    )}
+                  >
+                    {row.label}
+                  </span>
+                  <span className="text-micro text-muted-foreground">
+                    {row.baselineStatus === 'missing' ? 'new' : stepLabels[row.baselineStatus]}{' '}
+                    {'->'}{' '}
+                    {row.currentStatus === 'missing' ? 'removed' : stepLabels[row.currentStatus]}
+                  </span>
+                  {row.deltaMs !== null && (
+                    <span
+                      className={cn(
+                        'font-mono text-micro tabular-nums',
+                        row.deltaMs > 0 ? 'text-status-warning' : 'text-status-success',
+                      )}
+                    >
+                      {formatDurationDelta(row.deltaMs)}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         {canRetry && (
           <p className="text-micro leading-relaxed text-muted-foreground">
             {anotherActive
@@ -547,6 +690,26 @@ export function RunDetails({
                       </span>
                     )}
                   </div>
+                  {maxStepMs > 0 && stepDurationsMs[index]! > 0 && (
+                    <div
+                      aria-hidden="true"
+                      className="mt-1.5 h-1 w-full max-w-xs overflow-hidden rounded-full bg-muted"
+                    >
+                      <div
+                        className={cn(
+                          'h-full rounded-full',
+                          step.status === 'failed'
+                            ? 'bg-destructive'
+                            : step.status === 'running'
+                              ? 'bg-primary'
+                              : 'bg-status-success/80',
+                        )}
+                        style={{
+                          width: `${Math.max(4, Math.round((stepDurationsMs[index]! / maxStepMs) * 100))}%`,
+                        }}
+                      />
+                    </div>
+                  )}
                   {task && (
                     <button
                       className="mt-1.5 flex max-w-full items-center gap-1 text-left text-xs text-primary hover:underline"

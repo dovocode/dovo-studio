@@ -119,7 +119,7 @@ const seeds: readonly TemplateSeed[] = [
       'Report merged worktrees, stale local branches, and reclaimable build caches.',
     lookAroundFocus: 'Merged Git worktrees and orphaned temporary directories.',
     firstChatPrompt:
-      'I can run a read-only check of your merged worktrees and local branches right now—want to start?',
+      'I can run a read-only check of your merged worktrees and local branches right now. Want to start?',
   },
   {
     id: 'release-readiness',
@@ -266,7 +266,7 @@ const seeds: readonly TemplateSeed[] = [
       'Check open RFC/spec drafts for unresolved questions or stale code references.',
     lookAroundFocus: 'Open architecture docs and planning issues.',
     firstChatPrompt:
-      'Describe one feature you want to spec and point me at the repo—I will draft an outline first.',
+      'Describe one feature you want to spec and point me at the repo. I will draft an outline first.',
   },
   {
     id: 'project-briefing',

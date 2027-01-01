@@ -44,11 +44,9 @@ import { taskUndoBackupId } from '@dovo/protocol'
 import { projectPrompts } from '@dovo/protocol'
 import { useModelCatalog } from '../../agents/use-model-catalog'
 import { useHarnessAvailability } from '../../agents/use-harness-availability'
-import { CheckoutChoice } from '../creation/checkout-choice'
 import { ThreadSandboxChoice } from '../detail/thread-sandbox'
 import { LinkedCheckoutEditor } from '../detail/linked-projects'
 import { TaskMachineSelector } from '../creation/task-machine-selector'
-import { WorktreeBasePicker } from '../creation/worktree-base-picker'
 import { useApplicationState } from '../../runtime/state/application-state'
 import Animated, {
   Easing,
@@ -98,16 +96,11 @@ import {
   stoppedChildVersion,
   taskResources,
   resolveScopedAgents,
-  composerBotAvatarSignature,
-  composerReferenceBots,
-  composerReferenceStudioItems,
-  composerStudioItemsSignature,
   defaultDictationPreferencePatch,
   dictationModelsForRuntime,
   resolveRuntimeDictationModel,
   parseBotAvatarSignature,
   parseStudioItemsSignature,
-  runtimeComputerName,
   containerSandboxEnabled,
   containerSandboxNetworkWarning,
   resolveScopedSettings,
@@ -147,139 +140,16 @@ import {
   type ComposerCommandId,
   type EffortMenu,
 } from '../conversation/components/file-mentions'
-import {
-  sameRuntimeFields,
-  useRuntimeSelector,
-  type useRuntime,
-} from '../../runtime/connection/provider'
+import { sameRuntimeFields, useRuntimeSelector } from '../../runtime/connection/provider'
+import { selectComposerRuntime } from './composer-runtime-selector'
+import { ComposerCheckoutEditor } from './composer-checkout-editor'
+import { PastedSecretBanner, hasUnacknowledgedSecrets } from './pasted-secret-banner'
 import { useAction } from '../../ui/controls/use-action'
 import {
   updateMobilePreferences,
   useCarMode,
   useMobilePreferences,
 } from '../../runtime/preferences/app-preferences'
-type ComposerRuntimeSelection = {
-  call: ReturnType<typeof useRuntime>['call']
-  commandCall: ReturnType<typeof useRuntime>['callEffect']
-  activeId: ReturnType<typeof useRuntime>['activeId']
-  legacyDraftRuntimeId: ReturnType<typeof useRuntime>['legacyDraftRuntimeId']
-  botAvatarSig: string
-  studioItemsSig: string
-  dictationDevicesSig: string
-  machineName: string
-}
-
-let lastComposerRuntimeInput: {
-  snapshot: ReturnType<typeof useRuntime>['snapshot']
-  overviews: ReturnType<typeof useRuntime>['overviews']
-  activeId: ReturnType<typeof useRuntime>['activeId']
-  call: ReturnType<typeof useRuntime>['call']
-  callEffect: ReturnType<typeof useRuntime>['callEffect']
-  legacyDraftRuntimeId: ReturnType<typeof useRuntime>['legacyDraftRuntimeId']
-} | null = null
-let lastComposerRuntimeSelection: ComposerRuntimeSelection | null = null
-
-const selectComposerRuntime = (
-  runtime: ReturnType<typeof useRuntime>,
-): ComposerRuntimeSelection => {
-  if (
-    lastComposerRuntimeInput &&
-    lastComposerRuntimeSelection &&
-    lastComposerRuntimeInput.snapshot === runtime.snapshot &&
-    lastComposerRuntimeInput.overviews === runtime.overviews &&
-    lastComposerRuntimeInput.activeId === runtime.activeId &&
-    lastComposerRuntimeInput.call === runtime.call &&
-    lastComposerRuntimeInput.callEffect === runtime.callEffect &&
-    lastComposerRuntimeInput.legacyDraftRuntimeId === runtime.legacyDraftRuntimeId
-  )
-    return lastComposerRuntimeSelection
-  const selection: ComposerRuntimeSelection = {
-    call: runtime.call,
-    commandCall: runtime.callEffect,
-    activeId: runtime.activeId,
-    legacyDraftRuntimeId: runtime.legacyDraftRuntimeId,
-    botAvatarSig: composerBotAvatarSignature(
-      composerReferenceBots([
-        ...(runtime.snapshot
-          ? [
-              {
-                runtimeId: runtime.snapshot.runtimeId ?? runtime.activeId ?? 'local',
-                tasks: runtime.snapshot.workspace.tasks,
-              },
-            ]
-          : []),
-        ...(runtime.overviews ?? []).map((owner) => ({
-          runtimeId:
-            owner.snapshot?.runtimeId ?? owner.profile.connection.runtimeId ?? owner.profile.id,
-          tasks: owner.snapshot?.workspace.tasks,
-        })),
-      ]),
-    ),
-    studioItemsSig: composerStudioItemsSignature(
-      composerReferenceStudioItems([
-        ...(runtime.snapshot
-          ? [
-              {
-                runtimeId: runtime.snapshot.runtimeId ?? runtime.activeId ?? 'local',
-                name: (() => {
-                  const activeOwner = (runtime.overviews ?? []).find(
-                    (owner) => owner.profile.id === runtime.activeId,
-                  )
-                  return activeOwner || runtime.snapshot.runtimeHost
-                    ? runtimeComputerName({
-                        profile: activeOwner?.profile,
-                        snapshot: runtime.snapshot ?? activeOwner?.snapshot,
-                      })
-                    : undefined
-                })(),
-                runtimeIcon: runtime.snapshot.runtimeIcon,
-                tasks: runtime.snapshot.workspace.tasks,
-              },
-            ]
-          : []),
-        ...(runtime.overviews ?? []).map((owner) => ({
-          runtimeId:
-            owner.snapshot?.runtimeId ?? owner.profile.connection.runtimeId ?? owner.profile.id,
-          name: runtimeComputerName(owner),
-          runtimeIcon: owner.snapshot?.runtimeIcon,
-          tasks: owner.snapshot?.workspace.tasks,
-        })),
-      ]),
-    ),
-    dictationDevicesSig: JSON.stringify(
-      (runtime.overviews ?? []).map((owner) => ({
-        runtimeId:
-          owner.snapshot?.runtimeId ?? owner.profile.connection.runtimeId ?? owner.profile.id,
-        name: runtimeComputerName(owner),
-        connected: owner.connected,
-        supported: owner.snapshot?.runtimeDictationSupported === true,
-        modelSelection: owner.snapshot?.dictationModelSelectionSupported === true,
-        tinyAsr: owner.snapshot?.tinyAsrSupported === true,
-      })),
-    ),
-    machineName: (() => {
-      const activeOwner = (runtime.overviews ?? []).find(
-        (owner) => owner.profile.id === runtime.activeId,
-      )
-      return activeOwner || runtime.snapshot?.runtimeHost
-        ? runtimeComputerName({
-            profile: activeOwner?.profile,
-            snapshot: runtime.snapshot ?? activeOwner?.snapshot,
-          })
-        : ''
-    })(),
-  }
-  lastComposerRuntimeInput = {
-    snapshot: runtime.snapshot,
-    overviews: runtime.overviews,
-    activeId: runtime.activeId,
-    call: runtime.call,
-    callEffect: runtime.callEffect,
-    legacyDraftRuntimeId: runtime.legacyDraftRuntimeId,
-  }
-  lastComposerRuntimeSelection = selection
-  return selection
-}
 
 export function Composer({
   task,
@@ -332,7 +202,7 @@ export function Composer({
   const conceal = FadeOut.duration(120).reduceMotion(motion)
 
   const insets = useSafeAreaInsets()
-  const { actions, send, stop } = useConversationControls()
+  const { actions, send: rawSend, stop } = useConversationControls()
   const {
     connected,
     snapshot,
@@ -671,6 +541,7 @@ export function Composer({
     [permissionsError, setPermissionsError] = useState(''),
     [checkout, setCheckout] = useApplicationState(false)
   const [draftTools, setDraftTools] = useState<'stash' | 'context'>()
+  const [stashedDraftCount, setStashedDraftCount] = useState(0)
   const toolsTrigger = useRef<ComponentRef<typeof View>>(null)
   const messageTrigger = useRef<ComponentRef<typeof View>>(null)
   const [toolsAnchor, setToolsAnchor] = useState<MenuAnchor | null>(null)
@@ -854,6 +725,28 @@ export function Composer({
       setAsideBusy(false)
       setAsideCreating(false)
     }
+  }
+  const [acknowledgedSecretFingerprint, setAcknowledgedSecretFingerprint] = useState<string | null>(
+    null,
+  )
+  const [secretBlockedNotice, setSecretBlockedNotice] = useState(false)
+  useEffect(() => {
+    setSecretBlockedNotice(false)
+    if (acknowledgedSecretFingerprint) {
+      const check = hasUnacknowledgedSecrets(draft.text, acknowledgedSecretFingerprint)
+      if (!check.secrets.length || check.fingerprint !== acknowledgedSecretFingerprint) {
+        setAcknowledgedSecretFingerprint(null)
+      }
+    }
+  }, [draft.text, acknowledgedSecretFingerprint])
+  const send = (...args: Parameters<typeof rawSend>) => {
+    const check = hasUnacknowledgedSecrets(draft.text, acknowledgedSecretFingerprint)
+    if (check.blocked) {
+      setSecretBlockedNotice(true)
+      return
+    }
+    setSecretBlockedNotice(false)
+    rawSend(...args)
   }
   const commandAction = useAction()
   const compactDisabled =
@@ -1191,8 +1084,14 @@ export function Composer({
     },
     ...draftSyncMenuActions(actions.draftSync, uiText),
     {
-      title: uiText('Stashed drafts'),
-      label: uiText('Stashed drafts'),
+      title:
+        stashedDraftCount > 0
+          ? uiText('Stashed drafts ({value0})', { value0: stashedDraftCount })
+          : uiText('Stashed drafts'),
+      label:
+        stashedDraftCount > 0
+          ? uiText('Stashed drafts ({value0})', { value0: stashedDraftCount })
+          : uiText('Stashed drafts'),
       icon: 'save',
       disabled:
         !stashRuntimeId ||
@@ -1393,121 +1292,21 @@ export function Composer({
     </>
   )
   const checkoutEditor = (
-    <>
-      <CheckoutChoice
-        value={task.existingWorktreePath ? 'existing' : (task.execution ?? 'main')}
-        branch={
-          snapshot?.workspace.repositories.find((repo) => repo.id === task.repositoryId)?.branch
-        }
-        disabled={busy || !connected}
-        onChange={(execution) => {
-          if (execution === 'existing') {
-            loadWorktrees()
-            return
-          }
-          act(() =>
-            patch({
-              execution: { before: task.execution ?? null, after: execution },
-              existingWorktreePath: {
-                before: task.existingWorktreePath ?? null,
-                after: null,
-              },
-            }),
-          )
-        }}
-      />
-      {choosingWorktree && (
-        <View style={{ gap: 8 }}>
-          <Text style={styles.muted}>
-            <InterfaceText>
-              {
-                'Choose a worktree on this computer. Threads using it share the same files, including uncommitted changes.'
-              }
-            </InterfaceText>
-          </Text>
-          {!!worktreeAction.error && <Text style={styles.error}>{worktreeAction.error}</Text>}
-          {worktrees?.worktrees.map((item) => (
-            <Action
-              key={item.path}
-              secondary
-              label={`${item.branch || item.path.split('/').at(-1)}${item.dirty ? uiText(' · Changed files') : ''}`}
-              disabled={!connected || busy || worktreeAction.busy}
-              onPress={() =>
-                act(() =>
-                  patch({
-                    execution: { before: task.execution ?? null, after: 'worktree' },
-                    existingWorktreePath: {
-                      before: task.existingWorktreePath ?? null,
-                      after: item.path,
-                    },
-                    worktreeBaseBranch: {
-                      before: task.worktreeBaseBranch ?? null,
-                      after: null,
-                    },
-                  }).then(() => setChoosingWorktree(false)),
-                )
-              }
-            />
-          ))}
-          {worktrees && !worktrees.worktrees.length && (
-            <Text style={styles.muted}>
-              <InterfaceText>{'No available worktrees for this project.'}</InterfaceText>
-            </Text>
-          )}
-          {!worktrees && !worktreeAction.error && (
-            <Text style={styles.muted}>
-              <InterfaceText>{'Loading worktrees…'}</InterfaceText>
-            </Text>
-          )}
-        </View>
-      )}
-      {task.execution === 'worktree' && !task.pullRequest && !task.existingWorktreePath && (
-        <>
-          <Action
-            secondary
-            label={uiText('{value0}Include uncommitted changes', {
-              value0: task.worktreeIncludeChanges ? '✓ ' : '',
-            })}
-            disabled={busy || !connected}
-            onPress={() =>
-              act(() =>
-                patch({
-                  worktreeIncludeChanges: {
-                    before: task.worktreeIncludeChanges ?? null,
-                    after: !task.worktreeIncludeChanges,
-                  },
-                  worktreeBaseBranch: { before: task.worktreeBaseBranch ?? null, after: null },
-                }),
-              )
-            }
-          />
-          {task.worktreeIncludeChanges ? (
-            <Text style={styles.muted}>
-              <InterfaceText>
-                {'Starts from current files, including changes. Source stays unchanged.'}
-              </InterfaceText>
-            </Text>
-          ) : (
-            <WorktreeBasePicker
-              key={task.repositoryId}
-              repositoryId={task.repositoryId}
-              value={task.worktreeBaseBranch}
-              fromOrigin={task.worktreeFromOrigin}
-              onChange={(value) =>
-                act(() =>
-                  patch({
-                    worktreeBaseBranch: {
-                      before: task.worktreeBaseBranch ?? null,
-                      after: value,
-                    },
-                  }),
-                )
-              }
-            />
-          )}
-        </>
-      )}
-    </>
+    <ComposerCheckoutEditor
+      task={task}
+      branch={
+        snapshot?.workspace.repositories.find((repo) => repo.id === task.repositoryId)?.branch
+      }
+      busy={busy}
+      connected={connected}
+      choosingWorktree={choosingWorktree}
+      worktrees={worktrees}
+      worktreeBusy={worktreeAction.busy}
+      worktreeError={worktreeAction.error}
+      onLoadWorktrees={loadWorktrees}
+      onCloseChoosingWorktree={() => setChoosingWorktree(false)}
+      onPatch={(changes, onSuccess) => act(() => patch(changes).then(() => onSuccess?.()))}
+    />
   )
   const dockedStartDetails = showStartModes
     ? targetSelector(
@@ -2183,6 +1982,20 @@ export function Composer({
                   <Action secondary label={uiText('Cancel')} onPress={composerHistory.cancel} />
                 </View>
               )}
+              <PastedSecretBanner
+                text={draft.text}
+                acknowledgedFingerprint={acknowledgedSecretFingerprint}
+                sendBlockedNotice={secretBlockedNotice}
+                onRedact={(redactedText) => {
+                  draft.update(redactedText, 'keyboard')
+                  setAcknowledgedSecretFingerprint(null)
+                  setSecretBlockedNotice(false)
+                }}
+                onToggleAllow={(fingerprint) => {
+                  setAcknowledgedSecretFingerprint(fingerprint)
+                  setSecretBlockedNotice(false)
+                }}
+              />
               <Animated.View
                 layout={transition}
                 testID="Composer input row"
@@ -2598,6 +2411,7 @@ export function Composer({
           <DraftStash
             open={draftTools === 'stash'}
             onOpenChange={(open) => setDraftTools(open ? 'stash' : undefined)}
+            onCountChange={setStashedDraftCount}
             key={JSON.stringify(['stash', stashRuntimeId, task.id])}
             scope={stashRuntimeId ? draftStashScope(stashRuntimeId, task.id) : undefined}
             getText={() => latestDraft.current.text}

@@ -3,21 +3,41 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
   Binary,
+  Braces,
   CalendarClock,
   Clipboard,
+  Clock,
   Copy,
+  Fingerprint,
   GitCompareArrows,
   KeyRound,
   Palette,
+  RefreshCw,
   Regex,
 } from 'lucide-react'
-import { Badge, Button, Input, Kbd, Textarea } from '@dovo/studio-ui'
+import { Badge, Button, Checkbox, Input, Kbd, Textarea } from '@dovo/studio-ui'
 import { copyTextToClipboard, readTextFromClipboard } from '@dovo/studio-ui/clipboard'
 import { formatRelativeTime } from './launcher-clipboard-helpers'
 import { LAUNCHER_FOOTER_BAR, LAUNCHER_HEADER_BAR } from './launcher-thread-style'
 import { launcherUtilities } from './launcher-utilities'
+import {
+  formatJsonTool,
+  generateBulkIds,
+  parseEpochOrIsoInput,
+  type JsonToolAction,
+  type LocalIdKind,
+} from './launcher-refinements'
 
-export type DevToolMode = 'jwt' | 'regex' | 'color' | 'diff' | 'cron' | 'codec'
+export type DevToolMode =
+  | 'jwt'
+  | 'regex'
+  | 'color'
+  | 'diff'
+  | 'cron'
+  | 'codec'
+  | 'time'
+  | 'ids'
+  | 'json'
 
 export type DecodedJwt = {
   header: Record<string, unknown>
@@ -202,6 +222,13 @@ export function LauncherDevTools({
   const [diffRight, setDiffRight] = useState(initialDiff?.right ?? '')
   const [cronExpr, setCronExpr] = useState('*/15 9-17 * * 1-5')
   const [codecInput, setCodecInput] = useState('Hello, Dovo Studio!')
+  const [timeInput, setTimeInput] = useState(() => String(Math.floor(Date.now() / 1000)))
+  const [idKind, setIdKind] = useState<LocalIdKind>('uuid')
+  const [idCount, setIdCount] = useState(5)
+  const [generatedIds, setGeneratedIds] = useState<string[]>(() => generateBulkIds('uuid', 5))
+  const [jsonInput, setJsonInput] = useState('{\n  "z": 1,\n  "a": [true, "dovo"]\n}')
+  const [jsonAction, setJsonAction] = useState<JsonToolAction>('pretty2')
+  const [jsonSortKeys, setJsonSortKeys] = useState(false)
   const [copied, setCopied] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
 
@@ -236,6 +263,11 @@ export function LauncherDevTools({
   const contrast = useMemo(() => hexContrastRatio(color), [color])
   const diffLines = useMemo(() => computeLineDiff(diffLeft, diffRight), [diffLeft, diffRight])
   const cronRuns = useMemo(() => nextCronRuns(cronExpr, 5), [cronExpr])
+  const parsedTime = useMemo(() => parseEpochOrIsoInput(timeInput), [timeInput])
+  const jsonResult = useMemo(
+    () => formatJsonTool(jsonInput, { action: jsonAction, sortKeys: jsonSortKeys }),
+    [jsonInput, jsonAction, jsonSortKeys],
+  )
   const codecOutputs = useMemo(() => {
     const out: { label: string; value: string }[] = []
     if (!codecInput) return out
@@ -287,6 +319,9 @@ export function LauncherDevTools({
               ['diff', 'Diff', GitCompareArrows],
               ['cron', 'Cron', CalendarClock],
               ['codec', 'Codec', Binary],
+              ['time', 'Time', Clock],
+              ['ids', 'IDs', Fingerprint],
+              ['json', 'JSON', Braces],
             ] as const
           ).map(([id, label, Icon]) => (
             <button
@@ -656,6 +691,225 @@ export function LauncherDevTools({
                 </button>
               ))}
             </div>
+          </>
+        )}
+
+        {mode === 'time' && (
+          <>
+            <div className="flex flex-wrap items-center gap-2">
+              <Input
+                ref={inputRef}
+                aria-label="Epoch or ISO-8601 timestamp"
+                className="min-w-44 flex-1 font-mono text-xs"
+                placeholder="Unix seconds, ms, or ISO-8601…"
+                value={timeInput}
+                onChange={(e) => setTimeInput(e.target.value)}
+              />
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7 px-2 text-micro"
+                onClick={() => setTimeInput(String(Math.floor(Date.now() / 1000)))}
+              >
+                Now
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7 gap-1 px-2 text-micro"
+                onClick={() =>
+                  void readTextFromClipboard()
+                    .then((text) => {
+                      if (text) setTimeInput(text.trim())
+                    })
+                    .catch(() => {})
+                }
+              >
+                <Clipboard size={12} /> Paste
+              </Button>
+            </div>
+            {!parsedTime ? (
+              <p className="text-xs text-destructive">
+                Enter Unix seconds, Unix milliseconds, or an ISO-8601 timestamp.
+              </p>
+            ) : (
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-2 text-micro text-ink-tertiary">
+                  <Badge variant="secondary" className="px-1.5 py-0 text-micro">
+                    Detected: {parsedTime.detectedKind}
+                  </Badge>
+                  <span>{parsedTime.relative}</span>
+                </div>
+                {(
+                  [
+                    ['ISO-8601 (UTC)', parsedTime.isoUtc],
+                    ['Local time', parsedTime.localString],
+                    ['Unix seconds', String(parsedTime.epochSeconds)],
+                    ['Unix milliseconds', String(parsedTime.epochMs)],
+                  ] as const
+                ).map(([label, value]) => (
+                  <button
+                    key={label}
+                    type="button"
+                    className="flex w-full items-center justify-between gap-3 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/50 px-3 py-2 text-left transition-colors hover:border-border-default hover:bg-control-hover"
+                    onClick={() => copyValue(value, label)}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-medium text-ink-tertiary">{label}</p>
+                      <p className="truncate font-mono text-xs text-ink-primary">{value}</p>
+                    </div>
+                    <Copy size={13} className="shrink-0 text-ink-tertiary" />
+                  </button>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+
+        {mode === 'ids' && (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1">
+                {(
+                  [
+                    ['uuid', 'UUIDv4'],
+                    ['ulid', 'ULID'],
+                    ['hex', 'Hex'],
+                    ['base64url', 'Base64url'],
+                  ] as const
+                ).map(([kind, label]) => (
+                  <Button
+                    key={kind}
+                    type="button"
+                    size="sm"
+                    variant={idKind === kind ? 'secondary' : 'outline'}
+                    className="h-7 px-2 text-micro"
+                    onClick={() => {
+                      setIdKind(kind)
+                      setGeneratedIds(generateBulkIds(kind, idCount))
+                    }}
+                  >
+                    {label}
+                  </Button>
+                ))}
+              </div>
+              <div className="flex items-center gap-1.5">
+                {[1, 5, 10, 25].map((count) => (
+                  <Button
+                    key={count}
+                    type="button"
+                    size="sm"
+                    variant={idCount === count ? 'secondary' : 'ghost'}
+                    className="h-6 px-1.5 font-mono text-micro"
+                    onClick={() => {
+                      setIdCount(count)
+                      setGeneratedIds(generateBulkIds(idKind, count))
+                    }}
+                  >
+                    ×{count}
+                  </Button>
+                ))}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 gap-1 px-2 text-micro"
+                  onClick={() => setGeneratedIds(generateBulkIds(idKind, idCount))}
+                >
+                  <RefreshCw size={12} /> {uiText('Regenerate')}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 gap-1 px-2 text-micro"
+                  onClick={() => copyValue(generatedIds.join('\n'), `${generatedIds.length} IDs`)}
+                >
+                  <Copy size={12} /> Copy all
+                </Button>
+              </div>
+            </div>
+            <div className="space-y-1">
+              {generatedIds.map((val, idx) => (
+                <button
+                  key={`${idx}-${val}`}
+                  type="button"
+                  className="flex w-full items-center justify-between gap-2 rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l2/50 px-3 py-1.5 text-left font-mono text-xs text-ink-primary transition-colors hover:border-border-default hover:bg-control-hover"
+                  onClick={() => copyValue(val, idKind.toUpperCase())}
+                >
+                  <span className="truncate">{val}</span>
+                  <Copy size={12} className="shrink-0 text-ink-tertiary" />
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+
+        {mode === 'json' && (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1">
+                {(
+                  [
+                    ['pretty2', 'Pretty 2'],
+                    ['pretty4', 'Pretty 4'],
+                    ['minify', 'Minify'],
+                    ['escape', 'Escape'],
+                    ['unescape', 'Unescape'],
+                  ] as const
+                ).map(([act, label]) => (
+                  <Button
+                    key={act}
+                    type="button"
+                    size="sm"
+                    variant={jsonAction === act ? 'secondary' : 'outline'}
+                    className="h-7 px-2 text-micro"
+                    onClick={() => setJsonAction(act)}
+                  >
+                    {label}
+                  </Button>
+                ))}
+              </div>
+              <label className="inline-flex cursor-pointer items-center gap-1.5 text-micro text-ink-secondary">
+                <Checkbox
+                  checked={jsonSortKeys}
+                  onCheckedChange={(v) => setJsonSortKeys(v === true)}
+                />
+                Sort keys
+              </label>
+            </div>
+            <Textarea
+              aria-label="JSON input"
+              placeholder="Paste JSON or escaped string…"
+              className="h-28 resize-none font-mono text-xs"
+              value={jsonInput}
+              onChange={(e) => setJsonInput(e.target.value)}
+            />
+            {jsonResult.ok ? (
+              <div className="space-y-1.5 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/50 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <Badge variant="secondary" className="px-1.5 py-0 text-micro text-status-success">
+                    Valid
+                  </Badge>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-6 gap-1 px-2 text-micro"
+                    onClick={() => copyValue(jsonResult.output, 'JSON')}
+                  >
+                    <Copy size={12} /> Copy output
+                  </Button>
+                </div>
+                <pre className="overflow-x-auto whitespace-pre-wrap break-words font-mono text-micro text-ink-primary">
+                  {jsonResult.output}
+                </pre>
+              </div>
+            ) : (
+              <p role="alert" className="text-xs text-destructive">
+                {jsonResult.error}
+              </p>
+            )}
           </>
         )}
       </div>

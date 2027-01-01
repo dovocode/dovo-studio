@@ -19,6 +19,10 @@ import {
   updateMobilePreferences,
   useMobilePreferences,
 } from '../runtime/preferences/app-preferences'
+import {
+  pickAndImportMobilePreferences,
+  shareMobilePreferencesExport,
+} from '../runtime/preferences/preferences-transfer'
 import { useTaskListView } from '../tasks/list/task-list-view'
 import { SettingsChoice as Choice } from './settings-controls'
 import { ScreenHeader } from '../ui/layout/screen-header'
@@ -154,7 +158,11 @@ export default function GeneralScreen() {
   const uiText = useInterfaceText()
 
   const preferences = useMobilePreferences()
+  const { styles } = useTheme()
   const [biometricAvailable, setBiometricAvailable] = useState(false)
+  const [transferBusy, setTransferBusy] = useState(false)
+  const [transferNotice, setTransferNotice] = useState('')
+  const [transferError, setTransferError] = useState('')
   useEffect(() => {
     let active = true
     void isBiometricLockAvailable().then((available) => {
@@ -236,6 +244,25 @@ export default function GeneralScreen() {
             })
           }}
         />
+        {preferences.biometricAppLock && (
+          <Choice
+            label={uiText('Security')}
+            value={String(preferences.biometricLockGraceSeconds)}
+            items={[
+              { id: '0', name: '0s' },
+              { id: '30', name: '30s' },
+              { id: '60', name: '1m' },
+              { id: '300', name: '5m' },
+            ]}
+            onChange={(value) => {
+              if (value === '0' || value === '30' || value === '60' || value === '300') {
+                updateMobilePreferences({
+                  biometricLockGraceSeconds: Number(value) as 0 | 30 | 60 | 300,
+                })
+              }
+            }}
+          />
+        )}
       </SettingsGroup>
       <SettingsGroup
         title={uiText('Browser tab cleanup')}
@@ -320,6 +347,62 @@ export default function GeneralScreen() {
             updateMobilePreferences({ unifiedWorkspaceEnabled })
           }
         />
+      </SettingsGroup>
+      <SettingsGroup
+        title={uiText('Backup & restore')}
+        footer={uiText(
+          'Export or import local preferences on this device as JSON. Pairings and credentials are never included.',
+        )}
+      >
+        <View style={{ gap: 8, paddingHorizontal: settingsInset, paddingVertical: 12 }}>
+          <Action
+            label={uiText('Export settings (.json)')}
+            disabled={transferBusy}
+            onPress={() => {
+              setTransferBusy(true)
+              setTransferError('')
+              setTransferNotice('')
+              void shareMobilePreferencesExport()
+                .then(() => {
+                  setTransferNotice(uiText('Settings backup ready to share.'))
+                })
+                .catch((cause) => {
+                  setTransferError(cause instanceof Error ? cause.message : String(cause))
+                })
+                .finally(() => setTransferBusy(false))
+            }}
+          />
+          <Action
+            secondary
+            label={uiText('Import settings (.json)')}
+            disabled={transferBusy}
+            onPress={() => {
+              setTransferBusy(true)
+              setTransferError('')
+              setTransferNotice('')
+              void pickAndImportMobilePreferences()
+                .then((result) => {
+                  if (result.canceled) return
+                  const skipped = result.skippedKeys.length
+                  setTransferNotice(
+                    skipped > 0
+                      ? `Imported ${result.appliedKeys.length} settings (${skipped} skipped).`
+                      : `Imported ${result.appliedKeys.length} settings.`,
+                  )
+                })
+                .catch((cause) => {
+                  setTransferError(cause instanceof Error ? cause.message : String(cause))
+                })
+                .finally(() => setTransferBusy(false))
+            }}
+          />
+          {!!transferNotice && <Text style={styles.muted}>{transferNotice}</Text>}
+          {!!transferError && (
+            <Text accessibilityRole="alert" style={styles.error}>
+              {transferError}
+            </Text>
+          )}
+        </View>
       </SettingsGroup>
       <SettingsGroup title={uiText('Related settings')}>
         <SettingsRow

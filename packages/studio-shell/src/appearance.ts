@@ -18,7 +18,7 @@ import {
 import { importedThemeToStudioTokens } from '@dovo/studio-core/code-themes'
 import { skinSvgToCssDataUrl } from '@dovo/studio-core/skin-svg'
 import { appThemeState, readableOn } from './code-theme-report'
-import { useSkinPreviewOverride } from './skin-preview-store'
+import { useSkinPreviewModeOverride, useSkinPreviewOverride } from './skin-preview-store'
 
 let skinsStylesheetLoader: (() => Promise<unknown>) | null = null
 let skinsStylesheetPromise: Promise<unknown> | null = null
@@ -194,6 +194,7 @@ export function useAppearance(onWindowColors?: (colors: WindowColors) => unknown
   const deviceMode = useResolvedTheme()
   const baseColors = useStudioTheme()
   const previewSkin = useSkinPreviewOverride()
+  const previewMode = useSkinPreviewModeOverride()
   const resolvedSkin = useMemo(
     () =>
       previewSkin
@@ -212,7 +213,7 @@ export function useAppearance(onWindowColors?: (colors: WindowColors) => unknown
     return imported && state === 'applied' ? importedThemeToStudioTokens(imported) : null
   }, [applyCodeThemeToApp, highContrast, resolvedSkin.kind, importedCodeThemes, codeTheme])
   // Surfaces, borders and status colors all follow the mode, so an imported theme brings its own.
-  const mode = importedAppThemeTokens?.type ?? deviceMode
+  const mode = previewMode ?? importedAppThemeTokens?.type ?? deviceMode
   const lastAxisSignature = useRef<string | null>(null)
 
   // Effective colors for Electron native window chrome and optional custom-skin deep palette overrides.

@@ -68,6 +68,7 @@ import {
   rememberModelMentionReasoning,
 } from '@dovo/studio-core/model-mentions'
 import { useNativeSkills } from '@dovo/studio-core/native-skills'
+import { expandSavedPromptTemplate } from '../../dialogs/saved-prompts-dialog'
 import { composerSelection, selectComposerInput } from './composer-input'
 import { EffortBar, effortOptionId } from './effort-bar'
 import {
@@ -415,6 +416,23 @@ export function useFileMentions({
     [trigger, query, taskId, threadOnly, runtimeOnly],
   )
   const agents = useWorkspaceSelector(selectAgents, sameIdentityMentions)
+  const promptContext = useWorkspaceSelector(
+    useCallback(
+      (state: WorkspaceContextValue) => {
+        const task = taskId ? state.workspace.tasks.find((item) => item.id === taskId) : undefined
+        const repo = task?.repositoryId
+          ? state.workspace.repositories?.find((item) => item.id === task.repositoryId)
+          : undefined
+        return {
+          branch: task?.checkoutBranch || repo?.branch,
+          file: task?.files?.[0]?.path,
+          project: repo?.name,
+        }
+      },
+      [taskId],
+    ),
+    sameWorkspaceFields,
+  )
   const resourceItems: Suggestion[] =
     mention && !threadOnly && !runtimeOnly
       ? resourceSuggestions(resources, mention.trigger, mention.query, undefined, nativeSkills)
@@ -765,8 +783,9 @@ export function useFileMentions({
     if (item.kind === 'prompt') {
       const prompt = prompts.find((entry) => entry.id === item.value)
       if (!prompt) return
+      const expanded = expandSavedPromptTemplate(prompt.text, promptContext)
       // Saved prompts are Markdown and keep their formatting in rich mode.
-      apply(insertPrompt(source, mention.start, caret, prompt.text), true)
+      apply(insertPrompt(source, mention.start, caret, expanded), true)
       return
     }
     if (item.kind === 'command') {

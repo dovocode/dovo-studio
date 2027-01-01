@@ -195,6 +195,27 @@ export class DecisionDeck {
           createdAt: l.createdAt,
           actionChoices: choices('approve', 'deny', 'snooze'),
         })),
+      ...s.operationJournal.list({ state: 'awaiting_decision' }).map((op) => ({
+        ...base,
+        kind: 'operation_approval' as const,
+        id: op.id,
+        operationId: op.id,
+        digest: op.digest,
+        taskId: op.taskId,
+        title: (op.payload.title ?? op.actionKey).slice(0, 400),
+        summary:
+          `${op.actionKey} (${op.digest.slice(0, 19)}) ${JSON.stringify(op.payload.target)}`.slice(
+            0,
+            2000,
+          ),
+        urgency: 'high' as const,
+        createdAt: op.createdAt,
+        actionChoices: [
+          { id: 'approve', label: 'Approve exact action', style: 'primary' as const },
+          { id: 'deny', label: 'Deny', style: 'secondary' as const },
+          { id: 'snooze', label: 'Snooze', style: 'secondary' as const },
+        ],
+      })),
     ]
     if (!items.length) return []
     const snoozed = new Set(
@@ -337,6 +358,21 @@ export class DecisionDeck {
           if (decision === 'approve')
             s.egressProxy.approveDomain(this.egressPrompts.require(item.id))
           this.egressPrompts.remove(item.id)
+        }
+        if (item.kind === 'operation_approval') {
+          const expectedDigest = cmd.expectedDigest ?? item.digest
+          if (decision === 'approve') {
+            if (!expectedDigest) {
+              throw new HttpError(400, 'Missing content digest for operation approval.')
+            }
+            s.operationJournal.approve(item.id, {
+              deviceId,
+              expectedDigest,
+              note: cmd.note,
+            })
+          } else {
+            s.operationJournal.cancel(item.id, { deviceId, note: cmd.note })
+          }
         }
         this.pending.remove(itemId)
       }

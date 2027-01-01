@@ -63,6 +63,7 @@ export function FileBrowserTree({
   flat = false,
   defaultExpandedDepth = 1,
   showChangeBars = false,
+  draftBadges,
 }: {
   files: readonly FileTreeEntry[]
   selected?: string
@@ -72,6 +73,7 @@ export function FileBrowserTree({
   flat?: boolean
   defaultExpandedDepth?: number
   showChangeBars?: boolean
+  draftBadges?: ReadonlyMap<string, 'draft' | 'stale' | 'pending'>
 }) {
   const uiText = useInterfaceText()
   const container = useRef<HTMLDivElement>(null)
@@ -237,6 +239,31 @@ export function FileBrowserTree({
           {node.label && (
             <span className="max-w-20 truncate text-micro text-muted-foreground" title={node.label}>
               {node.label}
+            </span>
+          )}
+          {draftBadges?.get(node.path) && (
+            <span
+              className={cn(
+                'shrink-0 rounded px-1 py-0.5 text-micro font-medium leading-none',
+                draftBadges.get(node.path) === 'stale'
+                  ? 'bg-status-warning/20 text-status-warning'
+                  : draftBadges.get(node.path) === 'pending'
+                    ? 'bg-primary/15 text-primary'
+                    : 'bg-status-info/15 text-status-info',
+              )}
+              title={
+                draftBadges.get(node.path) === 'stale'
+                  ? 'Saved draft refers to an earlier revision'
+                  : draftBadges.get(node.path) === 'pending'
+                    ? 'Queued in pending review'
+                    : 'Unsent draft comment'
+              }
+            >
+              {draftBadges.get(node.path) === 'stale'
+                ? 'Stale'
+                : draftBadges.get(node.path) === 'pending'
+                  ? 'Pending'
+                  : 'Draft'}
             </span>
           )}
           {node.viewed && (

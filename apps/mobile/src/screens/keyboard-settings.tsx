@@ -18,7 +18,19 @@ import {
   type KeyboardKeyHeight,
   type KeyboardLanguage,
   type KeyboardSnippet,
+  type KeyboardSnippetCategory,
 } from '../keyboard/keyboard-store'
+import {
+  exportSnippetsToJson,
+  filterKeyboardClipboard,
+  filterKeyboardSnippets,
+  inferSnippetCategory,
+  mergeImportedSnippets,
+  parseImportedSnippetsJson,
+  type KeyboardSnippetCategoryFilter,
+} from './mobile-refinements'
+import { Chip, chipRow } from '../ui/controls/chip'
+import { AppScrollView as HorizontalScrollView } from '../ui/layout/scroll'
 import {
   clearLearnedKeyboardPredictions,
   getKeyboardStatus,
@@ -87,6 +99,14 @@ export default function KeyboardSettingsScreen() {
   const [snippetTitle, setSnippetTitle] = useState('')
   const [snippetShortcut, setSnippetShortcut] = useState('')
   const [snippetBody, setSnippetBody] = useState('')
+  const [snippetCategory, setSnippetCategory] = useState<KeyboardSnippetCategory>('general')
+  const [libraryQuery, setLibraryQuery] = useState('')
+  const [snippetCategoryFilter, setSnippetCategoryFilter] =
+    useState<KeyboardSnippetCategoryFilter>('all')
+  const [importOpen, setImportOpen] = useState(false)
+  const [importJsonDraft, setImportJsonDraft] = useState('')
+  const [backupNotice, setBackupNotice] = useState('')
+  const [backupError, setBackupError] = useState('')
   const [dictationDraft, setDictationDraft] = useState('')
   const [dictationNotice, setDictationNotice] = useState('')
   const [gifKeyDraft, setGifKeyDraft] = useState('')
@@ -369,10 +389,48 @@ export default function KeyboardSettingsScreen() {
           title,
           text,
           shortcut: snippetShortcut.trim() || undefined,
+          category: snippetCategory,
         }),
       ),
     )
-  }, [snippetTitle, snippetBody, snippetShortcut])
+  }, [snippetTitle, snippetBody, snippetShortcut, snippetCategory])
+
+  const handleExportSnippets = useCallback(async () => {
+    setBackupError('')
+    const json = exportSnippetsToJson(snippets)
+    await copyText(json)
+    setBackupNotice(uiText('Copied'))
+  }, [snippets, uiText])
+
+  const handleImportSnippets = useCallback(async () => {
+    setBackupNotice('')
+    setBackupError('')
+    const parsed = parseImportedSnippetsJson(importJsonDraft)
+    if (parsed.error) {
+      setBackupError(parsed.error)
+      return
+    }
+    let added = 0
+    const next = await updateKeyboardSnippets((current) => {
+      const merged = mergeImportedSnippets(current, parsed.snippets, () => randomUUID())
+      added = merged.addedCount
+      return merged.next
+    })
+    setSnippets(next)
+    setImportJsonDraft('')
+    setImportOpen(false)
+    setBackupNotice(`${uiText('Saved')} (${added})`)
+  }, [importJsonDraft, uiText])
+
+  const filteredClipboard = filterKeyboardClipboard(clipboard, libraryQuery)
+  const filteredSnippets = filterKeyboardSnippets(snippets, libraryQuery, snippetCategoryFilter)
+  const categoryLabels: Readonly<Record<KeyboardSnippetCategory, string>> = {
+    general: uiText('General'),
+    prompt: uiText('Prompt'),
+    code: uiText('Code'),
+    review: uiText('Review'),
+    reply: uiText('Reply'),
+  }
 
   const handleAddStarters = useCallback(async () => {
     setSnippets(
@@ -769,7 +827,13 @@ export default function KeyboardSettingsScreen() {
             description={uiText('Pinned items stay at the top and survive cleanup.')}
           >
             <View style={{ paddingHorizontal: 16, paddingVertical: 12, gap: 10 }}>
-              {clipboard.length === 0 ? (
+              <SettingsField
+                label={uiText('Search')}
+                value={libraryQuery}
+                onChangeText={setLibraryQuery}
+                placeholder={uiText('Search…')}
+              />
+              {filteredClipboard.length === 0 ? (
                 <Text style={styles.muted}>
                   {uiText(
                     'No clipboard entries yet. Copied text appears here and in Dovo Keyboard.',
@@ -777,7 +841,7 @@ export default function KeyboardSettingsScreen() {
                 </Text>
               ) : (
                 <>
-                  {clipboard.slice(0, 20).map((entry) => (
+                  {filteredClipboard.slice(0, 20).map((entry) => (
                     <View
                       key={entry.id}
                       style={{
@@ -852,6 +916,18 @@ export default function KeyboardSettingsScreen() {
                 placeholder={uiText('Text to insert when tapped')}
                 multiline
               />
+              <SettingsChoice
+                label={uiText('Category')}
+                value={snippetCategory}
+                items={[
+                  { id: 'general', name: categoryLabels.general },
+                  { id: 'prompt', name: categoryLabels.prompt },
+                  { id: 'code', name: categoryLabels.code },
+                  { id: 'review', name: categoryLabels.review },
+                  { id: 'reply', name: categoryLabels.reply },
+                ]}
+                onChange={(value) => setSnippetCategory(value as KeyboardSnippetCategory)}
+              />
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                 <SettingsAction
                   label={uiText('Save snippet')}
@@ -863,36 +939,111 @@ export default function KeyboardSettingsScreen() {
                     onPress={() => void handleAddStarters()}
                   />
                 ) : null}
-              </View>
-              {snippets.map((snippet) => (
-                <View
-                  key={snippet.id}
-                  style={{
-                    borderWidth: 1,
-                    borderColor: colors.border,
-                    borderRadius: 10,
-                    padding: 10,
-                    gap: 4,
+                <SettingsAction
+                  label={uiText('Export {value0}', { value0: 'JSON' })}
+                  onPress={() => void handleExportSnippets()}
+                />
+                <SettingsAction
+                  label={
+                    importOpen ? uiText('Cancel') : uiText('Import {value0}', { value0: 'JSON' })
+                  }
+                  onPress={() => {
+                    setImportOpen((current) => !current)
+                    setBackupError('')
                   }}
-                >
-                  <Text style={styles.text}>
-                    {snippet.shortcut ? `${snippet.title} (${snippet.shortcut})` : snippet.title}
-                  </Text>
-                  <Text style={styles.muted} numberOfLines={2}>
-                    {snippet.text}
-                  </Text>
-                  <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
-                    {isSavedPromptSnippet(snippet) ? (
-                      <Text style={styles.muted}>{uiText('Saved prompts')}</Text>
-                    ) : (
-                      <SettingsAction
-                        label={uiText('Delete')}
-                        onPress={() => void handleDeleteSnippet(snippet.id)}
-                      />
-                    )}
-                  </View>
+                />
+              </View>
+              {importOpen && (
+                <View style={{ gap: 8 }}>
+                  <SettingsField
+                    label={uiText('Backup & restore')}
+                    value={importJsonDraft}
+                    onChangeText={setImportJsonDraft}
+                    placeholder="{ }"
+                    multiline
+                  />
+                  <SettingsAction
+                    label={uiText('Save')}
+                    onPress={() => void handleImportSnippets()}
+                  />
                 </View>
-              ))}
+              )}
+              {!!backupNotice && (
+                <Text style={{ color: colors.accent, fontSize: 13 }}>{backupNotice}</Text>
+              )}
+              {!!backupError && (
+                <Text accessibilityRole="alert" style={styles.error}>
+                  {backupError}
+                </Text>
+              )}
+              <HorizontalScrollView
+                horizontal
+                persistentScrollbar={false}
+                style={[chipRow, { flexGrow: 0 }]}
+                contentContainerStyle={{ gap: 6 }}
+              >
+                <Chip
+                  label={uiText('All')}
+                  selected={snippetCategoryFilter === 'all'}
+                  onPress={() => setSnippetCategoryFilter('all')}
+                />
+                {(['prompt', 'code', 'review', 'reply', 'general'] as const).map((cat) => (
+                  <Chip
+                    key={cat}
+                    label={categoryLabels[cat]}
+                    selected={snippetCategoryFilter === cat}
+                    onPress={() =>
+                      setSnippetCategoryFilter((current) => (current === cat ? 'all' : cat))
+                    }
+                  />
+                ))}
+              </HorizontalScrollView>
+              {filteredSnippets.map((snippet) => {
+                const resolvedCategory = inferSnippetCategory(snippet)
+                return (
+                  <View
+                    key={snippet.id}
+                    style={{
+                      borderWidth: 1,
+                      borderColor: colors.border,
+                      borderRadius: 10,
+                      padding: 10,
+                      gap: 4,
+                    }}
+                  >
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                      }}
+                    >
+                      <Text style={[styles.text, { flex: 1 }]}>
+                        {snippet.shortcut
+                          ? `${snippet.title} (${snippet.shortcut})`
+                          : snippet.title}
+                      </Text>
+                      <Text style={[styles.muted, { fontSize: 12 }]}>
+                        {categoryLabels[resolvedCategory]}
+                      </Text>
+                    </View>
+                    <Text style={styles.muted} numberOfLines={2}>
+                      {snippet.text}
+                    </Text>
+                    <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
+                      {isSavedPromptSnippet(snippet) ? (
+                        <Text style={styles.muted}>{uiText('Saved prompts')}</Text>
+                      ) : (
+                        <SettingsAction
+                          label={uiText('Delete')}
+                          onPress={() => void handleDeleteSnippet(snippet.id)}
+                        />
+                      )}
+                    </View>
+                  </View>
+                )
+              })}
             </View>
           </SettingsGroup>
         </SettingsScrollView>

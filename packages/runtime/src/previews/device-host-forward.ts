@@ -80,16 +80,17 @@ export function attachDeviceHostForwardServer(
       sendControl({ type: 'close', connId })
     }
     socket.once('close', finish)
-    socket.once('error', finish)
+    socket.on('error', finish)
   })
 
-  server.once('error', (error: NodeJS.ErrnoException) => {
+  server.on('error', (error: NodeJS.ErrnoException) => {
     const message =
       error.code === 'EADDRINUSE'
         ? `Port ${options.remotePort} is already in use on the device host.`
         : `Could not bind port ${options.remotePort} on the device host: ${error.message}`
     sendControl({ type: 'error', message })
-    ws.close(1011, message.slice(0, 120))
+    if (ws.readyState === WebSocket.OPEN) ws.close(1011, message.slice(0, 120))
+    else if (ws.readyState === WebSocket.CONNECTING) ws.terminate()
     cleanup()
   })
 
@@ -132,7 +133,7 @@ export function attachDeviceHostForwardServer(
   })
 
   ws.once('close', cleanup)
-  ws.once('error', cleanup)
+  ws.on('error', cleanup)
 }
 
 export type ActiveDirectForward = {
@@ -167,12 +168,21 @@ export async function connectDeviceHostForwardClient(options: {
     stopped = true
     for (const socket of sockets.values()) socket.destroy()
     sockets.clear()
-    if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+    if (ws.readyState === WebSocket.OPEN) {
       ws.close()
+    } else if (ws.readyState === WebSocket.CONNECTING) {
+      // Calling ws.close() while CONNECTING emits an error event in ws; terminate aborts cleanly.
+      ws.terminate()
     }
     for (const listener of exitListeners) listener()
     exitListeners.clear()
   }
+
+  let onSocketError: (error: Error) => void = () => closeAll()
+  // Keep one persistent error listener for the full socket lifetime so secondary errors never crash.
+  ws.on('error', (error) => {
+    onSocketError(error)
+  })
 
   const sendControl = (message: ControlMessage) => {
     if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message))
@@ -183,31 +193,37 @@ export async function connectDeviceHostForwardClient(options: {
 
   try {
     const ready = await new Promise<{ host: string; port: number }>((resolve, reject) => {
+      let settled = false
       const timer = setTimeout(() => {
+        if (settled) return
+        settled = true
         reject(new HttpError(504, 'Direct dev-server forwarding timed out during startup'))
       }, 12000)
 
       const finishError = (error: Error) => {
+        if (settled) return
+        settled = true
         clearTimeout(timer)
         reject(error)
       }
 
-      ws.once('error', (error) => {
+      onSocketError = (error) => {
         finishError(
           new HttpError(
             502,
             `Could not open direct forward tunnel: ${error instanceof Error ? error.message : String(error)}`,
           ),
         )
-      })
-      ws.once('close', (_code, reason) => {
+      }
+      const onInitialClose = (_code: number, reason: Buffer) => {
         finishError(
           new HttpError(
             502,
             reason.toString() || 'Direct dev-server forward closed before becoming ready',
           ),
         )
-      })
+      }
+      ws.once('close', onInitialClose)
 
       const onInitialMessage = (raw: WebSocket.RawData, isBinary: boolean) => {
         if (isBinary) return
@@ -219,11 +235,16 @@ export async function connectDeviceHostForwardClient(options: {
               : Buffer.from(raw).toString()
           const msg = JSON.parse(text) as ControlMessage
           if (msg.type === 'ready') {
+            if (settled) return
+            settled = true
             clearTimeout(timer)
             ws.off('message', onInitialMessage)
+            ws.off('close', onInitialClose)
+            onSocketError = () => closeAll()
             resolve({ host: msg.host, port: msg.port })
           } else if (msg.type === 'error') {
             ws.off('message', onInitialMessage)
+            ws.off('close', onInitialClose)
             finishError(new HttpError(409, msg.message))
           }
         } catch {
@@ -267,7 +288,7 @@ export async function connectDeviceHostForwardClient(options: {
             sendControl({ type: 'close', connId })
           }
           local.once('close', finish)
-          local.once('error', finish)
+          local.on('error', finish)
         } else if (msg.type === 'close' && typeof msg.connId === 'number') {
           const local = sockets.get(msg.connId)
           sockets.delete(msg.connId)
@@ -279,7 +300,6 @@ export async function connectDeviceHostForwardClient(options: {
     })
 
     ws.once('close', closeAll)
-    ws.once('error', closeAll)
 
     const hostForUrl = options.exposeToNetwork
       ? ready.host && ready.host !== '127.0.0.1'

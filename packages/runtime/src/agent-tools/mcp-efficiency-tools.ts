@@ -24,6 +24,7 @@ import {
 } from '@dovo/protocol'
 import type { Services } from '../services.js'
 import { HttpError } from '../errors.js'
+import { computeOperationDigest } from '../kernel/operation-journal.js'
 import { resolveContainedPath, resolveToolCheckoutDir } from './code-intel-tools.js'
 import { threadContainerSandbox } from '../sandbox/thread-terminal.js'
 import {
@@ -488,12 +489,20 @@ export async function runGitContextTool(
         `[STALE_REVISION] HEAD is now ${head}, expected ${command.expectedHead}. Prepare a fresh push proposal.`,
       )
     }
+    const pushTarget = { cwd, remote, branch }
+    const pushInput = { expectedHead: head, setUpstream: Boolean(command.setUpstream) }
+    const pushDigest = computeOperationDigest('git_context.push', pushTarget, pushInput)
+    const approvedOp = s.operationJournal.findApprovedForDigest(
+      'git_context.push',
+      pushDigest,
+      taskId,
+    )
     const granted = s.sessionGrants.matches({
       taskId,
       toolName: 'git_context',
       buttonLabel: 'publish',
     })
-    if (!granted.covered) {
+    if (!granted.covered && !approvedOp) {
       const proposal = store.createProposal({
         taskId,
         kind: 'git_push',
@@ -502,22 +511,51 @@ export async function runGitContextTool(
         runtimeId: s.runtimeId,
         payload: { remote, branch, expectedHead: head, setUpstream: Boolean(command.setUpstream) },
       })
+      const stagedOp = s.operationJournal.prepare({
+        actionKey: 'git_context.push',
+        idempotencyKey: `git_push:${taskId}:${pushDigest}`,
+        taskId,
+        kind: 'git_push',
+        title: `Push ${branch} (${head.slice(0, 8)}) to ${remote}`,
+        target: pushTarget,
+        input: pushInput,
+        digest: pushDigest,
+        requiresDecision: true,
+      })
       throw new HttpError(
         403,
-        `[APPROVAL_REQUIRED] External push requires human approval or a session external-send grant. Staged proposal ${proposal.id} (operation ${proposal.operationId}).`,
+        `[APPROVAL_REQUIRED] External push requires Decision Deck approval or a session external-send grant. Staged proposal ${proposal.id} (operation ${stagedOp.id}, digest ${stagedOp.digest.slice(0, 19)}).`,
       )
     }
+    const pushOp =
+      approvedOp ??
+      s.operationJournal.prepare({
+        actionKey: 'git_context.push',
+        taskId,
+        kind: 'git_push',
+        title: `Push ${branch} (${head.slice(0, 8)}) to ${remote}`,
+        target: pushTarget,
+        input: pushInput,
+        digest: pushDigest,
+        requiresDecision: false,
+      })
     const pushArgs = ['push', ...(command.setUpstream ? ['-u'] : []), remote, branch]
-    await s.git.command(cwd, pushArgs)
-    const op = store.createOperation({
+    const { entry } = await s.operationJournal.runDispatched(pushOp.id, {
+      expectedDigest: pushDigest,
+      executor: async () => {
+        await s.git.command(cwd, pushArgs)
+        return { remote, branch, head }
+      },
+    })
+    store.createOperation({
       taskId,
       kind: 'git_push',
       title: `Pushed ${branch} (${head.slice(0, 8)}) to ${remote}`,
       status: 'succeeded',
       expectedRevision: head,
-      result: { remote, branch, head },
+      result: { remote, branch, head, journalOperationId: entry.id },
     })
-    return { ok: true as const, remote, branch, head, operationId: op.id }
+    return { ok: true as const, remote, branch, head, operationId: entry.id }
   }
 
   if (command.action === 'log_compact') {
@@ -925,42 +963,93 @@ export async function runForgeWorkTool(
         `[STALE_REVISION] HEAD is now ${head}, expected ${command.expectedHead}. Prepare a fresh proposal.`,
       )
     }
+    const forgeActionKey = `forge_work.${command.action}`
+    const forgeTarget = {
+      cwd,
+      number: command.number,
+      head: command.head ?? currentBranch,
+      base: command.base ?? 'main',
+    }
+    const forgeInput = {
+      title: command.title,
+      body: command.body,
+      commentId: command.commentId,
+      artifactPath: command.artifactPath,
+      artifactLabel: command.artifactLabel,
+      draft: command.draft,
+      expectedHead: head,
+    }
+    const forgeDigest = computeOperationDigest(forgeActionKey, forgeTarget, forgeInput)
+    const approvedForgeOp = s.operationJournal.findApprovedForDigest(
+      forgeActionKey,
+      forgeDigest,
+      taskId,
+    )
     const granted = s.sessionGrants.matches({
       taskId,
       toolName: 'forge_work',
       buttonLabel: 'publish',
     })
-    if (!granted.covered) {
+    if (!granted.covered && !approvedForgeOp) {
+      const kind =
+        command.action === 'comment_reply'
+          ? 'pr_comment'
+          : command.action === 'publish_artifact'
+            ? 'pr_artifact'
+            : command.action === 'update_pr'
+              ? 'pr_update'
+              : 'pr_create'
       const proposal = store.createProposal({
         taskId,
-        kind:
-          command.action === 'comment_reply'
-            ? 'pr_comment'
-            : command.action === 'publish_artifact'
-              ? 'pr_artifact'
-              : command.action === 'update_pr'
-                ? 'pr_update'
-                : 'pr_create',
+        kind,
         title: command.title ?? `PR ${command.action}`,
         expectedHead: head,
         runtimeId: s.runtimeId,
         payload: { ...command, expectedHead: head },
       })
+      const stagedOp = s.operationJournal.prepare({
+        actionKey: forgeActionKey,
+        idempotencyKey: `${forgeActionKey}:${taskId}:${forgeDigest}`,
+        taskId,
+        kind,
+        title: command.title ?? `PR ${command.action}`,
+        target: forgeTarget,
+        input: forgeInput,
+        digest: forgeDigest,
+        requiresDecision: true,
+      })
       throw new HttpError(
         403,
-        `[APPROVAL_REQUIRED] External forge mutation "${command.action}" requires human approval or an active external-send session grant. Staged proposal ${proposal.id} (operation ${proposal.operationId}).`,
+        `[APPROVAL_REQUIRED] External forge mutation "${command.action}" requires Decision Deck approval or an active external-send session grant. Staged proposal ${proposal.id} (operation ${stagedOp.id}, digest ${stagedOp.digest.slice(0, 19)}).`,
       )
     }
 
-    if (command.action === 'create_pr') {
-      const created = await s.pulls.create(cwd, {
-        title: command.title ?? task.title,
-        body: command.body ?? '',
-        base: command.base ?? 'main',
-        head: command.head ?? currentBranch,
-        draft: command.draft !== false,
+    const forgeOp =
+      approvedForgeOp ??
+      s.operationJournal.prepare({
+        actionKey: forgeActionKey,
+        taskId,
+        kind: command.action,
+        title: command.title ?? `PR ${command.action}`,
+        target: forgeTarget,
+        input: forgeInput,
+        digest: forgeDigest,
+        requiresDecision: false,
       })
-      const op = store.createOperation({
+
+    if (command.action === 'create_pr') {
+      const { entry, output: created } = await s.operationJournal.runDispatched(forgeOp.id, {
+        expectedDigest: forgeDigest,
+        executor: () =>
+          s.pulls.create(cwd, {
+            title: command.title ?? task.title,
+            body: command.body ?? '',
+            base: command.base ?? 'main',
+            head: command.head ?? currentBranch,
+            draft: command.draft !== false,
+          }),
+      })
+      store.createOperation({
         taskId,
         kind: 'pr_create',
         title: `Created PR #${created.number}`,
@@ -968,7 +1057,7 @@ export async function runForgeWorkTool(
         expectedRevision: head,
         result: created,
       })
-      return { ok: true as const, pull: created, operationId: op.id }
+      return { ok: true as const, pull: created, operationId: entry.id }
     }
 
     if (command.action === 'update_pr') {
@@ -977,8 +1066,14 @@ export async function runForgeWorkTool(
       if (command.title) args.push('--title', command.title)
       if (command.body !== undefined) args.push('--body', command.body)
       if (command.base) args.push('--base', command.base)
-      await runGhCmd(s, cwd, args)
-      const op = store.createOperation({
+      const { entry } = await s.operationJournal.runDispatched(forgeOp.id, {
+        expectedDigest: forgeDigest,
+        executor: async () => {
+          await runGhCmd(s, cwd, args)
+          return { number: command.number }
+        },
+      })
+      store.createOperation({
         taskId,
         kind: 'pr_update',
         title: `Updated PR #${command.number}`,
@@ -986,19 +1081,23 @@ export async function runForgeWorkTool(
         expectedRevision: head,
         result: { number: command.number },
       })
-      return { ok: true as const, number: command.number, operationId: op.id }
+      return { ok: true as const, number: command.number, operationId: entry.id }
     }
 
     if (command.action === 'comment_reply') {
       if (!command.number || !command.body?.trim()) {
         throw new HttpError(400, 'Provide number and body for action="comment_reply".')
       }
-      const posted = await s.pulls.comment(cwd, {
-        number: command.number,
-        body: command.body.trim(),
-        ...(command.commentId ? { replyToId: command.commentId } : {}),
+      const { entry, output: posted } = await s.operationJournal.runDispatched(forgeOp.id, {
+        expectedDigest: forgeDigest,
+        executor: () =>
+          s.pulls.comment(cwd, {
+            number: command.number!,
+            body: command.body!.trim(),
+            ...(command.commentId ? { replyToId: command.commentId } : {}),
+          }),
       })
-      const op = store.createOperation({
+      store.createOperation({
         taskId,
         kind: 'pr_comment',
         title: `Commented on PR #${command.number}`,
@@ -1006,7 +1105,7 @@ export async function runForgeWorkTool(
         expectedRevision: head,
         result: posted,
       })
-      return { ok: true as const, comment: posted, operationId: op.id }
+      return { ok: true as const, comment: posted, operationId: entry.id }
     }
 
     // publish_artifact
@@ -1021,8 +1120,18 @@ export async function runForgeWorkTool(
     const attachSpec = command.artifactLabel
       ? `${absArtifact}#${command.artifactLabel}`
       : absArtifact
-    await runGhCmd(s, cwd, ['pr', 'edit', String(command.number), '--attach', attachSpec])
-    const op = store.createOperation({
+    const { entry } = await s.operationJournal.runDispatched(forgeOp.id, {
+      expectedDigest: forgeDigest,
+      executor: async () => {
+        await runGhCmd(s, cwd, ['pr', 'edit', String(command.number), '--attach', attachSpec])
+        return {
+          number: command.number,
+          artifactPath: command.artifactPath,
+          bytes: artifactInfo.size,
+        }
+      },
+    })
+    store.createOperation({
       taskId,
       kind: 'pr_artifact',
       title: `Published artifact ${command.artifactLabel ?? command.artifactPath} to PR #${command.number}`,
@@ -1039,7 +1148,7 @@ export async function runForgeWorkTool(
       number: command.number,
       artifactPath: command.artifactPath,
       bytes: artifactInfo.size,
-      operationId: op.id,
+      operationId: entry.id,
     }
   }
 

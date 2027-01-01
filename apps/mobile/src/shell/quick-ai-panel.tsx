@@ -7,7 +7,7 @@ import {
   type RuntimeProfile,
 } from '@dovo/protocol'
 import { randomUUID } from 'expo-crypto'
-import { useEffect, useRef, useState, type ComponentRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, useWindowDimensions, View } from 'react-native'
 import { AppScrollView as ScrollView, type AppScrollViewRef } from '../ui/layout/scroll'
 import { copyText, readClipboardText } from '../ui/content/clipboard'
@@ -18,7 +18,7 @@ import { Field } from '../ui/controls/field'
 import { Icon } from '../ui/controls/icon'
 import { IconButton } from '../ui/controls/icon-button'
 import { useTheme } from '../ui/theme'
-import { companionCopy } from './companion-copy'
+import { useCompanionCopy } from './companion-copy'
 import { fetchQuickAiOptions, requestQuickAiAnswer } from './quick-ai-client'
 import {
   QUICK_AI_COMMANDS,
@@ -69,6 +69,7 @@ export function QuickAiPanel({
   delegationError?: string
 }) {
   const uiText = useInterfaceText()
+  const copy = useCompanionCopy()
   const { colors, styles } = useTheme()
   const { height: windowHeight } = useWindowDimensions()
   const contextMaxHeight = Math.max(72, Math.min(120, Math.round(windowHeight * 0.18)))
@@ -142,13 +143,13 @@ export function QuickAiPanel({
     }
     if (availability.status === 'unsupported' && refreshTick === 0) {
       setModels([])
-      setProblem(companionCopy.olderRuntimeFallback)
+      setProblem(copy.olderRuntimeFallback)
       setLoadingModels(false)
       return
     }
     if (availability.status === 'offline' && refreshTick === 0) {
       setModels([])
-      setProblem(companionCopy.computerOfflineFallback)
+      setProblem(copy.computerOfflineFallback)
       setLoadingModels(false)
       return
     }
@@ -173,7 +174,7 @@ export function QuickAiPanel({
       .catch((cause: unknown) => {
         if (controller.signal.aborted) return
         setModels([])
-        setProblem(cause instanceof Error ? cause.message : companionCopy.couldNotConnect)
+        setProblem(cause instanceof Error ? cause.message : copy.couldNotConnect)
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoadingModels(false)
@@ -249,7 +250,7 @@ export function QuickAiPanel({
       if (!retry) setShowContextField(false)
     } catch (cause) {
       if (!controller.signal.aborted) {
-        setError(cause instanceof Error ? cause.message : companionCopy.couldNotAnswer)
+        setError(cause instanceof Error ? cause.message : copy.couldNotAnswer)
       }
     } finally {
       if (requestRef.current === controller) {
@@ -278,7 +279,7 @@ export function QuickAiPanel({
       setShowContextField(true)
     } catch (cause) {
       if (clipboardGen.current === gen) {
-        setError(cause instanceof Error ? cause.message : companionCopy.clipboardEmpty)
+        setError(cause instanceof Error ? cause.message : copy.clipboardEmpty)
       }
     } finally {
       if (clipboardGen.current === gen) setReadingClipboard(false)
@@ -291,7 +292,7 @@ export function QuickAiPanel({
       const outcome = await copyText(text)
       if (outcome === 'copied') setCopiedTurnIndex(index)
     } catch {
-      setError(companionCopy.copyFailed)
+      setError(copy.copyFailed)
     }
   }
 
@@ -304,7 +305,7 @@ export function QuickAiPanel({
     return (
       <View style={{ flex: 1, justifyContent: 'center', gap: 12, paddingVertical: 20 }}>
         <Text style={styles.title}>{uiText('Connect a computer')}</Text>
-        <Text style={styles.muted}>{companionCopy.noComputerFallback}</Text>
+        <Text style={styles.muted}>{copy.noComputerFallback}</Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
           <Action label={uiText('Open computer settings')} onPress={onOpenSettings} />
           {!!delegationError && (
@@ -314,7 +315,7 @@ export function QuickAiPanel({
           )}
           {!!fallbackDraft && (
             <Action
-              label={companionCopy.continueInThread}
+              label={copy.continueInThread}
               variant="outline"
               onPress={() => onContinueInThread(fallbackDraft, seed?.runtimeId)}
             />
@@ -401,7 +402,7 @@ export function QuickAiPanel({
         </View>
         <IconButton
           icon="newChat"
-          label={companionCopy.newChat}
+          label={copy.newChat}
           variant="bordered"
           size={44}
           disabled={busy}
@@ -419,7 +420,7 @@ export function QuickAiPanel({
         {!resolvedChat.turns.length && (
           <View style={{ gap: 12 }}>
             <Text style={[styles.muted, { lineHeight: 20 }]}>
-              {companionCopy.quickAiIntro(profile.name)}
+              {copy.quickAiIntro(profile.name)}
             </Text>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
               {QUICK_AI_COMMANDS.map(([name, instruction]) => (
@@ -467,12 +468,10 @@ export function QuickAiPanel({
                     justifyContent: 'space-between',
                   }}
                 >
-                  <Text style={[styles.muted, { fontSize: 13 }]}>
-                    {companionCopy.recentSession}
-                  </Text>
+                  <Text style={[styles.muted, { fontSize: 13 }]}>{copy.recentSession}</Text>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={companionCopy.clearChats}
+                    accessibilityLabel={copy.clearChats}
                     disabled={busy || readingClipboard}
                     onPress={() => {
                       onClearRecent()
@@ -487,8 +486,7 @@ export function QuickAiPanel({
                   </Pressable>
                 </View>
                 {recent.map((item) => {
-                  const preview =
-                    item.turns[0]?.question || item.question || companionCopy.attachedText
+                  const preview = item.turns[0]?.question || item.question || copy.attachedText
                   return (
                     <Pressable
                       key={item.id}
@@ -565,7 +563,7 @@ export function QuickAiPanel({
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                     <Icon name={contextExpanded ? 'down' : 'next'} size={12} color={colors.muted} />
                     <Text style={[styles.muted, { fontSize: 13, fontWeight: '500' }]}>
-                      {companionCopy.attachedText}
+                      {copy.attachedText}
                     </Text>
                   </View>
                   {contextExpanded && (
@@ -584,7 +582,7 @@ export function QuickAiPanel({
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
                     <IconButton
                       icon="back"
-                      label={companionCopy.previousAnswer}
+                      label={copy.previousAnswer}
                       size={44}
                       disabled={busy || readingClipboard || !turn.previous?.length}
                       onPress={() =>
@@ -602,7 +600,7 @@ export function QuickAiPanel({
                     </Text>
                     <IconButton
                       icon="next"
-                      label={companionCopy.nextAnswer}
+                      label={copy.nextAnswer}
                       size={44}
                       disabled={busy || readingClipboard || !turn.next?.length}
                       onPress={() =>
@@ -662,21 +660,21 @@ export function QuickAiPanel({
               label={
                 copiedTurnIndex === resolvedChat.turns.length - 1
                   ? uiText('Copied')
-                  : companionCopy.copyAnswer
+                  : copy.copyAnswer
               }
               onPress={() => void copyAnswer(lastTurn.answer, resolvedChat.turns.length - 1)}
             />
             <Action
               compact
               variant="outline"
-              label={companionCopy.regenerate}
+              label={copy.regenerate}
               disabled={busy || readingClipboard || !activeModel}
               onPress={() => void submitQuestion(true)}
             />
             <Action
               compact
               variant="ghost"
-              label={companionCopy.useAsInput}
+              label={copy.useAsInput}
               disabled={busy || readingClipboard}
               onPress={() =>
                 selectChat(
@@ -694,7 +692,7 @@ export function QuickAiPanel({
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6 }}>
             <ActivityIndicator size="small" color={colors.accent} />
             <Text style={[styles.muted, { fontSize: 13 }]}>
-              {companionCopy.waitingForModel(activeModel.name)}
+              {copy.waitingForModel(activeModel.name)}
             </Text>
           </View>
         )}
@@ -755,10 +753,10 @@ export function QuickAiPanel({
                 justifyContent: 'space-between',
               }}
             >
-              <Text style={[styles.muted, { fontSize: 13 }]}>{companionCopy.attachedText}</Text>
+              <Text style={[styles.muted, { fontSize: 13 }]}>{copy.attachedText}</Text>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={companionCopy.removeContext}
+                accessibilityLabel={copy.removeContext}
                 disabled={busy || readingClipboard}
                 onPress={() => {
                   setShowContextField(false)
@@ -773,11 +771,11 @@ export function QuickAiPanel({
               </Pressable>
             </View>
             <Field
-              label={companionCopy.attachedText}
+              label={copy.attachedText}
               hideLabel
               multiline
               editable={!busy && !readingClipboard}
-              placeholder={companionCopy.attachedTextPlaceholder}
+              placeholder={copy.attachedTextPlaceholder}
               value={resolvedChat.context}
               onChangeText={(value) => commitChat({ ...resolvedChat, context: value })}
               autoCapitalize="sentences"
@@ -787,11 +785,11 @@ export function QuickAiPanel({
         )}
 
         <Field
-          label={companionCopy.askLabel}
+          label={copy.askLabel}
           hideLabel
           multiline
           editable={!busy && !readingClipboard}
-          placeholder={lastTurn ? companionCopy.followUpPlaceholder : companionCopy.askPlaceholder}
+          placeholder={lastTurn ? copy.followUpPlaceholder : copy.askPlaceholder}
           value={resolvedChat.question}
           onChangeText={(value) => commitChat({ ...resolvedChat, question: value })}
           autoCapitalize="sentences"
@@ -799,11 +797,11 @@ export function QuickAiPanel({
         />
 
         {turnLimitReached && (
-          <Text style={[styles.muted, { fontSize: 13 }]}>{companionCopy.turnLimitReached}</Text>
+          <Text style={[styles.muted, { fontSize: 13 }]}>{copy.turnLimitReached}</Text>
         )}
         {tooLong && (
           <Text accessibilityRole="alert" style={[styles.error, { fontSize: 13 }]}>
-            {`${companionCopy.textLimitExceeded} (${Math.max(resolvedChat.question.length, resolvedChat.context.length).toLocaleString()} / ${quickAiTextLimit.toLocaleString()})`}
+            {`${copy.textLimitExceeded} (${Math.max(resolvedChat.question.length, resolvedChat.context.length).toLocaleString()} / ${quickAiTextLimit.toLocaleString()})`}
           </Text>
         )}
 
@@ -812,7 +810,7 @@ export function QuickAiPanel({
             <Action
               compact
               variant="ghost"
-              label={companionCopy.addText}
+              label={copy.addText}
               disabled={busy || readingClipboard}
               onPress={() => setShowContextField(true)}
             />
@@ -820,7 +818,7 @@ export function QuickAiPanel({
           <Action
             compact
             variant="ghost"
-            label={companionCopy.attachClipboard}
+            label={copy.attachClipboard}
             disabled={busy || readingClipboard || !!resolvedChat.context}
             onPress={() => void attachFromClipboard()}
           />
@@ -828,7 +826,7 @@ export function QuickAiPanel({
           <Action
             compact
             variant="outline"
-            label={companionCopy.continueInThread}
+            label={copy.continueInThread}
             disabled={!canDelegate}
             onPress={() => onContinueInThread(formatQuickAiThreadDraft(resolvedChat), profile.id)}
           />

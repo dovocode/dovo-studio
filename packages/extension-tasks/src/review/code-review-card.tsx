@@ -38,7 +38,7 @@ export function CodeReviewCard({
           className="block text-left text-primary underline"
           onClick={() => onOpen(finding)}
         >
-          {finding.severity.toUpperCase()} · {finding.path}:{finding.line} — {finding.title}
+          {finding.severity.toUpperCase()} · {finding.path}:{finding.line}: {finding.title}
         </button>
       ))}
       {(latest.error || error) && (

@@ -28,10 +28,10 @@ vi.mock('electron', () => ({
   },
   powerMonitor: {
     on: (name: string, listener: () => void) => {
-      if (name === 'resume') f.resumeListeners.add(listener)
+      if (name === 'resume' || name === 'unlock-screen') f.resumeListeners.add(listener)
     },
     off: (name: string, listener: () => void) => {
-      if (name === 'resume') f.resumeListeners.delete(listener)
+      if (name === 'resume' || name === 'unlock-screen') f.resumeListeners.delete(listener)
     },
   },
 }))

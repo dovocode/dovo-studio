@@ -89,6 +89,10 @@ const linearIssueSchema = mutableStruct({
   url: Schema.String,
   description: Schema.String,
   status: Schema.String,
+  assignee: Schema.optional(Schema.String),
+  priority: Schema.optional(Schema.Number),
+  priorityLabel: Schema.optional(Schema.String),
+  labels: Schema.optional(mutableArray(Schema.String)),
 })
 
 export const linearIssuesSchema = mutableStruct({
@@ -96,6 +100,24 @@ export const linearIssuesSchema = mutableStruct({
   next: Schema.optional(Schema.String),
 })
 export type LinearIssue = typeof linearIssueSchema.Type
+
+export const linearIssueCreateSchema = strictStruct({
+  connectionId: Schema.optional(uuidSchema),
+  repositoryId: Schema.optional(id),
+  title: maxValue(minValue(Schema.Trim, 1), 255),
+  description: Schema.optional(maxValue(Schema.String, 16000)),
+  priority: Schema.optional(
+    Schema.Number.pipe(
+      Schema.check(Schema.isInt()),
+      Schema.check(Schema.isBetween({ minimum: 0, maximum: 4 })),
+    ),
+  ),
+})
+export type LinearIssueCreate = typeof linearIssueCreateSchema.Type
+export const linearIssueCreateResultSchema = mutableStruct({
+  issue: linearIssueSchema,
+})
+export type LinearIssueCreateResult = typeof linearIssueCreateResultSchema.Type
 
 const linearIssueTarget = {
   connectionId: Schema.optional(uuidSchema),

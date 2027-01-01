@@ -38,6 +38,7 @@ import {
   Input,
   MenuContent,
   MenuItem,
+  MessageResponse,
   Select,
   SelectContent,
   SelectItem,
@@ -48,7 +49,11 @@ import {
 } from '@dovo/studio-ui'
 import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 import { Tabs, TabsList, TabsTab } from '@dovo/studio-ui/tabs'
-import { Copy, Ellipsis, Plus, RefreshCw, ScrollText, X } from 'lucide-react'
+import { Copy, Download, Ellipsis, Eye, Plus, RefreshCw, ScrollText, X } from 'lucide-react'
+import {
+  filterBriefDetailByQuery,
+  formatBriefDecisionCitation,
+} from '../workspace-surfaces-refinements'
 
 const DRAFT_STORAGE_PREFIX = 'dovo.brief-draft.v1:'
 
@@ -83,6 +88,59 @@ const selectBriefTransport = (value: WorkspaceContextValue) => ({
   activeRuntimeId: value.activeRuntimeId,
   runtimeAddress: value.connection?.address ?? null,
 })
+
+export function formatBriefMarkdown(detail: BriefDetail): string {
+  const lines: string[] = [`# ${detail.brief.title}`, '']
+  if (detail.brief.summary) {
+    lines.push(detail.brief.summary, '')
+  }
+  if (detail.decisions.length > 0) {
+    lines.push('## Decisions', '')
+    for (const decision of detail.decisions) {
+      lines.push(`### #${decision.decisionKey}: ${decision.title} (${decision.status})`, '')
+      lines.push(decision.ruling, '')
+      if (decision.body) lines.push(decision.body, '')
+    }
+  }
+  if (detail.pages.length > 0) {
+    lines.push('## Pages', '')
+    for (const page of detail.pages) {
+      lines.push(`### ${page.title}`, '', page.body, '')
+    }
+  }
+  if (detail.workItems.length > 0) {
+    lines.push('## Work items', '')
+    for (const item of detail.workItems) {
+      const done = item.status === 'done' ? 'x' : ' '
+      lines.push(`- [${done}] **${item.title}** (${item.status})`)
+      if (item.description) lines.push(`  ${item.description}`)
+    }
+    lines.push('')
+  }
+  if (detail.prototypes.length > 0) {
+    lines.push('## Prototypes', '')
+    for (const proto of detail.prototypes) {
+      lines.push(`- ${proto.title} v${proto.version} (${proto.status}, ${proto.fileCount} files)`)
+    }
+    lines.push('')
+  }
+  return `${lines.join('\n').trimEnd()}\n`
+}
+
+function downloadBriefMarkdown(detail: BriefDetail) {
+  const slug =
+    detail.brief.title
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'brief'
+  const blob = new Blob([formatBriefMarkdown(detail)], { type: 'text/markdown;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `${slug}.md`
+  link.click()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
 
 export function buildBriefMcpCommands({
   runtimeAddress,
@@ -280,6 +338,8 @@ export function BriefPane({
   const pageDraftKey = `page:${selectedId || 'none'}`
   const [pageTitle, setPageTitle] = useState('')
   const [pageBody, setPageBody] = useState('')
+  const [previewPages, setPreviewPages] = useState(true)
+  const [previewPageDraft, setPreviewPageDraft] = useState(false)
   const [commentTarget, setCommentTarget] = useState<{
     kind: 'decision' | 'page' | 'prototype'
     id: string
@@ -300,6 +360,12 @@ export function BriefPane({
   // Prototype viewer state
   const [activePrototypeId, setActivePrototypeId] = useState<string | null>(null)
   const [prototypeFiles, setPrototypeFiles] = useState<BriefPrototypeFile[]>([])
+  const [prototypeFileQuery, setPrototypeFileQuery] = useState('')
+  const [selectedPrototypeFilePath, setSelectedPrototypeFilePath] = useState<string | null>(null)
+
+  // Cross-section Brief search & work status filter
+  const [briefSearch, setBriefSearch] = useState('')
+  const [workStatusFilter, setWorkStatusFilter] = useState<'all' | BriefWorkStatus>('all')
 
   // External MCP grant state
   const [grantLabel, setGrantLabel] = useState('External agent')
@@ -449,6 +515,48 @@ export function BriefPane({
     if (!activePrototype || !prototypeFiles.length) return undefined
     return prototypeFiles.find((f) => f.path === activePrototype.entryPath) ?? prototypeFiles[0]
   }, [activePrototype, prototypeFiles])
+  const filteredPrototypeFiles = useMemo(() => {
+    const q = prototypeFileQuery.trim().toLowerCase()
+    if (!q) return prototypeFiles
+    return prototypeFiles.filter((file) => file.path.toLowerCase().includes(q))
+  }, [prototypeFiles, prototypeFileQuery])
+  const inspectedPrototypeFile = useMemo(() => {
+    if (!selectedPrototypeFilePath) return undefined
+    return prototypeFiles.find((file) => file.path === selectedPrototypeFilePath)
+  }, [prototypeFiles, selectedPrototypeFilePath])
+  const filteredBrief = useMemo(
+    () =>
+      detail
+        ? filterBriefDetailByQuery(detail, briefSearch, workStatusFilter)
+        : { decisions: [], pages: [], workItems: [] },
+    [detail, briefSearch, workStatusFilter],
+  )
+  const downloadPrototypeBundle = () => {
+    if (!activePrototype || !prototypeFiles.length) return
+    const payload = JSON.stringify(
+      {
+        title: activePrototype.title,
+        version: activePrototype.version,
+        entryPath: activePrototype.entryPath,
+        files: prototypeFiles,
+      },
+      null,
+      2,
+    )
+    const blob = new Blob([payload], { type: 'application/json;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    const slug =
+      activePrototype.title
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '') || 'prototype'
+    link.download = `${slug}-v${activePrototype.version}.bundle.json`
+    link.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    setNotice(`Downloaded ${prototypeFiles.length} prototype files.`)
+  }
 
   const handleCreateBrief = () =>
     runAction(async () => {
@@ -765,7 +873,16 @@ export function BriefPane({
       label: uiText('Comment'),
       run: () => setCommentTarget({ kind: 'decision', id: decision.decisionKey }),
     }
-    if (decision.status === 'superseded') return [comment]
+    const copyCitation = {
+      label: 'Copy citation',
+      run: () => {
+        if (!detail) return
+        void copyTextToClipboard(formatBriefDecisionCitation(detail.brief.title, decision))
+          .then(() => setNotice(`Copied citation for decision #${decision.decisionKey}.`))
+          .catch(() => {})
+      },
+    }
+    if (decision.status === 'superseded') return [copyCitation, comment]
     const local = decision.source !== 'git'
     const accept = {
       label: 'Accept locally',
@@ -790,6 +907,7 @@ export function BriefPane({
       ...(canCommit && decision.status !== 'git-accepted' ? [commit] : []),
       supersede,
       ...(canCommit && decision.status === 'git-accepted' ? [commit] : []),
+      copyCitation,
       comment,
     ]
   }
@@ -833,10 +951,20 @@ export function BriefPane({
       ]
     : []
 
+  const sectionOrder: BriefSection[] = ['decisions', 'pages', 'work', 'prototypes', 'access']
+
   return (
     <div
       className="flex h-full min-h-0 flex-col bg-surface-l1 text-ink-primary"
       data-testid="brief-pane"
+      onKeyDown={(event) => {
+        if (!detail || !event.altKey || event.ctrlKey || event.metaKey) return
+        const idx = Number(event.key) - 1
+        if (idx >= 0 && idx < sectionOrder.length) {
+          event.preventDefault()
+          setSection(sectionOrder[idx]!)
+        }
+      }}
     >
       <header className="flex h-10 shrink-0 items-center gap-1 px-3">
         <ScrollText aria-hidden="true" className="mr-1 size-3.5 shrink-0 text-ink-tertiary" />
@@ -871,6 +999,18 @@ export function BriefPane({
           New
         </Button>
         <div className="ml-auto flex shrink-0 items-center gap-1">
+          {detail && (
+            <IconButton
+              label="Export Brief as Markdown"
+              className="size-7 text-ink-secondary hover:text-ink-primary"
+              onClick={() => {
+                downloadBriefMarkdown(detail)
+                setNotice(`Exported "${detail.brief.title}" as Markdown.`)
+              }}
+            >
+              <Download aria-hidden="true" className="size-3.5" />
+            </IconButton>
+          )}
           {detail && (
             <IconButton
               label="Sync Brief from Git"
@@ -913,11 +1053,12 @@ export function BriefPane({
             aria-label="Brief sections"
             className="flex h-10 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-border-hairline px-2 [scrollbar-width:none]"
           >
-            {sections.map(({ id, label, count }) => (
+            {sections.map(({ id, label, count }, index) => (
               <TabsTab
                 key={id}
                 value={id}
                 data-active={section === id || undefined}
+                aria-keyshortcuts={`Alt+${index + 1}`}
                 aria-label={count === undefined ? label : `${label} (${count})`}
                 className="studio-pane-tab inline-flex h-7.5 shrink-0 items-center gap-1.5 px-2 text-xs text-ink-secondary transition-colors data-[active]:text-ink-primary"
               >
@@ -929,6 +1070,19 @@ export function BriefPane({
             ))}
           </TabsList>
         </Tabs>
+      )}
+
+      {detail && (
+        <div className="border-b border-border-hairline px-3 py-1.5">
+          <Input
+            type="search"
+            aria-label="Search Brief"
+            placeholder="Filter decisions, pages, and work items…"
+            className="h-7 text-xs"
+            value={briefSearch}
+            onChange={(event) => setBriefSearch(event.target.value)}
+          />
+        </div>
       )}
 
       {!connected && (
@@ -1110,7 +1264,7 @@ export function BriefPane({
                   </Button>
                 </div>
               </AddForm>
-              {detail.decisions.map((decision) => {
+              {filteredBrief.decisions.map((decision) => {
                 const status = DECISION_STATUS[decision.status]
                 return (
                   <article
@@ -1148,35 +1302,76 @@ export function BriefPane({
 
           {section === 'pages' && (
             <div className="flex flex-col divide-y divide-border-hairline">
-              <AddForm
-                label={uiText('Add page')}
-                open={openForms.page}
-                onOpenChange={(open) => setFormOpen('page', open)}
-              >
-                <Input
-                  aria-label="Page title"
-                  placeholder="Spec page title"
-                  value={pageTitle}
-                  onChange={(event) => setPageTitle(event.target.value)}
-                />
-                <Textarea
-                  aria-label="Page body"
-                  rows={5}
-                  placeholder="Markdown spec… (drafts auto-save locally)"
-                  value={pageBody}
-                  onChange={(event) => setPageBody(event.target.value)}
-                />
-                <div className="flex justify-end">
+              <div className="flex items-center justify-between gap-2 py-1">
+                <AddForm
+                  label={uiText('Add page')}
+                  open={openForms.page}
+                  onOpenChange={(open) => setFormOpen('page', open)}
+                >
+                  <Input
+                    aria-label="Page title"
+                    placeholder="Spec page title"
+                    value={pageTitle}
+                    onChange={(event) => setPageTitle(event.target.value)}
+                  />
+                  <div className="flex items-center justify-between">
+                    <span className="text-micro text-ink-tertiary">
+                      {previewPageDraft ? 'Markdown preview' : 'Markdown source'}
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-6 gap-1 px-2 text-micro"
+                      aria-pressed={previewPageDraft}
+                      onClick={() => setPreviewPageDraft((prev) => !prev)}
+                    >
+                      <Eye aria-hidden="true" className="size-3" />
+                      {previewPageDraft ? 'Edit source' : 'Preview'}
+                    </Button>
+                  </div>
+                  {previewPageDraft ? (
+                    <div className="min-h-24 rounded border border-border-hairline p-2.5">
+                      {pageBody.trim() ? (
+                        <MessageResponse>{pageBody}</MessageResponse>
+                      ) : (
+                        <p className="text-ink-tertiary">Nothing to preview yet.</p>
+                      )}
+                    </div>
+                  ) : (
+                    <Textarea
+                      aria-label="Page body"
+                      rows={5}
+                      placeholder="Markdown spec… (drafts auto-save locally)"
+                      value={pageBody}
+                      onChange={(event) => setPageBody(event.target.value)}
+                    />
+                  )}
+                  <div className="flex justify-end">
+                    <Button
+                      size="sm"
+                      disabled={busy || !connected || !pageTitle.trim()}
+                      onClick={() => void handleSavePage()}
+                    >
+                      Save page
+                    </Button>
+                  </div>
+                </AddForm>
+                {!openForms.page && detail.pages.length > 0 && (
                   <Button
+                    type="button"
                     size="sm"
-                    disabled={busy || !connected || !pageTitle.trim()}
-                    onClick={() => void handleSavePage()}
+                    variant="ghost"
+                    className="h-7 gap-1 px-2 text-xs text-ink-secondary hover:text-ink-primary"
+                    aria-pressed={previewPages}
+                    onClick={() => setPreviewPages((prev) => !prev)}
                   >
-                    Save page
+                    <Eye aria-hidden="true" className="size-3.5" />
+                    {previewPages ? 'View raw Markdown' : 'Render Markdown'}
                   </Button>
-                </div>
-              </AddForm>
-              {detail.pages.map((page) => {
+                )}
+              </div>
+              {filteredBrief.pages.map((page) => {
                 const pageComments = detail.comments.filter(
                   (c) =>
                     c.targetKind === 'page' && (c.targetId === page.id || c.targetId === page.slug),
@@ -1217,9 +1412,15 @@ export function BriefPane({
                         ]}
                       />
                     </div>
-                    <pre className="whitespace-pre-wrap break-words font-sans text-ink-secondary">
-                      {page.body}
-                    </pre>
+                    {previewPages ? (
+                      <div className="text-ink-secondary">
+                        <MessageResponse>{page.body}</MessageResponse>
+                      </div>
+                    ) : (
+                      <pre className="whitespace-pre-wrap break-words font-mono text-ink-secondary">
+                        {page.body}
+                      </pre>
+                    )}
                     {pageComments.length > 0 && (
                       <ul className="space-y-1 text-ink-secondary">
                         {pageComments.map((c) => (
@@ -1273,7 +1474,40 @@ export function BriefPane({
                   </Button>
                 </div>
               </AddForm>
-              {detail.workItems.map((item) => (
+              {detail.workItems.length > 0 && (
+                <div
+                  role="group"
+                  aria-label="Filter work items by status"
+                  className="flex flex-wrap items-center gap-1 py-2"
+                >
+                  {(
+                    [
+                      ['all', 'All'],
+                      ['ready', 'Ready'],
+                      ['in_progress', 'In progress'],
+                      ['in_review', 'In review'],
+                      ['blocked', 'Blocked'],
+                      ['done', 'Done'],
+                    ] as const
+                  ).map(([statusKey, label]) => (
+                    <button
+                      key={statusKey}
+                      type="button"
+                      aria-pressed={workStatusFilter === statusKey}
+                      onClick={() => setWorkStatusFilter(statusKey)}
+                      className={cn(
+                        'rounded-full border px-2 py-0.5 text-micro',
+                        workStatusFilter === statusKey
+                          ? 'border-primary/50 bg-primary/10 font-medium text-ink-primary'
+                          : 'border-border-hairline text-ink-tertiary hover:text-ink-primary',
+                      )}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {filteredBrief.workItems.map((item) => (
                 <article key={item.id} className="flex items-start gap-3 py-2.5">
                   <div className="min-w-0 flex-1 space-y-1">
                     <h3 className="break-words font-medium">{item.title}</h3>
@@ -1368,6 +1602,77 @@ export function BriefPane({
                         srcDoc={artifactPreviewHtml(activeEntryFile.content)}
                         className="h-[340px] w-full rounded border border-border-hairline bg-white"
                       />
+                    )}
+                    {prototypeFiles.length > 0 && (
+                      <div className="space-y-2 rounded border border-border-hairline p-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Input
+                            type="search"
+                            aria-label="Filter prototype files"
+                            placeholder="Filter prototype files…"
+                            className="h-7 min-w-32 flex-1 text-xs"
+                            value={prototypeFileQuery}
+                            onChange={(event) => setPrototypeFileQuery(event.target.value)}
+                          />
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="outline"
+                            onClick={downloadPrototypeBundle}
+                          >
+                            <Download aria-hidden="true" className="mr-1 size-3" />
+                            Download bundle
+                          </Button>
+                        </div>
+                        <div className="flex flex-wrap gap-1">
+                          {filteredPrototypeFiles.map((file) => {
+                            const active = selectedPrototypeFilePath === file.path
+                            return (
+                              <button
+                                key={file.path}
+                                type="button"
+                                aria-pressed={active}
+                                onClick={() =>
+                                  setSelectedPrototypeFilePath(active ? null : file.path)
+                                }
+                                className={cn(
+                                  'rounded border px-2 py-0.5 font-mono text-micro',
+                                  active
+                                    ? 'border-primary/50 bg-primary/10 text-ink-primary'
+                                    : 'border-border-hairline text-ink-secondary hover:text-ink-primary',
+                                )}
+                              >
+                                {file.path}
+                              </button>
+                            )
+                          })}
+                        </div>
+                        {inspectedPrototypeFile && (
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono text-micro font-medium text-ink-primary">
+                                {inspectedPrototypeFile.path}
+                              </span>
+                              <Button
+                                type="button"
+                                size="xs"
+                                variant="ghost"
+                                onClick={() => {
+                                  void copyTextToClipboard(inspectedPrototypeFile.content)
+                                    .then(() => setNotice(`Copied ${inspectedPrototypeFile.path}.`))
+                                    .catch(() => {})
+                                }}
+                              >
+                                <Copy aria-hidden="true" className="mr-1 size-3" />
+                                Copy file
+                              </Button>
+                            </div>
+                            <pre className="max-h-56 overflow-auto rounded bg-surface-inset p-2 font-mono text-micro whitespace-pre-wrap break-words">
+                              {inspectedPrototypeFile.content}
+                            </pre>
+                          </div>
+                        )}
+                      </div>
                     )}
                   </>
                 )}

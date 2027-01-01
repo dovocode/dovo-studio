@@ -602,7 +602,7 @@ export function AutomationRunSummaryCard({ summary }: { summary?: AutomationRunS
       <ul className="space-y-0.5 text-muted-foreground">
         {summary.actions.slice(0, 6).map((a, idx) => (
           <li key={`${a.at}-${idx}`}>
-            [{a.kind}] {a.target} — {a.summary}
+            [{a.kind}] {a.target}: {a.summary}
           </li>
         ))}
       </ul>

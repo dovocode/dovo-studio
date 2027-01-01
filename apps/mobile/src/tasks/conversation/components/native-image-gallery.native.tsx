@@ -42,7 +42,9 @@ type GalleryViewProps = ViewProps & {
   onEdit: (event: { nativeEvent: { id: string } }) => void
   onRetry: (event: { nativeEvent: { id: string } }) => void
 }
-const available = Platform.OS === 'ios' && requireOptionalNativeModule('DovoImageGallery')
+const available =
+  (Platform.OS === 'ios' || Platform.OS === 'android') &&
+  requireOptionalNativeModule('DovoImageGallery')
 const GalleryView: ComponentType<GalleryViewProps> | null = available
   ? requireNativeView('DovoImageGallery')
   : null

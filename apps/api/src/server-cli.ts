@@ -25,6 +25,7 @@ import {
   threadCliOptions,
   type ThreadCommand,
 } from './thread-cli.js'
+import { generateCompletions, isCompletionShell } from './completions.js'
 import { briefMcpCliOptions, briefMcpHelp, runBriefMcpCli } from './brief-mcp-cli.js'
 import {
   installService,
@@ -64,6 +65,7 @@ async function main() {
       version: { type: 'string' },
       network: { type: 'string' },
       manual: { type: 'boolean' },
+      yes: { type: 'boolean', short: 'y' },
       'check-updates': { type: 'boolean' },
       json: { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
@@ -104,7 +106,7 @@ async function main() {
     return
   }
   if (values.help) {
-    console.log(`Usage: ${cliName} <setup | start | status | stop | restart | pair | connect | terminal | thread | threads | inbox | studio-tools | brief-mcp | doctor | policy show|check <file> | backup | backups | restore-check | restore | recovery-export | update | service install|status|restart|update|remove | service protect preview|status|enable|disable> [options]
+    console.log(`Usage: ${cliName} <setup | start | status | stop | restart | pair | connect | terminal | thread | threads | inbox | studio-tools | brief-mcp | doctor | completions bash|zsh|fish | policy show|check <file> | backup | backups | restore-check | restore | recovery-export | update | service install|status|restart|update|remove | service protect preview|status|enable|disable> [options]
   --data-dir <directory>    Workspace data directory (default: ~/.dovo)
   --host <host>             Setup: 0.0.0.0, an IP, local, tailscale, or netbird
   --port <number>           Setup: fixed port (default: 51464)
@@ -124,9 +126,10 @@ Service install creates a user-level launchd (macOS) or systemd (Linux) service 
 Service protect (Linux, opt-in) writes one reversible systemd user drop-in so an agent's OOM kill
 leaves the runtime running. Preview and status change nothing; disable removes only Dovo's drop-in.
 Connect on|off|status manages account-authorized internet access (browser sign-in, no device pairing).
-Pair accepts code/devices/relay-key/approve/deny and --network/--manual${packaged ? '' : ', like pnpm pair'}.
+Pair accepts code/devices/relay-key/approve/deny/revoke and --network/--manual/--yes${packaged ? '' : ', like pnpm pair'}.
 Terminal start|list|read|send|attach|wait|events|close manages shells. Run ${cliName} terminal --help.
-Thread list|inbox|start|diff|show|settle|unsettle (plus top-level threads and inbox) manages threads. Run ${cliName} thread --help.
+Thread list|inbox|start|send|stop|approve|deny|answer|wait|diff|show|settle|unsettle (plus top-level threads and inbox) manages threads. Run ${cliName} thread --help.
+Completions bash|zsh|fish prints shell completion scripts.
 Brief-mcp exposes one Brief over stdio MCP using a revocable grant token. Run ${cliName} brief-mcp --help.
 ${
   packaged
@@ -149,6 +152,7 @@ Build first: pnpm --filter @dovo/api... -r build`
       'studio-tools',
       'brief-mcp',
       'doctor',
+      'completions',
       'policy',
       'backup',
       'backups',
@@ -164,8 +168,18 @@ Build first: pnpm --filter @dovo/api... -r build`
       'inbox',
       'attach',
     ].includes(command) ||
-    (!['pair', 'connect', 'service', 'policy', 'terminal', 'thread', 'attach'].includes(command) &&
+    (![
+      'pair',
+      'connect',
+      'service',
+      'policy',
+      'terminal',
+      'thread',
+      'attach',
+      'completions',
+    ].includes(command) &&
       args.length) ||
+    (command === 'completions' && (args.length !== 1 || !isCompletionShell(args[0]))) ||
     (command === 'policy' &&
       !((args[0] === 'show' && args.length === 1) || (args[0] === 'check' && args.length === 2))) ||
     (command === 'service' &&
@@ -175,6 +189,12 @@ Build first: pnpm --filter @dovo/api... -r build`
           !['install', 'status', 'restart', 'update', 'remove', 'run'].includes(args[0])))
   )
     throw new Error(`Invalid command. Run ${cliName} --help.`)
+  if (command === 'completions') {
+    const shell = args[0]
+    if (!isCompletionShell(shell)) throw new Error(`Usage: ${cliName} completions <bash|zsh|fish>`)
+    console.log(generateCompletions(shell, packaged ? 'dovo-server' : 'dovo'))
+    return
+  }
   if (command === 'studio-tools') {
     const { startStudioMcp } = await import('@dovo/runtime')
     await startStudioMcp()
@@ -243,6 +263,8 @@ Build first: pnpm --filter @dovo/api... -r build`
     const allowedThreadKeys = new Set([
       ...Object.keys(threadCliOptions),
       'project',
+      'remember',
+      'timeout',
       'data-dir',
       'json',
     ])
@@ -265,6 +287,12 @@ Build first: pnpm --filter @dovo/api... -r build`
           'ls',
           'inbox',
           'start',
+          'send',
+          'stop',
+          'approve',
+          'deny',
+          'answer',
+          'wait',
           'diff',
           'attach',
           'show',
@@ -288,6 +316,12 @@ Build first: pnpm --filter @dovo/api... -r build`
         main: values.main,
         local: values.local,
         stat: values.stat,
+        remember: values.remember,
+        timeout: values.timeout,
+        reason: values.reason,
+        choice: values.choice,
+        input: values.input,
+        poll: values.poll,
         json: values.json,
       },
       cliName,
@@ -310,6 +344,10 @@ Build first: pnpm --filter @dovo/api... -r build`
     main: values.main,
     local: values.local,
     stat: values.stat,
+    reason: values.reason,
+    choice: values.choice,
+    input: values.input,
+    poll: values.poll,
   })
     .filter(([, value]) => value !== undefined)
     .map(([key]) => `--${key}`)
@@ -347,8 +385,8 @@ Build first: pnpm --filter @dovo/api... -r build`
     values['public-address']
   )
     throw new Error('--public-address is a setup or pair option.')
-  if (command !== 'pair' && (values.network || values.manual))
-    throw new Error('--network and --manual are pair options.')
+  if (command !== 'pair' && (values.network || values.manual || values.yes))
+    throw new Error('--network, --manual and --yes are pair options.')
   if (!(command === 'service' && args[0] === 'update') && values.launcher)
     throw new Error('--launcher is a service update option.')
   if (
@@ -431,6 +469,7 @@ Build first: pnpm --filter @dovo/api... -r build`
     if (address) pairArgs.push('--public-address', address)
     if (values.network) pairArgs.push('--network', values.network)
     if (values.manual) pairArgs.push('--manual')
+    if (values.yes) pairArgs.push('--yes')
     if (values.json) pairArgs.push('--json')
     const cli = fileURLToPath(
       new URL(import.meta.url.endsWith('.ts') ? './cli.ts' : './cli.js', import.meta.url),

@@ -343,12 +343,12 @@ export default function UsageScreen() {
                       },
                       {
                         label: uiText('Reported tokens'),
-                        value: total.tokenTurns ? formatUsageTokens(total.tokens) : '—',
+                        value: total.tokenTurns ? formatUsageTokens(total.tokens) : '-',
                         detail: `${total.tokenTurns} of ${total.turns} reported`,
                       },
                       {
                         label: uiText('API-equivalent cost'),
-                        value: total.pricedTurns ? formatUsageCost(total.estimatedCostUsd) : '—',
+                        value: total.pricedTurns ? formatUsageCost(total.estimatedCostUsd) : '-',
                         detail: `${total.pricedTurns} of ${total.turns} priced`,
                       },
                     ].map((metric) => (

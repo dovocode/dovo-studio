@@ -21,6 +21,23 @@ import { Input } from '@dovo/web-ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@dovo/web-ui/select'
 import { copyTextToClipboard, readTextFromClipboard } from '@dovo/studio-ui/clipboard'
 import { DesktopUnlock } from './desktop-unlock'
+import {
+  DESKTOP_ZOOM_PRESETS,
+  desktopHotkeyMacros,
+  desktopViewerPrefsKey,
+  formatRecordingElapsed,
+  parseCustomHotkeyKeys,
+  pinnedRemoteWindowKey,
+  readCustomHotkeyMacros,
+  readDesktopViewerPrefs,
+  readPinnedRemoteWindows,
+  writeCustomHotkeyMacros,
+  writeDesktopViewerPrefs,
+  writePinnedRemoteWindows,
+  type DesktopHotkeyMacro,
+  type PinnedRemoteWindow,
+} from './desktop-viewer-helpers'
+import { appendRttSample, buildSparklinePoints } from './runtime-refinements'
 
 export type DesktopViewerProps = {
   request: WorkspaceContextValue['request']
@@ -30,6 +47,10 @@ export type DesktopViewerProps = {
   enabled: boolean
   botId?: string
   taskId?: string
+  /** Stable identifier for persisting per-host viewer preferences across sessions. */
+  hostKey?: string
+  /** Optional callback to attach captured PNG screenshots or WebM clips to a thread. */
+  onCaptureMedia?: (file: File) => void
   isolation?: 'isolated' | 'shared' | 'unavailable'
   onControlChange?: (control: boolean) => void
   unlockUrl?: (id: string) => Promise<string>
@@ -74,6 +95,8 @@ export function DesktopViewer({
   enabled,
   botId,
   taskId,
+  hostKey,
+  onCaptureMedia,
   isolation,
   onControlChange,
   unlockUrl,
@@ -90,6 +113,15 @@ export function DesktopViewer({
   const isBot = Boolean(botId)
   const isSession = Boolean(taskId)
   const isIsolatedDisplay = isBot || (isSession && isolation === 'isolated')
+  const prefsKey = desktopViewerPrefsKey({ hostKey, botId, taskId })
+  const getStorage = () => {
+    try {
+      return typeof window !== 'undefined' ? window.localStorage : null
+    } catch {
+      return null
+    }
+  }
+  const initialPrefs = useRef(readDesktopViewerPrefs(getStorage(), prefsKey))
   const onControlChangeRef = useRef(onControlChange)
   onControlChangeRef.current = onControlChange
 
@@ -97,13 +129,24 @@ export function DesktopViewer({
   const [control, setControl] = useState(false)
   const [frame, setFrame] = useState<RemoteDesktopFrame | null>(null)
   const [capabilities, setCapabilities] = useState<RemoteDesktopCapabilities | null>(null)
-  const [quality, setQuality] = useState<RemoteDesktopQuality>('auto')
+  const [quality, setQuality] = useState<RemoteDesktopQuality>(initialPrefs.current.quality)
   const [displays, setDisplays] = useState<RemoteDesktopDisplay[]>([])
-  const [displayId, setDisplayId] = useState<string | undefined>(undefined)
+  const [displayId, setDisplayId] = useState<string | undefined>(initialPrefs.current.displayId)
   const [streaming, setStreaming] = useState(false)
   const [pollingFallback, setPollingFallback] = useState(false)
   const [streamRetryCount, setStreamRetryCount] = useState(0)
   const [stats, setStats] = useState<StreamStats | null>(null)
+  const [showHud, setShowHud] = useState(false)
+  const [rttHistory, setRttHistory] = useState<number[]>([])
+  const [pinnedWindows, setPinnedWindows] = useState<PinnedRemoteWindow[]>(() =>
+    readPinnedRemoteWindows(getStorage(), prefsKey),
+  )
+  const [customMacros, setCustomMacros] = useState<DesktopHotkeyMacro[]>(() =>
+    readCustomHotkeyMacros(getStorage(), prefsKey),
+  )
+  const [addingMacro, setAddingMacro] = useState(false)
+  const [macroLabelDraft, setMacroLabelDraft] = useState('')
+  const [macroKeysDraft, setMacroKeysDraft] = useState('')
   const [liveTyping, setLiveTyping] = useState(false)
   const [stickyMods, setStickyMods] = useState<Array<'cmd' | 'ctrl' | 'alt' | 'shift'>>([])
   const streamRetryTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -120,8 +163,16 @@ export function DesktopViewer({
   const [stopping, setStopping] = useState(false)
   const [text, setText] = useState('')
   const [fullscreen, setFullscreen] = useState(false)
-  const [zoom, setZoom] = useState(1)
-  const [touchMode, setTouchMode] = useState<'direct' | 'trackpad'>('direct')
+  const [zoom, setZoom] = useState(initialPrefs.current.zoom)
+  const [actualSize, setActualSize] = useState(initialPrefs.current.actualSize)
+  const [touchMode, setTouchMode] = useState<'direct' | 'trackpad'>(initialPrefs.current.touchMode)
+  const [recording, setRecording] = useState(false)
+  const [recordingSeconds, setRecordingSeconds] = useState(0)
+  const recorderRef = useRef<{
+    recorder: MediaRecorder
+    drawTimer: ReturnType<typeof setInterval>
+    tickTimer: ReturnType<typeof setInterval>
+  } | null>(null)
   const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null)
   const [switcherOpen, setSwitcherOpen] = useState(false)
   const [switcherBusy, setSwitcherBusy] = useState(false)
@@ -139,7 +190,7 @@ export function DesktopViewer({
     frame: null as RemoteDesktopFrame | null,
     control: false,
     error: false,
-    quality: 'auto' as RemoteDesktopQuality,
+    quality: initialPrefs.current.quality as RemoteDesktopQuality,
   })
   const queue = useRef<RemoteDesktopInput[]>([])
   const drain = useRef<() => void>(() => {})
@@ -191,6 +242,7 @@ export function DesktopViewer({
     setPollingFallback(false)
     setStreamRetryCount(0)
     setStats(null)
+    setRttHistory([])
     for (const [key, item] of pendingWs.current) {
       clearTimeout(item.timer)
       item.reject(new Error('Desktop stream disconnected.'))
@@ -206,6 +258,163 @@ export function DesktopViewer({
   const revokeBlob = (url: string | null) => {
     if (url && url.startsWith('blob:')) URL.revokeObjectURL(url)
   }
+
+  useEffect(() => {
+    writeDesktopViewerPrefs(getStorage(), prefsKey, {
+      quality,
+      ...(displayId ? { displayId } : {}),
+      zoom,
+      actualSize,
+      touchMode,
+    })
+  }, [prefsKey, quality, displayId, zoom, actualSize, touchMode])
+
+  useEffect(() => {
+    writePinnedRemoteWindows(getStorage(), prefsKey, pinnedWindows)
+  }, [prefsKey, pinnedWindows])
+
+  useEffect(() => {
+    writeCustomHotkeyMacros(getStorage(), prefsKey, customMacros)
+  }, [prefsKey, customMacros])
+
+  const togglePinnedWindow = (win: RemoteDesktopWindow) => {
+    const key = pinnedRemoteWindowKey(win)
+    setPinnedWindows((current) => {
+      if (current.some((item) => item.key === key)) {
+        return current.filter((item) => item.key !== key)
+      }
+      return [...current.slice(-11), { key, app: win.app, title: win.title }]
+    })
+  }
+
+  const deliverCapturedFile = (file: File, label: string) => {
+    if (onCaptureMedia) {
+      onCaptureMedia(file)
+      setNotice(`${label} attached to thread (${file.name}).`)
+      return
+    }
+    const url = URL.createObjectURL(file)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = file.name
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    setNotice(`Saved ${file.name}.`)
+  }
+
+  const captureScreenshotPng = () => {
+    const img = imageElement.current
+    if (!img || !img.naturalWidth || !img.naturalHeight) {
+      setNotice('Wait for a desktop frame before capturing a screenshot.')
+      return
+    }
+    const canvas = document.createElement('canvas')
+    canvas.width = img.naturalWidth
+    canvas.height = img.naturalHeight
+    const ctx = canvas.getContext('2d')
+    if (!ctx) {
+      setNotice('Canvas capture is unavailable in this browser.')
+      return
+    }
+    ctx.drawImage(img, 0, 0)
+    canvas.toBlob((blob) => {
+      if (!blob) {
+        setNotice('Could not encode desktop screenshot.')
+        return
+      }
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
+      const file = new File([blob], `dovo-desktop-${stamp}.png`, { type: 'image/png' })
+      deliverCapturedFile(file, 'Screenshot')
+    }, 'image/png')
+  }
+
+  const stopRecording = () => {
+    const active = recorderRef.current
+    if (!active) return
+    recorderRef.current = null
+    clearInterval(active.drawTimer)
+    clearInterval(active.tickTimer)
+    setRecording(false)
+    setRecordingSeconds(0)
+    if (active.recorder.state !== 'inactive') {
+      try {
+        active.recorder.stop()
+      } catch {}
+    }
+  }
+
+  const toggleRecording = () => {
+    if (recording) {
+      stopRecording()
+      return
+    }
+    const img = imageElement.current
+    if (!img || !img.naturalWidth || !img.naturalHeight) {
+      setNotice('Wait for a desktop frame before recording a clip.')
+      return
+    }
+    if (typeof MediaRecorder === 'undefined') {
+      setNotice('WebM recording is not supported in this browser.')
+      return
+    }
+    const canvas = document.createElement('canvas')
+    canvas.width = img.naturalWidth
+    canvas.height = img.naturalHeight
+    const ctx = canvas.getContext('2d')
+    if (!ctx || typeof canvas.captureStream !== 'function') {
+      setNotice('Canvas stream recording is unavailable in this browser.')
+      return
+    }
+    ctx.drawImage(img, 0, 0)
+    const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
+      ? 'video/webm;codecs=vp9'
+      : MediaRecorder.isTypeSupported('video/webm')
+        ? 'video/webm'
+        : ''
+    const chunks: Blob[] = []
+    let recorder: MediaRecorder
+    try {
+      recorder = mimeType
+        ? new MediaRecorder(canvas.captureStream(10), { mimeType })
+        : new MediaRecorder(canvas.captureStream(10))
+    } catch {
+      setNotice('Could not start WebM recording in this browser.')
+      return
+    }
+    recorder.ondataavailable = (event) => {
+      if (event.data && event.data.size > 0) chunks.push(event.data)
+    }
+    recorder.onstop = () => {
+      const blob = new Blob(chunks, { type: mimeType || 'video/webm' })
+      if (!blob.size) return
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
+      const file = new File([blob], `dovo-desktop-${stamp}.webm`, { type: 'video/webm' })
+      deliverCapturedFile(file, 'WebM clip')
+    }
+    const drawTimer = setInterval(() => {
+      const currentImg = imageElement.current
+      if (!currentImg || !currentImg.naturalWidth || !currentImg.naturalHeight) return
+      if (canvas.width !== currentImg.naturalWidth || canvas.height !== currentImg.naturalHeight) {
+        canvas.width = currentImg.naturalWidth
+        canvas.height = currentImg.naturalHeight
+      }
+      ctx.drawImage(currentImg, 0, 0)
+    }, 100)
+    const tickTimer = setInterval(() => {
+      setRecordingSeconds((seconds) => seconds + 1)
+    }, 1000)
+    recorder.start(500)
+    recorderRef.current = { recorder, drawTimer, tickTimer }
+    setRecording(true)
+    setRecordingSeconds(0)
+    setNotice('Recording desktop clip…')
+  }
+
+  useEffect(() => {
+    return () => {
+      stopRecording()
+    }
+  }, [])
 
   const applySession = (
     session:
@@ -387,6 +596,7 @@ export function DesktopViewer({
             maxDimension: msg.maxDimension,
             frameBytes: msg.frameBytes,
           })
+          setRttHistory((prev) => appendRttSample(prev, msg.transportMs))
           return
         }
         if (msg.type === 'clipboard') {
@@ -1055,8 +1265,6 @@ export function DesktopViewer({
   }, [handingOver, handoverTries, connected])
 
   const hostIsMac = !isBot && capabilities?.platform === 'darwin'
-  const primaryMod = hostIsMac ? 'cmd' : 'ctrl'
-  const modLabel = hostIsMac ? '⌘' : 'Ctrl+'
 
   const sendShortcut = (keys: string[]) => {
     if (capabilities?.hotkey) input({ type: 'hotkey', keys })
@@ -1244,8 +1452,51 @@ export function DesktopViewer({
             )}
             {!mini && frame && !locked && (
               <>
-                <Button variant="outline" onClick={() => setZoom((z) => (z > 1 ? 1 : 1.75))}>
-                  {zoom > 1 ? `Fit (${Math.round(zoom * 100)}%)` : 'Zoom'}
+                <div
+                  role="group"
+                  aria-label="Desktop zoom presets"
+                  className="inline-flex items-center overflow-hidden rounded-md border"
+                >
+                  {DESKTOP_ZOOM_PRESETS.map((preset) => {
+                    const active = preset.actualSize
+                      ? actualSize && zoom === 1
+                      : !actualSize && Math.abs(zoom - preset.zoom) < 0.05
+                    return (
+                      <Button
+                        key={preset.id}
+                        type="button"
+                        size="sm"
+                        variant={active ? 'default' : 'ghost'}
+                        aria-pressed={active}
+                        className="h-7 rounded-none px-2 text-xs"
+                        onClick={() => {
+                          setZoom(preset.zoom)
+                          setActualSize(preset.actualSize)
+                        }}
+                      >
+                        {preset.label}
+                      </Button>
+                    )
+                  })}
+                </div>
+                <Button variant="outline" onClick={captureScreenshotPng}>
+                  {onCaptureMedia ? 'Attach PNG' : 'Capture PNG'}
+                </Button>
+                <Button
+                  variant={recording ? 'destructive' : 'outline'}
+                  aria-pressed={recording}
+                  onClick={toggleRecording}
+                >
+                  {recording
+                    ? `Stop rec (${formatRecordingElapsed(recordingSeconds)})`
+                    : 'Record WebM'}
+                </Button>
+                <Button
+                  variant={showHud ? 'default' : 'outline'}
+                  aria-pressed={showHud}
+                  onClick={() => setShowHud((value) => !value)}
+                >
+                  {showHud ? 'HUD on' : 'HUD'}
                 </Button>
                 <Button
                   variant="outline"
@@ -1334,6 +1585,54 @@ export function DesktopViewer({
           </Button>
         </div>
       )}
+      {!mini && pinnedWindows.length > 0 && !locked && (
+        <div
+          aria-label="Pinned remote windows"
+          className="flex flex-wrap items-center gap-1.5 text-xs"
+        >
+          <span className="text-muted-foreground">Pinned windows:</span>
+          {pinnedWindows.map((pinned) => {
+            const matched = windows.find(
+              (win) => win.app === pinned.app && (!pinned.title || win.title === pinned.title),
+            )
+            return (
+              <span
+                key={pinned.key}
+                className="inline-flex items-center overflow-hidden rounded border bg-card"
+              >
+                <button
+                  type="button"
+                  disabled={!control}
+                  onClick={() => {
+                    if (matched) {
+                      void focusWindow(matched)
+                    } else {
+                      setSwitcherOpen(true)
+                      void loadSwitcher()
+                    }
+                  }}
+                  className="px-2 py-1 text-xs hover:bg-muted disabled:opacity-50"
+                >
+                  {pinned.app}
+                  {pinned.title && pinned.title !== pinned.app
+                    ? ` · ${pinned.title.slice(0, 22)}`
+                    : ''}
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Unpin ${pinned.app}`}
+                  onClick={() =>
+                    setPinnedWindows((current) => current.filter((item) => item.key !== pinned.key))
+                  }
+                  className="border-l px-1.5 py-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                >
+                  ×
+                </button>
+              </span>
+            )
+          })}
+        </div>
+      )}
       {switcherOpen && (capabilities?.windows || capabilities?.apps) && (
         <div className="space-y-3 rounded-lg border bg-card p-3 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1356,17 +1655,36 @@ export function DesktopViewer({
                 {control ? ' · click to focus' : ' · enable control to switch'}
               </p>
               <div className="flex flex-wrap gap-1.5">
-                {windows.slice(0, 24).map((win) => (
-                  <Button
-                    key={`${win.pid}-${win.windowId ?? win.title}`}
-                    variant="outline"
-                    disabled={!control}
-                    onClick={() => void focusWindow(win)}
-                  >
-                    {win.app}
-                    {win.title && win.title !== win.app ? ` · ${win.title.slice(0, 32)}` : ''}
-                  </Button>
-                ))}
+                {windows.slice(0, 24).map((win) => {
+                  const winKey = pinnedRemoteWindowKey(win)
+                  const isPinned = pinnedWindows.some((item) => item.key === winKey)
+                  return (
+                    <span
+                      key={`${win.pid}-${win.windowId ?? win.title}`}
+                      className="inline-flex items-center overflow-hidden rounded-md border"
+                    >
+                      <Button
+                        variant="ghost"
+                        className="h-7 rounded-none px-2 text-xs"
+                        disabled={!control}
+                        onClick={() => void focusWindow(win)}
+                      >
+                        {win.app}
+                        {win.title && win.title !== win.app ? ` · ${win.title.slice(0, 32)}` : ''}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant={isPinned ? 'secondary' : 'ghost'}
+                        className="h-7 rounded-none border-l px-1.5 text-micro"
+                        aria-pressed={isPinned}
+                        aria-label={`${isPinned ? 'Unpin' : 'Pin'} ${win.app}`}
+                        onClick={() => togglePinnedWindow(win)}
+                      >
+                        {isPinned ? 'Pinned' : 'Pin'}
+                      </Button>
+                    </span>
+                  )
+                })}
                 {!windows.length && !switcherBusy && (
                   <span className="text-muted-foreground">No visible windows reported.</span>
                 )}
@@ -1502,7 +1820,7 @@ export function DesktopViewer({
           }}
         >
           <div
-            className={`relative mx-auto w-fit ${hiDpi ? '' : 'max-w-full'}`}
+            className={`relative mx-auto w-fit ${hiDpi || actualSize ? '' : 'max-w-full'}`}
             style={zoom > 1 ? { width: `${Math.round(zoom * 100)}%`, maxWidth: 'none' } : undefined}
           >
             <img
@@ -1515,11 +1833,16 @@ export function DesktopViewer({
               draggable={false}
               tabIndex={control ? 0 : undefined}
               style={
-                hiDpi && !fullscreen && zoom === 1
-                  ? { width: frame.width / (window.devicePixelRatio || 1), height: 'auto' }
+                (hiDpi || actualSize) && !fullscreen && zoom === 1
+                  ? {
+                      width: actualSize
+                        ? frame.width
+                        : frame.width / (window.devicePixelRatio || 1),
+                      height: 'auto',
+                    }
                   : undefined
               }
-              className={`mx-auto block object-contain outline-offset-2 ${fullscreen ? 'max-h-[94dvh] max-w-[98vw]' : zoom > 1 ? 'w-full h-auto' : hiDpi ? 'max-w-none' : 'max-h-[75dvh] max-w-full'}`}
+              className={`mx-auto block object-contain outline-offset-2 ${fullscreen ? 'max-h-[94dvh] max-w-[98vw]' : zoom > 1 ? 'w-full h-auto' : hiDpi || actualSize ? 'max-w-none' : 'max-h-[75dvh] max-w-full'}`}
               onLoad={() => {
                 const ack = pendingAckRef.current
                 const ws = socketRef.current
@@ -1737,6 +2060,44 @@ export function DesktopViewer({
                 }
               }}
             />
+            {showHud && (stats || pollingFallback) && (
+              <div
+                aria-label="Stream telemetry HUD"
+                className="pointer-events-none absolute right-2 top-2 z-10 flex items-center gap-2 rounded-md border border-white/15 bg-black/75 px-2.5 py-1 font-mono text-micro tabular-nums text-white shadow backdrop-blur-sm"
+              >
+                {stats ? (
+                  <>
+                    <span>{stats.fps} fps</span>
+                    <span>RTT {stats.transportMs}ms</span>
+                    <span>enc {stats.encodeMs}ms</span>
+                    <span className="uppercase">{stats.codec}</span>
+                    {rttHistory.length >= 2 && (
+                      <svg
+                        width={48}
+                        height={14}
+                        viewBox="0 0 48 14"
+                        aria-hidden="true"
+                        className="shrink-0"
+                      >
+                        <polyline
+                          fill="none"
+                          stroke="#38bdf8"
+                          strokeWidth="1.5"
+                          points={buildSparklinePoints(rttHistory, 48, 14)}
+                        />
+                      </svg>
+                    )}
+                  </>
+                ) : (
+                  <span>HTTP polling fallback</span>
+                )}
+                {pollingFallback && stats && (
+                  <span className="rounded bg-status-warning-soft px-1 text-status-warning">
+                    Polling fallback
+                  </span>
+                )}
+              </div>
+            )}
             {touchMode === 'trackpad' && control && cursor && (
               <div
                 aria-hidden="true"
@@ -1867,41 +2228,56 @@ export function DesktopViewer({
               Type text
             </Button>
           </div>
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div
+            className="flex flex-wrap items-center gap-1.5"
+            role="group"
+            aria-label="OS hotkey macros"
+          >
+            {desktopHotkeyMacros(hostIsMac).map((macro) => (
+              <Button
+                key={macro.id}
+                variant="outline"
+                disabled={busy || !!error || !connected}
+                onClick={() => sendShortcut(macro.keys)}
+              >
+                {macro.label}
+              </Button>
+            ))}
+            {customMacros.map((macro) => (
+              <span
+                key={macro.id}
+                className="inline-flex items-center overflow-hidden rounded-md border"
+              >
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="h-8 rounded-none px-2 text-xs"
+                  disabled={busy || !!error || !connected}
+                  title={macro.keys.join('+')}
+                  onClick={() => sendShortcut(macro.keys)}
+                >
+                  {macro.label}
+                </Button>
+                <button
+                  type="button"
+                  aria-label={`Remove macro ${macro.label}`}
+                  onClick={() =>
+                    setCustomMacros((current) => current.filter((item) => item.id !== macro.id))
+                  }
+                  className="border-l px-1.5 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+                >
+                  ×
+                </button>
+              </span>
+            ))}
             <Button
-              variant="outline"
-              disabled={busy || !!error || !connected}
-              onClick={() => sendShortcut([primaryMod, 'c'])}
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-8 px-2 text-xs"
+              onClick={() => setAddingMacro((value) => !value)}
             >
-              {modLabel}C
-            </Button>
-            <Button
-              variant="outline"
-              disabled={busy || !!error || !connected}
-              onClick={() => sendShortcut([primaryMod, 'v'])}
-            >
-              {modLabel}V
-            </Button>
-            <Button
-              variant="outline"
-              disabled={busy || !!error || !connected}
-              onClick={() => sendShortcut([primaryMod, 'z'])}
-            >
-              {modLabel}Z
-            </Button>
-            <Button
-              variant="outline"
-              disabled={busy || !!error || !connected}
-              onClick={() => sendShortcut([primaryMod, 'a'])}
-            >
-              {modLabel}A
-            </Button>
-            <Button
-              variant="outline"
-              disabled={busy || !!error || !connected}
-              onClick={() => sendShortcut([hostIsMac ? 'cmd' : 'alt', 'tab'])}
-            >
-              Switch app
+              {addingMacro ? 'Cancel macro' : '+ Custom macro'}
             </Button>
             <Button
               variant="outline"
@@ -1946,6 +2322,47 @@ export function DesktopViewer({
               →
             </Button>
           </div>
+          {addingMacro && (
+            <form
+              className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/20 p-2 text-xs"
+              onSubmit={(event) => {
+                event.preventDefault()
+                const keys = parseCustomHotkeyKeys(macroKeysDraft)
+                const label = macroLabelDraft.trim() || keys.join('+')
+                if (!keys.length) return
+                setCustomMacros((current) => [
+                  ...current.slice(-11),
+                  { id: randomUUID(), label, keys },
+                ])
+                setMacroLabelDraft('')
+                setMacroKeysDraft('')
+                setAddingMacro(false)
+              }}
+            >
+              <Input
+                aria-label="Custom macro label"
+                placeholder="Label (e.g. Palette)"
+                value={macroLabelDraft}
+                onChange={(event) => setMacroLabelDraft(event.target.value)}
+                className="h-7 w-36 text-xs"
+              />
+              <Input
+                aria-label="Custom macro keys"
+                placeholder="Keys (e.g. cmd+shift+p)"
+                value={macroKeysDraft}
+                onChange={(event) => setMacroKeysDraft(event.target.value)}
+                className="h-7 min-w-40 flex-1 font-mono text-xs"
+              />
+              <Button
+                type="submit"
+                size="sm"
+                className="h-7 text-xs"
+                disabled={!parseCustomHotkeyKeys(macroKeysDraft).length}
+              >
+                Save macro
+              </Button>
+            </form>
+          )}
         </div>
       )}
     </section>

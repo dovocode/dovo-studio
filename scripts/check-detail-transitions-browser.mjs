@@ -60,7 +60,12 @@ const cssServer = await createServer({
 })
 let css
 try {
-  css = (await cssServer.transformRequest('/packages/studio-ui/src/styles.css?direct')).code
+  const baseCss = (await cssServer.transformRequest('/packages/studio-ui/src/styles.css?direct'))
+    .code
+  const browserCss = (
+    await cssServer.transformRequest('/packages/studio-ui/src/styles/browser.css?direct')
+  ).code
+  css = `${baseCss}\n${browserCss}`
 } finally {
   await cssServer.close()
 }

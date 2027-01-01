@@ -1,6 +1,11 @@
-import { useEffect, useMemo, useState } from 'react'
-import { InterfaceLanguageProvider, interfaceDirection } from '@dovo/studio-core/interface-language'
-import { resolveInterfaceLanguage } from '@dovo/protocol'
+import { Component, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Pressable, Text as NativeText, View } from 'react-native'
+import {
+  InterfaceLanguageProvider,
+  InterfaceText,
+  interfaceDirection,
+} from '@dovo/studio-core/interface-language'
+import { diagnosticMessage, resolveInterfaceLanguage } from '@dovo/protocol'
 import { getLocales } from 'expo-localization'
 import { MobileAccountProvider } from './runtime/connection/account-provider'
 import { SettingsTargetProvider } from './runtime/preferences/settings-target'
@@ -24,14 +29,76 @@ import { BrowserWorkspaceProvider } from './browser/browser-workspace'
 import { WorkspaceViewProvider } from './workspace/workspace-view'
 import { NativeBrowserProvider } from './browser/native-browser'
 import { useMobilePreferences } from './runtime/preferences/app-preferences'
-import { installCrashRecorder } from './runtime/diagnostics/crash-log'
+import { installCrashRecorder, recordCrash } from './runtime/diagnostics/crash-log'
 // Before any screen renders, so a crash during startup is recorded as well.
 installCrashRecorder()
+
+/** Root-most fallback above every provider so a provider startup error still renders a recovery
+ * control instead of white-screening the app. Uses zero provider hooks. */
+class MobileRootErrorBoundary extends Component<{ children: ReactNode }, { error: string | null }> {
+  state: { error: string | null } = { error: null }
+
+  static getDerivedStateFromError(error: unknown) {
+    return { error: diagnosticMessage(error) }
+  }
+
+  componentDidCatch(error: unknown) {
+    void recordCrash(error, true)
+  }
+
+  render() {
+    if (!this.state.error) return this.props.children
+    return (
+      <View
+        accessibilityRole="alert"
+        style={{
+          flex: 1,
+          justifyContent: 'center',
+          alignItems: 'center',
+          padding: 24,
+          gap: 12,
+          backgroundColor: '#0b0d10',
+        }}
+      >
+        <NativeText
+          style={{ fontSize: 18, fontWeight: '600', color: '#f5f5f4', textAlign: 'center' }}
+        >
+          <InterfaceText>{'This screen hit a problem'}</InterfaceText>
+        </NativeText>
+        <NativeText
+          selectable
+          numberOfLines={6}
+          style={{ fontSize: 13, color: '#a8a29e', textAlign: 'center' }}
+        >
+          {this.state.error}
+        </NativeText>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => this.setState({ error: null })}
+          style={{
+            marginTop: 4,
+            paddingHorizontal: 16,
+            paddingVertical: 10,
+            borderRadius: 8,
+            backgroundColor: '#f5f5f4',
+          }}
+        >
+          <NativeText style={{ fontSize: 14, fontWeight: '600', color: '#0b0d10' }}>
+            <InterfaceText>{'Try again'}</InterfaceText>
+          </NativeText>
+        </Pressable>
+      </View>
+    )
+  }
+}
+
 export default function App() {
   return (
-    <MobileAppearance>
-      <ThemedApp />
-    </MobileAppearance>
+    <MobileRootErrorBoundary>
+      <MobileAppearance>
+        <ThemedApp />
+      </MobileAppearance>
+    </MobileRootErrorBoundary>
   )
 }
 function DeferredQuickActions() {

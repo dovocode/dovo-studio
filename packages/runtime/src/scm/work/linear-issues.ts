@@ -9,6 +9,7 @@ import {
   mutableStruct,
   type LinearConnectionCommand,
   type LinearIssueAction,
+  type LinearIssueCreate,
   type linearIssueActionsQuerySchema,
 } from '@dovo/protocol'
 import { createHash, randomUUID } from 'node:crypto'
@@ -28,6 +29,16 @@ const responseSchema = mutableStruct({
             description: Schema.NullOr(Schema.String),
             url: Schema.String,
             state: mutableStruct({ name: Schema.String }),
+            assignee: Schema.optional(Schema.NullOr(mutableStruct({ name: Schema.String }))),
+            priority: Schema.optional(Schema.NullOr(Schema.Number)),
+            priorityLabel: Schema.optional(Schema.NullOr(Schema.String)),
+            labels: Schema.optional(
+              Schema.NullOr(
+                mutableStruct({
+                  nodes: mutableArray(mutableStruct({ name: Schema.String })),
+                }),
+              ),
+            ),
           }),
         ),
         pageInfo: mutableStruct({
@@ -42,7 +53,12 @@ const responseSchema = mutableStruct({
 
 const query = `query DovoIssues($after: String, $filter: IssueFilter!, $first: Int!) {
   issues(first: $first, after: $after, orderBy: updatedAt, filter: $filter) {
-    nodes { id identifier title description url state { name } }
+    nodes {
+      id identifier title description url state { name }
+      assignee { name }
+      priority priorityLabel
+      labels(first: 10) { nodes { name } }
+    }
     pageInfo { hasNextPage endCursor }
   }
 }`
@@ -86,10 +102,15 @@ const createComment = `mutation DovoIssueComment($input: CommentCreateInput!) {
 const createIssueMutation = `mutation DovoIssueCreate($input: IssueCreateInput!) {
   issueCreate(input: $input) {
     success
-    issue { id identifier title url state { name } }
+    issue {
+      id identifier title description url state { name }
+      assignee { name }
+      priority priorityLabel
+      labels(first: 10) { nodes { name } }
+    }
   }
 }`
-const firstTeamQuery = `query DovoFirstLinearTeam { teams(first: 1) { nodes { id key } } }`
+const firstTeamQuery = `query DovoFirstLinearTeam { teams(first: 50) { nodes { id key } } }`
 const createIssueResponse = mutableStruct({
   data: mutableStruct({
     issueCreate: Schema.optional(
@@ -101,8 +122,19 @@ const createIssueResponse = mutableStruct({
               id: Schema.String,
               identifier: Schema.String,
               title: Schema.String,
+              description: Schema.optional(Schema.NullOr(Schema.String)),
               url: Schema.String,
               state: Schema.optional(Schema.NullOr(mutableStruct({ name: Schema.String }))),
+              assignee: Schema.optional(Schema.NullOr(mutableStruct({ name: Schema.String }))),
+              priority: Schema.optional(Schema.NullOr(Schema.Number)),
+              priorityLabel: Schema.optional(Schema.NullOr(Schema.String)),
+              labels: Schema.optional(
+                Schema.NullOr(
+                  mutableStruct({
+                    nodes: mutableArray(mutableStruct({ name: Schema.String })),
+                  }),
+                ),
+              ),
             }),
           ),
         ),
@@ -464,6 +496,55 @@ export class LinearSettings {
       state: created.issue.state?.name,
     }
   }
+  async createIssueForSource(
+    input: LinearIssueCreate,
+    hasProject: (id: string) => boolean,
+    authorize: () => void,
+  ) {
+    const source = this.issueSource(input, hasProject)
+    authorize()
+    const teamData = await linearGraphQL(source.key, firstTeamQuery, {})
+    const teams = decodeResult(firstTeamResponse, teamData).data?.data.teams.nodes ?? []
+    const matchedTeam = source.team
+      ? teams.find((team) => team.key.toUpperCase() === source.team!.toUpperCase())
+      : teams[0]
+    if (!matchedTeam) {
+      throw new HttpError(
+        400,
+        source.team
+          ? `Linear team ${source.team} is unavailable for this connection.`
+          : 'No Linear team is available for this Linear source.',
+      )
+    }
+    const response = await linearGraphQL(source.key, createIssueMutation, {
+      input: {
+        teamId: matchedTeam.id,
+        title: input.title,
+        description: input.description ?? '',
+        ...(input.priority !== undefined ? { priority: input.priority } : {}),
+      },
+    })
+    const created = decodeResult(createIssueResponse, response).data?.data.issueCreate
+    if (!created?.success || !created.issue) {
+      throw new HttpError(422, 'Linear could not create this issue.')
+    }
+    if (!source.current()) throw linearSourceChanged()
+    const labelNames = created.issue.labels?.nodes.map((node) => node.name).filter(Boolean)
+    return {
+      issue: {
+        id: created.issue.id,
+        identifier: created.issue.identifier,
+        title: created.issue.title,
+        url: created.issue.url,
+        description: created.issue.description ?? input.description ?? '',
+        status: created.issue.state?.name ?? 'Backlog',
+        ...(created.issue.assignee?.name ? { assignee: created.issue.assignee.name } : {}),
+        ...(typeof created.issue.priority === 'number' ? { priority: created.issue.priority } : {}),
+        ...(created.issue.priorityLabel ? { priorityLabel: created.issue.priorityLabel } : {}),
+        ...(labelNames?.length ? { labels: labelNames } : {}),
+      },
+    }
+  }
 }
 
 function checkedKey(input: string) {
@@ -550,15 +631,28 @@ export async function readLinearIssues(
     throw new HttpError(502, 'Linear could not read issues with this API key.')
   const { nodes, pageInfo } = result.data.issues
   return {
-    items: nodes.flatMap(({ state, description, ...issue }) => {
-      const url = URL.parse(issue.url)
-      return url?.origin === 'https://linear.app' &&
-        !url.username &&
-        !url.password &&
-        (!team || issue.identifier.toUpperCase().startsWith(team + '-'))
-        ? [{ ...issue, status: state.name, description: description ?? '' }]
-        : []
-    }),
+    items: nodes.flatMap(
+      ({ state, description, assignee, priority, priorityLabel, labels, ...issue }) => {
+        const url = URL.parse(issue.url)
+        const labelNames = labels?.nodes.map((node) => node.name).filter(Boolean)
+        return url?.origin === 'https://linear.app' &&
+          !url.username &&
+          !url.password &&
+          (!team || issue.identifier.toUpperCase().startsWith(team + '-'))
+          ? [
+              {
+                ...issue,
+                status: state.name,
+                description: description ?? '',
+                ...(assignee?.name ? { assignee: assignee.name } : {}),
+                ...(typeof priority === 'number' ? { priority } : {}),
+                ...(priorityLabel ? { priorityLabel } : {}),
+                ...(labelNames?.length ? { labels: labelNames } : {}),
+              },
+            ]
+          : []
+      },
+    ),
     next: pageInfo.hasNextPage ? (pageInfo.endCursor ?? undefined) : undefined,
   }
 }

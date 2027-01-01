@@ -7,10 +7,7 @@ import { HttpError } from '../errors.js'
 import { isMcpTransportSecret, isRunToken } from '../auth/run-credentials.js'
 import { isUnrestrictedCommandGrant } from '../auth/agent-operation-policies.js'
 import { body } from '../http/support/body.js'
-import { McpSessionStates } from './mcp-session-states.js'
 import { createTaskToolsMcpServer } from './mcp-server.js'
-
-const sessionStates = new McpSessionStates()
 
 function isLoopbackAddress(address: string | undefined): boolean {
   if (!address) return false
@@ -74,7 +71,7 @@ export async function handleAgentToolsMcpRequest(
   const address = `http://${host}`
   const parsedBody = await body(request, 2 * 1024 * 1024)
   const parentRunId = grant.bindingId ?? grant.runId
-  await sessionStates.use(`${grant.taskId}:${parentRunId}`, (codeResults) => {
+  await services.mcpSessionStates.use(`${grant.taskId}:${parentRunId}`, (codeResults) => {
     const server = createTaskToolsMcpServer({
       taskId: grant.taskId,
       address,

@@ -2,6 +2,7 @@ export { CORE_EXTENSION_ID, createCoreExtension } from './extensions/core-extens
 export { ExtensionHost } from './extensions/extension-host.js'
 export { StateStore } from './state/state.js'
 export { sameShallowFields } from './state/shallow-equal.js'
+export { sameFlatRecord, sameStringArray, sameSyncValue } from './state/sync-equality.js'
 export { isFinishedTurnSteerError } from './effects/steer-fallback.js'
 export { appendUniqueRows, clientScopeKey, RequestScope } from './effects/request-scope.js'
 export { cliProfileOptions } from './extensions/cli-profile-options.js'
@@ -27,6 +28,8 @@ export {
   startReconnecting,
   isPermanentTerminalError,
   type ReconnectingOptions,
+  type ReconnectState,
+  type ReconnectStatus,
 } from './effects/reconnecting.js'
 export { startSocketHeartbeat } from './effects/socket-heartbeat.js'
 export { terminalInputFrames } from './effects/terminal-input.js'

@@ -197,10 +197,10 @@ export function LauncherDictation({
             setCopiedNotice(true)
             setActionError(
               result.reason === 'target-verification-failed'
-                ? 'Copied to clipboard — the original window could not be verified, so automatic paste was skipped.'
+                ? 'Copied to clipboard. The original window could not be verified, so automatic paste was skipped.'
                 : mac
-                  ? 'Copied to clipboard — grant Accessibility access to Dovo Studio in System Settings for automatic paste.'
-                  : 'Copied to clipboard — automatic paste is unavailable for this window.',
+                  ? 'Copied to clipboard. Grant Accessibility access to Dovo Studio in System Settings for automatic paste.'
+                  : 'Copied to clipboard. Automatic paste is unavailable for this window.',
             )
           }
         } else {
@@ -646,7 +646,7 @@ export function LauncherDictation({
             <div className="space-y-1">
               <p className="text-sm font-semibold text-ink-primary">Set up local dictation</p>
               <p className="max-w-sm text-xs text-ink-secondary">
-                Speech runs privately on your computer — works in the launcher and system-wide from
+                Speech runs privately on your computer. Works in the launcher and system-wide from
                 any app.
               </p>
             </div>
@@ -863,7 +863,7 @@ export function LauncherDictation({
                           onClick={() => onAskAi(transcript.trim())}
                         >
                           <Sparkles size={13} />
-                          Quick AI
+                          {uiText('Quick AI')}
                         </Button>
                         <Button
                           size="sm"

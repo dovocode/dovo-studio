@@ -106,7 +106,9 @@ import { SettingsNav } from './settings-nav'
 import { useConfirmSettingsNavigation, WorkspaceDraftScope } from '@dovo/studio-core'
 import { appSettingsExtension } from './app-extension'
 import { useAppearance, type WindowColors } from './appearance'
-import { StudioSkinOverlay } from './skin-overlay'
+import { LazySkinOverlay } from './lazy-skin-overlay'
+import { OfflineOutboxDrawer } from './offline-outbox-drawer'
+import { buildScopedPaletteCommands } from './workbench-federated-commands'
 import { useSkinAudioRuntime } from './skin-audio-runtime'
 import { useTaskNotifications, type NotificationTarget } from './task-notifications'
 import { TaskNotificationNotice } from './task-notice'
@@ -132,6 +134,11 @@ import type { InputPreviewBridge, DesktopUpdateBridge, DesktopUpdateState } from
 const CommandPalette = lazy(() =>
   import('./command-palette').then((module) => ({ default: module.CommandPalette })),
 )
+const ShortcutsCheatsheetDialog = lazy(() =>
+  import('./app-settings/shortcuts').then((module) => ({
+    default: module.ShortcutsCheatsheetDialog,
+  })),
+)
 const TaskLauncher = lazy(() =>
   import('./task-launcher').then((module) => ({ default: module.TaskLauncher })),
 )
@@ -142,7 +149,7 @@ import { useSelectedWorkspace, useWorkspaceLiveRef } from './workspace-selector'
 import { workbenchDiagnosticContext } from './workbench-diagnostics'
 import { pullReviewDraftScope } from '@dovo/studio-core/pull-code-review'
 export type WorkbenchLocation =
-  | { kind: 'section'; viewId: string }
+  | { kind: 'section'; viewId: string; entityId?: string; settings?: string }
   | {
       kind: 'pull'
       pullTarget: NonNullable<StudioNavigation['pullTarget']>
@@ -308,25 +315,27 @@ function ViewLoadFailure({
 }
 export function Workbench(props: WorkbenchProps) {
   return (
-    <ApplicationStateProvider>
-      <WorkspaceProvider runtimeId={props.threadWindow?.runtimeId}>
-        <StudioConfirmationProvider>
-          <StudioToastProvider>
-            <SettingsTargetProvider>
-              <TooltipProvider delayDuration={350}>
-                <WorkbenchErrorBoundary appInfo={props.appInfo}>
-                  <StudioDiffWorkerProvider>
-                    <AppInterfaceLanguage>
-                      <WorkbenchContent {...props} />
-                    </AppInterfaceLanguage>
-                  </StudioDiffWorkerProvider>
-                </WorkbenchErrorBoundary>
-              </TooltipProvider>
-            </SettingsTargetProvider>
-          </StudioToastProvider>
-        </StudioConfirmationProvider>
-      </WorkspaceProvider>
-    </ApplicationStateProvider>
+    <ErrorBoundary scope="app" diagnosticContext={{ surface: 'workbench providers' }}>
+      <ApplicationStateProvider>
+        <WorkspaceProvider runtimeId={props.threadWindow?.runtimeId}>
+          <StudioConfirmationProvider>
+            <StudioToastProvider>
+              <SettingsTargetProvider>
+                <TooltipProvider delayDuration={350}>
+                  <WorkbenchErrorBoundary appInfo={props.appInfo}>
+                    <StudioDiffWorkerProvider>
+                      <AppInterfaceLanguage>
+                        <WorkbenchContent {...props} />
+                      </AppInterfaceLanguage>
+                    </StudioDiffWorkerProvider>
+                  </WorkbenchErrorBoundary>
+                </TooltipProvider>
+              </SettingsTargetProvider>
+            </StudioToastProvider>
+          </StudioConfirmationProvider>
+        </WorkspaceProvider>
+      </ApplicationStateProvider>
+    </ErrorBoundary>
   )
 }
 const selectBoundaryDiagnostic = (store: ReturnType<typeof useWorkspace>) => {
@@ -448,6 +457,7 @@ function WorkbenchContent({
     return visibleWorkspaceTarget({ viewId: initialView?.id ?? '' }, workspaceModes)
   })
   const [palette, setPalette] = useApplicationState(false)
+  const [shortcutsCheatsheetOpen, setShortcutsCheatsheetOpen] = useState(false)
   const workspaceRef = useWorkspaceLiveRef()
   const selectWorkbenchWorkspace = useCallback(
     (store: ReturnType<typeof useWorkspace>) => {
@@ -582,6 +592,7 @@ function WorkbenchContent({
   } = useSelectedWorkspace(selectWorkbenchWorkspace)
   const [switchError, setSwitchError] = useApplicationState('')
   const [switching, setSwitching] = useApplicationState(false)
+  const [outboxOpen, setOutboxOpen] = useState(false)
   const [incomingHandoff, setIncomingHandoff] = useState<ThreadHandoffEvent | null>(null)
   const dismissedHandoffIds = useRef(new Set<string>())
   const lastSyncedAppearance = useRef('')
@@ -933,7 +944,11 @@ function WorkbenchContent({
             ? { kind: 'thread', threadId: historyThreadId, ...owner }
             : pullTarget && ownerScope
               ? { kind: 'pull', pullTarget, ownerScope }
-              : { kind: 'section', viewId: next.viewId }
+              : {
+                  kind: 'section',
+                  viewId: next.viewId,
+                  ...(next.entityId ? { entityId: next.entityId } : {}),
+                }
         browserHistory.current.write(location, options?.replace ?? false)
       }
       return true
@@ -1393,13 +1408,20 @@ function WorkbenchContent({
   const travel = useCallback(
     (location: WorkbenchLocation) => {
       const options = { replace: true, fromUrl: true }
-      if (location.kind === 'section')
+      if (location.kind === 'section') {
+        if (location.settings) {
+          return navigate({ viewId: location.settings, entityId: location.entityId }, options)
+        }
         return navigate(
           location.viewId === 'pulls'
             ? { viewId: 'pulls', pullTarget: null }
-            : { viewId: location.viewId },
+            : {
+                viewId: location.viewId,
+                ...(location.entityId ? { entityId: location.entityId } : {}),
+              },
           options,
         )
+      }
       if (location.kind === 'pull') {
         const { pullTarget } = location
         return navigate(
@@ -2006,7 +2028,7 @@ function WorkbenchContent({
       ) {
         event.preventDefault()
         setPalette(false)
-        void navigate({ viewId: 'shortcuts' })
+        setShortcutsCheatsheetOpen((open) => !open)
         return
       }
       if (
@@ -2429,7 +2451,7 @@ function WorkbenchContent({
             data-platform={desktopPlatform}
             data-settings-window="true"
           >
-            <StudioSkinOverlay />
+            <LazySkinOverlay />
             <HeaderFallback>
               <header className="studio-titlebar" data-platform={desktopPlatform}>
                 <span className="studio-titlebar-brand">{uiText('Settings')}</span>
@@ -2523,7 +2545,7 @@ function WorkbenchContent({
           data-thread-window={!!threadWindow}
           data-browser-window={browserWindowId ? 'true' : undefined}
         >
-          <StudioSkinOverlay />
+          <LazySkinOverlay />
           <div className="studio-header-corner" aria-hidden="true" />
           <LockedUseIndicator />
           <TaskNotificationNotice
@@ -2770,7 +2792,18 @@ function WorkbenchContent({
             >
               {linkDialog}
               {pipelinePreview?.kind === 'pipeline' && (
-                <Suspense fallback={null}>
+                <Suspense
+                  fallback={
+                    <div
+                      role="status"
+                      aria-live="polite"
+                      aria-label="Loading pipeline preview"
+                      className="pointer-events-none fixed bottom-4 right-4 z-50 rounded-md border border-border bg-popover px-3 py-1.5 text-xs text-muted-foreground shadow-md"
+                    >
+                      {uiText('Loading pipeline…')}
+                    </div>
+                  }
+                >
                   <PipelineLinkDialog
                     key={JSON.stringify([
                       pipelinePreview.runtimeId,
@@ -2961,13 +2994,40 @@ function WorkbenchContent({
             </main>
           </div>
           {taskLauncher && (
-            <Suspense fallback={null}>
+            <Suspense
+              fallback={
+                <span role="status" aria-label="Loading quick launcher" className="sr-only" />
+              }
+            >
               <TaskLauncher bridge={taskLauncher} commands={launcherCommands} />
             </Suspense>
           )}
           <ReportProblem />
-          {palette && (
+          {shortcutsCheatsheetOpen && (
             <Suspense fallback={null}>
+              <ShortcutsCheatsheetDialog
+                open={shortcutsCheatsheetOpen}
+                onOpenChange={setShortcutsCheatsheetOpen}
+                onOpenSettings={() => {
+                  setShortcutsCheatsheetOpen(false)
+                  void navigate({ viewId: 'shortcuts' })
+                }}
+              />
+            </Suspense>
+          )}
+          {palette && (
+            <Suspense
+              fallback={
+                <div
+                  role="status"
+                  aria-live="polite"
+                  aria-label="Loading command palette"
+                  className="pointer-events-none fixed left-1/2 top-20 z-50 -translate-x-1/2 rounded-md border border-border bg-popover px-3 py-1.5 text-xs text-muted-foreground shadow-md"
+                >
+                  Loading command palette…
+                </div>
+              }
+            >
               <CommandPalette
                 open={palette}
                 onOpenChange={setPalette}
@@ -3008,6 +3068,17 @@ function WorkbenchContent({
                           },
                         ]
                       : []),
+                    {
+                      id: 'dovo.shortcuts.cheatsheet',
+                      title: uiText('Keyboard shortcuts cheat sheet'),
+                      category: uiText('Help'),
+                      shortcut: applicationShortcutLabel(
+                        'shortcuts',
+                        readAppPreferences().shortcutOverrides,
+                      ),
+                      aliases: ['keys', 'hotkeys', 'cheatsheet', 'help', 'shortcuts'],
+                      run: () => setShortcutsCheatsheetOpen(true),
+                    },
                     ...(
                       [
                         ['general', 'General settings', ['preferences', 'language']],
@@ -3329,6 +3400,16 @@ function WorkbenchContent({
                                 return {
                                   id: commandId,
                                   kind: 'thread' as const,
+                                  status:
+                                    task.status === 'running'
+                                      ? ('running' as const)
+                                      : task.status === 'failed'
+                                        ? ('failed' as const)
+                                        : task.status === 'done'
+                                          ? ('done' as const)
+                                          : task.status === 'review'
+                                            ? ('review' as const)
+                                            : undefined,
                                   title: task.title,
                                   subtitle: [projectName, task.checkoutBranch, statusLabel]
                                     .filter(Boolean)
@@ -3450,7 +3531,7 @@ function WorkbenchContent({
                                   const commandId = `dovo.federated.pr.${runtimeId}.${task.id}.${pr.number}`
                                   return {
                                     id: commandId,
-                                    kind: 'thread' as const,
+                                    kind: 'pr' as const,
                                     title: `#${pr.number} ${pr.title}`,
                                     subtitle: pr.subtitle,
                                     category: computerLabel ? `PR · ${computerLabel}` : 'PR',
@@ -3600,6 +3681,12 @@ function WorkbenchContent({
                           },
                         ]
                       : []),
+                    ...buildScopedPaletteCommands({
+                      runtimes: liveWorkspace.runtimes,
+                      settingsViews,
+                      navigate,
+                      onOpenOutbox: () => setOutboxOpen(true),
+                    }),
                     ...extensionCommands,
                   ],
                   registered: commands.current.values(),
@@ -3607,6 +3694,12 @@ function WorkbenchContent({
               />
             </Suspense>
           )}
+          <OfflineOutboxDrawer
+            open={outboxOpen}
+            onOpenChange={setOutboxOpen}
+            connection={connection}
+            connected={connected}
+          />
         </div>
       </SidebarHeaderLayout>
     </StudioHostProvider>

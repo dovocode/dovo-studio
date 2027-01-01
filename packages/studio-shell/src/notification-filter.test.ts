@@ -28,3 +28,28 @@ it('never turns on an alert that its own switch has off', () => {
   expect(allowed({ ...skip, notifyDone: false })).toEqual(['input'])
   expect(allowed({ ...skip, notifyAutomations: false }, true)).toEqual([])
 })
+
+it('suppresses notifications during quiet hours or for muted projects', () => {
+  const quiet = {
+    ...all,
+    notificationQuietHours: { enabled: true, startHour: 22, endHour: 8 },
+    mutedProjectIds: ['repo-1'],
+  }
+  expect(
+    systemNotificationAllowed({ kind: 'done', automation: false }, quiet, new Date(2026, 0, 1, 23)),
+  ).toBe(false)
+  expect(
+    systemNotificationAllowed(
+      { kind: 'done', automation: false, repositoryId: 'repo-1' },
+      quiet,
+      new Date(2026, 0, 1, 14),
+    ),
+  ).toBe(false)
+  expect(
+    systemNotificationAllowed(
+      { kind: 'done', automation: false, repositoryId: 'repo-2' },
+      quiet,
+      new Date(2026, 0, 1, 14),
+    ),
+  ).toBe(true)
+})

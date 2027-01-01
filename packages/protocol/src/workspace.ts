@@ -881,6 +881,21 @@ export const taskSchema = mutableStruct({
   runPhase: Schema.optional(Schema.Literals(['preparing', 'provider', 'finalizing'])),
   /** Control token for the current attempt, allocated before checkout preparation. */
   activeRunId: Schema.optional(Schema.String),
+  /** Files modified by background native agents after the foreground turn settled ("Changed after this turn"). */
+  postTurnChangedFiles: Schema.optional(
+    maxValue(
+      mutableArray(
+        mutableStruct({
+          path: maxValue(Schema.String, 1000),
+          writerId: maxValue(Schema.String, 200),
+          writerLabel: Schema.optional(maxValue(Schema.String, 200)),
+          afterTurnId: Schema.optional(maxValue(Schema.String, 200)),
+          recordedAt: isoDateTime(Schema.String),
+        }),
+      ),
+      500,
+    ),
+  ),
   historyBefore: Schema.optional(Schema.String),
   /** Changes on conversation removals; append/stream updates preserve loaded pages. */
   historyRevision: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),

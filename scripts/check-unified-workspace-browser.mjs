@@ -116,6 +116,7 @@ return <Host.Provider value={fixtureHost}><Store.Provider value={store}>{childre
     {
       path: '@dovo/studio-ui',
       contents: `import React from 'react';
+export const ErrorBoundary=({children})=>children;
 import {Button} from '${root}/packages/studio-ui/src/components/ui/button';
 export {Button};
 export * as DropdownMenu from '${root}/packages/studio-ui/src/components/ui/dropdown-menu';export * as ContextMenu from '${root}/packages/studio-ui/src/components/ui/context-menu';
@@ -146,7 +147,8 @@ export const HeaderContent=({children})=><>{children}</>;
 export const useNavigationSidebar=()=>({collapsed:!!window.sidebarCollapsed});
 export const SidebarHeader=()=> <div className="flex h-[52px] shrink-0 items-center gap-2 px-5 text-sm font-semibold"><span className="flex size-5 items-center justify-center rounded-md bg-primary text-[10px] text-primary-foreground">D</span>Dovo <span className="ml-auto text-[10px] font-normal text-muted-foreground">Workspace</span></div>;
 export const IconButton=({label,...props})=><Button variant="ghost" size="icon" aria-label={label} {...props}/>;
-export const ChoicePicker=({onValueChange,icons,...props})=><select {...props} onChange={event=>onValueChange(event.target.value)}/>;`,
+export const ChoicePicker=({onValueChange,icons,...props})=><select {...props} onChange={event=>onValueChange(event.target.value)}/>;
+export const MessageResponse=({children})=><div>{children}</div>;`,
     },
     {
       path: '@dovo/extension-scm/project-transfer',
@@ -1411,7 +1413,7 @@ try {
     .getByRole('group', { name: 'Thread: Grouping parent', exact: true })
   await groupParent.waitFor()
   await groupParent
-    .locator('[title="Subthreads for Grouping parent, 4"]')
+    .locator('[data-subthread-label="Subthreads for Grouping parent, 4"]')
     .getByText('4', { exact: true })
     .waitFor()
   assert.equal(
@@ -2234,14 +2236,14 @@ try {
   assert.equal(
     await workspaceRows
       .filter({ hasText: 'Program build' })
-      .getByTitle('Compiling project')
+      .locator('[data-terminal-status][data-terminal-status-detail="Compiling project"]')
       .count(),
     1,
   )
   assert.equal(
     await workspaceRows
       .filter({ hasText: 'Program approval' })
-      .getByTitle('Approve deployment?')
+      .locator('[data-terminal-status][data-terminal-status-detail="Approve deployment?"]')
       .count(),
     1,
   )

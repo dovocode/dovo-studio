@@ -1,7 +1,11 @@
+import { installWindowErrorRecorder } from '@dovo/protocol'
+import { ErrorBoundary } from '@dovo/studio-ui'
 import { installLinuxSpeech } from './linux-speech'
 import { lazy, StrictMode, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
 import './styles.css'
+
+installWindowErrorRecorder()
 
 if (window.dovo?.platform === 'linux' && window.speechSynthesis)
   installLinuxSpeech(window.speechSynthesis)
@@ -38,14 +42,16 @@ const root = document.getElementById('root')
 if (!root) throw new Error('Missing application root')
 createRoot(root).render(
   <StrictMode>
-    <Suspense fallback={null}>
-      {window.location.hash === '#input-preview' ? (
-        <InputPreviewSurface />
-      ) : window.location.hash === '#task-launcher' ? (
-        <TaskLauncherSurface />
-      ) : (
-        <DesktopWorkbench />
-      )}
-    </Suspense>
+    <ErrorBoundary scope="app" diagnosticContext={{ surface: 'desktop root' }}>
+      <Suspense fallback={null}>
+        {window.location.hash === '#input-preview' ? (
+          <InputPreviewSurface />
+        ) : window.location.hash === '#task-launcher' ? (
+          <TaskLauncherSurface />
+        ) : (
+          <DesktopWorkbench />
+        )}
+      </Suspense>
+    </ErrorBoundary>
   </StrictMode>,
 )

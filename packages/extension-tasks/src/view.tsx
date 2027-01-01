@@ -21,17 +21,35 @@ import {
   stepMruIndex,
   taskInputVisible,
 } from '@dovo/protocol'
-import { MruThreadSwitcherOverlay } from './chat/daily-ergonomics-ui'
 import { DelegationRelationBar } from './chat/thread/delegation-relation-bar'
 import { forgePullTarget, pullRepositoryIdentity } from '@dovo/protocol'
 import { FloatingPreview, type PreviewPlacement } from './detail/floating-preview'
 import { ResizableSidebar } from './detail/resizable-sidebar'
-const BotWorkSummary = lazy(() =>
-  import('./bots/bot-work-summary').then((mod) => ({ default: mod.BotWorkSummary })),
-)
-const BotSettings = lazy(() =>
-  import('./bots/bot-settings').then((mod) => ({ default: mod.BotSettings })),
-)
+import { InlineBarSkeleton, PaneSkeleton } from './detail/pane-skeleton'
+import { TaskViewDialogs } from './detail/task-view-dialogs'
+import {
+  BotSettings,
+  BotWorkSummary,
+  BriefPane,
+  BrowserPane,
+  CheckpointReview,
+  DevicesPane,
+  LinkedProjects,
+  ModelRaceBar,
+  NativeAgentThread,
+  PullDetail,
+  ReplicatedThread,
+  ReviewPane,
+  ReviewSideThreadChangesButton,
+  SessionDesktopPane,
+  SideQuestion,
+  TaskAgents,
+  TaskFiles,
+  TaskLinkedPullPanel,
+  TaskProjectPanel,
+  TerminalDock,
+  ThreadArtifacts,
+} from './detail/task-view-lazy'
 import { readTaskListViewState, saveTaskListViewState } from './list/task-list-view-state'
 import { useCachedTask } from '@dovo/studio-core'
 import {
@@ -41,9 +59,6 @@ import {
   watchRuntimeTask,
 } from '@dovo/protocol'
 import type { ArtifactReference, Subagent, Task } from '@dovo/protocol'
-const PullDetail = lazy(() =>
-  import('@dovo/extension-scm/pull-detail').then((mod) => ({ default: mod.PullDetail })),
-)
 import { threadPullPreview } from './detail/thread-pull-preview'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { useScopedError } from '@dovo/studio-core/scoped-error'
@@ -62,30 +77,8 @@ import {
   type RightPaneTab,
 } from './detail/right-pane-tabs'
 import { threadTools } from './detail/tool-icons'
-const TaskAgents = lazy(() =>
-  import('./detail/task-agents').then((mod) => ({ default: mod.TaskAgents })),
-)
-const NativeAgentThread = lazy(() =>
-  import('./detail/native-agent-thread').then((mod) => ({ default: mod.NativeAgentThread })),
-)
-const LinkedProjects = lazy(() =>
-  import('./detail/linked-projects').then((mod) => ({ default: mod.LinkedProjects })),
-)
-const ThreadArtifacts = lazy(() =>
-  import('./chat/artifacts').then((mod) => ({ default: mod.ThreadArtifacts })),
-)
-const BriefPane = lazy(() =>
-  import('./briefs/brief-pane').then((mod) => ({ default: mod.BriefPane })),
-)
-const BrowserPane = lazy(() =>
-  import('./browser/browser-pane').then((mod) => ({ default: mod.BrowserPane })),
-)
-const DevicesPane = lazy(() =>
-  import('./browser/browser-pane').then((mod) => ({ default: mod.DevicesPane })),
-)
 import {
   Activity,
-  lazy,
   Suspense,
   useCallback,
   useEffect,
@@ -112,6 +105,7 @@ import {
 } from '@dovo/studio-core'
 import {
   Button,
+  ErrorBoundary,
   HeaderContent,
   SidebarHeader,
   useLeftSidebar,
@@ -125,13 +119,15 @@ import {
   DialogTitle,
   DialogDescription,
   ProjectIcon,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
   useCompactLayout,
   cn,
 } from '@dovo/studio-ui'
 import { TaskList } from './list/task-list'
-import { ThreadRenameHost } from './detail/rename-thread'
+import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 import { onRevealThreadFile, type RevealThreadFile } from './chat/thread/checkout-file'
-import { MiniPlayerHost } from './detail/mini-player'
 import {
   closeMiniPlayer,
   miniPlayerFrame,
@@ -139,26 +135,11 @@ import {
   openMiniPlayer,
   useMiniPlayer,
 } from './detail/mini-player-state'
-const TaskProjectPanel = lazy(() =>
-  import('./detail/task-project-panel').then((mod) => ({ default: mod.TaskProjectPanel })),
-)
 import { TaskProjectPanelRoot, ThreadInfoPanel } from './detail/thread-info-panel'
-const TaskLinkedPullPanel = lazy(() =>
-  import('./detail/task-linked-pull-panel').then((mod) => ({ default: mod.TaskLinkedPullPanel })),
-)
 import { taskPullLinks } from './detail/task-pull-links'
 import { TaskHeader, type TaskSurface } from './detail/task-header'
 import { BotTitle } from './detail/bot-title'
 import { TaskConversation } from './detail/task-conversation'
-const ReviewPane = lazy(() =>
-  import('./review/review-pane').then((mod) => ({ default: mod.ReviewPane })),
-)
-const TaskFiles = lazy(() =>
-  import('./detail/task-files').then((mod) => ({ default: mod.TaskFiles })),
-)
-const SessionDesktopPane = lazy(() =>
-  import('./detail/session-desktop-pane').then((mod) => ({ default: mod.SessionDesktopPane })),
-)
 import { useLiveRefreshState } from './detail/live-refresh'
 import {
   BackgroundRefreshProvider,
@@ -166,9 +147,6 @@ import {
   BackgroundRefreshNotice,
 } from './detail/background-refresh-notice'
 import { useCommittedCallback } from './detail/use-committed-callback'
-const TerminalDock = lazy(() =>
-  import('./terminal/terminal-dock').then((mod) => ({ default: mod.TerminalDock })),
-)
 import { terminalSelectionIsCurrent } from './terminal/terminal-selection'
 import {
   collectTasks,
@@ -178,33 +156,7 @@ import {
 } from './list/task-collection'
 import type { TaskSearchMode } from './dialogs/task-search-dialog'
 import { collectLocalStartupDraftEntries } from './dialogs/task-search-dialog'
-const TaskSearchDialog = lazy(() =>
-  import('./dialogs/task-search-dialog').then((mod) => ({ default: mod.TaskSearchDialog })),
-)
-const ModelRaceDialog = lazy(() =>
-  import('./race/model-race-dialog').then((mod) => ({ default: mod.ModelRaceDialog })),
-)
-const CheckpointReview = lazy(() =>
-  import('./detail/checkpoint-review').then((m) => ({ default: m.CheckpointReview })),
-)
-const ModelRaceBar = lazy(() =>
-  import('./race/model-race-bar').then((mod) => ({ default: mod.ModelRaceBar })),
-)
-const FrontierLabsDialog = lazy(() =>
-  import('./detail/frontier-labs-dialog').then((mod) => ({ default: mod.FrontierLabsDialog })),
-)
 import { StartupDraft, type StartupLaunch } from './task-creation/startup-draft'
-const ProjectSelectionDialog = lazy(() =>
-  import('./task-creation/project-selection-dialog').then((mod) => ({
-    default: mod.ProjectSelectionDialog,
-  })),
-)
-const SideQuestion = lazy(() =>
-  import('./chat/thread/side-question').then((mod) => ({ default: mod.SideQuestion })),
-)
-const ReplicatedThread = lazy(() =>
-  import('./detail/replicated-thread').then((mod) => ({ default: mod.ReplicatedThread })),
-)
 import {
   BringBackButton,
   DiscardSideDraft,
@@ -225,11 +177,6 @@ import {
   unusedSideDraft,
   type SideThreadHandoff,
 } from './detail/side-threads'
-const ReviewSideThreadChangesButton = lazy(() =>
-  import('./detail/side-thread-changes').then((mod) => ({
-    default: mod.ReviewSideThreadChangesButton,
-  })),
-)
 import {
   sideThreadAttention,
   type SideThreadRequest,
@@ -1613,7 +1560,7 @@ export default function TasksView({
         )
         ?.snapshot?.workspace.tasks.find((item) => item.id === target.id)
       if (child)
-        host.openThread?.({ ...owner, threadId: child.id, title: child.title, threadRequest })
+        void host.openThread?.({ ...owner, threadId: child.id, title: child.title, threadRequest })
       return
     }
     if (compact) {
@@ -1873,6 +1820,36 @@ export default function TasksView({
       if (match('spawnSubagent') && current.task) return run(current.openSpawnSubagent)
       if (match('nextWaiting')) return run(current.nextWaiting)
       if (match('toggleRead') && current.task) return run(current.toggleRead)
+      if (match('focusComposer'))
+        return run(() => {
+          current.selectSurface('chat')
+          window.dispatchEvent(
+            new CustomEvent('dovo:focus-composer', { detail: current.task?.id ?? '' }),
+          )
+        })
+      if (match('stopActiveRun') && current.task?.status === 'running') return run(current.stop)
+      if (match('copyLastReply') && current.task)
+        return run(() => {
+          const lastReply = [...(current.task?.messages ?? [])]
+            .reverse()
+            .find((message) => message.role === 'assistant' && message.text.trim())
+          if (!lastReply) return
+          void copyTextToClipboard(lastReply.text)
+            .then(() => setTranscriptNotice('Copied last reply'))
+            .catch(() => {})
+        })
+      if (match('toggleDictation'))
+        return run(() => {
+          window.dispatchEvent(
+            new CustomEvent('dovo:toggle-dictation', { detail: current.task?.id ?? '' }),
+          )
+        })
+      if (match('toggleReadAloud'))
+        return run(() => {
+          window.dispatchEvent(
+            new CustomEvent('dovo:toggle-read-aloud', { detail: current.task?.id ?? '' }),
+          )
+        })
       // Ctrl+Tab opens the interactive MRU thread switcher; ⌘⇧]/⌘⇧[ and Alt+Up/Down move linearly.
       const isCtrlTab = e.ctrlKey && !e.metaKey && !e.altKey && e.key === 'Tab'
       if (isCtrlTab) {
@@ -1995,7 +1972,7 @@ export default function TasksView({
     const task = storedTask?.id === currentTask.id ? storedTask : currentTask
     if (task.replica)
       return (
-        <Suspense fallback={null}>
+        <Suspense fallback={<PaneSkeleton label="Loading shared thread" />}>
           <ReplicatedThread key={`${activeRuntimeId}:${task.id}`} task={task} />
         </Suspense>
       )
@@ -2089,7 +2066,7 @@ export default function TasksView({
         workspaceActions={workspaceActions}
         botWorkControl={
           task.bot && (
-            <Suspense fallback={null}>
+            <Suspense fallback={<InlineBarSkeleton label="Loading bot summary" />}>
               <BotWorkSummary
                 task={task}
                 onLiveView={(kind) => selectSurface(kind, true)}
@@ -2151,7 +2128,7 @@ export default function TasksView({
           onOpenChange={setProjectPanelOpen}
         >
           {native && nativeAgent && (
-            <Suspense fallback={null}>
+            <Suspense fallback={<PaneSkeleton label="Loading agent thread" />}>
               <NativeAgentThread
                 key={`${native.parentKey}:${native.taskId}:${nativeAgent.provider}:${nativeAgent.sessionId}:${nativeAgent.id}`}
                 taskId={native.taskId}
@@ -2191,7 +2168,7 @@ export default function TasksView({
               {!temporary && (
                 <ThreadInfoPanel title={task.title}>
                   {projectPanelOpen && (
-                    <Suspense fallback={null}>
+                    <Suspense fallback={<PaneSkeleton label="Loading thread info" />}>
                       <TaskProjectPanel
                         active={
                           !native &&
@@ -2289,7 +2266,7 @@ export default function TasksView({
                 snapshot?.checkpointReviewSupported &&
                 store.connection &&
                 task.turns?.some((t) => t.checkpoint?.after) && (
-                  <Suspense fallback={null}>
+                  <Suspense fallback={<InlineBarSkeleton label="Loading checkpoint review" />}>
                     <CheckpointReview
                       ref={setCheckpointReview}
                       appSupported={snapshot.checkpointAppSupported}
@@ -2307,7 +2284,7 @@ export default function TasksView({
                   </Suspense>
                 )}
               {task.raceId && (
-                <Suspense fallback={null}>
+                <Suspense fallback={<InlineBarSkeleton label="Loading race bar" />}>
                   <ModelRaceBar task={task} onSelectTask={(taskId) => setSelectedId(taskId)} />
                 </Suspense>
               )}
@@ -2569,7 +2546,7 @@ export default function TasksView({
                         </IconButton>
                       </header>
                     )}
-                    <Suspense fallback={null}>
+                    <Suspense fallback={<PaneSkeleton label="Loading bot settings" />}>
                       <BotSettings
                         key={`${botScope(snapshot?.runtimeId ?? activeRuntimeId, store.connection)}:${task.id}`}
                         task={task}
@@ -2627,7 +2604,7 @@ export default function TasksView({
                     tabIndex={-1}
                     className="flex min-h-0 flex-1 flex-col"
                   >
-                    <Suspense fallback={null}>
+                    <Suspense fallback={<PaneSkeleton label="Loading linked pull requests" />}>
                       <TaskLinkedPullPanel
                         key={threadKey}
                         task={task}
@@ -2645,7 +2622,7 @@ export default function TasksView({
                     tabIndex={-1}
                     className="flex min-h-0 flex-1 flex-col"
                   >
-                    <Suspense fallback={null}>
+                    <Suspense fallback={<PaneSkeleton label="Loading pull request" />}>
                       <PullDetail
                         key={JSON.stringify([threadKey, pullPreviews[threadKey]])}
                         repositoryId={pullPreviews[threadKey]!.repositoryId}
@@ -2721,7 +2698,7 @@ export default function TasksView({
                         selectSurface('chat', true)
                       }}
                       readOnlyQuestions={
-                        <Suspense fallback={null}>
+                        <Suspense fallback={<InlineBarSkeleton label="Loading side question" />}>
                           <SideQuestion
                             key={task.id}
                             task={task}
@@ -2751,7 +2728,7 @@ export default function TasksView({
                     tabIndex={-1}
                     className="min-h-0 min-w-0 flex-1 overflow-hidden"
                   >
-                    <Suspense fallback={null}>
+                    <Suspense fallback={<PaneSkeleton label="Loading artifacts" />}>
                       <ThreadArtifacts
                         key={`${threadKey}:${artifactSelection?.threadKey === threadKey ? artifactSelection.openId : ''}`}
                         taskId={task.id}
@@ -2773,7 +2750,7 @@ export default function TasksView({
                     tabIndex={-1}
                     className="min-h-0 min-w-0 flex-1 overflow-hidden"
                   >
-                    <Suspense fallback={null}>
+                    <Suspense fallback={<PaneSkeleton label="Loading brief" />}>
                       <BriefPane
                         key={`${threadKey}:brief`}
                         briefId={task.briefId}
@@ -2792,7 +2769,7 @@ export default function TasksView({
                     tabIndex={-1}
                     className="min-h-0 flex-1 overflow-y-auto p-4"
                   >
-                    <Suspense fallback={null}>
+                    <Suspense fallback={<PaneSkeleton label="Loading linked projects" />}>
                       <LinkedProjects key={threadKey} task={task} />
                     </Suspense>
                   </div>
@@ -2805,7 +2782,7 @@ export default function TasksView({
                     tabIndex={-1}
                     className="min-h-0 flex-1 overflow-y-auto"
                   >
-                    <Suspense fallback={null}>
+                    <Suspense fallback={<PaneSkeleton label="Loading subagents" />}>
                       <TaskAgents
                         key={task.id}
                         task={task}
@@ -2836,7 +2813,7 @@ export default function TasksView({
                     tabIndex={-1}
                     className="min-h-0 min-w-0 flex-1 overflow-hidden"
                   >
-                    <Suspense fallback={null}>
+                    <Suspense fallback={<PaneSkeleton label="Loading remote desktop" />}>
                       <SessionDesktopPane
                         key={`${threadKey}:desktop`}
                         taskId={task.id}
@@ -2854,7 +2831,7 @@ export default function TasksView({
                     className={browserDetached ? 'contents' : 'min-h-0 min-w-0 flex-1'}
                   >
                     {surface === 'devices' ? (
-                      <Suspense fallback={null}>
+                      <Suspense fallback={<PaneSkeleton label="Loading devices" />}>
                         <DevicesPane
                           taskId={task.id}
                           onClose={compact ? () => selectSurface('chat', true) : undefined}
@@ -2875,33 +2852,39 @@ export default function TasksView({
                           selectSurface('chat', true)
                         }}
                       >
-                        <Suspense fallback={null}>
-                          <BrowserPane
-                            taskId={task.id}
-                            devToolsRequest={
-                              browserDevToolsRequest
-                                ? {
-                                    id: browserDevToolsRequest,
-                                    onHandled: () => {
-                                      setBrowserDevToolsRequests((current) =>
-                                        current[threadKey] === browserDevToolsRequest
-                                          ? { ...current, [threadKey]: undefined }
-                                          : current,
-                                      )
-                                    },
-                                  }
-                                : undefined
-                            }
-                            openLink={
-                              browserLink?.taskId === task.id &&
-                              (browserLink.runtimeId === undefined ||
-                                browserLink.runtimeId === activeRuntimeId)
-                                ? browserLink
-                                : null
-                            }
-                            onLinkOpened={() => setBrowserLink(null)}
-                            onSendToThread={(text) => addCodeReference(task.id, text)}
-                          />
+                        <Suspense fallback={<PaneSkeleton label="Loading browser" />}>
+                          <ErrorBoundary
+                            scope="pane"
+                            label="Browser"
+                            diagnosticContext={{ surface: 'thread browser pane' }}
+                          >
+                            <BrowserPane
+                              taskId={task.id}
+                              devToolsRequest={
+                                browserDevToolsRequest
+                                  ? {
+                                      id: browserDevToolsRequest,
+                                      onHandled: () => {
+                                        setBrowserDevToolsRequests((current) =>
+                                          current[threadKey] === browserDevToolsRequest
+                                            ? { ...current, [threadKey]: undefined }
+                                            : current,
+                                        )
+                                      },
+                                    }
+                                  : undefined
+                              }
+                              openLink={
+                                browserLink?.taskId === task.id &&
+                                (browserLink.runtimeId === undefined ||
+                                  browserLink.runtimeId === activeRuntimeId)
+                                  ? browserLink
+                                  : null
+                              }
+                              onLinkOpened={() => setBrowserLink(null)}
+                              onSendToThread={(text) => addCodeReference(task.id, text)}
+                            />
+                          </ErrorBoundary>
                         </Suspense>
                       </FloatingPreview>
                     )}
@@ -2919,7 +2902,7 @@ export default function TasksView({
                 >
                   {(surface === 'changes' || (!compact && rightTabs.includes('changes'))) && (
                     <Activity mode={surface === 'changes' ? 'visible' : 'hidden'}>
-                      <Suspense fallback={null}>
+                      <Suspense fallback={<PaneSkeleton label="Loading review changes" />}>
                         <ReviewPane
                           key={`${task.id}:${reviewTarget?.threadKey === threadKey ? (reviewTarget.finding?.id ?? 'report') : ''}`}
                           task={task}
@@ -2950,7 +2933,7 @@ export default function TasksView({
                   )}
                 >
                   {surface === 'files' && (
-                    <Suspense fallback={null}>
+                    <Suspense fallback={<PaneSkeleton label="Loading files" />}>
                       <TaskFiles
                         key={task.id}
                         onClose={() => selectSurface('chat', true)}
@@ -2977,7 +2960,7 @@ export default function TasksView({
               </div>
             </ResizableSidebar>
             {(terminalVisited || terminalVisible || terminalDockedRight) && (
-              <Suspense fallback={null}>
+              <Suspense fallback={<PaneSkeleton label="Loading terminal" />}>
                 <TerminalDock
                   key={threadKey}
                   target={terminalTarget}
@@ -3157,27 +3140,32 @@ export default function TasksView({
                         className="size-4 rounded-full bg-muted"
                       />
                     )}
-                    <span className="min-w-0 flex-1 truncate font-medium" title={splitTask.title}>
-                      {isCrossComputerSplit && splitRuntimeEntry && (
-                        <span className="mr-1.5 rounded border border-border/60 bg-muted/50 px-1 py-0.5 text-micro font-normal text-muted-foreground">
-                          {splitRuntimeEntry.profile.name}
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <span className="min-w-0 flex-1 truncate font-medium">
+                          {isCrossComputerSplit && splitRuntimeEntry && (
+                            <span className="mr-1.5 rounded border border-border/60 bg-muted/50 px-1 py-0.5 text-micro font-normal text-muted-foreground">
+                              {splitRuntimeEntry.profile.name}
+                            </span>
+                          )}
+                          {sideThreadOf(splitTask)?.parentTaskId === task?.id && (
+                            <span className="mr-1.5 font-normal text-muted-foreground">
+                              Side chat ·
+                            </span>
+                          )}
+                          {splitTask.bot ? (
+                            <BotTitle
+                              name={splitTask.title}
+                              avatar={splitTask.bot.avatar}
+                              pinned={splitTask.pinned}
+                            />
+                          ) : (
+                            splitTask.title
+                          )}
                         </span>
-                      )}
-                      {sideThreadOf(splitTask)?.parentTaskId === task?.id && (
-                        <span className="mr-1.5 font-normal text-muted-foreground">
-                          Side chat ·
-                        </span>
-                      )}
-                      {splitTask.bot ? (
-                        <BotTitle
-                          name={splitTask.title}
-                          avatar={splitTask.bot.avatar}
-                          pinned={splitTask.pinned}
-                        />
-                      ) : (
-                        splitTask.title
-                      )}
-                    </span>
+                      </TooltipTrigger>
+                      <TooltipContent>{splitTask.title}</TooltipContent>
+                    </Tooltip>
                     {sideThreadOf(splitTask) &&
                       (() => {
                         const kind = sideThreadAttention(sideAttention, splitTask.id)
@@ -3188,7 +3176,7 @@ export default function TasksView({
                         <DiscardSideDraft child={splitTask} onDiscarded={sideThreadDiscarded} />
                         {!unusedSideDraft(splitTask) && (
                           <>
-                            <Suspense fallback={null}>
+                            <Suspense fallback={<InlineBarSkeleton label="Loading side changes" />}>
                               <ReviewSideThreadChangesButton task={splitTask} />
                             </Suspense>
                             <BringBackButton
@@ -3363,72 +3351,45 @@ export default function TasksView({
           />
         </DialogContent>
       </Dialog>
-      {searching !== null && (
-        <Suspense fallback={null}>
-          <TaskSearchDialog
-            mode={searching}
-            entries={allEntries}
-            localDrafts={switcherLocalDrafts}
-            onModeChange={setSearching}
-            onClose={() => setSearching(null)}
-            onSelect={(entry, messageId) => void selectTask(entry, messageId)}
-          />
-        </Suspense>
-      )}
-      {raceOpen && (
-        <Suspense fallback={null}>
-          <ModelRaceDialog
-            open={raceOpen}
-            onOpenChange={(nextOpen) => {
-              setRaceOpen(nextOpen)
-              if (!nextOpen) setRaceSeed({})
-            }}
-            initialPrompt={raceSeed.prompt}
-            initialRepositoryId={raceSeed.repositoryId}
-            onSelectTask={(taskId) => setSelectedId(taskId)}
-          />
-        </Suspense>
-      )}
-      {labsOpen && (
-        <Suspense fallback={null}>
-          <FrontierLabsDialog
-            open={labsOpen}
-            onOpenChange={setLabsOpen}
-            activeTaskId={selectedTask?.id}
-            initialTab={labsTab}
-          />
-        </Suspense>
-      )}
-      {choosingProject && (
-        <Suspense fallback={null}>
-          <ProjectSelectionDialog
-            open={choosingProject}
-            onOpenChange={(open) => {
-              if (!busy) setChoosingProject(open)
-            }}
-            sources={sources}
-            noProject={false}
-            busy={busy}
-            error={error}
-            projectQuery={projectQuery}
-            onProjectQueryChange={setProjectQuery}
-            suggestedProject={suggestedProject}
-            onSelect={(projectKey) => void startTask(projectKey, true)}
-          />
-        </Suspense>
-      )}
-      <ThreadRenameHost />
-      <MiniPlayerHost shownInThread={browserDetached && !!miniPlayerHere} />
-      <MruThreadSwitcherOverlay
-        open={mruOpen}
-        items={mruItems}
-        selectedId={mruSelectedId}
-        onSelectId={setMruSelectedId}
-        onClose={() => setMruOpen(false)}
-        onSelect={(key) => {
+      <TaskViewDialogs
+        searching={searching}
+        allEntries={allEntries}
+        switcherLocalDrafts={switcherLocalDrafts}
+        onSearchModeChange={setSearching}
+        onCloseSearch={() => setSearching(null)}
+        onSelectSearchEntry={(entry, messageId) => void selectTask(entry, messageId)}
+        raceOpen={raceOpen}
+        raceSeed={raceSeed}
+        onRaceOpenChange={(nextOpen) => {
+          setRaceOpen(nextOpen)
+          if (!nextOpen) setRaceSeed({})
+        }}
+        onSelectRaceTask={(taskId) => setSelectedId(taskId)}
+        labsOpen={labsOpen}
+        labsTab={labsTab}
+        activeTaskId={selectedTask?.id}
+        onLabsOpenChange={setLabsOpen}
+        choosingProject={choosingProject}
+        sources={sources}
+        busy={busy}
+        error={error}
+        projectQuery={projectQuery}
+        onProjectQueryChange={setProjectQuery}
+        suggestedProject={suggestedProject}
+        onProjectOpenChange={(open) => {
+          if (!busy) setChoosingProject(open)
+        }}
+        onSelectProject={(projectKey) => void startTask(projectKey, true)}
+        miniPlayerShownInThread={browserDetached && !!miniPlayerHere}
+        mruOpen={mruOpen}
+        mruItems={mruItems}
+        mruSelectedId={mruSelectedId}
+        onSelectMruId={setMruSelectedId}
+        onCloseMru={() => setMruOpen(false)}
+        onPickMru={(key) => {
           setMruOpen(false)
           const entry = order.current.find((item) => item.key === key)
-          if (entry) selectTask(entry)
+          if (entry) void selectTask(entry)
         }}
       />
     </>

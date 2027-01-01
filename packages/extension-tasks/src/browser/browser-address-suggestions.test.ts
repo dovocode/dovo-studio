@@ -5,6 +5,7 @@ import {
   browserAddressInlineCompletion,
   browserAddressSuggestions,
   parseBrowserAddressInput,
+  parseBrowserBangPickerInput,
   shouldPreventInlineCompletion,
 } from './browser-address-suggestions'
 
@@ -585,13 +586,27 @@ describe('browserAddressInlineCompletion', () => {
     })
   })
 
-  it('suppresses completion for private profiles, scoped input, whitespace, or preventInline', () => {
+  it('suppresses completion for private profiles, scoped input, bangs, whitespace, or preventInline', () => {
     expect(browserAddressInlineCompletion('git', visits, 'default', true)).toBeUndefined()
     expect(browserAddressInlineCompletion('git', visits, PRIVATE_A)).toBeUndefined()
     expect(browserAddressInlineCompletion('secret', visits, 'default')).toBeUndefined()
     expect(browserAddressInlineCompletion('@tabs', visits, 'default')).toBeUndefined()
+    expect(browserAddressInlineCompletion('!g', visits, 'default')).toBeUndefined()
     expect(browserAddressInlineCompletion('git ', visits, 'default')).toBeUndefined()
     expect(browserAddressInlineCompletion('react', [], 'default')).toBeUndefined()
+  })
+
+  it('detects leading and trailing bang picker prefixes without double-matching active bangs', () => {
+    expect(parseBrowserBangPickerInput('!')).toEqual({ mode: 'leading', prefix: '' })
+    expect(parseBrowserBangPickerInput('  !GH')).toEqual({ mode: 'leading', prefix: 'gh' })
+    expect(parseBrowserBangPickerInput('react hooks !md')).toEqual({
+      mode: 'trailing',
+      prefix: 'md',
+      beforeQuery: 'react hooks',
+    })
+    expect(parseBrowserBangPickerInput('!gh react')).toBeUndefined()
+    expect(parseBrowserBangPickerInput('!gh react !md')).toBeUndefined()
+    expect(parseBrowserBangPickerInput('react hooks')).toBeUndefined()
   })
 
   it('suppresses inline completion on paste, delete, cut, and multi-char bulk inserts', () => {

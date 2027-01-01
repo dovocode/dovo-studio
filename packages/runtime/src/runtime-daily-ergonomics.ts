@@ -1,4 +1,9 @@
 import { randomUUID } from 'node:crypto'
+import {
+  listQuarantinedKv,
+  readQuarantinedJson,
+  type QuarantinedKvRecord,
+} from './storage/kv-quarantine.js'
 import type Database from 'better-sqlite3'
 import {
   computeCursorGlideWaypoints,
@@ -110,11 +115,11 @@ export class DailyErgonomicsStore {
       .prepare('SELECT payload FROM daily_ergonomics_kv WHERE key = ?')
       .get(key) as { payload: string } | undefined
     if (!row) return fallback
-    try {
-      return JSON.parse(row.payload) as T
-    } catch {
-      return fallback
-    }
+    return readQuarantinedJson(this.db, 'daily_ergonomics_kv', key, row.payload, fallback)
+  }
+
+  listCorruptedKv(): QuarantinedKvRecord[] {
+    return listQuarantinedKv(this.db, 'daily_ergonomics_kv')
   }
 
   private writeKv(key: string, value: unknown): void {
@@ -386,9 +391,14 @@ export class DailyErgonomicsStore {
     query: string,
     fallbackText = '',
     caseSensitive = false,
+    options?: { regex?: boolean; wholeWord?: boolean },
   ) {
     const source = this.terminalRawStreams.get(terminalId) ?? fallbackText
-    return searchTerminalScrollback(source, query, caseSensitive)
+    return searchTerminalScrollback(source, query, {
+      caseSensitive,
+      regex: options?.regex,
+      wholeWord: options?.wholeWord,
+    })
   }
 
   // -------------------------------------------------------------------------

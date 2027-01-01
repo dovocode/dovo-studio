@@ -44,6 +44,7 @@ const deckDecisions: Record<DecisionDeckItem['kind'], readonly DeckDecision[]> =
   budget_pause: ['approve', 'deny', 'snooze'],
   egress_prompt: ['approve', 'deny', 'snooze'],
   lesson_proposal: ['approve', 'deny', 'snooze'],
+  operation_approval: ['approve', 'deny', 'snooze'],
 }
 
 /** Offer a decision only when both the item kind and the computer accept it. */

@@ -1,8 +1,10 @@
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import {
   closeWorkspaceTab,
+  cycleWorkspaceTabMru,
   mountedPanes,
   openWorkspaceTab,
+  reorderWorkspaceTabs,
   workspaceTabKey,
   showWorkspaceOverview,
   readWorkspaceTabs,
@@ -186,4 +188,34 @@ it('does not restore an unfinished browser creation request after a reload', () 
   saveWorkspaceTabs(state)
   expect(readWorkspaceTabs()).toEqual({ state: { tabs: [], active: '' } })
   expect(state.tabs.at(-1)?.id).toBe('new')
+})
+
+it('reorders tabs in place while preserving the active selection', () => {
+  const state = openThreads({ tabs: [], active: '' }, [1, 2, 3])
+  const k1 = workspaceTabKey(state.tabs[0]!)
+  const k3 = workspaceTabKey(state.tabs[2]!)
+  const reordered = reorderWorkspaceTabs(state, k3, k1)
+  expect(ids(reordered)).toEqual(['t3', 't1', 't2'])
+  expect(reordered.active).toBe(state.active)
+  expect(reorderWorkspaceTabs(state, k1, k1)).toBe(state)
+  expect(reorderWorkspaceTabs(state, 'missing', k1)).toBe(state)
+})
+
+it('cycles open tabs in MRU order forward and backward', () => {
+  const state = openThreads({ tabs: [], active: '' }, [1, 2, 3])
+  const keys = state.tabs.map(workspaceTabKey)
+  const mru = [keys[2]!, keys[0]!, keys[1]!]
+  expect(cycleWorkspaceTabMru(state, mru, 1)?.id).toBe('t1')
+  expect(cycleWorkspaceTabMru(state, mru, -1)?.id).toBe('t2')
+  expect(cycleWorkspaceTabMru({ tabs: [state.tabs[0]!], active: keys[0]! }, mru, 1)).toBeUndefined()
+})
+
+it('does not throw when sessionStorage rejects writes', () => {
+  vi.stubGlobal('sessionStorage', {
+    getItem: () => null,
+    setItem: () => {
+      throw new Error('QuotaExceededError')
+    },
+  })
+  expect(() => saveWorkspaceTabs(mixed())).not.toThrow()
 })

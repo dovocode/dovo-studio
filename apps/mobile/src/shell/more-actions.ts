@@ -1,5 +1,5 @@
 import { orderNavItems } from '@dovo/protocol'
-import { companionCopy } from './companion-copy'
+import { useCompanionCopy } from './companion-copy'
 import { openExtensionPage } from './extension-page-route'
 import { openSovereignApp } from '../sovereign-apps/sovereign-app-route'
 import type { NavDestinationId } from './nav-destinations'
@@ -26,6 +26,7 @@ const selectMoreActionsRuntime = (runtime: RuntimeValue) => ({
 
 export function useMoreActions(navigate: StudioNavigation['navigate']): HeaderAction[] {
   const uiText = useInterfaceText()
+  const copy = useCompanionCopy()
 
   const {
     activeId,
@@ -92,7 +93,7 @@ export function useMoreActions(navigate: StudioNavigation['navigate']): HeaderAc
   )
   const destinations: HeaderAction[] = [
     { label: uiText('Search'), icon: 'search', onPress: () => openQuickOpen('search') },
-    { label: companionCopy.quickAi, icon: 'magic', onPress: () => openQuickOpen('ai') },
+    { label: copy.quickAi, icon: 'magic', onPress: () => openQuickOpen('ai') },
     // Unified keeps its place directly after Threads, wherever Threads is ordered.
     ...orderedDestinations.flatMap(({ id, ...action }) =>
       id === 'tasks' && !car && unifiedWorkspaceEnabled

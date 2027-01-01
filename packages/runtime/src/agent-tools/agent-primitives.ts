@@ -323,12 +323,18 @@ export async function runOperationTool(
       return { operation: op, alreadySettled: true }
     }
     const handlers = store.getOperationHandlers(op.id)
-    let cancelError: string | undefined
+    if (op.status === 'running' && !handlers?.cancel) {
+      throw new HttpError(
+        409,
+        `Operation "${op.id}" is still running and has no registered live cancel handler; cancel or stop the underlying work before marking it cancelled.`,
+      )
+    }
     if (handlers?.cancel) {
       try {
         await handlers.cancel()
       } catch (error) {
-        cancelError = error instanceof Error ? error.message : String(error)
+        const message = error instanceof Error ? error.message : String(error)
+        throw new HttpError(409, `Live cancellation failed for operation "${op.id}": ${message}`)
       }
     }
     store.clearOperationHandlers(op.id)
@@ -342,7 +348,6 @@ export async function runOperationTool(
     const updated = store.updateOperation(op.id, {
       status: 'cancelled',
       retryable: false,
-      ...(cancelError ? { error: cancelError } : {}),
     })
     return {
       operation: updated ?? op,
@@ -1266,9 +1271,14 @@ export async function runWatchTool(s: Services, taskId: string, raw: unknown, re
     const deadline = Date.now() + Math.min(command.timeoutMs ?? 5000, 60_000)
     let evalResult = await evaluateWatchSubscription(s, sub)
     while (!evalResult.matched && !sub.paused && Date.now() < deadline) {
-      const waitMs = Math.max(10, Math.min(250, deadline - Date.now()))
-      await new Promise((resolvePromise) => setTimeout(resolvePromise, waitMs))
+      const remainingMs = Math.max(1, deadline - Date.now())
+      // Event-driven wait on RuntimeCommit / ThreadWatch / DurableWait wakeups (no 250ms SQLite busy-polling).
+      const wakeReason = await s.durableWaits.waitForSignal({
+        topics: ['workspace', 'operation-journal', 'durable-waits', 'thread-watch', '*'],
+        timeoutMs: remainingMs,
+      })
       evalResult = await evaluateWatchSubscription(s, sub)
+      if (wakeReason === 'timeout' || wakeReason === 'aborted') break
     }
     return { watch: sub, ...evalResult, timedOut: !evalResult.matched }
   }
@@ -1422,7 +1432,11 @@ export async function runUiFlowTool(s: Services, taskId: string, raw: unknown, r
 
   if (flow.target === 'browser' || flow.target === 'studio_browser') {
     const resourceId = flow.target === 'studio_browser' ? flow.targetId : undefined
-    const authorize = () => {}
+    const authorize = () => {
+      s.browserTakeover.assertAgentAllowed(taskId)
+      if (resourceId) s.browserTakeover.assertAgentAllowed(resourceId)
+    }
+    authorize()
     try {
       if (command.action === 'run' || command.action === 'replay') {
         for (const step of flow.steps) {

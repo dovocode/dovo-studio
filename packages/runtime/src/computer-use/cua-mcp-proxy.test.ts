@@ -161,7 +161,11 @@ it('runs the stdio bridge and rotates the loopback token on shutdown', async () 
     expect(JSON.parse(line)).toMatchObject({ id: 1, result: {} })
     child.stdin.end()
     expect((await closed)[0]).toBe(0)
-    expect(received).toEqual(['acquire Bearer initial', 'release Bearer rotated'])
+    expect(received).toEqual([
+      'acquire Bearer initial',
+      'complete Bearer rotated',
+      'release Bearer rotated',
+    ])
   } finally {
     child.kill()
     server.close()

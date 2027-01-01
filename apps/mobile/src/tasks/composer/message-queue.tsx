@@ -15,17 +15,21 @@ import {
   messageSourceFor,
   queuedMessageVersion,
   canSendQueuedImmediately,
+  createDraftStash,
+  draftStashScope,
   randomUUID,
   turnSettingsBadge,
   responses,
   type Task,
 } from '@dovo/protocol'
+import AsyncStorage from '@react-native-async-storage/async-storage'
 import { WatchMessageCard } from '../conversation/components/watch-message'
 import { MessageSource } from '../conversation/components/message-source'
 import { compactMessageSenderLine } from '../conversation/components/message-source-provenance'
 import { HarnessIcon } from '../../agents/harness-icon'
 import { pendingQueue } from './pending-send'
-import { View, useWindowDimensions } from 'react-native'
+import { Alert, View, useWindowDimensions } from 'react-native'
+import { stashClearedQueuePrompts } from '../../screens/mobile-refinements'
 import { AppScrollView as ScrollView } from '../../ui/layout/scroll'
 import { GestureDetector, Pressable } from 'react-native-gesture-handler'
 import { QueueDragTarget, useQueueDrag } from './queue-drag'
@@ -46,7 +50,15 @@ import { useTheme } from '../../ui/theme'
 import { useTaskConversation } from '../conversation/state/provider'
 import { useEffect, useRef, useState } from 'react'
 import { Sheet } from '../../ui/layout/sheet'
+const queueDraftStash = createDraftStash({
+  getAllKeys: () => AsyncStorage.getAllKeys(),
+  getItem: (key) => AsyncStorage.getItem(key),
+  setItem: (key, value) => AsyncStorage.setItem(key, value),
+  removeItem: (key) => AsyncStorage.removeItem(key),
+})
+
 const selectMessageQueueRuntime = (runtime: Runtime) => ({
+  activeId: runtime.activeId,
   connected: runtime.connected,
   callEffect: runtime.callEffect,
   acpInstallations: runtime.snapshot?.acpInstallations,
@@ -69,6 +81,7 @@ export function MessageQueue({ task, visible = true }: { task: Task; visible?: b
   const [selectedId, setSelectedId] = useState<string | null>(null)
 
   const {
+      activeId,
       connected,
       callEffect,
       acpInstallations,
@@ -255,6 +268,55 @@ export function MessageQueue({ task, visible = true }: { task: Task; visible?: b
   const selectedWatch = selected ? watchMessage(selected) : null
   const selectedSource = selected ? messageSourceFor(selected) : undefined
   if (!queue.length) return null
+  const canClearQueue =
+    connected &&
+    !busy &&
+    !task.archived &&
+    !task.archivedAt &&
+    confirmed.length > 0 &&
+    !pendingQueueSend
+  const clearQueue = () => {
+    if (!canClearQueue) return
+    const itemsToClear = [...confirmed]
+    Alert.alert(uiText('Clear'), uiText('Stashed drafts'), [
+      { text: uiText('Cancel'), style: 'cancel' },
+      {
+        text: uiText('Clear'),
+        style: 'destructive',
+        onPress: () => {
+          void (async () => {
+            const scope = activeId ? draftStashScope(activeId, task.id) : undefined
+            if (scope) {
+              await stashClearedQueuePrompts(itemsToClear, async (text) => {
+                await queueDraftStash.save(scope, {
+                  id: randomUUID(),
+                  text,
+                  createdAt: Date.now(),
+                })
+              })
+            }
+            admitted.current = true
+            try {
+              await run(() =>
+                Effect.forEach(
+                  itemsToClear,
+                  (message) =>
+                    callEffect(
+                      '/api/tasks/queue',
+                      { id: task.id, action: 'remove', messageId: message.id },
+                      responses.queueAction,
+                    ),
+                  { discard: true },
+                ),
+              )
+            } finally {
+              admitted.current = false
+            }
+          })()
+        },
+      },
+    ])
+  }
   const playback = (
     <IconButton
       icon={queuePaused ? 'play' : 'pause'}
@@ -314,9 +376,31 @@ export function MessageQueue({ task, visible = true }: { task: Task; visible?: b
         <ActivityIconColumn>
           <Icon name="queue" size={14} color={colors.muted} />
         </ActivityIconColumn>
-        <Text style={[styles.muted, { flex: 1, minWidth: 0 }]}>
-          {queuePaused ? uiText('Paused') : uiText('Runs after this turn')}
+        <Text style={[styles.muted, { flex: 1, minWidth: 0 }]} numberOfLines={1}>
+          {queuePaused
+            ? uiText('{value0} queued (paused)', { value0: queue.length })
+            : `${uiText('{value0} queued', { value0: queue.length })} · ${uiText('Runs after this turn')}`}
         </Text>
+        {confirmed.length > 0 && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={uiText('Clear')}
+            disabled={!canClearQueue}
+            onPress={clearQueue}
+            style={({ pressed }) => ({
+              minHeight: 36,
+              paddingHorizontal: 8,
+              borderRadius: 8,
+              justifyContent: 'center',
+              backgroundColor: pressed ? colors.selection : 'transparent',
+              opacity: canClearQueue ? 1 : 0.4,
+            })}
+          >
+            <Text style={[styles.muted, { fontSize: 12, fontWeight: '600' }]}>
+              {uiText('Clear')}
+            </Text>
+          </Pressable>
+        )}
         {playback}
       </View>
       {(busy || pendingQueueSend) && (

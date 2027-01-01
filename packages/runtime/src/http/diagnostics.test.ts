@@ -16,6 +16,14 @@ it('keeps public health lightweight and readiness authenticated, showing stale s
       version: 1,
       runtimeId: runtime.services.runtimeId,
     })
+    const unauthDetail = await fetch(address + '/health?detail=1')
+    expect(await unauthDetail.json()).not.toHaveProperty('detail')
+    const ownerDetail = (await (
+      await fetch(address + '/health?detail=1', {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+    ).json()) as { detail?: { ready: boolean; activeRuns: number } }
+    expect(ownerDetail.detail).toMatchObject({ ready: true, activeRuns: 0 })
     const request = (credential?: string) =>
       fetch(address + '/api/runtime/diagnostics', {
         method: 'POST',

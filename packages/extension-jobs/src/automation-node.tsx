@@ -1,17 +1,21 @@
 import { githubEventChoices } from '@dovo/protocol'
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react'
 import { Bot, CircleCheck, Workflow, Zap } from 'lucide-react'
-import { useWorkspace, type AutomationData } from '@dovo/studio-core'
+import type { AutomationData, WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from './workspace-selector'
 import { cn } from '@dovo/studio-ui'
 import { pendingTaskInput, type RunStep } from './run-progress'
 import { StepStatus } from './run-details'
 export type FlowNode = Node<AutomationData & { runStep?: RunStep }, 'automation'>
 export function AutomationNodeView({ data, selected }: NodeProps<FlowNode>) {
-  const { snapshot } = useWorkspace()
-  const bot =
-    data.kind === 'task' && data.botId
-      ? snapshot?.workspace.tasks.find((task) => task.id === data.botId && task.bot)
-      : undefined
+  const { bot, needsInput } = useSelectedWorkspace((store: WorkspaceContextValue) => ({
+    bot:
+      data.kind === 'task' && data.botId
+        ? store.snapshot?.workspace.tasks.find((task) => task.id === data.botId && task.bot)
+        : undefined,
+    needsInput:
+      data.runStep?.status === 'running' && !!pendingTaskInput(store.snapshot, data.runStep.taskId),
+  }))
   const Icon =
     data.kind === 'trigger'
       ? Zap
@@ -64,12 +68,7 @@ export function AutomationNodeView({ data, selected }: NodeProps<FlowNode>) {
       </p>
       {data.runStep && (
         <div className="mt-2.5 border-t border-border-hairline pt-2">
-          <StepStatus
-            step={data.runStep}
-            needsInput={
-              data.runStep.status === 'running' && !!pendingTaskInput(snapshot, data.runStep.taskId)
-            }
-          />
+          <StepStatus step={data.runStep} needsInput={needsInput} />
         </div>
       )}
       <Handle type="source" position={Position.Right} />

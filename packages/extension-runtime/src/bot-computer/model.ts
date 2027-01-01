@@ -108,6 +108,65 @@ export function formatBytes(bytes: number) {
 }
 
 export const BOT_COMPUTER_PID_LIMIT = 4096
+export const BOT_COMPUTER_EXTEND_MINUTES = [10, 30, 60] as const
+
+export type BotComputerGaugeWarning = {
+  level: 'normal' | 'warning' | 'critical'
+  highIds: Array<'processes' | 'memory' | 'disk'>
+  reasons: string[]
+}
+
+export function botComputerGaugeWarning(status: BotComputerStatus): BotComputerGaugeWarning {
+  if (!status.running) return { level: 'normal', highIds: [], reasons: [] }
+  const highIds: Array<'processes' | 'memory' | 'disk'> = []
+  const reasons: string[] = []
+  let level: 'normal' | 'warning' | 'critical' = 'normal'
+  const bump = (next: 'warning' | 'critical') => {
+    if (next === 'critical' || level === 'normal') level = next
+  }
+  if (typeof status.pidCount === 'number') {
+    const ratio = status.pidCount / BOT_COMPUTER_PID_LIMIT
+    if (ratio >= 0.85) {
+      highIds.push('processes')
+      reasons.push(`Processes high (${status.pidCount}/${BOT_COMPUTER_PID_LIMIT})`)
+      bump('critical')
+    } else if (ratio >= 0.65) {
+      highIds.push('processes')
+      reasons.push(`Processes elevated (${status.pidCount}/${BOT_COMPUTER_PID_LIMIT})`)
+      bump('warning')
+    }
+  }
+  if (typeof status.memoryMb === 'number') {
+    if (status.memoryMb >= 6144) {
+      highIds.push('memory')
+      reasons.push(`Memory high (${formatBytes(status.memoryMb * 1024 ** 2)})`)
+      bump('critical')
+    } else if (status.memoryMb >= 3072) {
+      highIds.push('memory')
+      reasons.push(`Memory elevated (${formatBytes(status.memoryMb * 1024 ** 2)})`)
+      bump('warning')
+    }
+  }
+  if (typeof status.diskMb === 'number') {
+    if (status.diskMb >= 16384) {
+      highIds.push('disk')
+      reasons.push(`Disk usage high (${formatBytes(status.diskMb * 1024 ** 2)})`)
+      bump('critical')
+    } else if (status.diskMb >= 8192) {
+      highIds.push('disk')
+      reasons.push(`Disk usage elevated (${formatBytes(status.diskMb * 1024 ** 2)})`)
+      bump('warning')
+    }
+  }
+  return { level, highIds, reasons }
+}
+
+const LOG_ERROR_PATTERN =
+  /\b(error|err|fail(?:ed|ure)?|fatal|panic|exception|traceback|denied|enoent|eaddrinuse)\b/i
+
+export function filterBotComputerErrorLogs(logs: readonly string[]): string[] {
+  return logs.filter((line) => LOG_ERROR_PATTERN.test(line))
+}
 
 export type Gauge = { id: 'processes' | 'memory' | 'disk'; label: string; value: string }
 export function botComputerGauges(status: BotComputerStatus): Gauge[] {

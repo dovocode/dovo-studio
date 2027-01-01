@@ -16,7 +16,7 @@ export const Easing={linear:value=>value,cubic(value){if(this!==Easing)throw Err
 export const Animated={Value,View,timing(value,options){let running=false;return {start(){if(!running){running=true;window.animationStarts++}},stop(){if(running){running=false;window.animationStops++}}}},loop:animation=>animation};`,
   '../runtime/connection/account-provider': `export const useMobileAccount=()=>({directory:null,client:{}});`,
   'expo-constants': `export default {expoConfig:{extra:{pushEnvironment:'sandbox'}}};`,
-  expo: `export const requireOptionalNativeModule=()=>({});`,
+  expo: `export const requireOptionalNativeModule=()=>({});export const requireNativeModule=()=>({});export class NativeModule {}export class UnavailabilityError extends Error {}export class CodedError extends Error {}export const PermissionStatus={GRANTED:'granted',DENIED:'denied',UNDETERMINED:'undetermined'};export const uuid={v4:()=>crypto.randomUUID()};export const Platform={OS:'ios'};export const isRunningInExpoGo=()=>false;`,
   '../shell/launch-url': 'export const followLaunchUrl=()=>()=>{};',
   '../runtime/connection/provider': `import {useRef} from 'react';export const useRuntime=()=>window.runtime;export const useRuntimeSelector=(select,equals)=>{const current=select(window.runtime);const last=useRef(current);if(!equals(last.current,current))last.current=current;return last.current};`,
   '../runtime/state/application-state': `import {useState,useRef} from 'react';export const useApplicationState=initial=>{const [value,setValue]=useState(initial);const ref=useRef(value);ref.current=value;return [value,setValue,ref]};`,

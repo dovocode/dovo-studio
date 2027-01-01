@@ -1044,9 +1044,32 @@ export class LeapfrogStore {
       }
     }
     const trainId = randomUUID()
+    const createdAt = new Date().toISOString()
     const backups: MergeBackups = Object.create(null)
     const steps: MergeTrainStep[] = []
     let overallStatus: MergeTrainRecord['status'] = 'completed'
+
+    const persistTrainRow = (status: MergeTrainRecord['status']): MergeTrainRecord => {
+      const record: MergeTrainRecord = {
+        id: trainId,
+        parentTaskId: parent.id,
+        ...(input.verifyCommand ? { verifyCommand: input.verifyCommand } : {}),
+        status,
+        steps,
+        createdAt,
+      }
+      this.db
+        .prepare(
+          `INSERT INTO leapfrog_merge_trains (id, parent_task_id, payload, backups_json, created_at)
+           VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET payload = excluded.payload, backups_json = excluded.backups_json`,
+        )
+        .run(trainId, parent.id, JSON.stringify(record), JSON.stringify(backups), createdAt)
+      return record
+    }
+
+    // Persist an initial durable row before mutating any file in the parent checkout.
+    persistTrainRow('failed')
 
     for (let i = 0; i < resolvedChildren.length; i++) {
       const { child, dir: childDir } = resolvedChildren[i]!
@@ -1061,6 +1084,8 @@ export class LeapfrogStore {
       steps.push(step)
 
       try {
+        // Snapshot every file and persist rollback backups to SQLite BEFORE overwriting disk.
+        const stagedCopies: Array<{ dst: string; src: string; merged: Buffer | null }> = []
         for (const rel of childFiles) {
           const dst = resolveContainedPath(parentDir, rel)
           const before = await readOptionalFile(dst)
@@ -1070,6 +1095,11 @@ export class LeapfrogStore {
             before: before?.toString('base64') ?? null,
             mergedHash: fileHash(merged),
           }
+          stagedCopies.push({ dst, src, merged })
+        }
+        persistTrainRow('failed')
+
+        for (const { dst, src, merged } of stagedCopies) {
           if (merged === null) await removeIfPresent(dst)
           else {
             await mkdir(dirname(dst), { recursive: true })
@@ -1077,6 +1107,7 @@ export class LeapfrogStore {
           }
         }
         step.status = 'applied'
+        persistTrainRow('failed')
 
         if (input.verifyCommand) {
           const check = await runVerifyRunTool(
@@ -1128,21 +1159,7 @@ export class LeapfrogStore {
     }
 
     await refreshTaskChanges(s.store, s.git, parent.id, parentDir).catch(() => undefined)
-    const record: MergeTrainRecord = {
-      id: trainId,
-      parentTaskId: parent.id,
-      ...(input.verifyCommand ? { verifyCommand: input.verifyCommand } : {}),
-      status: overallStatus,
-      steps,
-      createdAt: new Date().toISOString(),
-    }
-    this.db
-      .prepare(
-        `INSERT INTO leapfrog_merge_trains (id, parent_task_id, payload, backups_json, created_at)
-         VALUES (?, ?, ?, ?, ?)`,
-      )
-      .run(trainId, parent.id, JSON.stringify(record), JSON.stringify(backups), record.createdAt)
-    return record
+    return persistTrainRow(overallStatus)
   }
 
   async rollbackMergeTrain(

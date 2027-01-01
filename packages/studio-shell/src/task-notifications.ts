@@ -17,13 +17,14 @@ import {
 import type { InputPreviewBridge, InputPreviewItem } from '@dovo/protocol'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
+  isNotificationMuted,
   readAppPreferences,
   useAppPreferences,
   type RuntimeOverview,
   type Task,
   type WorkspaceContextValue,
 } from '@dovo/studio-core'
-import { playSkinSound, resolveSkinSoundPack } from '@dovo/studio-core/skin-audio'
+import { playSkinSoundLazy } from '@dovo/studio-core/skin-audio-defaults'
 import { systemNotificationAllowed } from './notification-filter'
 import { useSelectedWorkspace } from './workspace-selector'
 export {
@@ -294,14 +295,20 @@ export function useTaskNotifications(
     const focused = !document.hidden && document.hasFocus()
     const events = before ? taskNotificationEvents(before, current) : []
     const appPreferences = readAppPreferences()
-    if (events.length && appPreferences.skinAudio && (appPreferences.skinAudioVolume ?? 0.5) > 0) {
+    if (
+      events.length &&
+      appPreferences.skinAudio &&
+      (appPreferences.skinAudioVolume ?? 0.5) > 0 &&
+      !isNotificationMuted(appPreferences)
+    ) {
       const cue = events.some((event) => event.kind === 'input')
         ? 'input'
         : events.some((event) => event.kind === 'failed' || event.kind === 'checks-failed')
           ? 'error'
           : 'done'
-      playSkinSound(cue, {
-        pack: resolveSkinSoundPack(appPreferences.skin ?? 'none', appPreferences.customSkins ?? []),
+      playSkinSoundLazy(cue, {
+        skin: appPreferences.skin ?? 'none',
+        customSkins: appPreferences.customSkins ?? [],
         volume: appPreferences.skinAudioVolume ?? 0.5,
       })
     }

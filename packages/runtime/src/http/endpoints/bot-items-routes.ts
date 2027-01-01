@@ -151,7 +151,7 @@ export function botItemsRoute(
         if (emitHandoffWakeup && input.assignee.kind === 'bot') {
           // Structured handoff strictly carries item data only — never source Bot private memory.
           const handoffText = [
-            `Handoff: Bot Item #${item.number} — ${item.title}`,
+            `Handoff: Bot Item #${item.number}: ${item.title}`,
             item.description ? `Description: ${item.description}` : '',
             item.doneMeans ? `Done means: ${item.doneMeans}` : '',
             input.note?.trim() ? `Owner handoff note: ${input.note.trim()}` : '',

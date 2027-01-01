@@ -10,7 +10,7 @@ import {
   IconButton,
 } from '@dovo/studio-ui'
 import { Archive, Trash2 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 const stash = createDraftStash({
   getAllKeys: async () => Object.keys(localStorage),
@@ -18,6 +18,11 @@ const stash = createDraftStash({
   setItem: async (key, value) => localStorage.setItem(key, value),
   removeItem: async (key) => localStorage.removeItem(key),
 })
+
+export async function stashDraftText(scope: string, text: string): Promise<void> {
+  if (!scope || !text.trim()) return
+  await stash.save(scope, { id: randomUUID(), text, createdAt: Date.now() })
+}
 
 export function DraftStash(props: {
   scope?: string
@@ -44,21 +49,29 @@ export function DraftStash(props: {
       active.current = false
     }
   }, [])
-  const load = async () => {
-    if (!props.scope) return
+  const load = useCallback(async (scopeOverride?: string) => {
+    const scope = scopeOverride ?? latest.current.scope
+    if (!scope) {
+      setEntries([])
+      return
+    }
     setError('')
     setBusy(true)
     try {
-      const rows = await stash.list(props.scope)
-      if (active.current) setEntries(rows)
+      const rows = await stash.list(scope)
+      if (active.current && latest.current.scope === scope) setEntries(rows)
     } catch {
-      if (active.current) setError('Could not read stashed drafts. Your saved data was kept.')
+      if (active.current && latest.current.scope === scope)
+        setError('Could not read stashed drafts. Your saved data was kept.')
     } finally {
       if (active.current) setBusy(false)
     }
-  }
+  }, [])
+  useEffect(() => {
+    void load(props.scope)
+  }, [props.scope, load])
   const save = async () => {
-    if (!props.scope || busy || props.disabled || props.hasAttachments) return
+    if (!props.scope || busy || props.disabled) return
     const text = props.getText()
     if (!text.trim()) return
     setBusy(true)
@@ -67,8 +80,7 @@ export function DraftStash(props: {
       await stash.save(props.scope, { id: randomUUID(), text, createdAt: Date.now() })
       if (!active.current) return
       const current = latest.current
-      if (!current.disabled && !current.hasAttachments && current.getText() === text)
-        current.onChange('')
+      if (!current.disabled && current.getText() === text) current.onChange('')
       const rows = await stash.list(props.scope)
       if (active.current) setEntries(rows)
     } catch (cause) {
@@ -92,13 +104,34 @@ export function DraftStash(props: {
       if (active.current) setBusy(false)
     }
   }
+  const applyRestore = async (entry: StashedDraft, mode: 'append' | 'replace' | 'pop') => {
+    const current = latest.current
+    if (current.disabled || busy) return
+    try {
+      const nextText =
+        mode === 'replace' ? entry.text : restoreStashedText(current.getText(), entry.text)
+      current.onChange(nextText)
+      if (mode === 'pop' && current.scope) {
+        await stash.remove(current.scope, entry.id)
+        const rows = await stash.list(current.scope)
+        if (active.current) setEntries(rows)
+      }
+      restoreFocus.current = true
+      setOpen(false)
+    } catch {
+      setError('Could not restore the draft. The saved copy was kept.')
+    }
+  }
+  const count = entries.length
   return (
     <>
       <IconButton
-        label="Stashed drafts"
+        label={count > 0 ? `Stashed drafts (${count})` : 'Stashed drafts'}
         type="button"
         className={
-          props.showLabel ? 'h-10 w-full justify-start gap-2 px-3 text-sm font-normal' : 'size-7'
+          props.showLabel
+            ? 'h-10 w-full justify-start gap-2 px-3 text-sm font-normal'
+            : 'relative size-7'
         }
         disabled={props.disabled || !props.scope}
         onClick={() => {
@@ -108,6 +141,18 @@ export function DraftStash(props: {
       >
         <Archive className="size-3.5" />
         {props.showLabel && 'Stashed drafts'}
+        {count > 0 && (
+          <span
+            data-draft-stash-count={count}
+            className={
+              props.showLabel
+                ? 'ml-auto rounded-full bg-primary/15 px-1.5 py-0.5 text-micro font-medium tabular-nums text-primary'
+                : 'pointer-events-none absolute -top-1 -right-1 flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-micro font-semibold leading-4 tabular-nums text-primary-foreground'
+            }
+          >
+            {count > 9 ? '9+' : count}
+          </span>
+        )}
       </IconButton>
       <Dialog
         open={open}
@@ -122,12 +167,12 @@ export function DraftStash(props: {
         <DialogContent className="flex max-w-lg flex-col overflow-hidden">
           <DialogTitle>Stashed drafts</DialogTitle>
           <DialogDescription>
-            Text saved on this device for this thread. Restoring appends to your draft and keeps a
-            saved copy.
+            Text saved on this device for this thread. Append keeps your current draft, Replace
+            swaps it, and Pop restores and deletes the stashed copy.
           </DialogDescription>
           {props.hasAttachments && (
             <p className="text-xs text-muted-foreground">
-              Remove attachments before stashing or restoring a text draft.
+              Stashing and restoring only changes message text. Attached files stay in the composer.
             </p>
           )}
           <div className="min-h-0 flex-1 space-y-2 overflow-y-auto">
@@ -135,8 +180,8 @@ export function DraftStash(props: {
               <p className="text-sm text-muted-foreground">No stashed drafts yet.</p>
             )}
             {entries.map((entry) => (
-              <div key={entry.id} className="flex min-w-0 items-start gap-2 rounded-lg border p-3">
-                <div className="min-w-0 flex-1">
+              <div key={entry.id} className="space-y-2 rounded-lg border p-3">
+                <div className="min-w-0">
                   <p className="line-clamp-3 whitespace-pre-wrap break-words text-sm">
                     {entry.text}
                   </p>
@@ -144,32 +189,44 @@ export function DraftStash(props: {
                     {new Date(entry.createdAt).toLocaleString()}
                   </time>
                 </div>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={busy || props.disabled || props.hasAttachments}
-                  onClick={() => {
-                    const current = latest.current
-                    if (current.disabled || current.hasAttachments) return
-                    try {
-                      current.onChange(restoreStashedText(current.getText(), entry.text))
-                      restoreFocus.current = true
-                      setOpen(false)
-                    } catch {
-                      setError('Could not restore the draft. The saved copy was kept.')
-                    }
-                  }}
-                >
-                  {uiText('Restore')}
-                </Button>
-                <IconButton
-                  label="Delete stashed draft"
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void remove(entry.id)}
-                >
-                  <Trash2 className="size-4" />
-                </IconButton>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-7 px-2 text-xs"
+                    disabled={busy || props.disabled}
+                    onClick={() => void applyRestore(entry, 'append')}
+                  >
+                    {uiText('Append')}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-7 px-2 text-xs"
+                    disabled={busy || props.disabled}
+                    onClick={() => void applyRestore(entry, 'replace')}
+                  >
+                    {uiText('Replace')}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    className="h-7 px-2 text-xs"
+                    disabled={busy || props.disabled}
+                    onClick={() => void applyRestore(entry, 'pop')}
+                  >
+                    Pop
+                  </Button>
+                  <IconButton
+                    label="Delete stashed draft"
+                    type="button"
+                    className="ml-auto size-7"
+                    disabled={busy}
+                    onClick={() => void remove(entry.id)}
+                  >
+                    <Trash2 className="size-3.5" />
+                  </IconButton>
+                </div>
               </div>
             ))}
           </div>
@@ -178,7 +235,7 @@ export function DraftStash(props: {
               {error}
             </p>
           )}
-          {!props.hasAttachments && !props.getText().trim() && (
+          {!props.getText().trim() && (
             <p className="text-xs text-muted-foreground">
               Write a message in the composer to stash it here.
             </p>
@@ -188,7 +245,7 @@ export function DraftStash(props: {
               {uiText('Close')}
             </Button>
             <Button
-              disabled={busy || props.disabled || props.hasAttachments || !props.getText().trim()}
+              disabled={busy || props.disabled || !props.getText().trim()}
               onClick={() => void save()}
             >
               Stash current text

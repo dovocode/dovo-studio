@@ -22,6 +22,7 @@ import {
   SelectValue,
 } from '@dovo/studio-ui'
 import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
+import { formatPairingCountdown } from './runtime-refinements'
 const CUSTOM_ADDRESS = '__custom__'
 
 function friendlyNetworkLabel(name: string, address: string): string {
@@ -38,6 +39,7 @@ export function PairingGuide({
   fallbackAddress,
   pending,
   onEnableNetwork,
+  onRegenerate,
   enablingNetwork = false,
 }: {
   code: {
@@ -49,6 +51,7 @@ export function PairingGuide({
   fallbackAddress?: string
   pending: boolean
   onEnableNetwork?: () => void
+  onRegenerate?: () => void
   enablingNetwork?: boolean
 }) {
   const uiText = useInterfaceText()
@@ -80,7 +83,9 @@ export function PairingGuide({
   const [qr, setQr] = useApplicationState('')
   const [error, setError] = useApplicationState('')
   const [copied, setCopied] = useApplicationState(false)
-  const remaining = Math.max(0, Math.ceil((Date.parse(code.expiresAt) - now) / 1000))
+  const [copiedAddr, setCopiedAddr] = useApplicationState('')
+  const countdown = formatPairingCountdown(code.expiresAt, now)
+  const remaining = countdown.remainingSeconds
   useEffect(() => {
     const clock = startPolling(
       Effect.sync(() => setNow(Date.now())),
@@ -147,33 +152,61 @@ export function PairingGuide({
           : 'Use the same Wi-Fi or VPN on both devices.'}
       </p>
       {!code.peer && !!addresses.length && (
-        <FormField label="Network address">
-          <Select
-            value={selectedAddress || CUSTOM_ADDRESS}
-            onValueChange={(next) => {
-              const selected = addresses.find((item) => item.address === next)
-              try {
-                if (selected) localStorage.setItem(preferredKey, selected.name)
-                else localStorage.removeItem(preferredKey)
-              } catch {
-                /* The choice still applies to this code. */
-              }
-              setAddress(next === CUSTOM_ADDRESS ? '' : next)
-            }}
-          >
-            <SelectTrigger aria-label="Network address" className="w-full text-xs">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {addresses.map((item) => (
-                <SelectItem key={item.address} value={item.address}>
-                  {friendlyNetworkLabel(item.name, item.address)} · {item.address}
-                </SelectItem>
-              ))}
-              <SelectItem value={CUSTOM_ADDRESS}>Enter another address…</SelectItem>
-            </SelectContent>
-          </Select>
-        </FormField>
+        <div className="space-y-1.5">
+          <FormField label="Network address">
+            <Select
+              value={selectedAddress || CUSTOM_ADDRESS}
+              onValueChange={(next) => {
+                const selected = addresses.find((item) => item.address === next)
+                try {
+                  if (selected) localStorage.setItem(preferredKey, selected.name)
+                  else localStorage.removeItem(preferredKey)
+                } catch {
+                  /* The choice still applies to this code. */
+                }
+                setAddress(next === CUSTOM_ADDRESS ? '' : next)
+              }}
+            >
+              <SelectTrigger aria-label="Network address" className="w-full text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {addresses.map((item) => (
+                  <SelectItem key={item.address} value={item.address}>
+                    {friendlyNetworkLabel(item.name, item.address)} · {item.address}
+                  </SelectItem>
+                ))}
+                <SelectItem value={CUSTOM_ADDRESS}>Enter another address…</SelectItem>
+              </SelectContent>
+            </Select>
+          </FormField>
+          <div className="flex flex-wrap gap-1">
+            {addresses.map((item) => (
+              <Button
+                key={item.address}
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-6 px-2 font-mono text-micro"
+                onClick={() => {
+                  void copyTextToClipboard(item.address)
+                    .then(() => {
+                      setCopiedAddr(item.address)
+                      setTimeout(
+                        () => setCopiedAddr((curr) => (curr === item.address ? '' : curr)),
+                        1500,
+                      )
+                    })
+                    .catch(() => setError('Could not copy address.'))
+                }}
+              >
+                {copiedAddr === item.address
+                  ? 'Copied'
+                  : `Copy ${friendlyNetworkLabel(item.name, item.address)}: ${item.address}`}
+              </Button>
+            ))}
+          </div>
+        </div>
       )}
       {!code.peer && (!selectedAddress || !addresses.length) && (
         <FormField label="Computer address">
@@ -185,9 +218,14 @@ export function PairingGuide({
         </FormField>
       )}
       {!remaining ? (
-        <p role="status" className="text-sm">
-          Code expired. Generate a new pairing code above.
-        </p>
+        <div role="status" className="flex flex-wrap items-center justify-between gap-2 text-sm">
+          <span>Code expired. Generate a new pairing code to continue.</span>
+          {onRegenerate && (
+            <Button size="sm" onClick={onRegenerate}>
+              Generate new code
+            </Button>
+          )}
+        </div>
       ) : pending ? (
         <p role="status" className="text-sm">
           Request received — approve your phone above to finish pairing.
@@ -229,8 +267,8 @@ export function PairingGuide({
             <Button size="sm" variant="outline" disabled={!qr} onClick={() => void copy()}>
               {copied ? uiText('Copied') : code.peer ? 'Copy pairing link' : 'Copy address'}
             </Button>
-            <p role="status" className="text-xs text-muted-foreground">
-              Single use · {remaining}s remaining
+            <p role="status" className="text-xs tabular-nums text-muted-foreground">
+              Single use · {countdown.label}
             </p>
           </div>
         </div>

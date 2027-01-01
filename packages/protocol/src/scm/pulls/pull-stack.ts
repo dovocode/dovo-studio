@@ -26,6 +26,9 @@ export const pullStackSchema = mutableStruct({
       head: Schema.String,
       base: Schema.String,
       draft: Schema.Boolean,
+      checksState: Schema.optional(Schema.NullOr(Schema.String)),
+      reviewDecision: Schema.optional(Schema.NullOr(Schema.String)),
+      statusError: Schema.optional(Schema.String),
       parentNumber: Schema.optional(number),
       depth: Schema.Number.pipe(
         Schema.check(Schema.isInt()),
@@ -36,6 +39,98 @@ export const pullStackSchema = mutableStruct({
 })
 export type PullStack = typeof pullStackSchema.Type
 export type PullStackSummary = typeof pullStackSummarySchema.Type
+
+export type StackMemberStatus = {
+  checksTone: 'success' | 'danger' | 'warning' | 'neutral'
+  checksLabel: string
+  reviewTone: 'success' | 'danger' | 'warning' | 'neutral'
+  reviewLabel: string
+  hasConflict: boolean
+}
+
+export function pullStackMemberStatus(
+  member: PullStack['members'][number],
+  override?: {
+    checksState?: string | null
+    reviewDecision?: string | null
+    mergeable?: boolean | null
+    mergeStateStatus?: string
+    statusError?: string
+  },
+): StackMemberStatus {
+  const checksRaw = (override?.checksState ?? member.checksState ?? '').toLowerCase()
+  const checksTone: StackMemberStatus['checksTone'] =
+    checksRaw === 'success' || checksRaw === 'passed'
+      ? 'success'
+      : checksRaw === 'failure' || checksRaw === 'error' || checksRaw === 'failed'
+        ? 'danger'
+        : checksRaw === 'pending' || checksRaw === 'running' || checksRaw === 'expected'
+          ? 'warning'
+          : 'neutral'
+  const checksLabel =
+    checksTone === 'success'
+      ? 'Checks passing'
+      : checksTone === 'danger'
+        ? 'Checks failing'
+        : checksTone === 'warning'
+          ? 'Checks running'
+          : 'No checks'
+
+  const reviewRaw = (override?.reviewDecision ?? member.reviewDecision ?? '').toUpperCase()
+  const reviewTone: StackMemberStatus['reviewTone'] =
+    reviewRaw === 'APPROVED'
+      ? 'success'
+      : reviewRaw === 'CHANGES_REQUESTED'
+        ? 'danger'
+        : reviewRaw === 'REVIEW_REQUIRED'
+          ? 'warning'
+          : 'neutral'
+  const reviewLabel =
+    reviewTone === 'success'
+      ? 'Approved'
+      : reviewTone === 'danger'
+        ? 'Changes requested'
+        : reviewTone === 'warning'
+          ? 'Review needed'
+          : 'Unreviewed'
+
+  const statusErr = (override?.statusError ?? member.statusError ?? '').toLowerCase()
+  const mergeState = (override?.mergeStateStatus ?? '').toUpperCase()
+  const hasConflict =
+    override?.mergeable === false || mergeState === 'DIRTY' || statusErr.includes('conflict')
+
+  return { checksTone, checksLabel, reviewTone, reviewLabel, hasConflict }
+}
+
+/** Identify the lowest (base-first) PR in an open stack that is ready to merge next. */
+export function lowestMergeReadyStackMember(
+  stack: PullStack,
+  currentDetail?: {
+    number: number
+    checksState?: string | null
+    reviewDecision?: string | null
+    mergeable?: boolean | null
+    mergeStateStatus?: string
+    statusError?: string
+    draft?: boolean
+  },
+): number | null {
+  const ordered = [...stack.members].sort((a, b) => a.depth - b.depth || a.number - b.number)
+  for (const member of ordered) {
+    // Only a base PR (no open parent remaining in the stack) can merge cleanly first.
+    if (member.parentNumber !== undefined) continue
+    const override =
+      currentDetail && currentDetail.number === member.number ? currentDetail : undefined
+    const isDraft = override?.draft ?? member.draft
+    if (isDraft) continue
+    const status = pullStackMemberStatus(member, override)
+    if (status.hasConflict) continue
+    if (status.checksTone === 'danger' || status.checksTone === 'warning') continue
+    if (status.reviewTone === 'danger') continue
+    return member.number
+  }
+  return null
+}
 function repositoryKey(url: string) {
   try {
     const parsed = new URL(url)
@@ -90,6 +185,9 @@ export function pullStacks(pulls: readonly PullSummary[], complete = true): Map<
         head: pull.head,
         base: pull.base,
         draft: pull.draft,
+        ...(pull.checksState !== undefined ? { checksState: pull.checksState } : {}),
+        ...(pull.reviewDecision !== undefined ? { reviewDecision: pull.reviewDecision } : {}),
+        ...(pull.statusError !== undefined ? { statusError: pull.statusError } : {}),
         parentNumber: parent.get(pull.number)?.number,
         depth,
       })

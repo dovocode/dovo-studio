@@ -143,7 +143,7 @@ export interface LinuxSessionLauncher {
     browserProfileDir: string
     resolution: SessionDesktopResolution
   }): Promise<LinuxSessionDisplayHandle>
-  cleanupOrphan(metadata: Partial<LinuxSessionMetadata>): Promise<void>
+  cleanupOrphan(metadata: Partial<LinuxSessionMetadata>): Promise<boolean | void>
 }
 
 function spawnTethered(args: string[], env: NodeJS.ProcessEnv): ManagedProcess {
@@ -275,22 +275,43 @@ export function buildLinuxSessionLaunchEnv(input: {
   }
 }
 
-/** Verify a recorded PID still belongs to our session desktop before signaling it during crash recovery. */
-async function killVerifiedOrphanProcess(pid: number, expectedMarker: string): Promise<void> {
-  if (!Number.isInteger(pid) || pid <= 1) return
+async function isMatchingOrphanAlive(pid: number, expectedMarker: string): Promise<boolean> {
   try {
     const cmdline = await readFile(`/proc/${pid}/cmdline`, 'utf8')
-    if (!cmdline.includes('dovo-session-desktop') && !cmdline.includes(expectedMarker)) {
-      return
-    }
-    try {
-      process.kill(-pid, 'SIGTERM')
-    } catch {
-      process.kill(pid, 'SIGTERM')
-    }
+    return cmdline.includes('dovo-session-desktop') || cmdline.includes(expectedMarker)
   } catch {
-    // Process already exited or unreadable; ignore.
+    return false
   }
+}
+
+/** Verify a recorded PID still belongs to our session desktop, signal it, and confirm exit. */
+async function killVerifiedOrphanProcess(pid: number, expectedMarker: string): Promise<boolean> {
+  if (!Number.isInteger(pid) || pid <= 1) return true
+  if (!(await isMatchingOrphanAlive(pid, expectedMarker))) return true
+  const sendSignal = (signal: NodeJS.Signals) => {
+    try {
+      process.kill(-pid, signal)
+    } catch {
+      try {
+        process.kill(pid, signal)
+      } catch {
+        // Process already exited.
+      }
+    }
+  }
+  sendSignal('SIGTERM')
+  const termDeadline = Date.now() + 1500
+  while (Date.now() < termDeadline) {
+    if (!(await isMatchingOrphanAlive(pid, expectedMarker))) return true
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
+  sendSignal('SIGKILL')
+  const killDeadline = Date.now() + 500
+  while (Date.now() < killDeadline) {
+    if (!(await isMatchingOrphanAlive(pid, expectedMarker))) return true
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
+  return !(await isMatchingOrphanAlive(pid, expectedMarker))
 }
 
 export function createLinuxSessionLauncher(
@@ -430,11 +451,17 @@ export function createLinuxSessionLauncher(
 
     async cleanupOrphan(metadata) {
       const marker = metadata.authority ?? metadata.sessionId ?? 'dovo-session-desktop'
-      if (metadata.sessionPid) await killVerifiedOrphanProcess(metadata.sessionPid, marker)
-      if (metadata.xvfbPid) await killVerifiedOrphanProcess(metadata.xvfbPid, marker)
-      if (metadata.runtimeDir) {
+      let allExited = true
+      if (metadata.sessionPid) {
+        if (!(await killVerifiedOrphanProcess(metadata.sessionPid, marker))) allExited = false
+      }
+      if (metadata.xvfbPid) {
+        if (!(await killVerifiedOrphanProcess(metadata.xvfbPid, marker))) allExited = false
+      }
+      if (allExited && metadata.runtimeDir) {
         await rm(metadata.runtimeDir, { recursive: true, force: true }).catch(() => {})
       }
+      return allExited
     },
   }
 }

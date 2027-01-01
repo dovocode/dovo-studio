@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from 'vite-plus/test'
+import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test'
 import {
   appendFile,
   mkdtemp,
@@ -6,6 +6,7 @@ import {
   realpath,
   rename,
   rm,
+  stat,
   symlink,
   writeFile,
   utimes,
@@ -20,6 +21,13 @@ vi.mock('node:fs', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs')>()
   return { ...fs, createReadStream: vi.fn<typeof fs.createReadStream>(fs.createReadStream) }
 })
+const FIXED_NOW_MS = Date.parse('2026-10-01T00:00:00.000Z')
+const FIXED_NOW_ISO = '2026-10-01T00:00:00.000Z'
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(FIXED_NOW_MS)
+})
 afterEach(() => {
   vi.useRealTimers()
   vi.clearAllMocks()
@@ -33,7 +41,7 @@ it('evicts deleted transcripts, removed sources and aged rows from retained scan
   try {
     await mkdir(join(directory, 'projects'))
     await symlink(directory, configured, process.platform === 'win32' ? 'junction' : 'dir')
-    const timestamp = new Date(Date.now() - 89 * 86400000).toISOString()
+    const timestamp = new Date(FIXED_NOW_MS - 89 * 86400000).toISOString()
     await writeFile(
       path,
       JSON.stringify({
@@ -56,8 +64,7 @@ it('evicts deleted transcripts, removed sources and aged rows from retained scan
     }
     const usage = new UsageTranscripts()
     expect((await usage.read([agent], new Set(), true)).records).toHaveLength(1)
-    vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(Date.now() + 2 * 86400000)
+    vi.setSystemTime(FIXED_NOW_MS + 2 * 86400000)
     expect((await usage.read([agent], new Set(), true)).records).toHaveLength(0)
     expect(usage['cache'].get(canonicalPath)?.parser.records()).toHaveLength(0)
     await rm(path)
@@ -68,7 +75,7 @@ it('evicts deleted transcripts, removed sources and aged rows from retained scan
       JSON.stringify({
         type: 'assistant',
         sessionId: 'session',
-        timestamp: new Date().toISOString(),
+        timestamp: new Date(FIXED_NOW_MS + 2 * 86400000).toISOString(),
         message: { id: 'message', model: 'claude', usage: { input_tokens: 10, output_tokens: 5 } },
       }) + '\n',
     )
@@ -326,7 +333,7 @@ function cliAgent(provider: 'codex' | 'claude', directory: string): Agent {
     env: provider === 'codex' ? { CODEX_HOME: directory } : { CLAUDE_CONFIG_DIR: directory },
   }
 }
-function claudeEvent(id: string, output = 5, timestamp = new Date().toISOString()) {
+function claudeEvent(id: string, output = 5, timestamp = FIXED_NOW_ISO) {
   return {
     type: 'assistant',
     sessionId: 'session',
@@ -334,7 +341,7 @@ function claudeEvent(id: string, output = 5, timestamp = new Date().toISOString(
     message: { id, model: 'claude-🙂', usage: { input_tokens: 10, output_tokens: output } },
   }
 }
-function codexEvent(total: number, timestamp = new Date().toISOString()) {
+function codexEvent(total: number, timestamp = FIXED_NOW_ISO) {
   return {
     type: 'event_msg',
     timestamp,
@@ -354,7 +361,7 @@ it('reports excluded standalone request-only history, then counts its paired sna
   const agent = cliAgent('codex', directory)
   const request = codexCounters()
   const event = (total: unknown) =>
-    JSON.stringify(codexCounted(request, total, new Date().toISOString())) + '\n'
+    JSON.stringify(codexCounted(request, total, FIXED_NOW_ISO)) + '\n'
   try {
     await mkdir(source)
     await writeFile(path, event(undefined))
@@ -386,7 +393,7 @@ it('ignores Codex context-size notifications with unchanged totals without hidin
     total_tokens: 23061,
   }
   const event = (last: unknown, total: unknown) =>
-    JSON.stringify(codexCounted(last, total, new Date().toISOString())) + '\n'
+    JSON.stringify(codexCounted(last, total, FIXED_NOW_ISO)) + '\n'
   try {
     await mkdir(join(directory, 'sessions'))
     await writeFile(path, event(request, request) + event(contextOnly, request))
@@ -424,7 +431,7 @@ it('keeps reconciliation state across appends and previews without committing an
     total_tokens: 241,
   }
   const event = (last: unknown, total: unknown) =>
-    JSON.stringify(codexCounted(last, total, new Date().toISOString()))
+    JSON.stringify(codexCounted(last, total, FIXED_NOW_ISO))
   try {
     await mkdir(source)
     await writeFile(path, event(request, request) + '\n')
@@ -542,7 +549,7 @@ it('resets state after truncation, inode replacement, equal-size rewrites and tr
   const path = join(source, 'session.jsonl')
   const agent = cliAgent('claude', directory)
   const usage = new UsageTranscripts()
-  const timestamp = new Date().toISOString()
+  const timestamp = FIXED_NOW_ISO
   const encode = (id: string, padding = '') =>
     JSON.stringify({ ...claudeEvent(id, 5, timestamp), padding }) + '\n'
   try {
@@ -557,7 +564,8 @@ it('resets state after truncation, inode replacement, equal-size rewrites and tr
       (await usage.read([agent], new Set(), true)).records.map((row) => row.turn.assistantId),
     ).toEqual(['replacement'])
     await writeFile(path, encode('same-length', 'x'.repeat(1000)))
-    await utimes(path, new Date(), new Date(Date.now() + 1000))
+    const currentStat = await stat(path)
+    await utimes(path, new Date(currentStat.atimeMs), new Date(currentStat.mtimeMs + 1000))
     expect(
       (await usage.read([agent], new Set(), true)).records.map((row) => row.turn.assistantId),
     ).toEqual(['same-length'])
@@ -729,7 +737,7 @@ it.each(['item_completed', 'agent_message', 'response_item', 'compacted'])(
     const agent = cliAgent('codex', directory)
     const reader = new UsageTranscripts(smallTranscriptLimits)
     const event = JSON.stringify({
-      timestamp: new Date().toISOString(),
+      timestamp: FIXED_NOW_ISO,
       ordinal: 42,
       type: type === 'response_item' || type === 'compacted' ? type : 'event_msg',
       payload: { type: type === 'response_item' ? 'message' : type, text: '🙂'.repeat(3000) },
@@ -806,7 +814,9 @@ it('releases cached results and transcript buffers after inactivity', async () =
   try {
     await mkdir(join(directory, 'sessions'))
     await writeFile(join(directory, 'sessions', 'a.jsonl'), JSON.stringify(codexEvent(15)) + '\n')
+    vi.useRealTimers()
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    vi.setSystemTime(FIXED_NOW_MS)
     const usage = new UsageTranscripts(smallTranscriptLimits)
     const agent = cliAgent('codex', directory)
     const initial = await usage.read([agent], new Set())
@@ -860,7 +870,7 @@ it('streams compressed Codex histories, caches unchanged archives and fully repa
       { type: 'session_meta', payload: { id: 'compressed-session' } },
       {
         type: 'event_msg',
-        timestamp: new Date().toISOString(),
+        timestamp: FIXED_NOW_ISO,
         payload: {
           type: 'token_count',
           info: {

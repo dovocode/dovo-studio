@@ -1,4 +1,5 @@
-import { studioTray } from './tray.js'
+import { studioTray, type TrayWaitingThread } from './tray.js'
+import { clampWindowBounds, readWindowBounds, writeWindowBounds } from './window-bounds.js'
 import { registerFileDrag } from './file-drag.js'
 import {
   createBrowserAuthCoordinator,
@@ -39,7 +40,7 @@ import { requireTrustedRenderer, trustedRendererUrl } from './renderer-trust.js'
 import { quitGuard } from './active-work.js'
 import { registerUpdates } from './updates.js'
 import { registerRemoteUpdates } from './remote-updates.js'
-import { configureMacPasskeys } from './browser-passkeys.js'
+import { configurePlatformPasskeys } from './browser-passkeys.js'
 import { registerBrowser } from './browser.js'
 import { registerBrowserStorageIpc } from './browser-storage-ipc.js'
 import { registerBrowserFolderSyncIpc } from './browser-folder-sync-ipc.js'
@@ -98,10 +99,12 @@ import {
   nativeImage,
   nativeTheme,
   Notification as ElectronNotification,
+  screen,
 } from 'electron'
 import { Effect } from 'effect'
 import { ManagedPolicy } from '@dovo/runtime/managed-policy'
 
+import { installDesktopCrashGuard } from './crash-guard.js'
 import {
   activateExtension,
   activateOnStartup,
@@ -122,6 +125,7 @@ if (
   app.commandLine.appendSwitch('ozone-platform', 'x11')
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
+installDesktopCrashGuard({ app })
 const startupProfile =
   process.env.DOVO_STARTUP_PROFILE === '1'
     ? (() => {
@@ -221,9 +225,11 @@ if (ownsInstance && !explicitDirectory) {
 }
 registerLinuxDesktop(nightly, appName, rendererPath)
 registerDefaultBrowser(rendererPath, nightly)
-registerConnectionStorage(join(__dirname, '../dist/index.html'), (settings) =>
-  browserBridge.refreshSessionCookies(settings),
+const connectionStorage = registerConnectionStorage(
+  join(__dirname, '../dist/index.html'),
+  (settings) => browserBridge.refreshSessionCookies(settings),
 )
+app.once('before-quit', () => connectionStorage?.flushAppSettings?.())
 registerAccountStorage(rendererPath)
 const dictation = registerDictation(
   rendererPath,
@@ -354,6 +360,27 @@ const tray = studioTray(
   reuseOrCreateMainWindowForDeepLink,
   () => app.quit(),
   syncPause,
+  {
+    onNewThread: () => {
+      reuseOrCreateMainWindowForDeepLink()
+      if (!mainWindow || mainWindow.isDestroyed()) return
+      const contents = studioContents(mainWindow)
+      if (!contents.isDestroyed()) contents.send('os:tray-action', 'new-thread')
+    },
+    onOpenLauncher: () => {
+      taskLauncherRef?.open?.()
+    },
+    onOpenWaitingThread: (thread) => {
+      reuseOrCreateMainWindowForDeepLink()
+      if (!mainWindow || mainWindow.isDestroyed()) return
+      const contents = studioContents(mainWindow)
+      if (!contents.isDestroyed())
+        contents.send('os:notification-open', {
+          runtimeId: thread.runtimeId,
+          taskId: thread.id,
+        })
+    },
+  },
 )
 app.once('will-quit', tray.dispose)
 const shortcuts = studioShortcuts(globalShortcut, (action) => {
@@ -404,22 +431,44 @@ ipcMain.handle('os:studio-shortcuts', (event, enabled: unknown) => {
   if (typeof enabled !== 'boolean') throw new Error('Expected global shortcut preferences.')
   return shortcuts.configure(enabled)
 })
-ipcMain.handle('os:update-tray', (event, enabled: unknown, running: unknown, waiting: unknown) => {
-  requireTrustedRenderer(event, rendererPath)
-  if (!mainWindow || mainWindow.isDestroyed() || event.sender !== studioContents(mainWindow)) return
-  if (
-    typeof enabled !== 'boolean' ||
-    typeof running !== 'number' ||
-    !Number.isSafeInteger(running) ||
-    running < 0 ||
-    typeof waiting !== 'number' ||
-    !Number.isSafeInteger(waiting) ||
-    waiting < 0
-  )
-    throw new Error('Invalid tray status')
-  tray.update(enabled, running, waiting)
-  syncPause(tray.paused)
-})
+ipcMain.handle(
+  'os:update-tray',
+  (event, enabled: unknown, running: unknown, waiting: unknown, rawWaitingThreads?: unknown) => {
+    requireTrustedRenderer(event, rendererPath)
+    if (!mainWindow || mainWindow.isDestroyed() || event.sender !== studioContents(mainWindow))
+      return
+    if (
+      typeof enabled !== 'boolean' ||
+      typeof running !== 'number' ||
+      !Number.isSafeInteger(running) ||
+      running < 0 ||
+      typeof waiting !== 'number' ||
+      !Number.isSafeInteger(waiting) ||
+      waiting < 0
+    )
+      throw new Error('Invalid tray status')
+    const waitingThreads: TrayWaitingThread[] = []
+    if (Array.isArray(rawWaitingThreads)) {
+      for (const item of rawWaitingThreads.slice(0, 6)) {
+        if (
+          item &&
+          typeof item === 'object' &&
+          typeof (item as { id?: unknown }).id === 'string' &&
+          typeof (item as { title?: unknown }).title === 'string' &&
+          typeof (item as { runtimeId?: unknown }).runtimeId === 'string'
+        ) {
+          waitingThreads.push({
+            id: (item as { id: string }).id.slice(0, 128),
+            title: (item as { title: string }).title.slice(0, 120),
+            runtimeId: (item as { runtimeId: string }).runtimeId.slice(0, 128),
+          })
+        }
+      }
+    }
+    tray.update(enabled, running, waiting, waitingThreads)
+    syncPause(tray.paused)
+  },
+)
 const deliverExternalLinks = () => {
   if (!hasExternalLinks() || !mainWindow || mainWindow.isDestroyed()) return
   if (mainWindow.isMinimized()) mainWindow.restore()
@@ -657,12 +706,22 @@ ipcMain.handle('window:colors', (event, value: unknown) => {
   writeWindowColors(app.getPath('userData'), colors)
 })
 function createWindow(): void {
+  const userDataDir = app.getPath('userData')
   const colors =
-    readWindowColors(app.getPath('userData')) ??
-    defaultWindowColors(nativeTheme.shouldUseDarkColors)
-  const window = createStudioWindow({
+    readWindowColors(userDataDir) ?? defaultWindowColors(nativeTheme.shouldUseDarkColors)
+  const displays =
+    typeof screen?.getAllDisplays === 'function'
+      ? screen.getAllDisplays().map((display) => display.workArea)
+      : []
+  const savedBounds = clampWindowBounds(readWindowBounds(userDataDir), displays, {
     width: 1180,
     height: 760,
+  })
+  const window = createStudioWindow({
+    x: savedBounds.x,
+    y: savedBounds.y,
+    width: savedBounds.width,
+    height: savedBounds.height,
     minWidth: 840,
     minHeight: 560,
     title: appName,
@@ -679,8 +738,99 @@ function createWindow(): void {
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
+      spellcheck: true,
       preload: join(__dirname, 'preload.mjs'),
     },
+  })
+  if (savedBounds.maximized && typeof window.maximize === 'function') {
+    window.maximize()
+  }
+  let boundsTimer: ReturnType<typeof setTimeout> | undefined
+  const persistBoundsNow = () => {
+    if (boundsTimer) {
+      clearTimeout(boundsTimer)
+      boundsTimer = undefined
+    }
+    if (window.isDestroyed() || typeof window.getBounds !== 'function') return
+    const maximized = typeof window.isMaximized === 'function' && window.isMaximized()
+    const rect =
+      maximized && typeof window.getNormalBounds === 'function'
+        ? window.getNormalBounds()
+        : window.getBounds()
+    writeWindowBounds(userDataDir, {
+      x: rect.x,
+      y: rect.y,
+      width: rect.width,
+      height: rect.height,
+      maximized,
+    })
+  }
+  const scheduleBoundsPersist = () => {
+    if (boundsTimer) clearTimeout(boundsTimer)
+    boundsTimer = setTimeout(persistBoundsNow, 250)
+    boundsTimer.unref?.()
+  }
+  window.on('resize', scheduleBoundsPersist)
+  window.on('move', scheduleBoundsPersist)
+  window.on('maximize', scheduleBoundsPersist)
+  window.on('unmaximize', scheduleBoundsPersist)
+  const uiContents = studioContents(window)
+  uiContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown' || input.alt) return
+    const modifier =
+      process.platform === 'darwin' ? input.meta && !input.control : input.control && !input.meta
+    if (!modifier) return
+    if (
+      typeof uiContents.getZoomLevel !== 'function' ||
+      typeof uiContents.setZoomLevel !== 'function'
+    )
+      return
+    if (input.key === '=' || input.key === '+') {
+      event.preventDefault()
+      uiContents.setZoomLevel(Math.min(4, uiContents.getZoomLevel() + 0.5))
+    } else if (input.key === '-' || input.key === '_') {
+      event.preventDefault()
+      uiContents.setZoomLevel(Math.max(-3, uiContents.getZoomLevel() - 0.5))
+    } else if (input.key === '0') {
+      event.preventDefault()
+      uiContents.setZoomLevel(0)
+    }
+  })
+  uiContents.on('context-menu', (_event, params) => {
+    if (!params.isEditable && !params.misspelledWord) return
+    const template: Electron.MenuItemConstructorOptions[] = []
+    if (params.misspelledWord) {
+      if (params.dictionarySuggestions.length > 0) {
+        for (const suggestion of params.dictionarySuggestions.slice(0, 6)) {
+          template.push({
+            label: suggestion,
+            click: () => uiContents.replaceMisspelling(suggestion),
+          })
+        }
+      } else {
+        template.push({ label: 'No spelling suggestions', enabled: false })
+      }
+      template.push(
+        { type: 'separator' },
+        {
+          label: 'Add to dictionary',
+          click: () => uiContents.session.addWordToSpellCheckerDictionary(params.misspelledWord),
+        },
+        { type: 'separator' },
+      )
+    }
+    if (params.isEditable) {
+      template.push(
+        { role: 'cut', enabled: params.editFlags.canCut },
+        { role: 'copy', enabled: params.editFlags.canCopy },
+        { role: 'paste', enabled: params.editFlags.canPaste },
+        { type: 'separator' },
+        { role: 'selectAll', enabled: params.editFlags.canSelectAll },
+      )
+    }
+    if (template.length > 0) {
+      Menu.buildFromTemplate(template).popup({ window })
+    }
   })
   if (startupProfile && startupWindowPending) {
     startupWindowPending = false
@@ -702,6 +852,7 @@ function createWindow(): void {
   }
   mainWindow = window
   window.on('close', (event) => {
+    persistBoundsNow()
     tray.close(
       event,
       window,
@@ -709,6 +860,10 @@ function createWindow(): void {
     )
   })
   window.once('closed', () => {
+    if (boundsTimer) {
+      clearTimeout(boundsTimer)
+      boundsTimer = undefined
+    }
     if (mainWindow === window) {
       shortcuts.dispose()
       mainWindow = undefined
@@ -982,7 +1137,7 @@ const startup = Effect.gen(function* () {
     catch: (error) => (error instanceof Error ? error : new Error(String(error))),
   })
   startupProfile?.('Electron ready')
-  void configureMacPasskeys(app)
+  void configurePlatformPasskeys(app)
   // Show the window immediately; the renderer renders its loading state and awaits
   // runtime:connection itself. Booting the runtime in the background removes the runtime
   // cold-start latency from time-to-first-pixel.
@@ -990,17 +1145,22 @@ const startup = Effect.gen(function* () {
     if (!app.isPackaged && process.platform === 'darwin')
       app.dock?.setIcon(join(__dirname, '../build/icon.png'))
     ipcMain.on('app:info', (event) => {
-      requireTrustedRenderer(event, rendererPath)
-      event.returnValue = {
-        version: app.getVersion(),
-        channel: !app.isPackaged ? 'dev' : nightly ? 'nightly' : 'stable',
-        viewer: {
-          platform: process.platform,
-          // An x64 Electron build can run on Apple Silicon through Rosetta.
-          architecture: app.runningUnderARM64Translation ? 'arm64' : process.arch,
-          processArchitecture: process.arch,
-        },
-      } satisfies NonNullable<import('@dovo/studio-core').StudioHostApi['appInfo']>
+      try {
+        requireTrustedRenderer(event, rendererPath)
+        event.returnValue = {
+          version: app.getVersion(),
+          channel: !app.isPackaged ? 'dev' : nightly ? 'nightly' : 'stable',
+          viewer: {
+            platform: process.platform,
+            // An x64 Electron build can run on Apple Silicon through Rosetta.
+            architecture: app.runningUnderARM64Translation ? 'arm64' : process.arch,
+            processArchitecture: process.arch,
+          },
+        } satisfies NonNullable<import('@dovo/studio-core').StudioHostApi['appInfo']>
+      } catch (error) {
+        console.error('Rejected untrusted app:info request:', error)
+        event.returnValue = undefined
+      }
     })
     const updates = registerUpdates(__dirname, async (beforeStop) => {
       preparingUpdate = true

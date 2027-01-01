@@ -3,10 +3,14 @@ import { describe, expect, it } from 'vite-plus/test'
 import {
   buildDecisionDeckVoiceResolution,
   formatDecisionDeckVoicePrompt,
+  formatVoiceConfirmationPrompt,
   formatVoiceTriagePrompt,
+  hasNegatedVoiceCommand,
   orderDecisionDeckForVoice,
   parseDecisionDeckVoiceIntent,
+  parseVoiceConfirmationResponse,
   parseVoiceTriageCommand,
+  requiresVoiceConfirmation,
 } from './car-voice-triage'
 
 const sampleDeckItem: DecisionDeckItem = {
@@ -136,5 +140,53 @@ describe('car-voice-triage', () => {
         '2026-12-29T08:10:00.000Z',
       ),
     ).toBeNull()
+  })
+
+  it('ignores negated voice commands instead of triggering the negated action (#143)', () => {
+    expect(hasNegatedVoiceCommand('do not approve')).toBe(true)
+    expect(hasNegatedVoiceCommand("don't reject that")).toBe(true)
+    expect(parseVoiceTriageCommand('do not approve')).toBeNull()
+    expect(parseVoiceTriageCommand("please don't deny")).toBeNull()
+    expect(parseDecisionDeckVoiceIntent('never pause all')).toBeNull()
+    expect(parseVoiceTriageCommand('nicht genehmigen', 'de-DE')).toBeNull()
+    expect(parseVoiceTriageCommand('niet goedkeuren', 'nl-NL')).toBeNull()
+  })
+
+  it('supports localized voice commands across TinyASR locales (#143)', () => {
+    expect(parseVoiceTriageCommand('genehmigen', 'de-DE')).toBe('approve')
+    expect(parseVoiceTriageCommand('ablehnen', 'de-DE')).toBe('deny')
+    expect(parseVoiceTriageCommand('approuver', 'fr-FR')).toBe('approve')
+    expect(parseVoiceTriageCommand('goedkeuren', 'nl-NL')).toBe('approve')
+    expect(parseDecisionDeckVoiceIntent('alle pausieren', 'de-DE')).toEqual({
+      command: 'pause_all',
+    })
+    expect(parseDecisionDeckVoiceIntent('Antwort: Ja, bitte weiter', 'de-DE')).toEqual({
+      command: 'answer',
+      answerText: 'Ja, bitte weiter',
+    })
+    expect(parseVoiceTriageCommand('承認', 'ja-JP')).toBe('approve')
+  })
+
+  it('requires explicit confirmation for destructive or critical voice actions (#143)', () => {
+    expect(requiresVoiceConfirmation('pause_all')).toBe(true)
+    expect(requiresVoiceConfirmation('approve', { urgency: 'critical', kind: 'approval' })).toBe(
+      true,
+    )
+    expect(requiresVoiceConfirmation('approve', { urgency: 'normal', kind: 'promotion' })).toBe(
+      true,
+    )
+    expect(requiresVoiceConfirmation('approve', { urgency: 'normal', kind: 'egress_prompt' })).toBe(
+      true,
+    )
+    expect(requiresVoiceConfirmation('approve', { urgency: 'normal', kind: 'approval' })).toBe(
+      false,
+    )
+    expect(requiresVoiceConfirmation('snooze', { urgency: 'critical', kind: 'approval' })).toBe(
+      false,
+    )
+    expect(formatVoiceConfirmationPrompt('pause_all')).toContain('Confirm pausing all')
+    expect(parseVoiceConfirmationResponse('Confirm')).toBe('confirm')
+    expect(parseVoiceConfirmationResponse('Cancel')).toBe('cancel')
+    expect(parseVoiceConfirmationResponse('do not confirm')).toBe('cancel')
   })
 })

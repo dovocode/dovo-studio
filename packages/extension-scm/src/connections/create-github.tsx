@@ -222,7 +222,7 @@ export function CreateGithub({
                   }
                 >
                   <option value="private">Private</option>
-                  <option value="public">Public — visible to everyone</option>
+                  <option value="public">Public: visible to everyone</option>
                 </ChoicePicker>
                 {enhanced && (
                   <label className="flex items-center gap-2 text-xs text-muted-foreground">

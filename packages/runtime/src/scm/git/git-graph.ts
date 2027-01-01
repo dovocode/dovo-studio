@@ -92,15 +92,21 @@ export async function readGitGraph(
   }
 }
 
+const SAFE_BLAME_REV = /^[0-9a-fA-F]{4,64}(?:\^\d*|~\d+)?$/
+
 /** Read inline `git blame --porcelain` for a repository file with strict path containment. */
 export async function readGitBlame(
   repoPath: string,
   relPath: string,
-  options?: { maxLines?: number },
+  options?: { maxLines?: number; rev?: string },
 ): Promise<GitBlameResponse> {
   const cleaned = relPath.trim().replace(/^\/+/, '')
   if (!cleaned || cleaned.startsWith('-')) {
     throw new HttpError(400, 'Invalid file path for git blame.')
+  }
+  const rev = options?.rev?.trim()
+  if (rev && !SAFE_BLAME_REV.test(rev)) {
+    throw new HttpError(400, 'Invalid revision for git blame.')
   }
   const absRepo = resolve(repoPath)
   const absTarget = resolve(absRepo, cleaned)
@@ -123,6 +129,7 @@ export async function readGitBlame(
         '--porcelain',
         '-L',
         `1,${maxLines}`,
+        ...(rev ? [rev] : []),
         '--',
         rel,
       ],

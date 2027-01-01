@@ -22,6 +22,7 @@ import {
   readTaskActivityEvents,
   renderMarkdownExportRange,
 } from './markdown-export'
+import { shareMarkdownExportFile } from './markdown-export-share'
 
 export function MarkdownExportSheet({
   task,
@@ -193,7 +194,11 @@ export function MarkdownExportSheet({
     [loadedTask, activityEvents, firstIndex, lastIndex, includeToolOutput, includeAttachmentNames],
   )
 
+  const [sharingFile, setSharingFile] = useState(false)
+  const [shareError, setShareError] = useState<string | null>(null)
+
   const confirmCopy = async () => {
+    setShareError(null)
     const result = await completeMarkdownExport(preview, {
       confirmed: true,
       writeClipboard: async (text) => {
@@ -206,16 +211,41 @@ export function MarkdownExportSheet({
     }
   }
 
+  const confirmShareFile = async () => {
+    if (sharingFile) return
+    setSharingFile(true)
+    setShareError(null)
+    try {
+      await shareMarkdownExportFile(loadedTask.title, preview)
+      AccessibilityInfo.announceForAccessibility(uiText('Exported Markdown file'))
+    } catch (error) {
+      setShareError(error instanceof Error ? error.message : String(error))
+    } finally {
+      setSharingFile(false)
+    }
+  }
+
+  const actionsDisabled =
+    loading || loadingActivity || !!activityError || total === 0 || sharingFile
+
   return (
     <Sheet
       title={uiText('Export Markdown')}
       onClose={onClose}
       footer={
-        <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8 }}>
+        <View
+          style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8 }}
+        >
           <Action label={uiText('Cancel')} variant="ghost" onPress={onClose} />
           <Action
+            label={sharingFile ? uiText('Sharing…') : uiText('Share .md file')}
+            variant="outline"
+            disabled={actionsDisabled}
+            onPress={() => void confirmShareFile()}
+          />
+          <Action
             label={uiText('Copy Markdown')}
-            disabled={loading || loadingActivity || !!activityError || total === 0}
+            disabled={actionsDisabled}
             onPress={() => void confirmCopy()}
           />
         </View>
@@ -236,6 +266,7 @@ export function MarkdownExportSheet({
         )}
         {loadError && <Text style={styles.error}>{loadError}</Text>}
         {activityError && <Text style={styles.error}>{activityError}</Text>}
+        {shareError && <Text style={styles.error}>{shareError}</Text>}
         {total > 0 && (
           <View style={{ gap: 8 }}>
             <Text style={styles.muted}>

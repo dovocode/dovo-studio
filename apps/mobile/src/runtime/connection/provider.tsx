@@ -126,6 +126,7 @@ import { mobileReadCache } from './read-cache'
 import { startupReadCache, type StartupReadCache } from './offline-startup'
 import {
   clientScopeKey,
+  sameSyncValue,
   startPolling,
   runClientEffect,
   clientTaskScope,
@@ -474,7 +475,6 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
         snapshot: RuntimeSnapshot
         tag: string | undefined
         pullsRef: unknown
-        pulls: string
         writtenAt: number
       }
     >(),
@@ -537,7 +537,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
           mark.tag !== tag ||
           mark.snapshot !== entry.snapshot ||
           !sameRuntimeConnection(mark.connection, profile.connection) ||
-          (mark.pullsRef !== entry.pulls && mark.pulls !== JSON.stringify(entry.pulls)) ||
+          (mark.pullsRef !== entry.pulls && !sameSyncValue(mark.pullsRef, entry.pulls)) ||
           Date.now() - mark.writtenAt > 60000
         )
           cacheDirty.current.add(profile.id)
@@ -564,16 +564,11 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
           pulls: entry.pulls,
         })
         if (caches.current.get(id)?.cache === cache) {
-          const previousMark = cacheMarks.current.get(id)
           cacheMarks.current.set(id, {
             connection: entry.profile.connection,
             snapshot: entry.snapshot,
             tag: getRuntimeSnapshotTag(entry.snapshot),
             pullsRef: entry.pulls,
-            pulls:
-              previousMark && previousMark.pullsRef === entry.pulls
-                ? previousMark.pulls
-                : JSON.stringify(entry.pulls),
             writtenAt: Date.now(),
           })
         }
@@ -771,7 +766,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
         continue
       try {
         const next = learnRuntimeRoutes(saved.connection, entry.snapshot)
-        if (JSON.stringify(next) !== JSON.stringify(saved.connection)) learned.set(saved.id, next)
+        if (!sameSyncValue(next, saved.connection)) learned.set(saved.id, next)
       } catch (error) {
         routeError ??= error instanceof Error ? error.message : String(error)
       }
@@ -1402,11 +1397,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
         if (profile) clearRuntimeRequestCache(profile.connection)
         yield* changeRegistryEffect((saved) => {
           const latest = saved.profiles.find((item) => item.id === id)
-          if (
-            profile &&
-            latest &&
-            JSON.stringify(profile.connection) !== JSON.stringify(latest.connection)
-          )
+          if (profile && latest && !sameSyncValue(profile.connection, latest.connection))
             throw new Error(
               'Computer connection changed. Review its saved actions before forgetting it.',
             )
@@ -2411,7 +2402,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
     })
     const projected = projectSharedBrowserProfiles(browserProfiles, diff.shared)
     observedBrowserProfiles.current = projected
-    const profilesChanged = JSON.stringify(projected) !== JSON.stringify(browserProfiles)
+    const profilesChanged = !sameSyncValue(projected, browserProfiles)
     if (diff.changed || profilesChanged) {
       updateMobilePreferences({
         ...(diff.changed ? { sharedBrowserProfiles: diff.shared } : {}),

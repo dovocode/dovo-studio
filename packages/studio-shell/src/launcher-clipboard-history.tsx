@@ -9,12 +9,15 @@ import {
   Cloud,
   Code2,
   Copy,
+  Eye,
+  EyeOff,
   Globe,
   MessageSquarePlus,
   Pencil,
   Pin,
   PinOff,
   RefreshCw,
+  ShieldAlert,
   Sparkles,
   Trash2,
   Wand2,
@@ -26,9 +29,19 @@ import {
   formatClipLabel,
   formatClipSize,
   formatRelativeTime,
+  maskSecretClip,
+  readClipboardPrivacyPrefs,
+  writeClipboardPrivacyPrefs,
   type ClipAnalysis,
+  type ClipboardPrivacyPrefs,
   type ClipKind,
 } from './launcher-clipboard-helpers'
+import {
+  QUICK_CLIP_TRANSFORMS,
+  applyQuickClipTransform,
+  formatClipRemainingTtl,
+  type QuickClipTransformId,
+} from './launcher-refinements'
 import { launcherUtilities } from './launcher-utilities'
 
 export const CLIPBOARD_HISTORY_FILTERS = [
@@ -45,6 +58,7 @@ export type ClipboardRowMeta = {
   source: string
   created: number
   shared: boolean
+  expires?: number
   analysis: ClipAnalysis
 }
 
@@ -445,6 +459,8 @@ export function ClipboardHistoryRow({
 }) {
   const isMonoTitle =
     meta.analysis.kind === 'json' || meta.analysis.kind === 'code' || meta.analysis.kind === 'color'
+  const isSecret = Boolean(meta.analysis.secret)
+  const maskSecrets = isSecret && readClipboardPrivacyPrefs().maskSecrets
 
   return (
     <>
@@ -477,25 +493,35 @@ export function ClipboardHistoryRow({
           <span
             className={
               'block truncate leading-[17px] text-ink-primary ' +
-              (isMonoTitle
+              (isMonoTitle || maskSecrets
                 ? 'font-mono text-xs font-medium'
                 : 'text-control font-medium tracking-[-0.01em]')
             }
           >
-            {titleNode}
+            {maskSecrets
+              ? `${meta.analysis.secret!.maskedPreview} (${meta.analysis.secret!.provider})`
+              : titleNode}
           </span>
           <span className="block truncate text-micro leading-[14px] text-ink-tertiary">
             {detail}
           </span>
         </span>
-        {(pinned || meta.shared) && (
-          <span className="flex shrink-0 items-center gap-1 pr-0.5 text-ink-tertiary">
-            {meta.shared && (
-              <Cloud size={11} className="text-ink-tertiary" aria-label="Shared copy" />
-            )}
-            {pinned && <Pin size={11} className="text-ink-accent" aria-label="Pinned copy" />}
+        <span className="flex shrink-0 items-center gap-1 pr-0.5 text-ink-tertiary">
+          {isSecret && (
+            <ShieldAlert size={11} className="text-status-warning" aria-label="Secret detected" />
+          )}
+          <span
+            className={
+              'rounded px-1 py-px text-micro font-medium ' +
+              (meta.shared
+                ? 'bg-status-info/15 text-status-info'
+                : 'bg-surface-l2 text-ink-tertiary')
+            }
+          >
+            {meta.shared ? 'Synced' : 'Local'}
           </span>
-        )}
+          {pinned && <Pin size={11} className="text-ink-accent" aria-label="Pinned copy" />}
+        </span>
       </button>
     </>
   )
@@ -548,8 +574,38 @@ export function ClipboardInspectorPane({
 
   const { analysis } = meta
   const isEditing = editingText !== undefined
-  const displayCode = prettyJson && analysis.prettyJson ? analysis.prettyJson : rawText
+  const [privacy, setPrivacy] = useState<ClipboardPrivacyPrefs>(readClipboardPrivacyPrefs)
+  const [revealedSecret, setRevealedSecret] = useState(false)
+  const [privacyOpen, setPrivacyOpen] = useState(false)
+  const [excludedAppDraft, setExcludedAppDraft] = useState('')
+  const [transformError, setTransformError] = useState('')
+  const [transformedLabel, setTransformedLabel] = useState('')
+  const isMaskedSecret = Boolean(analysis.secret && privacy.maskSecrets && !revealedSecret)
+  const displayRaw = isMaskedSecret ? maskSecretClip(rawText) : rawText
+  const displayCode =
+    !isMaskedSecret && prettyJson && analysis.prettyJson ? analysis.prettyJson : displayRaw
   const isCodeLike = analysis.kind === 'json' || analysis.kind === 'code'
+  const ttlBadge = formatClipRemainingTtl({
+    created: meta.created,
+    shared: meta.shared,
+    expires: meta.expires,
+    autoExpireMinutes: privacy.autoExpireMinutes,
+    pinned,
+  })
+  const runQuickTransform = (kind: QuickClipTransformId, label: string) => {
+    const result = applyQuickClipTransform(rawText, kind)
+    if (!result.ok) {
+      setTransformError(`${label}: ${result.error}`)
+      return
+    }
+    setTransformError('')
+    setTransformedLabel(label)
+    onCopyText(result.value)
+  }
+  const updatePrivacy = (next: ClipboardPrivacyPrefs) => {
+    setPrivacy(next)
+    writeClipboardPrivacyPrefs(next)
+  }
 
   return (
     <>
@@ -562,19 +618,62 @@ export function ClipboardInspectorPane({
             <ClipKindBadgeIcon kind={analysis.kind} color={analysis.color} />
             <span>{formatClipLabel(analysis.kind)}</span>
           </Badge>
+          {analysis.secret && (
+            <Badge
+              variant="outline"
+              className="inline-flex shrink-0 items-center gap-1 border-status-warning/50 px-1.5 py-0.5 text-micro text-status-warning"
+            >
+              <ShieldAlert size={10} aria-hidden="true" />
+              <span>{analysis.secret.provider}</span>
+            </Badge>
+          )}
           {pinned && (
             <span className="inline-flex items-center gap-0.5 text-micro font-medium text-ink-accent">
               <Pin size={10} aria-hidden="true" /> {uiText('Pinned')}
             </span>
           )}
-          {meta.shared && (
-            <span className="inline-flex items-center gap-0.5 text-micro text-ink-tertiary">
-              <Cloud size={10} aria-hidden="true" /> Shared
-            </span>
+          <Badge
+            variant="outline"
+            className={
+              'inline-flex shrink-0 items-center gap-1 px-1.5 py-0.5 text-micro font-normal ' +
+              (meta.shared ? 'border-status-info/40 text-status-info' : 'text-ink-tertiary')
+            }
+          >
+            {meta.shared && <Cloud size={10} aria-hidden="true" />}
+            <span>{meta.shared ? 'Synced' : 'Local only'}</span>
+          </Badge>
+          {ttlBadge && (
+            <Badge
+              variant="secondary"
+              className="shrink-0 px-1.5 py-0.5 font-mono text-micro font-normal tabular-nums text-ink-secondary"
+            >
+              {ttlBadge}
+            </Badge>
           )}
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          {analysis.prettyJson && !isEditing && (
+          {analysis.secret && !isEditing && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-6 gap-1 px-2 text-micro"
+              aria-pressed={revealedSecret}
+              onClick={() => setRevealedSecret((v) => !v)}
+            >
+              {revealedSecret ? <EyeOff size={11} /> : <Eye size={11} />}
+              {revealedSecret ? 'Mask' : 'Reveal'}
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant={privacyOpen ? 'secondary' : 'ghost'}
+            className="h-6 px-2 text-micro text-ink-secondary hover:text-ink-primary"
+            aria-expanded={privacyOpen}
+            onClick={() => setPrivacyOpen((v) => !v)}
+          >
+            {uiText('Privacy')}
+          </Button>
+          {analysis.prettyJson && !isEditing && !isMaskedSecret && (
             <>
               <Button
                 size="sm"
@@ -608,6 +707,84 @@ export function ClipboardInspectorPane({
       </div>
 
       <div className="min-h-0 flex-1 overflow-auto p-3.5">
+        {privacyOpen && (
+          <div className="mb-3 space-y-2.5 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l1/80 p-2.5 text-micro">
+            <label className="flex cursor-pointer items-center justify-between gap-2">
+              <span className="font-medium text-ink-primary">Auto-mask detected secrets</span>
+              <Checkbox
+                checked={privacy.maskSecrets}
+                onCheckedChange={(checked) =>
+                  updatePrivacy({ ...privacy, maskSecrets: Boolean(checked) })
+                }
+              />
+            </label>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-ink-secondary">Auto-expire unpinned clips</span>
+              <div className="flex items-center gap-1">
+                {([null, 15, 60, 1440] as const).map((mins) => (
+                  <Button
+                    key={String(mins)}
+                    size="sm"
+                    variant={privacy.autoExpireMinutes === mins ? 'secondary' : 'ghost'}
+                    className="h-5 px-1.5 text-micro"
+                    onClick={() => updatePrivacy({ ...privacy, autoExpireMinutes: mins })}
+                  >
+                    {mins === null ? 'Off' : mins === 15 ? '15m' : mins === 60 ? '1h' : '24h'}
+                  </Button>
+                ))}
+              </div>
+            </div>
+            <div className="space-y-1">
+              <span className="block text-ink-secondary">Excluded password-manager apps</span>
+              <div className="flex flex-wrap gap-1">
+                {privacy.excludedApps.map((app) => (
+                  <span
+                    key={app}
+                    className="inline-flex items-center gap-1 rounded bg-surface-l2 px-1.5 py-0.5 text-micro text-ink-primary"
+                  >
+                    {app}
+                    <button
+                      type="button"
+                      aria-label={`Remove ${app}`}
+                      onClick={() =>
+                        updatePrivacy({
+                          ...privacy,
+                          excludedApps: privacy.excludedApps.filter((item) => item !== app),
+                        })
+                      }
+                    >
+                      <X size={10} />
+                    </button>
+                  </span>
+                ))}
+              </div>
+              <form
+                className="flex items-center gap-1"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  const trimmedApp = excludedAppDraft.trim()
+                  if (!trimmedApp || privacy.excludedApps.includes(trimmedApp)) return
+                  updatePrivacy({
+                    ...privacy,
+                    excludedApps: [...privacy.excludedApps, trimmedApp],
+                  })
+                  setExcludedAppDraft('')
+                }}
+              >
+                <Input
+                  aria-label="Add excluded app"
+                  placeholder="Add app name…"
+                  value={excludedAppDraft}
+                  onChange={(e) => setExcludedAppDraft(e.target.value)}
+                  className="h-6 flex-1 text-micro"
+                />
+                <Button type="submit" size="sm" variant="outline" className="h-6 px-2 text-micro">
+                  {uiText('Add')}
+                </Button>
+              </form>
+            </div>
+          </div>
+        )}
         {isEditing ? (
           <div className="flex h-full flex-col gap-2">
             <Textarea
@@ -699,7 +876,7 @@ export function ClipboardInspectorPane({
         ) : analysis.kind === 'url' ? (
           <div className="space-y-2 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l0/75 p-3">
             <p className="break-all font-mono text-xs leading-relaxed text-ink-primary">
-              {rawText}
+              {displayRaw}
             </p>
             {analysis.hostname && (
               <p className="flex items-center gap-1.5 text-micro text-ink-tertiary">
@@ -711,11 +888,44 @@ export function ClipboardInspectorPane({
         ) : (
           <div className="rounded-[var(--radius-card)] border border-border-hairline bg-surface-l0/65 p-3">
             <p className="whitespace-pre-wrap break-words text-control leading-relaxed text-ink-primary">
-              {rawText}
+              {displayRaw}
             </p>
           </div>
         )}
       </div>
+
+      {!isEditing && !isMaskedSecret && (
+        <div
+          aria-label="Quick text transforms"
+          className="space-y-1 border-t border-border-hairline bg-surface-l1/40 px-3 py-1.5"
+        >
+          <div className="flex flex-wrap items-center gap-1">
+            <span className="text-micro font-medium text-ink-tertiary">Copy as:</span>
+            {QUICK_CLIP_TRANSFORMS.map((transform) => (
+              <Button
+                key={transform.id}
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-5 px-1.5 text-micro text-ink-secondary hover:bg-control-hover hover:text-ink-primary"
+                onClick={() => runQuickTransform(transform.id, transform.label)}
+              >
+                {transform.label}
+              </Button>
+            ))}
+          </div>
+          {transformError && (
+            <p role="alert" className="text-micro text-destructive">
+              {transformError}
+            </p>
+          )}
+          {transformedLabel && !transformError && (
+            <p role="status" className="text-micro text-status-success">
+              Copied ({transformedLabel})
+            </p>
+          )}
+        </div>
+      )}
 
       <div className="flex items-center justify-between gap-1 border-t border-border-hairline bg-surface-l1/60 px-2.5 py-1.5">
         <div className="flex min-w-0 items-center gap-0.5">

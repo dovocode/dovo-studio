@@ -620,7 +620,7 @@ function RepositoryDialogContent({
                                         }
                                       >
                                         <option value="private">Private</option>
-                                        <option value="public">Public — visible to everyone</option>
+                                        <option value="public">Public: visible to everyone</option>
                                       </ChoicePicker>
                                     </FormField>
                                   </div>
@@ -658,7 +658,7 @@ function RepositoryDialogContent({
                                       }
                                     >
                                       <option value="private">Private</option>
-                                      <option value="public">Public — visible to everyone</option>
+                                      <option value="public">Public: visible to everyone</option>
                                     </ChoicePicker>
                                   </FormField>
                                 )}

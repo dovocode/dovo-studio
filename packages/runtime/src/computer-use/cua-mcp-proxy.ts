@@ -9,13 +9,13 @@ export function isDesktopMutatingOrObservingTool(name: string) {
   )
 }
 type GateResult = {
-  kind: 'allowed' | 'locked' | 'unavailable' | 'released'
+  kind: 'allowed' | 'locked' | 'unavailable' | 'released' | 'completed'
   reason?: string
   recovery?: CuaUnlockRecovery
   token?: string
 }
 type Gate = (
-  action: 'acquire' | 'locked' | 'release',
+  action: 'acquire' | 'complete' | 'locked' | 'release',
   operation?: 'observe' | 'input',
   purpose?: string,
 ) => Promise<GateResult>
@@ -67,12 +67,26 @@ export function createCuaMcpProxy(
           pending.set(message.id, { name, operation })
         }
       }
-      await driver(message)
+      try {
+        await driver(message)
+      } catch (error) {
+        if ('id' in message && message.id != null) {
+          const call = pending.get(message.id)
+          if (call) {
+            pending.delete(message.id)
+            await gate('complete', call.operation, call.name).catch(() => {})
+          }
+        }
+        throw error
+      }
     },
     async response(message: JSONRPCMessage) {
       if ('id' in message && message.id != null && !('method' in message)) {
         const call = pending.get(message.id)
         pending.delete(message.id)
+        if (call) {
+          await gate('complete', call.operation, call.name).catch(() => {})
+        }
         if (
           call &&
           ('error' in message ||

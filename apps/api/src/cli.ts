@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { createInterface } from 'node:readline/promises'
 import { pairingQr } from './pairing-qr.js'
 import { Schema } from 'effect'
 import { decode, AccountClient, ACCOUNT_DIRECTORY_URL } from '@dovo/protocol'
@@ -33,6 +34,10 @@ async function main() {
       manual: {
         type: 'boolean',
       },
+      yes: {
+        type: 'boolean',
+        short: 'y',
+      },
       network: {
         type: 'string',
       },
@@ -66,13 +71,14 @@ async function main() {
     return
   }
   if (values.help) {
-    console.log(`Usage: ${pairCli} [code | devices | internet on|off|status | relay-key | approve <request-id> | deny <request-id>]
+    console.log(`Usage: ${pairCli} [code | devices | internet on|off|status | relay-key | approve <request-id> | deny <request-id> | revoke <device-id>]
   dovo verify-proof <sha> [--json]  Verify the signed Git note and tree offline
   doctor [--data-dir <directory>] [--json]  Inspect runtime health without changing settings
   --connection <file>       Select a runtime-connection.json file
   --public-address <url>    Address to display for the phone (does not change runtime binding)
   --network <name>         Choose local, tailscale or netbird address
   --manual                 Require approval for a single-use code
+  --yes, -y                Confirm device revocation without prompting
   --json                   Print machine-readable results
 
 Codes expire after two minutes and automatically approve one device. Each code is single-use.
@@ -88,11 +94,11 @@ Device listings show paired devices, not live network presence.`)
   }
   const [command = 'code', id, ...extra] = positionals
   if (
-    !['code', 'devices', 'internet', 'relay-key', 'approve', 'deny'].includes(command) ||
+    !['code', 'devices', 'internet', 'relay-key', 'approve', 'deny', 'revoke'].includes(command) ||
     extra.length ||
     (command === 'internet'
       ? !['on', 'off', 'status'].includes(id ?? 'status')
-      : ['approve', 'deny'].includes(command)
+      : ['approve', 'deny', 'revoke'].includes(command)
         ? !id
         : !!id)
   )
@@ -253,6 +259,43 @@ Device listings show paired devices, not live network presence.`)
       console.log(
         `Pending requests:\n${result.pending.map((device) => `${device.id}  ${device.name}  expires ${device.expiresAt}`).join('\n') || 'None'}\n\nInternet access requests:\n${result.internet.map((request) => `${request.id}  ${request.name}  ${request.relay === 'custom' ? 'Computer / organization relay fallback (encrypted)' : request.relay === 'dovo' ? 'Dovo relay fallback (encrypted)' : 'Direct only'}  expires ${request.expiresAt}`).join('\n') || 'None'}\n\nPaired devices:\n${result.paired.map((device) => `${device.id}  ${device.name}`).join('\n') || 'None'}`,
       )
+  } else if (command === 'revoke') {
+    const query = id!.trim()
+    const active = snapshot.devices.filter((device) => !device.revokedAt)
+    const exact = active.find((device) => device.id === query)
+    const matches = exact ? [exact] : active.filter((device) => device.id.startsWith(query))
+    if (!matches.length) throw new Error(`Paired device "${query}" not found.`)
+    if (matches.length > 1)
+      throw new Error(
+        `Device ID "${query}" is ambiguous (${matches.map((device) => `${device.id} (${device.name})`).join(', ')}).`,
+      )
+    const target = matches[0]!
+    if (!values.yes) {
+      if (!process.stdin.isTTY)
+        throw new Error(
+          `Pass --yes to revoke device ${target.id} (${target.name}) non-interactively.`,
+        )
+      const rl = createInterface({ input: process.stdin, output: process.stdout })
+      try {
+        const answer = (
+          await rl.question(`Revoke paired device "${target.name}" (${target.id})? [y/N] `)
+        )
+          .trim()
+          .toLowerCase()
+        if (answer !== 'y' && answer !== 'yes') {
+          console.log('Revocation cancelled.')
+          return
+        }
+      } finally {
+        rl.close()
+      }
+    }
+    decode(responses.ok, await call(connection, '/api/devices/revoke', { id: target.id }))
+    console.log(
+      values.json
+        ? JSON.stringify({ id: target.id, name: target.name, status: 'revoked' })
+        : `Revoked device ${target.id} (${target.name}).`,
+    )
   } else {
     decode(
       responses.ok,

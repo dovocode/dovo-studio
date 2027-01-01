@@ -20,6 +20,7 @@ import type {
   SafeSvgDiagram,
 } from '@dovo/protocol'
 import { copyTextToClipboard } from '../../clipboard'
+import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip'
 import { cn } from '../../lib/utils'
 
 export function SvgDiagramView({
@@ -113,56 +114,74 @@ export function SvgDiagramView({
       )}
     >
       <div className="absolute right-2.5 top-2.5 z-10 flex items-center gap-1 opacity-0 motion-safe:transition-opacity group-hover/svg:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
-        <button
-          type="button"
-          aria-label={showSource ? uiText('Show SVG diagram') : uiText('Show SVG source')}
-          title={showSource ? uiText('Show diagram') : uiText('View source')}
-          onClick={() => setShowSource((prev) => !prev)}
-          className="inline-flex h-7 items-center gap-1 rounded-md border border-border-hairline bg-surface-l3/90 px-2 text-micro font-medium text-ink-secondary backdrop-blur-xs hover:bg-control-hover hover:text-ink-primary"
-        >
-          {showSource ? (
-            <>
-              <ImageIcon className="size-3" aria-hidden="true" />
-              <span>{uiText('Diagram')}</span>
-            </>
-          ) : (
-            <>
-              <Code2 className="size-3" aria-hidden="true" />
-              <span>{uiText('Source')}</span>
-            </>
-          )}
-        </button>
-        <button
-          type="button"
-          aria-label="Download SVG"
-          title="Download SVG"
-          onClick={handleDownload}
-          className="inline-flex size-7 items-center justify-center rounded-md border border-border-hairline bg-surface-l3/90 text-ink-secondary backdrop-blur-xs hover:bg-control-hover hover:text-ink-primary"
-        >
-          <Download className="size-3" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          aria-label="Copy SVG source"
-          title="Copy SVG"
-          onClick={handleCopy}
-          className="inline-flex size-7 items-center justify-center rounded-md border border-border-hairline bg-surface-l3/90 text-ink-secondary backdrop-blur-xs hover:bg-control-hover hover:text-ink-primary"
-        >
-          {copied ? (
-            <Check className="size-3 text-status-success" aria-hidden="true" />
-          ) : (
-            <Copy className="size-3" aria-hidden="true" />
-          )}
-        </button>
-        <button
-          type="button"
-          aria-label="Expand SVG diagram"
-          title="Fullscreen"
-          onClick={() => setFullscreen(true)}
-          className="inline-flex size-7 items-center justify-center rounded-md border border-border-hairline bg-surface-l3/90 text-ink-secondary backdrop-blur-xs hover:bg-control-hover hover:text-ink-primary"
-        >
-          <Maximize2 className="size-3" aria-hidden="true" />
-        </button>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              aria-label={showSource ? uiText('Show SVG diagram') : uiText('Show SVG source')}
+              onClick={() => setShowSource((prev) => !prev)}
+              className="inline-flex h-7 items-center gap-1 rounded-md border border-border-hairline bg-surface-l3/90 px-2 text-micro font-medium text-ink-secondary backdrop-blur-xs hover:bg-control-hover hover:text-ink-primary"
+            >
+              {showSource ? (
+                <>
+                  <ImageIcon className="size-3" aria-hidden="true" />
+                  <span>{uiText('Diagram')}</span>
+                </>
+              ) : (
+                <>
+                  <Code2 className="size-3" aria-hidden="true" />
+                  <span>{uiText('Source')}</span>
+                </>
+              )}
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>
+            {showSource ? uiText('Show diagram') : uiText('View source')}
+          </TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              aria-label="Download SVG"
+              onClick={handleDownload}
+              className="inline-flex size-7 items-center justify-center rounded-md border border-border-hairline bg-surface-l3/90 text-ink-secondary backdrop-blur-xs hover:bg-control-hover hover:text-ink-primary"
+            >
+              <Download className="size-3" aria-hidden="true" />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>Download SVG</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              aria-label="Copy SVG source"
+              onClick={handleCopy}
+              className="inline-flex size-7 items-center justify-center rounded-md border border-border-hairline bg-surface-l3/90 text-ink-secondary backdrop-blur-xs hover:bg-control-hover hover:text-ink-primary"
+            >
+              {copied ? (
+                <Check className="size-3 text-status-success" aria-hidden="true" />
+              ) : (
+                <Copy className="size-3" aria-hidden="true" />
+              )}
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>Copy SVG</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              aria-label="Expand SVG diagram"
+              onClick={() => setFullscreen(true)}
+              className="inline-flex size-7 items-center justify-center rounded-md border border-border-hairline bg-surface-l3/90 text-ink-secondary backdrop-blur-xs hover:bg-control-hover hover:text-ink-primary"
+            >
+              <Maximize2 className="size-3" aria-hidden="true" />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>Fullscreen</TooltipContent>
+        </Tooltip>
       </div>
 
       {showSource ? (
@@ -359,20 +378,26 @@ export function InlineSourceCitationPill({
   citation,
   ...props
 }: ComponentProps<'a'> & { citation: InlineSourceCitation }) {
+  const label = citation.host ? `${citation.label} (${citation.host})` : citation.label
   return (
-    <a
-      {...props}
-      data-source-citation
-      title={citation.host ? `${citation.label} (${citation.host})` : citation.label}
-      className="mx-0.5 inline-flex max-w-52 items-center gap-1.5 rounded-full border border-border-hairline bg-surface-l2/90 px-2 py-0.5 align-baseline text-micro font-medium leading-tight text-ink-secondary no-underline motion-safe:transition-colors hover:border-border-default hover:bg-control-hover hover:text-ink-primary"
-    >
-      <span className="flex size-3.5 shrink-0 items-center justify-center rounded-full bg-ink-accent/15 text-ink-accent">
-        <Globe className="size-2.5" aria-hidden="true" />
-      </span>
-      <span className="truncate">{citation.label}</span>
-      {citation.extraCount ? (
-        <span className="shrink-0 tabular-nums text-ink-tertiary">+{citation.extraCount}</span>
-      ) : null}
-    </a>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <a
+          {...props}
+          data-source-citation
+          aria-label={props['aria-label'] ?? label}
+          className="mx-0.5 inline-flex max-w-52 items-center gap-1.5 rounded-full border border-border-hairline bg-surface-l2/90 px-2 py-0.5 align-baseline text-micro font-medium leading-tight text-ink-secondary no-underline motion-safe:transition-colors hover:border-border-default hover:bg-control-hover hover:text-ink-primary"
+        >
+          <span className="flex size-3.5 shrink-0 items-center justify-center rounded-full bg-ink-accent/15 text-ink-accent">
+            <Globe className="size-2.5" aria-hidden="true" />
+          </span>
+          <span className="truncate">{citation.label}</span>
+          {citation.extraCount ? (
+            <span className="shrink-0 tabular-nums text-ink-tertiary">+{citation.extraCount}</span>
+          ) : null}
+        </a>
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
   )
 }

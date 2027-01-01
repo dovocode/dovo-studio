@@ -302,6 +302,21 @@ it('uses the selected search engine while preserving explicit web and LAN addres
   expect(browserAddress('example.com/docs', search)).toBe('https://example.com/docs')
 })
 
+it('resolves built-in and custom search bangs on mobile while keeping explicit addresses intact', () => {
+  expect(browserAddress('!gh react native')).toBe('https://github.com/search?q=react%20native')
+  expect(browserAddress('fetch api !mdn')).toBe(
+    'https://developer.mozilla.org/en-US/search?q=fetch%20api',
+  )
+  expect(browserAddress('!gh')).toBe('https://github.com/')
+  expect(browserAddress('!important css', { engine: 'duckduckgo' })).toBe(
+    'https://duckduckgo.com/?q=!important%20css',
+  )
+  expect(browserAddress('https://example.com/?q=!g')).toBe('https://example.com/?q=!g')
+  expect(browserAddress('localhost:3000/!gh')).toBe('http://localhost:3000/!gh')
+  const custom = [{ trigger: 'docs', name: 'LAN Docs', url: 'http://docs.lan/?q=%s' }]
+  expect(browserAddress('!docs sync', undefined, custom)).toBe('http://docs.lan/?q=sync')
+})
+
 it('toggles desktop site reversibly on local tabs, preserves it across navigation and persistence, and ignores remote or private persistence', () => {
   let state = addTab(initialBrowserState('device'), remote)
   expect(toggleDesktopSite(state, 'remote')).toBe(state)

@@ -1,17 +1,135 @@
 import { ToggleButton } from '@dovo/studio-ui/toggle-button'
 import { useTaskSearch } from '../list/use-task-search'
-import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  Fragment,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { useWorkspace } from '@dovo/studio-core'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { runtimeRecoveryScope, taskIsWorking, watchRuntimeSettled, type Task } from '@dovo/protocol'
 import { MessageSquare, Search } from 'lucide-react'
-import { Dialog, DialogContent, DialogDescription, DialogTitle, Input, cn } from '@dovo/studio-ui'
+import {
+  ChoicePicker,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+  Input,
+  cn,
+} from '@dovo/studio-ui'
 import { isSnoozed } from '../list/task-priority'
 import { taskCollectionKey, type TaskEntry, type TaskSource } from '../list/task-collection'
 import { switcherThreadGroups } from '../list/task-search'
 import { useSearchSubthreads } from '../list/use-search-subthreads'
 
 export type TaskSearchMode = 'tasks' | 'messages'
+export type TaskSearchStatusFilter =
+  | 'all'
+  | 'working'
+  | 'waiting'
+  | 'needs-input'
+  | 'draft'
+  | 'settled'
+  | 'failed'
+export type TaskSearchRoleFilter = 'all' | 'user' | 'assistant'
+export type TaskSearchDateFilter = 'all' | '24h' | '7d' | '30d'
+
+export interface TaskSearchFilters {
+  projectKey: string
+  computerId: string
+  status: TaskSearchStatusFilter
+  role: TaskSearchRoleFilter
+  dateRange: TaskSearchDateFilter
+}
+
+const DEFAULT_FILTERS: TaskSearchFilters = {
+  projectKey: '',
+  computerId: '',
+  status: 'all',
+  role: 'all',
+  dateRange: 'all',
+}
+
+export function matchesSearchEntryFilters(
+  entry: TaskEntry,
+  filters: TaskSearchFilters,
+  options?: { role?: string; now?: number; localDraft?: boolean },
+): boolean {
+  if (filters.projectKey && entry.projectKey !== filters.projectKey) return false
+  if (filters.computerId && (entry.source.runtimeId ?? '') !== filters.computerId) return false
+  if (filters.role !== 'all' && options?.role && options.role !== filters.role) return false
+  if (filters.status !== 'all') {
+    const label = (
+      switcherEntryStatus(entry, options?.now) || (options?.localDraft ? 'Draft' : '')
+    ).toLowerCase()
+    if (filters.status === 'working' && label !== 'working' && label !== 'saving changes')
+      return false
+    if (filters.status === 'waiting' && label !== 'waiting') return false
+    if (filters.status === 'needs-input' && label !== 'needs input') return false
+    if (filters.status === 'draft' && label !== 'draft') return false
+    if (filters.status === 'settled' && label !== 'settled') return false
+    if (filters.status === 'failed' && label !== 'failed') return false
+  }
+  if (filters.dateRange !== 'all') {
+    const now = options?.now ?? Date.now()
+    const cutoffMs =
+      filters.dateRange === '24h'
+        ? 24 * 60 * 60 * 1000
+        : filters.dateRange === '7d'
+          ? 7 * 24 * 60 * 60 * 1000
+          : 30 * 24 * 60 * 60 * 1000
+    const updated = Date.parse(entry.task.updatedAt || entry.task.createdAt || '')
+    if (Number.isFinite(updated) && now - updated > cutoffMs) return false
+  }
+  return true
+}
+
+export function splitSearchHighlight(
+  text: string,
+  query: string,
+): Array<{ text: string; match: boolean }> {
+  const terms = [
+    ...new Set(
+      query
+        .trim()
+        .split(/\s+/)
+        .filter((term) => term.length > 0),
+    ),
+  ]
+  if (!terms.length || !text) return [{ text, match: false }]
+  const escaped = terms
+    .sort((a, b) => b.length - a.length)
+    .map((term) => term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  const regex = new RegExp(`(${escaped.join('|')})`, 'gi')
+  const parts = text.split(regex).filter((part) => part.length > 0)
+  return parts.map((part) => ({
+    text: part,
+    match: terms.some((term) => part.toLowerCase() === term.toLowerCase()),
+  }))
+}
+
+function HighlightedText({ text, query }: { text: string; query: string }) {
+  const parts = useMemo(() => splitSearchHighlight(text, query), [text, query])
+  return (
+    <>
+      {parts.map((part, idx) =>
+        part.match ? (
+          <mark key={idx} className="rounded-[2px] bg-primary/20 px-0.5 text-foreground">
+            {part.text}
+          </mark>
+        ) : (
+          <Fragment key={idx}>{part.text}</Fragment>
+        ),
+      )}
+    </>
+  )
+}
 
 const COMPOSER_RECOVERY_PREFIX = 'dovo.composer-recovery.v1.'
 
@@ -280,10 +398,31 @@ export function TaskSearchDialog({
     restoring.current = true
   }, [mode])
   const [bestMatch, setBestMatch] = useState(false)
+  const [filters, setFilters] = useState<TaskSearchFilters>(DEFAULT_FILTERS)
   const { entries: switcherEntries, localDraftKeys } = useMemo(
     () => mergeSwitcherEntries(entries, localDrafts),
     [entries, localDrafts],
   )
+  const projectOptions = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const entry of switcherEntries) {
+      if (entry.projectKey && entry.projectName) map.set(entry.projectKey, entry.projectName)
+    }
+    return [...map.entries()].sort((a, b) => a[1].localeCompare(b[1]))
+  }, [switcherEntries])
+  const computerOptions = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const entry of switcherEntries) {
+      if (entry.source.runtimeId) map.set(entry.source.runtimeId, entry.source.name)
+    }
+    return [...map.entries()].sort((a, b) => a[1].localeCompare(b[1]))
+  }, [switcherEntries])
+  const hasActiveFilters =
+    Boolean(filters.projectKey) ||
+    Boolean(filters.computerId) ||
+    filters.status !== 'all' ||
+    filters.role !== 'all' ||
+    filters.dateRange !== 'all'
   const search = useTaskSearch(entries, mode === 'messages' ? query : '', bestMatch)
   const searchFailed = search.failures.length > 0
   const altHeld = useSearchSubthreads(mode === 'tasks')
@@ -300,21 +439,32 @@ export function TaskSearchDialog({
           matchesDraftQuery(entry, query),
       )
       .map((entry) => ({ entry, matches: [] as TaskEntry[] }))
-    return [...extraDraftGroups, ...base]
-  }, [switcherEntries, localDraftKeys, query, mode])
+    return [...extraDraftGroups, ...base].filter((group) =>
+      matchesSearchEntryFilters(group.entry, filters, {
+        localDraft: localDraftKeys.has(group.entry.key),
+      }),
+    )
+  }, [switcherEntries, localDraftKeys, query, mode, filters])
   const matchingSubthreads = threadGroups.some((group) => group.matches.length)
   const results = useMemo(
     () =>
       mode === 'messages'
-        ? search.hits.map((hit) => ({
-            key: `${hit.entry.key}:${hit.messageId}`,
-            entry: hit.entry,
-            messageId: hit.messageId,
-            title: hit.entry.task.title,
-            detail: switcherEntryDetail(hit.entry),
-            snippet: hit.snippet,
-            child: false,
-          }))
+        ? search.hits
+            .filter((hit) =>
+              matchesSearchEntryFilters(hit.entry, filters, {
+                role: hit.role,
+                localDraft: localDraftKeys.has(hit.entry.key),
+              }),
+            )
+            .map((hit) => ({
+              key: `${hit.entry.key}:${hit.messageId}`,
+              entry: hit.entry,
+              messageId: hit.messageId,
+              title: hit.entry.task.title,
+              detail: switcherEntryDetail(hit.entry),
+              snippet: hit.snippet,
+              child: false,
+            }))
         : threadGroups.flatMap(({ entry, matches }) => {
             const draftEntry = isLocalDraftEntry(entry, localDraftKeys)
             const draftPreview = draftEntry ? entry.task.draft?.trim() : ''
@@ -350,7 +500,7 @@ export function TaskSearchDialog({
                 : []),
             ]
           }),
-    [threadGroups, localDraftKeys, mode, search.hits, revealSubthreads],
+    [threadGroups, localDraftKeys, mode, search.hits, revealSubthreads, filters],
   )
   const activeParent = threadGroups.find((group) =>
     group.matches.some((match) => match.key === activeKey),
@@ -500,6 +650,93 @@ export function TaskSearchDialog({
             )}
           </div>
         </div>
+        <div
+          aria-label="Search filters"
+          className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border-hairline bg-surface-l2/40 px-2.5 py-1 text-micro"
+        >
+          {projectOptions.length > 1 && (
+            <ChoicePicker
+              aria-label="Filter by project"
+              className="h-6 w-auto max-w-36 border-border-hairline bg-transparent px-1.5 text-micro"
+              value={filters.projectKey}
+              onValueChange={(projectKey) => setFilters((prev) => ({ ...prev, projectKey }))}
+            >
+              <option value="">All projects</option>
+              {projectOptions.map(([key, name]) => (
+                <option key={key} value={key}>
+                  {name}
+                </option>
+              ))}
+            </ChoicePicker>
+          )}
+          {computerOptions.length > 1 && (
+            <ChoicePicker
+              aria-label="Filter by computer"
+              className="h-6 w-auto max-w-36 border-border-hairline bg-transparent px-1.5 text-micro"
+              value={filters.computerId}
+              onValueChange={(computerId) => setFilters((prev) => ({ ...prev, computerId }))}
+            >
+              <option value="">All computers</option>
+              {computerOptions.map(([id, name]) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </ChoicePicker>
+          )}
+          <ChoicePicker
+            aria-label="Filter by status"
+            className="h-6 w-auto border-border-hairline bg-transparent px-1.5 text-micro"
+            value={filters.status}
+            onValueChange={(status) =>
+              setFilters((prev) => ({ ...prev, status: status as TaskSearchStatusFilter }))
+            }
+          >
+            <option value="all">Any status</option>
+            <option value="working">Working</option>
+            <option value="waiting">Waiting</option>
+            <option value="needs-input">Needs input</option>
+            <option value="draft">Draft</option>
+            <option value="settled">Settled</option>
+            <option value="failed">Failed</option>
+          </ChoicePicker>
+          {mode === 'messages' && (
+            <ChoicePicker
+              aria-label="Filter by speaker role"
+              className="h-6 w-auto border-border-hairline bg-transparent px-1.5 text-micro"
+              value={filters.role}
+              onValueChange={(role) =>
+                setFilters((prev) => ({ ...prev, role: role as TaskSearchRoleFilter }))
+              }
+            >
+              <option value="all">Any role</option>
+              <option value="user">You</option>
+              <option value="assistant">Agent</option>
+            </ChoicePicker>
+          )}
+          <ChoicePicker
+            aria-label="Filter by date range"
+            className="h-6 w-auto border-border-hairline bg-transparent px-1.5 text-micro"
+            value={filters.dateRange}
+            onValueChange={(dateRange) =>
+              setFilters((prev) => ({ ...prev, dateRange: dateRange as TaskSearchDateFilter }))
+            }
+          >
+            <option value="all">Any time</option>
+            <option value="24h">Last 24h</option>
+            <option value="7d">Last 7 days</option>
+            <option value="30d">Last 30 days</option>
+          </ChoicePicker>
+          {hasActiveFilters && (
+            <button
+              type="button"
+              className="ml-auto text-micro text-muted-foreground underline hover:text-foreground"
+              onClick={() => setFilters(DEFAULT_FILTERS)}
+            >
+              Clear filters
+            </button>
+          )}
+        </div>
         <ul
           ref={list}
           id={listId}
@@ -525,11 +762,11 @@ export function TaskSearchDialog({
                 )}
               >
                 <span className="truncate text-control font-medium text-foreground">
-                  {result.title}
+                  <HighlightedText text={result.title} query={query} />
                 </span>
                 {result.snippet && (
                   <span className="line-clamp-2 text-micro text-ink-secondary">
-                    {result.snippet}
+                    <HighlightedText text={result.snippet} query={query} />
                   </span>
                 )}
                 <span className="line-clamp-1 text-micro text-muted-foreground">

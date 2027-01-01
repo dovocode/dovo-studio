@@ -14,6 +14,118 @@ import { companionCopy } from './companion-copy'
 
 export const QUICK_AI_MAX_TURNS = 20
 export const QUICK_AI_RECENT_LIMIT = 8
+export const MOBILE_QUICK_AI_STORAGE_KEY = 'dovo.mobile-quick-ai.v1'
+
+export type PersistedQuickAiState = {
+  readonly activeChat: QuickAiChat | null
+  readonly recentChats: readonly QuickAiChat[]
+}
+
+function sanitizeReply(value: unknown): QuickAiReply | null {
+  if (!value || typeof value !== 'object') return null
+  const record = value as Record<string, unknown>
+  if (typeof record.answer !== 'string' || typeof record.modelName !== 'string') return null
+  return { answer: record.answer, modelName: record.modelName }
+}
+
+function sanitizeTurn(value: unknown): QuickAiTurn | null {
+  if (!value || typeof value !== 'object') return null
+  const record = value as Record<string, unknown>
+  if (
+    typeof record.question !== 'string' ||
+    typeof record.answer !== 'string' ||
+    typeof record.modelName !== 'string'
+  ) {
+    return null
+  }
+  const previous = Array.isArray(record.previous)
+    ? record.previous.map(sanitizeReply).filter((entry): entry is QuickAiReply => entry !== null)
+    : undefined
+  const next = Array.isArray(record.next)
+    ? record.next.map(sanitizeReply).filter((entry): entry is QuickAiReply => entry !== null)
+    : undefined
+  return {
+    question: record.question,
+    ...(typeof record.context === 'string' && record.context ? { context: record.context } : {}),
+    answer: record.answer,
+    modelName: record.modelName,
+    ...(previous && previous.length ? { previous: previous.slice(-4) } : {}),
+    ...(next && next.length ? { next: next.slice(0, 4) } : {}),
+  }
+}
+
+function sanitizeChat(value: unknown): QuickAiChat | null {
+  if (!value || typeof value !== 'object') return null
+  const record = value as Record<string, unknown>
+  if (
+    typeof record.id !== 'string' ||
+    !record.id.trim() ||
+    typeof record.runtimeId !== 'string' ||
+    typeof record.runtimeName !== 'string' ||
+    typeof record.question !== 'string' ||
+    typeof record.context !== 'string' ||
+    typeof record.model !== 'string' ||
+    !Array.isArray(record.turns)
+  ) {
+    return null
+  }
+  const turns = record.turns
+    .map(sanitizeTurn)
+    .filter((entry): entry is QuickAiTurn => entry !== null)
+    .slice(-QUICK_AI_MAX_TURNS)
+  const chat: QuickAiChat = {
+    id: record.id,
+    runtimeId: record.runtimeId,
+    runtimeName: record.runtimeName,
+    turns,
+    question: record.question,
+    context: record.context,
+    model: record.model,
+  }
+  if (isQuickAiTextTooLong(chat)) return null
+  return chat
+}
+
+/** Serialize mobile Quick AI history without runtime addresses, tokens, or credentials. */
+export function serializePersistedQuickAiState(state: PersistedQuickAiState): string {
+  const activeChat = state.activeChat ? sanitizeChat(state.activeChat) : null
+  const recentChats = state.recentChats
+    .map(sanitizeChat)
+    .filter((entry): entry is QuickAiChat => entry !== null && entry.turns.length > 0)
+    .slice(0, QUICK_AI_RECENT_LIMIT)
+  return JSON.stringify({
+    version: 1,
+    activeChat:
+      activeChat &&
+      (activeChat.turns.length > 0 || activeChat.question.trim() || activeChat.context.trim())
+        ? activeChat
+        : null,
+    recentChats,
+  })
+}
+
+/** Safely restore mobile Quick AI history from AsyncStorage, ignoring corrupt or unsupported entries. */
+export function parsePersistedQuickAiState(raw: string | null): {
+  readonly activeChat: QuickAiChat | null
+  readonly recentChats: QuickAiChat[]
+} {
+  if (!raw) return { activeChat: null, recentChats: [] }
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object') return { activeChat: null, recentChats: [] }
+    const record = parsed as Record<string, unknown>
+    const activeChat = sanitizeChat(record.activeChat)
+    const recentChats = Array.isArray(record.recentChats)
+      ? record.recentChats
+          .map(sanitizeChat)
+          .filter((entry): entry is QuickAiChat => entry !== null && entry.turns.length > 0)
+          .slice(0, QUICK_AI_RECENT_LIMIT)
+      : []
+    return { activeChat, recentChats }
+  } catch {
+    return { activeChat: null, recentChats: [] }
+  }
+}
 
 export { QUICK_AI_COMMANDS }
 

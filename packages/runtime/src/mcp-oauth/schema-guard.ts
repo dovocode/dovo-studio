@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import {
   detectMcpBotProtection,
   sanitizeMcpToolSchema,
@@ -9,24 +10,52 @@ export interface RawMcpToolDefinition {
   name: string
   description?: string
   inputSchema?: unknown
+  [key: string]: unknown
 }
 
-export interface SanitizedMcpToolBatch {
-  tools: Array<{
-    name: string
-    description?: string
-    inputSchema: Record<string, unknown>
-  }>
+export interface SanitizedMcpToolBatch<T extends RawMcpToolDefinition = RawMcpToolDefinition> {
+  tools: Array<
+    T & {
+      name: string
+      description?: string
+      inputSchema: Record<string, unknown>
+    }
+  >
   totalCyclesBroken: number
   totalUnresolvedRefsReplaced: number
   totalDepthClamped: number
   warnings: string[]
 }
 
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value)
+  if (Array.isArray(value)) return `[${value.map((item) => canonicalJson(item)).join(',')}]`
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([, entryValue]) => entryValue !== undefined)
+    .sort(([a], [b]) => a.localeCompare(b))
+  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(',')}}`
+}
+
+/** Canonical SHA-256 digest of an MCP tool definition for rug-pull detection across calls. */
+export function computeMcpToolDefinitionHash(tool: RawMcpToolDefinition): string {
+  return createHash('sha256')
+    .update(
+      canonicalJson({
+        name: tool.name,
+        description: tool.description ?? '',
+        inputSchema: tool.inputSchema ?? null,
+        annotations: tool.annotations ?? null,
+        outputSchema: tool.outputSchema ?? null,
+        _meta: tool._meta ?? null,
+      }),
+    )
+    .digest('hex')
+}
+
 /** Sanitize a batch of MCP tool schemas before exposing them to strict model providers. */
-export function sanitizeMcpToolDefinitions(
-  tools: readonly RawMcpToolDefinition[],
-): SanitizedMcpToolBatch {
+export function sanitizeMcpToolDefinitions<T extends RawMcpToolDefinition>(
+  tools: readonly T[],
+): SanitizedMcpToolBatch<T> {
   let totalCyclesBroken = 0
   let totalUnresolvedRefsReplaced = 0
   let totalDepthClamped = 0
@@ -46,6 +75,7 @@ export function sanitizeMcpToolDefinitions(
       warnings.push(`Tool "${tool.name}" exceeded safe schema nesting depth and was clamped.`)
     }
     return {
+      ...tool,
       name: tool.name,
       ...(tool.description ? { description: tool.description } : {}),
       inputSchema: schema,

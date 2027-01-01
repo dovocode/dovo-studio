@@ -7,7 +7,10 @@ import {
   Suspense,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
+  useRef,
+  useState,
   type ReactNode,
   type ComponentProps,
 } from 'react'
@@ -36,24 +39,246 @@ import {
   type ComposerReference,
   type ComposerReferenceResources,
 } from '@dovo/protocol'
+import { Check, Copy, FoldHorizontal, UnfoldHorizontal } from 'lucide-react'
+import { copyTextToClipboard } from '../../clipboard'
+import {
+  compareTableCellValues,
+  extractCodeLanguage,
+  extractCodeNodeText,
+  extractHtmlTableMatrix,
+  formatTableAsCsv,
+  formatTableAsMarkdown,
+} from './chat-table-utils'
 import { Streamdown, defaultComponents } from 'streamdown'
 import { createPierreCodePlugin } from '../../pierre-code-plugin'
 import { resolveCodeTheme } from '@dovo/studio-core/code-themes'
 import { useAppPreferences } from '@dovo/studio-core'
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { cn } from '../../lib/utils'
+import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip'
 import { FileTypeIcon } from '../../file-tree'
-import { FlowDiagramView } from './flow-diagram'
-import { MdxSignalsContext, MdxUiBlockView, type MdxSignalsRuntime } from './mdx-ui-blocks'
+import { MdxSignalsContext, type MdxSignalsRuntime } from './mdx-signals-context'
+import { MdxUiBlockView } from './mdx-ui-blocks'
 import { InlineSourceCitationPill, RichCardListView, SvgDiagramView } from './rich-ui-blocks'
 import { markdownPluginsForLinks } from './markdown-plugins'
 
-function extractCodeText(children: ReactNode): string {
-  if (typeof children === 'string') return children
-  if (Array.isArray(children)) return children.map(extractCodeText).join('')
-  if (isValidElement<{ children?: ReactNode }>(children)) {
-    return extractCodeText(children.props.children)
+const FlowDiagramView = lazy(() =>
+  import('./flow-diagram').then((mod) => ({ default: mod.FlowDiagramView })),
+)
+
+const codeBlockPreferenceKeys = [
+  'codeBlockWrapDefault',
+  'codeBlockLineNumbersDefault',
+  'codeBlockAutoCollapseLines',
+] as const
+
+function ChatWideTableSlot({ children }: { children: ReactNode }) {
+  const [constrained, setConstrained] = useState(false)
+  const [copiedMode, setCopiedMode] = useState<'md' | 'csv' | null>(null)
+  const innerRef = useRef<HTMLDivElement>(null)
+  const sortStateRef = useRef<{ col: number; dir: 'asc' | 'desc' } | null>(null)
+
+  useEffect(() => {
+    if (!copiedMode) return
+    const timer = setTimeout(() => setCopiedMode(null), 1500)
+    return () => clearTimeout(timer)
+  }, [copiedMode])
+
+  useEffect(() => {
+    const root = innerRef.current
+    if (!root) return
+    const table = root.querySelector('table')
+    if (!table) return
+    const headers = Array.from(table.querySelectorAll<HTMLTableCellElement>('thead th'))
+    if (!headers.length) return
+
+    const tbody = table.querySelector('tbody')
+    if (!tbody) return
+    const rows = Array.from(tbody.querySelectorAll('tr'))
+    rows.forEach((row, idx) => {
+      if (!row.dataset.dovoOrigIdx) row.dataset.dovoOrigIdx = String(idx)
+    })
+
+    const cleanups: Array<() => void> = []
+    headers.forEach((th, colIdx) => {
+      th.style.cursor = 'pointer'
+      th.title = 'Click to sort column'
+      const handleClick = () => {
+        const current = sortStateRef.current
+        const nextDir: 'asc' | 'desc' | null =
+          current?.col === colIdx ? (current.dir === 'asc' ? 'desc' : null) : 'asc'
+        sortStateRef.current = nextDir ? { col: colIdx, dir: nextDir } : null
+        headers.forEach((header, idx) => {
+          if (nextDir && idx === colIdx) {
+            header.setAttribute('aria-sort', nextDir === 'asc' ? 'ascending' : 'descending')
+            header.dataset.sortDir = nextDir
+          } else {
+            header.removeAttribute('aria-sort')
+            delete header.dataset.sortDir
+          }
+        })
+        const currentRows = Array.from(tbody.querySelectorAll('tr'))
+        currentRows.sort((rowA, rowB) => {
+          if (!nextDir) {
+            return Number(rowA.dataset.dovoOrigIdx ?? 0) - Number(rowB.dataset.dovoOrigIdx ?? 0)
+          }
+          const cellA = rowA.querySelectorAll('td, th')[colIdx]?.textContent ?? ''
+          const cellB = rowB.querySelectorAll('td, th')[colIdx]?.textContent ?? ''
+          const cmp = compareTableCellValues(cellA, cellB)
+          return nextDir === 'asc' ? cmp : -cmp
+        })
+        for (const row of currentRows) tbody.appendChild(row)
+      }
+      th.addEventListener('click', handleClick)
+      cleanups.push(() => th.removeEventListener('click', handleClick))
+    })
+    return () => {
+      for (const cleanup of cleanups) cleanup()
+    }
+  }, [children])
+
+  const copyTable = (mode: 'md' | 'csv') => {
+    const table = innerRef.current?.querySelector('table')
+    if (!table) return
+    const matrix = extractHtmlTableMatrix(table)
+    const text = mode === 'md' ? formatTableAsMarkdown(matrix) : formatTableAsCsv(matrix)
+    if (!text) return
+    void copyTextToClipboard(text)
+      .then(() => setCopiedMode(mode))
+      .catch(() => {})
   }
-  return ''
+
+  return (
+    <div
+      data-chat-wide-surface="table"
+      data-wide-constrained={constrained ? 'true' : undefined}
+      className="group/wide-table min-w-0 max-w-full"
+    >
+      <div ref={innerRef} data-chat-wide-table-inner className="relative min-w-0 max-w-full">
+        <div
+          data-hide-on-print="true"
+          className="absolute top-2 right-2 z-10 flex items-center gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover/wide-table:opacity-100"
+        >
+          <button
+            type="button"
+            onClick={() => copyTable('md')}
+            aria-label="Copy table as Markdown"
+            className="inline-flex items-center gap-1 rounded-md border border-border-hairline bg-surface-l2/90 px-1.5 py-0.5 text-micro text-ink-secondary shadow-2xs backdrop-blur-xs hover:bg-control-hover hover:text-ink-primary"
+          >
+            {copiedMode === 'md' ? (
+              <Check className="size-3 text-status-success" aria-hidden="true" />
+            ) : (
+              <Copy className="size-3" aria-hidden="true" />
+            )}
+            <span>{copiedMode === 'md' ? 'Copied' : 'MD'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => copyTable('csv')}
+            aria-label="Copy table as CSV"
+            className="inline-flex items-center gap-1 rounded-md border border-border-hairline bg-surface-l2/90 px-1.5 py-0.5 text-micro text-ink-secondary shadow-2xs backdrop-blur-xs hover:bg-control-hover hover:text-ink-primary"
+          >
+            {copiedMode === 'csv' ? (
+              <Check className="size-3 text-status-success" aria-hidden="true" />
+            ) : (
+              <Copy className="size-3" aria-hidden="true" />
+            )}
+            <span>{copiedMode === 'csv' ? 'Copied' : 'CSV'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setConstrained((value) => !value)}
+            aria-pressed={!constrained}
+            aria-label={constrained ? 'Allow table to expand wider' : 'Fit table to thread width'}
+            className="studio-chat-wide-toggle items-center gap-1 rounded-md border border-border-hairline bg-surface-l2/90 px-1.5 py-0.5 text-micro text-ink-secondary shadow-2xs backdrop-blur-xs hover:bg-control-hover hover:text-ink-primary"
+          >
+            {constrained ? (
+              <UnfoldHorizontal className="size-3" aria-hidden="true" />
+            ) : (
+              <FoldHorizontal className="size-3" aria-hidden="true" />
+            )}
+            <span>{constrained ? 'Wide' : 'Fit'}</span>
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>
+  )
+}
+
+function ChatCodeBlockFrame({ children, ...rest }: ComponentProps<'pre'>) {
+  const uiText = useInterfaceText()
+  const { codeBlockWrapDefault, codeBlockLineNumbersDefault, codeBlockAutoCollapseLines } =
+    useAppPreferences(codeBlockPreferenceKeys)
+  const rawText = useMemo(() => extractCodeNodeText(children), [children])
+  const language = useMemo(() => extractCodeLanguage(children), [children])
+  const lineCount = useMemo(() => (rawText ? rawText.split('\n').length : 0), [rawText])
+  const isLong = codeBlockAutoCollapseLines > 0 && lineCount > codeBlockAutoCollapseLines
+  const [collapsedOverride, setCollapsedOverride] = useState<boolean | null>(null)
+  const [wrapOverride, setWrapOverride] = useState<boolean | null>(null)
+  const [lineNumbersOverride, setLineNumbersOverride] = useState<boolean | null>(null)
+  const collapsed = collapsedOverride ?? isLong
+  const wrap = wrapOverride ?? codeBlockWrapDefault
+  const lineNumbers = lineNumbersOverride ?? codeBlockLineNumbersDefault
+  const DefaultPre = (defaultComponents.pre ?? 'pre') as (p: ComponentProps<'pre'>) => ReactNode
+
+  return (
+    <div
+      className="dovo-code-frame group relative my-2"
+      data-code-wrap={wrap ? 'true' : 'false'}
+      data-code-line-numbers={lineNumbers ? 'true' : 'false'}
+      data-code-collapsed={collapsed ? 'true' : 'false'}
+    >
+      <div
+        className="mb-1 flex items-center justify-end gap-1.5 text-micro text-ink-tertiary opacity-80 transition-opacity group-hover:opacity-100"
+        data-hide-on-print="true"
+      >
+        <span className="mr-auto flex items-center gap-1.5 font-mono">
+          {language && (
+            <span className="rounded border border-border-hairline bg-surface-l2/80 px-1.5 py-0.5 text-micro font-medium text-ink-secondary">
+              {language}
+            </span>
+          )}
+          {lineCount > 1 && <span>{lineCount} lines</span>}
+        </span>
+        <button
+          type="button"
+          className={cn(
+            'rounded border border-border-hairline px-1.5 py-0.5 hover:bg-surface-l2',
+            lineNumbers && 'border-primary/40 bg-primary/10 text-primary',
+          )}
+          aria-pressed={lineNumbers}
+          onClick={() => setLineNumbersOverride(!lineNumbers)}
+        >
+          #
+        </button>
+        <button
+          type="button"
+          className={cn(
+            'rounded border border-border-hairline px-1.5 py-0.5 hover:bg-surface-l2',
+            wrap && 'border-primary/40 bg-primary/10 text-primary',
+          )}
+          aria-pressed={wrap}
+          onClick={() => setWrapOverride(!wrap)}
+        >
+          {uiText('Wrap')}
+        </button>
+        {isLong && (
+          <button
+            type="button"
+            className="rounded border border-border-hairline px-1.5 py-0.5 hover:bg-surface-l2"
+            aria-expanded={!collapsed}
+            onClick={() => setCollapsedOverride(!collapsed)}
+          >
+            {collapsed ? `Expand (${lineCount})` : 'Collapse'}
+          </button>
+        )}
+      </div>
+      <div className="dovo-code-body">
+        <DefaultPre {...rest}>{children}</DefaultPre>
+      </div>
+    </div>
+  )
 }
 
 class RichBlockErrorBoundary extends Component<
@@ -92,7 +317,7 @@ class RichBlockErrorBoundary extends Component<
 }
 const MermaidResponse = lazy(() => import('./mermaid-response'))
 const markdownControls = {
-  code: { copy: true, download: false },
+  code: { copy: true, download: true },
   table: false,
   mermaid: { copy: true, download: true, fullscreen: true, panZoom: true },
 }
@@ -226,45 +451,53 @@ const MessageResponseImpl = memo(function MessageResponseImpl({
                   ? 'Switch to referenced computer'
                   : 'Open referenced thread'
           return (
-            <a
-              {...props}
-              className="dovo-composer-reference dovo-composer-reference-link"
-              data-reference-kind={pillKind}
-              title={linkTitle}
-            >
-              <span
-                className="dovo-composer-reference-icon"
-                data-reference-icon={iconKey}
-                aria-hidden="true"
-                style={{
-                  maskImage: `url("${composerIconMasks[iconKey]}")`,
-                  maskSize: 'contain',
-                  maskRepeat: 'no-repeat',
-                  backgroundColor: 'currentColor',
-                }}
-              />
-              <span className="dovo-composer-reference-label">
-                {internal.kind === 'settings'
-                  ? `Settings › ${internal.label}${internal.field ? ` › ${internal.field}` : ''}`
-                  : props.children}
-              </span>
-            </a>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <a
+                  {...props}
+                  className="dovo-composer-reference dovo-composer-reference-link"
+                  data-reference-kind={pillKind}
+                >
+                  <span
+                    className="dovo-composer-reference-icon"
+                    data-reference-icon={iconKey}
+                    aria-hidden="true"
+                    style={{
+                      maskImage: `url("${composerIconMasks[iconKey]}")`,
+                      maskSize: 'contain',
+                      maskRepeat: 'no-repeat',
+                      backgroundColor: 'currentColor',
+                    }}
+                  />
+                  <span className="dovo-composer-reference-label">
+                    {internal.kind === 'settings'
+                      ? `Settings › ${internal.label}${internal.field ? ` › ${internal.field}` : ''}`
+                      : props.children}
+                  </span>
+                </a>
+              </TooltipTrigger>
+              <TooltipContent>{linkTitle}</TooltipContent>
+            </Tooltip>
           )
         }
         const path = props.href ? markdownURLLocalPath(props.href, true) : undefined
         if (path !== undefined && localFiles)
           return (
-            <button
-              type="button"
-              title={path}
-              className="inline-flex max-w-full items-baseline gap-1 rounded-md border border-border/60 bg-muted/40 px-1.5 py-0.5 align-baseline text-left text-xs font-medium text-primary hover:bg-muted"
-              onClick={() => localFiles.open(path)}
-            >
-              <FileTypeIcon path={path} />
-              <span className="wrap-anywhere">{props.children}</span>
-            </button>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  className="inline-flex max-w-full items-baseline gap-1 rounded-md border border-border/60 bg-muted/40 px-1.5 py-0.5 align-baseline text-left text-xs font-medium text-primary hover:bg-muted"
+                  onClick={() => localFiles.open(path)}
+                >
+                  <FileTypeIcon path={path} />
+                  <span className="wrap-anywhere">{props.children}</span>
+                </button>
+              </TooltipTrigger>
+              <TooltipContent>{path}</TooltipContent>
+            </Tooltip>
           )
-        const linkText = extractCodeText(props.children)
+        const linkText = extractCodeNodeText(props.children)
         const citation = linkText ? parseSourceCitationLink(linkText, props.href) : null
         if (citation) {
           const pill = <InlineSourceCitationPill {...props} citation={citation} />
@@ -294,7 +527,7 @@ const MessageResponseImpl = memo(function MessageResponseImpl({
             language === '' ||
             canContainFlowDiagram(language)
           ) {
-            const rawCode = extractCodeText(codeProps.children)
+            const rawCode = extractCodeNodeText(codeProps.children)
             if (rawCode) {
               if (isSvgBlockLanguage(language)) {
                 const svg = parseSvgDiagram(rawCode, language)
@@ -353,7 +586,17 @@ const MessageResponseImpl = memo(function MessageResponseImpl({
                 if (diagram)
                   return (
                     <RichBlockErrorBoundary fallbackLabel="flow diagram" resetKey={rawCode}>
-                      <FlowDiagramView diagram={diagram} source={rawCode} />
+                      <Suspense
+                        fallback={
+                          <div
+                            role="status"
+                            aria-label="Loading flow diagram"
+                            className="my-2 h-36 w-full animate-pulse rounded-md border border-border bg-muted/30 motion-reduce:animate-none"
+                          />
+                        }
+                      >
+                        <FlowDiagramView diagram={diagram} source={rawCode} />
+                      </Suspense>
                     </RichBlockErrorBoundary>
                   )
               }
@@ -361,7 +604,7 @@ const MessageResponseImpl = memo(function MessageResponseImpl({
           }
         }
         if (!('data-block' in codeProps)) {
-          const inlineText = extractCodeText(codeProps.children).trim()
+          const inlineText = extractCodeNodeText(codeProps.children).trim()
           if (inlineText.startsWith('<')) {
             const mdxUi = parseMdxUiBlock(inlineText)
             if (mdxUi) {
@@ -409,27 +652,31 @@ const MessageResponseImpl = memo(function MessageResponseImpl({
                     ? 'studio'
                     : 'thread'
             return (
-              <a
-                href={inlineHref}
-                className="dovo-composer-reference dovo-composer-reference-link"
-                data-reference-kind={
-                  internalCode.kind === 'settings' ? 'studio' : internalCode.kind
-                }
-                title={inlineText}
-              >
-                <span
-                  className="dovo-composer-reference-icon"
-                  data-reference-icon={iconKey}
-                  aria-hidden="true"
-                  style={{
-                    maskImage: `url("${composerIconMasks[iconKey]}")`,
-                    maskSize: 'contain',
-                    maskRepeat: 'no-repeat',
-                    backgroundColor: 'currentColor',
-                  }}
-                />
-                <span className="dovo-composer-reference-label">{inlineText}</span>
-              </a>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <a
+                    href={inlineHref}
+                    className="dovo-composer-reference dovo-composer-reference-link"
+                    data-reference-kind={
+                      internalCode.kind === 'settings' ? 'studio' : internalCode.kind
+                    }
+                  >
+                    <span
+                      className="dovo-composer-reference-icon"
+                      data-reference-icon={iconKey}
+                      aria-hidden="true"
+                      style={{
+                        maskImage: `url("${composerIconMasks[iconKey]}")`,
+                        maskSize: 'contain',
+                        maskRepeat: 'no-repeat',
+                        backgroundColor: 'currentColor',
+                      }}
+                    />
+                    <span className="dovo-composer-reference-label">{inlineText}</span>
+                  </a>
+                </TooltipTrigger>
+                <TooltipContent>{inlineText}</TooltipContent>
+              </Tooltip>
             )
           }
         }
@@ -437,6 +684,36 @@ const MessageResponseImpl = memo(function MessageResponseImpl({
           p: ComponentProps<'code'> & { 'data-block'?: unknown },
         ) => ReactNode
         return <DefaultCode {...codeProps} />
+      },
+      pre: (preProps: ComponentProps<'pre'>) => {
+        const onlyChild = preProps.children
+        if (isValidElement<ComponentProps<'code'> & { 'data-block'?: unknown }>(onlyChild)) {
+          const langMatch = onlyChild.props.className?.match(/language-([^\s]+)/)
+          const language = langMatch?.[1]?.toLowerCase() ?? ''
+          const rawCode = extractCodeNodeText(onlyChild.props.children)
+          if (
+            rawCode &&
+            ((isSvgBlockLanguage(language) && parseSvgDiagram(rawCode, language)) ||
+              (isRichCardLanguage(language) && parseRichCardList(rawCode, language)) ||
+              ((isMdxUiBlockLanguage(language) || language === '') &&
+                parseMdxUiBlock(rawCode, { allowMixedMarkdown: isMdxUiBlockLanguage(language) })) ||
+              (canContainFlowDiagram(language) && parseFlowDiagram(rawCode, language)))
+          ) {
+            const DefaultPre = (defaultComponents.pre ?? 'pre') as (
+              p: ComponentProps<'pre'>,
+            ) => ReactNode
+            return <DefaultPre {...preProps} />
+          }
+        }
+        return <ChatCodeBlockFrame {...preProps} />
+      },
+      table: (tableProps: ComponentProps<'table'>) => {
+        const DefaultTable = defaultComponents.table as (p: ComponentProps<'table'>) => ReactNode
+        return (
+          <ChatWideTableSlot>
+            <DefaultTable {...tableProps} />
+          </ChatWideTableSlot>
+        )
       },
     }),
     [
@@ -589,26 +866,34 @@ function MessageReference({ reference }: { reference: ComposerReference & { sour
   )
   if (navHref) {
     return (
-      <a
-        href={navHref}
-        className="dovo-composer-reference dovo-composer-reference-link"
-        data-reference-kind={reference.kind}
-        title={reference.source}
-        aria-label={`${reference.kind}: ${reference.source}`}
-      >
-        {content}
-      </a>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <a
+            href={navHref}
+            className="dovo-composer-reference dovo-composer-reference-link"
+            data-reference-kind={reference.kind}
+            aria-label={`${reference.kind}: ${reference.source}`}
+          >
+            {content}
+          </a>
+        </TooltipTrigger>
+        <TooltipContent>{reference.source}</TooltipContent>
+      </Tooltip>
     )
   }
   return (
-    <span
-      className="dovo-composer-reference"
-      data-reference-kind={reference.kind}
-      title={reference.source}
-      aria-label={`${reference.kind}: ${reference.source}`}
-    >
-      {content}
-    </span>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span
+          className="dovo-composer-reference"
+          data-reference-kind={reference.kind}
+          aria-label={`${reference.kind}: ${reference.source}`}
+        >
+          {content}
+        </span>
+      </TooltipTrigger>
+      <TooltipContent>{reference.source}</TooltipContent>
+    </Tooltip>
   )
 }
 

@@ -1,7 +1,9 @@
 import { ClickCounter, WheelLines } from './gestures'
+import { findOsc8UrlAtColumn, type Osc8LinkEntry } from './osc8-links'
 import type {
   BrowserTerminalOptions,
   TerminalPoint,
+  TerminalSearchHighlight,
   TerminalViewport,
   TerminalWorkerEvent,
   TerminalWorkerRequest,
@@ -23,6 +25,7 @@ export class BrowserTerminal {
   private densityQuery: MediaQueryList | undefined
   private ratio = window.devicePixelRatio || 1
   private viewport: TerminalViewport | undefined
+  private osc8Links: Osc8LinkEntry[] = []
   private selection = ''
   private disposed = false
   private composing = false
@@ -46,6 +49,9 @@ export class BrowserTerminal {
   onViewport: (viewport: TerminalViewport) => void = () => {}
   onActivate: (point: TerminalPoint, viewport: TerminalViewport) => void = () => {}
   onDrop: (data: DataTransfer) => void = () => {}
+  onBell: () => void = () => {}
+  onUserInput: (text: string, paste: boolean) => void = () => {}
+  onBeforePaste?: (text: string) => boolean
   onCopy?: (text: string) => Promise<void>
   onPaste?: () => Promise<void>
   renderer: string | undefined
@@ -139,6 +145,12 @@ export class BrowserTerminal {
       }))
       if (context) context.drawImage(event.bitmap, 0, 0)
       event.bitmap.close()
+    } else if (event.type === 'osc8Links') {
+      this.osc8Links = event.links
+    } else if (event.type === 'bell') {
+      this.onBell()
+    } else if (event.type === 'userInput') {
+      this.onUserInput(event.text, event.paste)
     } else if (event.type === 'viewport') {
       const previous = this.viewport
       this.viewport = event.viewport
@@ -278,7 +290,10 @@ export class BrowserTerminal {
     })
     this.textarea.addEventListener('compositionend', (event) => {
       this.composing = false
-      if (event.data) this.post({ type: 'input', text: event.data })
+      if (event.data) {
+        this.post({ type: 'input', text: event.data })
+        this.onUserInput(event.data, false)
+      }
       this.textarea.value = ''
     })
     this.textarea.addEventListener('input', (event) => {
@@ -287,7 +302,10 @@ export class BrowserTerminal {
         this.textarea.value = ''
         return
       }
-      if (this.textarea.value) this.post({ type: 'input', text: this.textarea.value })
+      if (this.textarea.value) {
+        this.post({ type: 'input', text: this.textarea.value })
+        this.onUserInput(this.textarea.value, false)
+      }
       this.textarea.value = ''
     })
     this.textarea.addEventListener('keydown', (event) => {
@@ -297,6 +315,11 @@ export class BrowserTerminal {
       const ctrlShiftOnly = event.ctrlKey && event.shiftKey && !event.metaKey && !event.altKey
       const ctrlOnly = event.ctrlKey && !event.shiftKey && !event.metaKey && !event.altKey
       const shiftOnly = event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey
+      if ((key === 'k' || event.code === 'KeyK') && (metaOnly || ctrlShiftOnly)) {
+        event.preventDefault()
+        this.clearScrollback()
+        return
+      }
       const copy = key === 'c' && (metaOnly || ctrlShiftOnly || (ctrlOnly && this.hasSelection()))
       const paste =
         (key === 'v' && (metaOnly || ctrlShiftOnly)) || (event.key === 'Insert' && shiftOnly)
@@ -345,7 +368,9 @@ export class BrowserTerminal {
     })
     this.element.addEventListener('paste', (event) => {
       event.preventDefault()
-      this.paste(event.clipboardData?.getData('text/plain') ?? '')
+      const text = event.clipboardData?.getData('text/plain') ?? ''
+      if (this.onBeforePaste && !this.onBeforePaste(text)) return
+      this.paste(text)
     })
     this.element.addEventListener('copy', (event) => {
       if (this.selection) {
@@ -454,9 +479,28 @@ export class BrowserTerminal {
   }
   paste(text: string) {
     this.post({ type: 'input', text, paste: true })
+    this.onUserInput(text, true)
+  }
+  sendRawInput(text: string, paste = false) {
+    this.post({ type: 'input', text, paste })
+  }
+  hasBracketedPaste() {
+    return this.viewport?.bracketedPaste === true
+  }
+  clearScrollback() {
+    this.post({ type: 'clearScrollback' })
+  }
+  hardReset() {
+    this.post({ type: 'hardReset' })
+  }
+  setSearchHighlight(highlight: TerminalSearchHighlight | null) {
+    this.post({ type: 'setSearchHighlight', highlight })
   }
   getSelection() {
     return this.selection
+  }
+  osc8UrlAt(lineText: string, offset: number) {
+    return findOsc8UrlAtColumn(this.osc8Links, lineText, offset)
   }
   hasSelection() {
     return this.selection.length > 0

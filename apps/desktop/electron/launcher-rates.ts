@@ -1,3 +1,6 @@
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname } from 'node:path'
+
 const RATES_ENDPOINT = 'https://api.frankfurter.dev/v2/rates'
 const RATES_ORIGIN = 'https://api.frankfurter.dev'
 const RATE_PROVIDER = 'ecb'
@@ -47,9 +50,106 @@ interface CachedRate {
   readonly fetchedAt: number
 }
 
+export interface CachedCurrencyRateMetadata {
+  rate: number
+  date: string
+  source: string
+  fetchedAt: number
+  cachedDate: string
+  stale: boolean
+}
+
 const rateCache = new Map<string, CachedRate>()
 const inFlightRequests = new Map<string, Promise<CurrencyRateResult>>()
 let cacheEpoch = 0
+let cacheFilePath: string | null = null
+let cacheHydratedPath: string | null = null
+
+export function configureCurrencyRateCacheFile(filePath: string | null): void {
+  cacheFilePath = filePath
+  cacheHydratedPath = null
+}
+
+function hydrateRateCacheFromDisk(): void {
+  if (!cacheFilePath || cacheHydratedPath === cacheFilePath) return
+  cacheHydratedPath = cacheFilePath
+  try {
+    const raw = readFileSync(cacheFilePath, 'utf8')
+    const parsed = JSON.parse(raw) as unknown
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return
+    const entries = (parsed as { entries?: unknown }).entries
+    if (!entries || typeof entries !== 'object' || Array.isArray(entries)) return
+    const nowMs = Date.now()
+    for (const [key, value] of Object.entries(entries as Record<string, unknown>)) {
+      if (!/^[A-Z]{3}:[A-Z]{3}$/.test(key) || !value || typeof value !== 'object') continue
+      const record = value as Record<string, unknown>
+      if (
+        typeof record.rate === 'number' &&
+        Number.isFinite(record.rate) &&
+        record.rate > 0 &&
+        typeof record.date === 'string' &&
+        typeof record.source === 'string' &&
+        typeof record.fetchedAt === 'number' &&
+        Number.isFinite(record.fetchedAt) &&
+        nowMs - record.fetchedAt >= 0 &&
+        nowMs - record.fetchedAt <= STALE_FALLBACK_MAX_AGE_MS
+      ) {
+        rateCache.set(key, {
+          rate: record.rate,
+          date: record.date,
+          source: record.source,
+          fetchedAt: record.fetchedAt,
+        })
+      }
+    }
+  } catch {
+    // Missing or unreadable cache file starts empty.
+  }
+}
+
+function persistRateCacheToDisk(): void {
+  if (!cacheFilePath) return
+  try {
+    mkdirSync(dirname(cacheFilePath), { recursive: true })
+    const entries: Record<string, CachedRate> = {}
+    for (const [key, entry] of rateCache.entries()) {
+      entries[key] = entry
+    }
+    writeFileSync(
+      `${cacheFilePath}.${process.pid}.tmp`,
+      JSON.stringify({ version: 1, entries }),
+      'utf8',
+    )
+    renameSync(`${cacheFilePath}.${process.pid}.tmp`, cacheFilePath)
+  } catch {
+    // Ignore disk write failures; in-memory cache remains active.
+  }
+}
+
+export function getCachedCurrencyRateMetadata(
+  from: string,
+  to: string,
+  nowMs = Date.now(),
+): CachedCurrencyRateMetadata | undefined {
+  hydrateRateCacheFromDisk()
+  try {
+    const key = `${normalizeCurrencyCode(from, 'source')}:${normalizeCurrencyCode(to, 'target')}`
+    const cached = rateCache.get(key)
+    if (!cached) return undefined
+    const ageMs = nowMs - cached.fetchedAt
+    if (ageMs < 0 || ageMs > STALE_FALLBACK_MAX_AGE_MS) return undefined
+    return {
+      rate: cached.rate,
+      date: cached.date,
+      source: cached.source,
+      fetchedAt: cached.fetchedAt,
+      cachedDate: formatUtcIsoDate(cached.fetchedAt),
+      stale: ageMs >= FRESH_TTL_MS,
+    }
+  } catch {
+    return undefined
+  }
+}
 
 function formatUtcIsoDate(timestampMs: number): string {
   return new Date(timestampMs).toISOString().slice(0, 10)
@@ -306,6 +406,7 @@ function rememberRate(key: string, entry: CachedRate): void {
       rateCache.delete(oldest)
     }
   }
+  persistRateCacheToDisk()
 }
 
 function cloneResult(result: CurrencyRateResult): CurrencyRateResult {
@@ -321,9 +422,18 @@ export function clearCurrencyRateCache(): void {
   cacheEpoch += 1
   rateCache.clear()
   inFlightRequests.clear()
+  cacheHydratedPath = null
+  if (cacheFilePath) {
+    try {
+      rmSync(cacheFilePath, { force: true })
+    } catch {
+      // Ignore cleanup errors.
+    }
+  }
 }
 
 export async function convertCurrency(from: string, to: string): Promise<CurrencyRateResult> {
+  hydrateRateCacheFromDisk()
   const normalizedFrom = normalizeCurrencyCode(from, 'source')
   const normalizedTo = normalizeCurrencyCode(to, 'target')
 
@@ -382,6 +492,7 @@ export async function convertCurrency(from: string, to: string): Promise<Currenc
       if (isUnsupported) {
         if (epoch === cacheEpoch) {
           rateCache.delete(key)
+          persistRateCacheToDisk()
         }
         throw error
       }
@@ -398,6 +509,7 @@ export async function convertCurrency(from: string, to: string): Promise<Currenc
           }
         }
         rateCache.delete(key)
+        persistRateCacheToDisk()
       }
 
       throw error

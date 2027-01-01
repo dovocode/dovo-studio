@@ -56,6 +56,7 @@ const mocks = {
     export {AgentAvatar} from './src/agent-avatar';
     export const useModelLabel=(_address,harness)=>harness?.model?window.modelLabels?.[harness.model]:undefined;
     export const FileTypeIcon=()=>null;
+    export const Kbd=({children,...props})=><kbd {...props}>{children}</kbd>;
     export const TaskDefaultSettings=()=> <p>Project defaults</p>;
     export const RepositoryOpenItems=({onSelect,disabled,itemClass})=><Menu.Item className={itemClass} disabled={disabled} onSelect={()=>onSelect('zed','Zed')}>Open in Zed</Menu.Item>;
   `,

@@ -1,8 +1,15 @@
 import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
+import AsyncStorage from '@react-native-async-storage/async-storage'
 import { useEffect, useRef, useState } from 'react'
 import { AppState, View } from 'react-native'
 import { WebView } from 'react-native-webview'
+import {
+  formatRemoteTransportBadge,
+  parseRemoteDesktopPrefs,
+  remoteDesktopPrefsKey,
+  serializeRemoteDesktopPrefs,
+} from './mobile-refinements'
 import { Schema } from 'effect'
 import { runClientEffect } from '@dovo/client-runtime'
 import {
@@ -67,8 +74,9 @@ export function MobileRemoteDesktop({
 }) {
   const uiText = useInterfaceText()
 
-  const { styles } = useTheme()
+  const { colors, styles } = useTheme()
   const runtime = useRuntime()
+  const prefsProfileId = targetProfile?.id ?? runtime.activeId ?? 'default'
   const targetOverview = targetProfile
     ? runtime.overviews.find((entry) => entry.profile.id === targetProfile.id)
     : undefined
@@ -99,11 +107,41 @@ export function MobileRemoteDesktop({
   )
   const [preferHttpFallback, setPreferHttpFallback] = useState(false)
   const [dvrIndex, setDvrIndex] = useState(0)
+  const prefsLoadedRef = useRef(false)
+  useEffect(() => {
+    let active = true
+    prefsLoadedRef.current = false
+    void AsyncStorage.getItem(remoteDesktopPrefsKey(prefsProfileId))
+      .then((raw) => {
+        if (!active) return
+        const restored = parseRemoteDesktopPrefs(raw)
+        setInputMode(restored.inputMode)
+        setPreferHttpFallback(restored.preferHttpFallback)
+        prefsLoadedRef.current = true
+      })
+      .catch(() => {
+        if (active) prefsLoadedRef.current = true
+      })
+    return () => {
+      active = false
+    }
+  }, [prefsProfileId])
+  useEffect(() => {
+    if (!prefsLoadedRef.current) return
+    void AsyncStorage.setItem(
+      remoteDesktopPrefsKey(prefsProfileId),
+      serializeRemoteDesktopPrefs({ inputMode, preferHttpFallback }),
+    ).catch(() => {})
+  }, [prefsProfileId, inputMode, preferHttpFallback])
   const transport = selectRemoteDesktopTransport(webrtcSignal, {
     webrtcAvailable: typeof globalThis.RTCPeerConnection === 'function',
     preferHttpFallback,
     frontierWorkflowsSupported: snapshot?.frontierWorkflowsSupported === true,
   })
+  const transportBadge = formatRemoteTransportBadge(
+    transport.transport,
+    snapshot?.remoteDesktopStreamSupported === true,
+  )
   const ready = useRef(false)
   const epoch = useRef(0)
   const live = useRef({ active: true, id: null as string | null })
@@ -168,17 +206,40 @@ export function MobileRemoteDesktop({
           { paddingHorizontal: 16, paddingVertical: 8, justifyContent: 'space-between' },
         ]}
       >
-        <Text style={styles.text}>
-          {isBot ? (
-            botName ? (
-              `${botName} · ${uiText('Bot computer')}`
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 }}>
+          <Text style={styles.text} numberOfLines={1}>
+            {isBot ? (
+              botName ? (
+                `${botName} · ${uiText('Bot computer')}`
+              ) : (
+                <InterfaceText>{'Bot computer'}</InterfaceText>
+              )
             ) : (
-              <InterfaceText>{'Bot computer'}</InterfaceText>
-            )
-          ) : (
-            <InterfaceText>{'Remote desktop'}</InterfaceText>
-          )}
-        </Text>
+              <InterfaceText>{'Remote desktop'}</InterfaceText>
+            )}
+          </Text>
+          <View
+            accessibilityLabel={`${uiText('Transport')}: ${transportBadge}`}
+            style={{
+              paddingHorizontal: 8,
+              paddingVertical: 2,
+              borderRadius: 999,
+              borderWidth: 1,
+              borderColor: transportBadge === 'WebRTC' ? colors.accent : colors.border,
+              backgroundColor: colors.surface,
+            }}
+          >
+            <Text
+              style={{
+                color: transportBadge === 'WebRTC' ? colors.accent : colors.muted,
+                fontSize: 12,
+                fontWeight: '600',
+              }}
+            >
+              {transportBadge}
+            </Text>
+          </View>
+        </View>
         <IconButton label={uiText('Close')} icon="close" variant="bordered" onPress={onClose} />
       </View>
       {isBot && (

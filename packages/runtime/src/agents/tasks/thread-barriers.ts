@@ -102,10 +102,12 @@ export class ThreadWaitBarrierStore {
     `)
   }
 
-  attachHooks(hooks: ThreadBarrierRuntimeHooks) {
+  attachHooks(hooks: ThreadBarrierRuntimeHooks, options?: { deferStartupSweep?: boolean }) {
     this.hooks = hooks
-    this.sweepScheduledQueueReleases()
-    void this.recoverInterruptedDispatches()
+    if (!options?.deferStartupSweep) {
+      this.sweepScheduledQueueReleases()
+      void this.recoverInterruptedDispatches()
+    }
   }
 
   /** Recover barriers that crashed mid-dispatch (`status = 'dispatching'`) on a previous process.
@@ -171,15 +173,33 @@ export class ThreadWaitBarrierStore {
       .all(nowMs) as ScheduledQueueRow[]
     let released = 0
     for (const row of due) {
-      const claimed = this.db
-        .prepare('DELETE FROM scheduled_queue_releases WHERE task_id = ? AND message_id = ?')
-        .run(row.task_id, row.message_id)
-      if (claimed.changes === 0) continue
-      released++
       try {
         this.hooks.releaseScheduledQueueEntry(row.task_id, row.message_id)
-      } catch {
-        // Task may have been deleted or archived before release time.
+        const deleted = this.db
+          .prepare('DELETE FROM scheduled_queue_releases WHERE task_id = ? AND message_id = ?')
+          .run(row.task_id, row.message_id)
+        if (deleted.changes > 0) released++
+      } catch (error) {
+        const status =
+          error && typeof error === 'object' && 'status' in error
+            ? Number((error as { status?: unknown }).status)
+            : undefined
+        if (status === 404 || status === 410) {
+          this.db
+            .prepare('DELETE FROM scheduled_queue_releases WHERE task_id = ? AND message_id = ?')
+            .run(row.task_id, row.message_id)
+        } else {
+          // Transient failure: retain row and retry after backoff instead of dropping the scheduled item.
+          this.db
+            .prepare(
+              'UPDATE scheduled_queue_releases SET release_at = ? WHERE task_id = ? AND message_id = ?',
+            )
+            .run(nowMs + 5000, row.task_id, row.message_id)
+          console.error(
+            `[thread-barriers] failed to release scheduled queue entry ${row.task_id}/${row.message_id}:`,
+            error,
+          )
+        }
       }
     }
     this.armScheduleTimer(nowMs)

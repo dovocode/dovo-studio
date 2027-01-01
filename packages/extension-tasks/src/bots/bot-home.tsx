@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Copy, Shield } from 'lucide-react'
 import { Schema } from 'effect'
 import {
   groupBotItemsForHome,
@@ -25,9 +26,19 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@dovo/studio-ui'
+import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 import { BotItemDecision, useBotHomeDraft } from './bot-item-decision'
 import { BotCapabilityBar } from './bot-capability-bar'
 import { BotIntelligenceSummary } from './bot-intelligence-summary'
+import {
+  filterBotItems,
+  formatBotStatusBriefMarkdown,
+  readBotHomeTab,
+  summarizeBotEffectivePermissions,
+  writeBotHomeTab,
+  type BotHomeTabId,
+  type BotItemStatusFilter,
+} from './bot-refinements'
 import { BotSecurityTransparencyPanel } from './bot-rooms-and-trust'
 import { BotRoomsPanel } from './rooms/bot-rooms-panel'
 import { unreadRooms } from './rooms/room-model'
@@ -35,7 +46,7 @@ import { useSeenRooms } from './rooms/use-seen-rooms'
 import { OrchestratorPanel } from './orchestrator/orchestrator-panel'
 import { LiveUsageRosterPanel } from './usage-roster-and-handoff'
 
-type HomeTab = 'items' | 'rooms' | 'trust' | 'usage'
+type HomeTab = BotHomeTabId
 
 /** A heading with its count, then flat rows. */
 function HomeSection({
@@ -94,7 +105,26 @@ export function BotHomePanel({
       live = false
     }
   }, [connected, snapshot?.botAsksLedgerSupported, request, task.id])
-  const [sectionTab, setSectionTab] = useState<HomeTab>('items')
+  const getStorage = (): Storage | undefined => {
+    try {
+      return typeof localStorage !== 'undefined' ? localStorage : undefined
+    } catch {
+      return undefined
+    }
+  }
+  const [sectionTab, setSectionTabState] = useState<HomeTab>(() =>
+    readBotHomeTab(getStorage(), task.id),
+  )
+  const setSectionTab = (next: HomeTab) => {
+    setSectionTabState(next)
+    writeBotHomeTab(getStorage(), task.id, next)
+  }
+  useEffect(() => {
+    setSectionTabState(readBotHomeTab(getStorage(), task.id))
+  }, [task.id])
+  const [itemQuery, setItemQuery] = useState('')
+  const [itemStatusFilter, setItemStatusFilter] = useState<BotItemStatusFilter>('all')
+  const [copiedBrief, setCopiedBrief] = useState(false)
   const [rosterEntries, setRosterEntries] = useState<UsageRosterEntry[]>([])
   const { seen } = useSeenRooms()
   const unread = unreadRooms(snapshot?.botRooms ?? [], seen)
@@ -145,7 +175,19 @@ export function BotHomePanel({
       (snapshot?.botSuggestions ?? []).filter((s) => s.botId === task.id && s.status === 'open'),
     [snapshot?.botSuggestions, task.id],
   )
-  const grouped = useMemo(() => groupBotItemsForHome(items), [items])
+  const filteredItems = useMemo(
+    () => filterBotItems(items, itemQuery, itemStatusFilter),
+    [items, itemQuery, itemStatusFilter],
+  )
+  const grouped = useMemo(() => groupBotItemsForHome(filteredItems), [filteredItems])
+  const repoName = useMemo(
+    () => workspace.repositories.find((repo) => repo.id === task.repositoryId)?.name,
+    [workspace.repositories, task.repositoryId],
+  )
+  const effectivePermissions = useMemo(
+    () => summarizeBotEffectivePermissions(task, snapshot, repoName),
+    [task, snapshot, repoName],
+  )
   const otherBots = useMemo(
     () => workspace.tasks.filter((t) => t.bot && t.id !== task.id && !t.archivedAt && !t.replica),
     [workspace.tasks, task.id],
@@ -308,6 +350,21 @@ export function BotHomePanel({
     { id: 'usage', label: uiText('Usage Roster'), supported: snapshot?.usageRosterSupported },
   ]
   const supportedTabs = tabs.filter((tab) => tab.supported)
+  const activeTab: HomeTab = supportedTabs.some((t) => t.id === sectionTab) ? sectionTab : 'items'
+  const copyStatusBrief = () => {
+    const brief = formatBotStatusBriefMarkdown({
+      task,
+      items,
+      attentionCount: attentionEntries.length,
+      runtimeName: snapshot?.runtimeHost ?? undefined,
+    })
+    void copyTextToClipboard(brief)
+      .then(() => {
+        setCopiedBrief(true)
+        setTimeout(() => setCopiedBrief(false), 1800)
+      })
+      .catch(() => {})
+  }
   // A saved draft keeps its second field visible, so its text is never hidden.
   const showDoneMeans = quickAddFocused || !!title.trim() || !!doneMeans.trim()
 
@@ -423,7 +480,61 @@ export function BotHomePanel({
           }}
         />
         <BotIntelligenceSummary botId={task.id} onSettings={onOpenSettings} />
+        <Button
+          type="button"
+          size="xs"
+          variant="ghost"
+          className="ml-auto gap-1 text-muted-foreground hover:text-foreground"
+          onClick={copyStatusBrief}
+        >
+          <Copy aria-hidden="true" className="size-3" />
+          {copiedBrief ? uiText('Copied') : uiText('Copy status brief')}
+        </Button>
       </div>
+      <details className="rounded-lg border border-border-hairline bg-muted/20 px-2.5 py-1.5 text-xs">
+        <summary className="flex cursor-pointer items-center justify-between gap-2 text-muted-foreground hover:text-foreground">
+          <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+            <Shield aria-hidden="true" className="size-3.5 text-muted-foreground" />
+            {uiText('Effective permissions')}
+          </span>
+          <span className="text-micro tabular-nums">
+            {effectivePermissions.fileScope} · {effectivePermissions.activeWakeups}/
+            {effectivePermissions.totalWakeups} {uiText('wake-ups')} ·{' '}
+            {effectivePermissions.enabledMcpServers} MCP · {effectivePermissions.enabledSkills}{' '}
+            {uiText('skills')}
+          </span>
+        </summary>
+        <div className="mt-2 grid gap-1 border-t border-border-hairline pt-2 text-micro text-muted-foreground">
+          <div className="flex justify-between gap-2">
+            <span>{uiText('File scope')}</span>
+            <span className="font-medium text-foreground">{effectivePermissions.fileScope}</span>
+          </div>
+          <div className="flex justify-between gap-2">
+            <span>{uiText('Environment')}</span>
+            <span className="font-medium text-foreground">{effectivePermissions.desktopMode}</span>
+          </div>
+          <div className="flex justify-between gap-2">
+            <span>{uiText('Network boundary')}</span>
+            <span className="font-medium text-foreground">
+              {effectivePermissions.networkBoundary}
+            </span>
+          </div>
+          <div className="flex justify-between gap-2">
+            <span>{uiText('Tools & wake-ups')}</span>
+            <span className="font-medium tabular-nums text-foreground">
+              {effectivePermissions.enabledMcpServers} MCP · {effectivePermissions.enabledSkills}{' '}
+              {uiText('skills')} · {effectivePermissions.activeWakeups} {uiText('active wake-ups')}
+            </span>
+          </div>
+          {onOpenSettings && (
+            <div className="pt-1">
+              <Button type="button" size="xs" variant="outline" onClick={onOpenSettings}>
+                {uiText('Review Bot settings')}
+              </Button>
+            </div>
+          )}
+        </div>
+      </details>
       <OrchestratorPanel bot={task} onOpenTask={onOpenTask} onChangeHarness={onOpenSettings} />
       {supportedTabs.length > 1 && (
         <div
@@ -435,8 +546,8 @@ export function BotHomePanel({
             <button
               key={id}
               type="button"
-              aria-pressed={sectionTab === id}
-              data-active={sectionTab === id || undefined}
+              aria-pressed={activeTab === id}
+              data-active={activeTab === id || undefined}
               className="studio-pane-tab inline-flex h-7.5 items-center gap-1.5 px-2.5 text-xs text-muted-foreground transition-colors focus-visible:outline-2 focus-visible:outline-ring data-[active]:text-foreground"
               onClick={() => setSectionTab(id)}
             >
@@ -454,14 +565,14 @@ export function BotHomePanel({
         </div>
       )}
 
-      {sectionTab === 'rooms' && <BotRoomsPanel rooms={snapshot?.botRooms ?? []} />}
-      {sectionTab === 'trust' && (
+      {activeTab === 'rooms' && <BotRoomsPanel rooms={snapshot?.botRooms ?? []} />}
+      {activeTab === 'trust' && (
         <BotSecurityTransparencyPanel
           botId={task.id}
           accessRequests={snapshot?.botAccessRequests ?? []}
         />
       )}
-      {sectionTab === 'usage' && (
+      {activeTab === 'usage' && (
         <LiveUsageRosterPanel
           entries={rosterEntries}
           onActivateAccount={(accountId) => {
@@ -470,7 +581,7 @@ export function BotHomePanel({
         />
       )}
 
-      {sectionTab === 'items' && (
+      {activeTab === 'items' && (
         <>
           {!connected && (
             <p role="status" className="text-xs text-muted-foreground">
@@ -526,6 +637,52 @@ export function BotHomePanel({
               />
             )}
           </div>
+
+          {items.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Input
+                type="search"
+                value={itemQuery}
+                onChange={(e) => setItemQuery(e.target.value)}
+                aria-label={uiText('Search Bot work items')}
+                placeholder={uiText('Filter work items…')}
+                className="h-7 min-w-36 flex-1 text-xs"
+              />
+              <div
+                className="flex flex-wrap items-center gap-1"
+                role="group"
+                aria-label={uiText('Filter by status')}
+              >
+                {(
+                  [
+                    ['all', 'All'],
+                    ['needs-you', 'Needs you'],
+                    ['in-progress', 'In progress'],
+                    ['waiting', 'Waiting'],
+                    ['planned', 'Planned'],
+                    ['closed', 'Closed'],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={itemStatusFilter === value}
+                    onClick={() => {
+                      setItemStatusFilter(value)
+                      if (value === 'closed') setShowClosed(true)
+                    }}
+                    className={`rounded-full border px-2 py-0.5 text-micro ${
+                      itemStatusFilter === value
+                        ? 'border-primary/50 bg-primary/10 font-medium text-foreground'
+                        : 'border-border-hairline text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    {uiText(label)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           {snapshot?.botLookAroundSupported && suggestions.length > 0 && (
             <HomeSection title={uiText('Suggestions')} count={suggestions.length}>

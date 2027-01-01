@@ -8,7 +8,7 @@ import { SiteEffects } from '../components/site-effects'
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://dovo.studio'),
-  title: { default: 'Dovo Studio — A workspace for coding agents', template: '%s · Dovo Studio' },
+  title: { default: 'Dovo Studio: A workspace for coding agents', template: '%s · Dovo Studio' },
   description:
     'Bring coding agents, code review, browser previews, artifacts and automations together. Run Dovo Studio on your computer and connect from desktop or web. iPhone is work in progress; Android is coming soon.',
   applicationName: 'Dovo Studio',

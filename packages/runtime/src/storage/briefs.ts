@@ -133,6 +133,19 @@ export class BriefStore {
       CREATE INDEX IF NOT EXISTS brief_receipts_brief_decision ON brief_delivery_receipts(brief_id, decision_key);
       CREATE INDEX IF NOT EXISTS brief_receipts_task ON brief_delivery_receipts(task_id, brief_id);
 
+      CREATE TABLE IF NOT EXISTS brief_delivery_receipts_v2 (
+        task_id TEXT NOT NULL,
+        brief_id TEXT NOT NULL,
+        decision_key TEXT NOT NULL,
+        revision_key TEXT NOT NULL,
+        session_epoch TEXT NOT NULL DEFAULT '',
+        delivered_at TEXT NOT NULL,
+        delivery_kind TEXT NOT NULL,
+        PRIMARY KEY (task_id, brief_id, decision_key, revision_key, session_epoch)
+      );
+      CREATE INDEX IF NOT EXISTS brief_receipts_v2_brief_decision ON brief_delivery_receipts_v2(brief_id, decision_key);
+      CREATE INDEX IF NOT EXISTS brief_receipts_v2_task ON brief_delivery_receipts_v2(task_id, brief_id);
+
       CREATE TABLE IF NOT EXISTS brief_pages (
         id TEXT PRIMARY KEY,
         brief_id TEXT NOT NULL,
@@ -661,14 +674,29 @@ export class BriefStore {
     commitSha: string,
     entries: readonly Omit<GitIndexedRecord, 'repositoryId' | 'ref' | 'commitSha' | 'indexedAt'>[],
     diagnostics: readonly BriefDiagnostic[],
+    pathPrefixes?: readonly string[],
   ) {
     const now = new Date().toISOString()
+    const normalizedPrefixes = (pathPrefixes ?? [])
+      .map((prefix) => prefix.replace(/^\/+|\/+$/g, ''))
+      .filter(Boolean)
     this.db.transaction(() => {
-      this.db
-        .prepare('DELETE FROM brief_git_index WHERE repository_id = ? AND ref = ?')
-        .run(repositoryId, ref)
+      if (normalizedPrefixes.length > 0) {
+        const del = this.db.prepare(
+          `DELETE FROM brief_git_index
+           WHERE repository_id = ? AND ref = ? AND (file_path = ? OR file_path LIKE ? ESCAPE '\\')`,
+        )
+        for (const prefix of normalizedPrefixes) {
+          const escaped = prefix.replace(/[\\%_]/g, '\\$&')
+          del.run(repositoryId, ref, prefix, `${escaped}/%`)
+        }
+      } else {
+        this.db
+          .prepare('DELETE FROM brief_git_index WHERE repository_id = ? AND ref = ?')
+          .run(repositoryId, ref)
+      }
       const insert = this.db.prepare(
-        `INSERT INTO brief_git_index (
+        `INSERT OR REPLACE INTO brief_git_index (
            repository_id, ref, commit_sha, file_path, kind, record_id, parsed_json, indexed_at
          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       )
@@ -732,19 +760,44 @@ export class BriefStore {
     }
   }
 
-  listGitIndex(repositoryId: string, ref: string, kind?: 'decision' | 'page'): GitIndexedRecord[] {
+  listGitIndex(
+    repositoryId: string,
+    ref: string,
+    kind?: 'decision' | 'page',
+    pathPrefix?: string,
+  ): GitIndexedRecord[] {
+    const normalizedPrefix = pathPrefix?.replace(/^\/+|\/+$/g, '')
+    const escapedPrefix = normalizedPrefix?.replace(/[\\%_]/g, '\\$&')
     const rows = (
-      kind
+      kind && normalizedPrefix
         ? this.db
             .prepare(
-              'SELECT * FROM brief_git_index WHERE repository_id = ? AND ref = ? AND kind = ? ORDER BY record_id ASC',
+              `SELECT * FROM brief_git_index
+               WHERE repository_id = ? AND ref = ? AND kind = ?
+                 AND (file_path = ? OR file_path LIKE ? ESCAPE '\\')
+               ORDER BY record_id ASC`,
             )
-            .all(repositoryId, ref, kind)
-        : this.db
-            .prepare(
-              'SELECT * FROM brief_git_index WHERE repository_id = ? AND ref = ? ORDER BY record_id ASC',
-            )
-            .all(repositoryId, ref)
+            .all(repositoryId, ref, kind, normalizedPrefix, `${escapedPrefix}/%`)
+        : kind
+          ? this.db
+              .prepare(
+                'SELECT * FROM brief_git_index WHERE repository_id = ? AND ref = ? AND kind = ? ORDER BY record_id ASC',
+              )
+              .all(repositoryId, ref, kind)
+          : normalizedPrefix
+            ? this.db
+                .prepare(
+                  `SELECT * FROM brief_git_index
+                   WHERE repository_id = ? AND ref = ?
+                     AND (file_path = ? OR file_path LIKE ? ESCAPE '\\')
+                   ORDER BY record_id ASC`,
+                )
+                .all(repositoryId, ref, normalizedPrefix, `${escapedPrefix}/%`)
+            : this.db
+                .prepare(
+                  'SELECT * FROM brief_git_index WHERE repository_id = ? AND ref = ? ORDER BY record_id ASC',
+                )
+                .all(repositoryId, ref)
     ) as Record<string, unknown>[]
     return rows.map((row) => ({
       repositoryId: String(row.repository_id),
@@ -766,9 +819,27 @@ export class BriefStore {
     decisionKey: string
     revisionKey: string
     deliveryKind: BriefDeliveryKind
+    sessionEpoch?: string
   }): boolean {
     const now = new Date().toISOString()
-    const result = this.db
+    const epoch = input.sessionEpoch ?? ''
+    const v2 = this.db
+      .prepare(
+        `INSERT OR IGNORE INTO brief_delivery_receipts_v2 (
+           task_id, brief_id, decision_key, revision_key, session_epoch, delivered_at, delivery_kind
+         ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        input.taskId,
+        input.briefId,
+        input.decisionKey,
+        input.revisionKey,
+        epoch,
+        now,
+        input.deliveryKind,
+      )
+    // Maintain legacy table for rollback safety.
+    this.db
       .prepare(
         `INSERT OR IGNORE INTO brief_delivery_receipts (
            task_id, brief_id, decision_key, revision_key, delivered_at, delivery_kind
@@ -782,20 +853,66 @@ export class BriefStore {
         now,
         input.deliveryKind,
       )
-    return result.changes > 0
+    return v2.changes > 0
   }
 
-  hasDeliveryReceipt(taskId: string, decisionKey: string, revisionKey: string): boolean {
-    const row = this.db
-      .prepare(
-        'SELECT 1 FROM brief_delivery_receipts WHERE task_id = ? AND decision_key = ? AND revision_key = ? LIMIT 1',
-      )
-      .get(taskId, decisionKey, revisionKey)
-    return !!row
+  hasDeliveryReceipt(
+    taskId: string,
+    decisionKey: string,
+    revisionKey: string,
+    briefId?: string,
+    sessionEpoch = '',
+  ): boolean {
+    const v2Row = briefId
+      ? this.db
+          .prepare(
+            `SELECT 1 FROM brief_delivery_receipts_v2
+             WHERE task_id = ? AND brief_id = ? AND decision_key = ? AND revision_key = ? AND session_epoch = ?
+             LIMIT 1`,
+          )
+          .get(taskId, briefId, decisionKey, revisionKey, sessionEpoch)
+      : this.db
+          .prepare(
+            `SELECT 1 FROM brief_delivery_receipts_v2
+             WHERE task_id = ? AND decision_key = ? AND revision_key = ? AND session_epoch = ?
+             LIMIT 1`,
+          )
+          .get(taskId, decisionKey, revisionKey, sessionEpoch)
+    if (v2Row) return true
+    if (sessionEpoch) return false
+    const legacyRow = briefId
+      ? this.db
+          .prepare(
+            `SELECT 1 FROM brief_delivery_receipts
+             WHERE task_id = ? AND brief_id = ? AND decision_key = ? AND revision_key = ?
+             LIMIT 1`,
+          )
+          .get(taskId, briefId, decisionKey, revisionKey)
+      : this.db
+          .prepare(
+            `SELECT 1 FROM brief_delivery_receipts
+             WHERE task_id = ? AND decision_key = ? AND revision_key = ?
+             LIMIT 1`,
+          )
+          .get(taskId, decisionKey, revisionKey)
+    return !!legacyRow
   }
 
   listReceiptsForTask(taskId: string, briefId?: string): BriefDeliveryReceipt[] {
-    const rows = (
+    const v2Rows = (
+      briefId
+        ? this.db
+            .prepare(
+              'SELECT * FROM brief_delivery_receipts_v2 WHERE task_id = ? AND brief_id = ? ORDER BY delivered_at ASC',
+            )
+            .all(taskId, briefId)
+        : this.db
+            .prepare(
+              'SELECT * FROM brief_delivery_receipts_v2 WHERE task_id = ? ORDER BY delivered_at ASC',
+            )
+            .all(taskId)
+    ) as Record<string, unknown>[]
+    const legacyRows = (
       briefId
         ? this.db
             .prepare(
@@ -808,28 +925,46 @@ export class BriefStore {
             )
             .all(taskId)
     ) as Record<string, unknown>[]
-    return rows.map((row) => ({
-      taskId: String(row.task_id),
-      briefId: String(row.brief_id),
-      decisionKey: String(row.decision_key),
-      revisionKey: String(row.revision_key),
-      deliveredAt: String(row.delivered_at),
-      deliveryKind: String(row.delivery_kind) as BriefDeliveryKind,
-    }))
+    const merged = new Map<string, BriefDeliveryReceipt>()
+    for (const row of [...legacyRows, ...v2Rows]) {
+      const receipt: BriefDeliveryReceipt = {
+        taskId: String(row.task_id),
+        briefId: String(row.brief_id),
+        decisionKey: String(row.decision_key),
+        revisionKey: String(row.revision_key),
+        deliveredAt: String(row.delivered_at),
+        deliveryKind: String(row.delivery_kind) as BriefDeliveryKind,
+      }
+      merged.set(`${receipt.briefId}:${receipt.decisionKey}:${receipt.revisionKey}`, receipt)
+    }
+    return [...merged.values()]
   }
 
   listReceiptsForBrief(briefId: string): BriefDeliveryReceipt[] {
-    const rows = this.db
+    const v2Rows = this.db
+      .prepare(
+        'SELECT * FROM brief_delivery_receipts_v2 WHERE brief_id = ? ORDER BY delivered_at ASC',
+      )
+      .all(briefId) as Record<string, unknown>[]
+    const legacyRows = this.db
       .prepare('SELECT * FROM brief_delivery_receipts WHERE brief_id = ? ORDER BY delivered_at ASC')
       .all(briefId) as Record<string, unknown>[]
-    return rows.map((row) => ({
-      taskId: String(row.task_id),
-      briefId: String(row.brief_id),
-      decisionKey: String(row.decision_key),
-      revisionKey: String(row.revision_key),
-      deliveredAt: String(row.delivered_at),
-      deliveryKind: String(row.delivery_kind) as BriefDeliveryKind,
-    }))
+    const merged = new Map<string, BriefDeliveryReceipt>()
+    for (const row of [...legacyRows, ...v2Rows]) {
+      const receipt: BriefDeliveryReceipt = {
+        taskId: String(row.task_id),
+        briefId: String(row.brief_id),
+        decisionKey: String(row.decision_key),
+        revisionKey: String(row.revision_key),
+        deliveredAt: String(row.delivered_at),
+        deliveryKind: String(row.delivery_kind) as BriefDeliveryKind,
+      }
+      merged.set(
+        `${receipt.taskId}:${receipt.briefId}:${receipt.decisionKey}:${receipt.revisionKey}`,
+        receipt,
+      )
+    }
+    return [...merged.values()]
   }
 
   // ─── Spec Pages & Block Comments ───────────────────────────────────────────

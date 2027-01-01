@@ -9,12 +9,14 @@ export function journalProvider(
   id: string,
   turnId: string,
   acceptsProviderEvents: () => boolean,
+  onActionId?: (actionId: string) => void,
 ): Pick<AgentAdapter, 'run'> {
   let providerAttempt = 0
   return {
     run: async (input: AgentRun) => {
       const ordinal = providerAttempt++
       const actionId = ordinal ? `start:${turnId}:repair:${ordinal}` : `start:${turnId}`
+      onActionId?.(actionId)
       if (ordinal)
         store.updateTask(id, (task) => task, undefined, {
           id: actionId,

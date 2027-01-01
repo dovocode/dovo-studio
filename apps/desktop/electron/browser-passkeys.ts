@@ -9,6 +9,7 @@ const entitlements = Schema.Struct({
   'keychain-access-groups': Schema.optional(Schema.Array(Schema.String)),
   'com.apple.developer.associated-domains': Schema.optional(Schema.Array(Schema.String)),
 })
+
 export function macAuthenticators(
   raw: unknown,
   profile: boolean,
@@ -25,6 +26,20 @@ export function macAuthenticators(
     ...(touch ? { touchID: { keychainAccessGroup: group } } : {}),
     ...(profile && associated ? { platformPasskeys: true } : {}),
   }
+}
+
+export function platformPasskeyOptions(
+  platform: NodeJS.Platform,
+): Electron.ConfigureWebAuthnOptions | null {
+  if (platform === 'win32') {
+    // Windows Hello / WebAuthn native platform authenticator mediation.
+    return { platformPasskeys: true }
+  }
+  if (platform === 'linux') {
+    // Linux FIDO2 / CTAP2 & platform authenticator mediation when supported by the Electron runtime.
+    return { platformPasskeys: true }
+  }
+  return null
 }
 
 export async function configureMacPasskeys(app: Electron.App) {
@@ -48,5 +63,24 @@ export async function configureMacPasskeys(app: Electron.App) {
     if (options.platformPasskeys || options.touchID) app.configureWebAuthn(options)
   } catch {
     console.warn('Platform passkeys unavailable for this macOS build.')
+  }
+}
+
+/** Configure platform WebAuthn/Passkey support across macOS, Windows Hello, and Linux FIDO2. */
+export async function configurePlatformPasskeys(
+  app: Electron.App,
+  platform: NodeJS.Platform = process.platform,
+) {
+  if (platform === 'darwin') {
+    await configureMacPasskeys(app)
+    return
+  }
+  const options = platformPasskeyOptions(platform)
+  if (!options) return
+  if (typeof app.configureWebAuthn !== 'function') return
+  try {
+    app.configureWebAuthn(options)
+  } catch {
+    console.warn(`Platform passkeys unavailable for this ${platform} build.`)
   }
 }

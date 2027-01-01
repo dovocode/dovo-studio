@@ -511,7 +511,7 @@ export async function executeCodeTool(options: {
                 : `tools.dovo.${first.tool.name}({ action: ${JSON.stringify(first.action)} })`
             const schemaHint = formatToolSchemaHint(first.tool)
             throw new Error(
-              `Tool "${call.name}" is disabled or unavailable as a top-level tool — it is an action on "${first.tool.name}". Call ${callExample}${schemaHint ? ` (${schemaHint})` : ''}. Search enabled tools with await tools.search({source:"dovo"|"harness"|"mcp"}) (similar: ${actionOwners.map((o) => o.tool.name).join(', ')}).`,
+              `Tool "${call.name}" is disabled or unavailable as a top-level tool. It is an action on "${first.tool.name}". Call ${callExample}${schemaHint ? ` (${schemaHint})` : ''}. Search enabled tools with await tools.search({source:"dovo"|"harness"|"mcp"}) (similar: ${actionOwners.map((o) => o.tool.name).join(', ')}).`,
             )
           }
           const tokens = call.name

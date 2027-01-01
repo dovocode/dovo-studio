@@ -9,6 +9,7 @@ export const Text=({children,accessibilityRole})=><span role={accessibilityRole}
 export const Action=({label,onPress,disabled})=><button disabled={disabled} onClick={onPress}>{label}</button>;
 export const Button=({children,size,variant,...props})=><button {...props}>{children}</button>;
 export const Input=props=><input {...props}/>;
+export const Checkbox=({checked,onCheckedChange,...props})=><input type="checkbox" checked={!!checked} onChange={event=>onCheckedChange?.(event.target.checked)} {...props}/>;
 export const ChoicePicker=({children,onValueChange,...props})=><select {...props} onChange={event=>onValueChange(event.target.value)}>{children}</select>;
 export const FormField=({label,children})=>{const id=useId();return <label htmlFor={id}>{label}{cloneElement(children,{id})}</label>};
 export const SettingsField=({label,value,onChangeText,editable,placeholder})=><label>{label}<input aria-label={label} value={value} placeholder={placeholder} disabled={editable===false} onChange={e=>onChangeText(e.target.value)}/></label>;

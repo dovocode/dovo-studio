@@ -719,34 +719,28 @@ export class PullCache {
       .map((row) => row.key)
       .filter(matches)
     if (keys.length) {
-      const selectValue = this.db.prepare('SELECT value FROM pull_cache WHERE key=?')
-      const updateValue = this.db.prepare('UPDATE pull_cache SET value=? WHERE key=?')
+      // Mark matching rows stale directly in SQLite only when not already stale,
+      // avoiding parsing/rewriting every cached PR JSON blob on repeated invalidations.
+      const markStale = this.db.prepare(
+        "UPDATE pull_cache SET value = json_set(value, '$.stale', json('true')) WHERE key = ? AND json_valid(value) = 1 AND json_extract(value, '$.stale') IS NOT 1",
+      )
+      const deleteInvalid = this.db.prepare(
+        'DELETE FROM pull_cache WHERE key = ? AND json_valid(value) = 0',
+      )
       this.db.transaction(() => {
         for (const key of keys) {
           this.memory.delete(key)
-          const row = decode(
-            Schema.UndefinedOr(mutableStruct({ value: Schema.String })),
-            selectValue.get(key),
-          )
-          if (row) {
-            try {
-              const value = decode(
-                Schema.StructWithRest(Schema.Struct(mutableStruct({}).fields), [
-                  Schema.Record(Schema.String, Schema.mutableKey(Schema.Unknown)),
-                ]),
-                JSON.parse(row.value),
-              )
-              updateValue.run(JSON.stringify({ ...value, stale: true }), key)
-            } catch {
-              this.deleteRow.run(key)
-            }
-          }
+          deleteInvalid.run(key)
+          markStale.run(key)
           this.errors.delete(key)
           this.failedAt.delete(key)
         }
       })()
     }
     for (const key of this.memory.keys()) if (matches(key)) this.memory.delete(key)
+    for (const key of this.missing.keys()) if (matches(key)) this.missing.delete(key)
+    for (const key of this.errors.keys()) if (matches(key)) this.errors.delete(key)
+    for (const key of this.failedAt.keys()) if (matches(key)) this.failedAt.delete(key)
     for (const key of this.pending.keys()) if (matches(key)) this.invalidated.add(key)
   }
   disposeEffect() {

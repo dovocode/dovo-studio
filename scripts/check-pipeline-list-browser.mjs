@@ -19,6 +19,7 @@ const flat=style=>Object.assign({},...(Array.isArray(style)?style.flat(Infinity)
 export const View=({children,style,accessibilityLabel,testID})=><div data-testid={testID} aria-label={accessibilityLabel} style={{display:'flex',flexDirection:'column',minWidth:0,...flat(style)}}>{children}</div>;
 export const ScrollView=({children,style,contentContainerStyle,horizontal})=><div style={{display:'flex',flexDirection:horizontal?'row':'column',minWidth:0,...flat(style),...flat(contentContainerStyle)}}>{children}</div>;
 export const Platform={OS:'ios'};
+export const useWindowDimensions=()=>({width:window.innerWidth||390,height:window.innerHeight||844,scale:2,fontScale:1});
 export const StyleSheet={create:s=>s,flatten:flat,hairlineWidth:1};
 export const PanResponder={create:()=>({panHandlers:{}})};
 export const SectionList=({sections=[],renderItem,renderSectionHeader,ListHeaderComponent,ListFooterComponent,ListEmptyComponent})=><div>{ListHeaderComponent}{sections.length?sections.map((section,si)=><div key={section.key??si}>{renderSectionHeader?.({section})}{(section.data??[]).map((item,index)=><div key={index}>{renderItem({item,index,section})}</div>)}</div>):ListEmptyComponent}{ListFooterComponent}</div>;

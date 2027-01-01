@@ -18,8 +18,10 @@ import {
   ChevronRight,
   Clock,
   Pause,
+  Play,
   Plus,
   RefreshCw,
+  Undo2,
   Workflow,
 } from 'lucide-react'
 import * as studioCore from '@dovo/studio-core'
@@ -53,6 +55,15 @@ import {
 import { AutomationDetail } from './automation-detail'
 import { CachedAutomation } from './cached-automation'
 import { aggregateAutomations, liveAutomationRuntimes, type FleetAutomation } from './fleet'
+import {
+  DEFAULT_JOBS_FILTER_PREFS,
+  filterFleetAutomations,
+  hasAutomaticTriggers,
+  readJobsFilterPrefs,
+  writeJobsFilterPrefs,
+  type JobsEnabledFilter,
+  type JobsTriggerFilter,
+} from './automation-refinements'
 import { newNode } from './graph'
 import { automationDestination } from './automation-destination'
 type Selection = {
@@ -114,6 +125,7 @@ function selectJobsWorkspace(store: WorkspaceContextValue) {
     connected: store.connected,
     switchRuntime: store.switchRuntime,
     setWorkspace: store.setWorkspace,
+    flush: store.flush,
     refreshRuntimes: store.refreshRuntimes,
   }
 }
@@ -128,6 +140,7 @@ function sameJobsWorkspace(
     a.connected === b.connected &&
     a.switchRuntime === b.switchRuntime &&
     a.setWorkspace === b.setWorkspace &&
+    a.flush === b.flush &&
     a.refreshRuntimes === b.refreshRuntimes &&
     a.entries.length === b.entries.length &&
     a.entries.every((entry, index) => {
@@ -171,16 +184,39 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
     connected,
     switchRuntime,
     setWorkspace,
+    flush,
     refreshRuntimes,
   } = useJobsWorkspaceSelector(selectJobsWorkspace, sameJobsWorkspace)
+  const getStorage = () => {
+    try {
+      return typeof window !== 'undefined' ? window.localStorage : null
+    } catch {
+      return null
+    }
+  }
+  const initialPrefs = readJobsFilterPrefs(getStorage())
   const [selected, setSelected] = useApplicationState<Selection | null>(remembered.selected)
   const [sidebarVisible] = useLeftSidebar()
-  const [search, setSearch] = useApplicationState(remembered.search)
+  const [search, setSearch] = useApplicationState(remembered.search || initialPrefs.search)
   const { searchRef, onKeyDown } = useSidebarKeyboard({
     rows: '[data-automation-row]',
     clearSearch: () => setSearch(''),
   })
-  const [attentionOnly, setAttentionOnly] = useApplicationState(remembered.attentionOnly)
+  const [attentionOnly, setAttentionOnly] = useApplicationState(
+    remembered.attentionOnly || initialPrefs.attentionOnly,
+  )
+  const [computerId, setComputerId] = useApplicationState(initialPrefs.computerId)
+  const [triggerKind, setTriggerKind] = useApplicationState<JobsTriggerFilter>(
+    initialPrefs.triggerKind,
+  )
+  const [enabledFilter, setEnabledFilter] = useApplicationState<JobsEnabledFilter>(
+    initialPrefs.enabledFilter,
+  )
+  const [pauseUndo, setPauseUndo] = useApplicationState<{
+    automationId: string
+    name: string
+    previousEnabled: boolean
+  } | null>(null)
   const list = useRef<HTMLElement>(null)
   useLayoutEffect(() => {
     if (list.current) list.current.scrollTop = remembered.scroll
@@ -204,7 +240,14 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
     }
     remembered.search = search
     remembered.attentionOnly = attentionOnly
-  }, [selected, search, attentionOnly])
+    writeJobsFilterPrefs(getStorage(), {
+      search,
+      attentionOnly,
+      computerId,
+      triggerKind,
+      enabledFilter,
+    })
+  }, [selected, search, attentionOnly, computerId, triggerKind, enabledFilter])
   const completedCreation = useRef('')
   const request = useRef(0)
   useEffect(
@@ -225,17 +268,61 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
   const destination = automationDestination(rows, activeRuntimeId, entityId, automationTarget)
   const notifiedRow = destination?.row
   const query = search.trim().toLowerCase()
-  const filtering = !!query || attentionOnly
+  const filtering =
+    !!query ||
+    attentionOnly ||
+    computerId !== 'all' ||
+    triggerKind !== 'all' ||
+    enabledFilter !== 'all'
   const needsAttention = (row: FleetAutomation) =>
     row.needsInput || automationRunNeedsReview(row.latest) || row.latest?.status === 'failed'
   const attentionCount = rows.filter(needsAttention).length
-  const visible = rows.filter(
-    (row) =>
-      (!attentionOnly || needsAttention(row)) &&
-      [row.flow.name, row.runtimeName, ...row.projects, row.status, row.botJob ?? ''].some(
-        (value) => value.toLowerCase().includes(query),
-      ),
+  const visible = filterFleetAutomations(
+    rows,
+    { search, attentionOnly, computerId, triggerKind, enabledFilter },
+    needsAttention,
   )
+  const toggleRowEnabled = async (row: FleetAutomation, nextEnabled: boolean) => {
+    if (!connected || !isActiveRuntime(row.runtime.profile, activeRuntimeId, connection)) {
+      return
+    }
+    const previousEnabled = Boolean(row.flow.enabled)
+    setWorkspace((current) => ({
+      ...current,
+      automations: current.automations.map((item) =>
+        item.id === row.flow.id ? { ...item, enabled: nextEnabled } : item,
+      ),
+    }))
+    try {
+      await flush()
+      setPauseUndo({ automationId: row.flow.id, name: row.flow.name, previousEnabled })
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    }
+  }
+  const undoPauseToggle = async () => {
+    if (!pauseUndo || !connected) return
+    const target = pauseUndo
+    setPauseUndo(null)
+    setWorkspace((current) => ({
+      ...current,
+      automations: current.automations.map((item) =>
+        item.id === target.automationId ? { ...item, enabled: target.previousEnabled } : item,
+      ),
+    }))
+    try {
+      await flush()
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    }
+  }
+  const resetFleetFilters = () => {
+    setSearch(DEFAULT_JOBS_FILTER_PREFS.search)
+    setAttentionOnly(DEFAULT_JOBS_FILTER_PREFS.attentionOnly)
+    setComputerId(DEFAULT_JOBS_FILTER_PREFS.computerId)
+    setTriggerKind(DEFAULT_JOBS_FILTER_PREFS.triggerKind)
+    setEnabledFilter(DEFAULT_JOBS_FILTER_PREFS.enabledFilter)
+  }
   const loading = refreshing || entries.some((entry) => !entry.snapshot && !entry.error)
   const incomplete = entries.some((entry) => !entry.connected || entry.error || !entry.snapshot)
   const available = entries.some((entry) => entry.connected && !entry.error && entry.snapshot)
@@ -474,8 +561,58 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
                 </ToggleButton>
               </div>
               {!selected && (
-                <div className="mx-auto mt-2 flex w-full max-w-4xl items-center justify-between gap-2">
-                  <p role="status" className="text-micro text-ink-tertiary">
+                <div className="mx-auto mt-2 flex w-full max-w-4xl flex-wrap items-center gap-2">
+                  {entries.length > 1 && (
+                    <ChoicePicker
+                      aria-label="Filter by computer"
+                      className="h-7 w-auto text-xs"
+                      value={computerId}
+                      onValueChange={setComputerId}
+                    >
+                      <option value="all">All computers</option>
+                      {entries.map((entry) => (
+                        <option key={entry.profile.id} value={entry.profile.id}>
+                          {runtimeComputerName(entry)}
+                        </option>
+                      ))}
+                    </ChoicePicker>
+                  )}
+                  <ChoicePicker
+                    aria-label="Filter by trigger type"
+                    className="h-7 w-auto text-xs"
+                    value={triggerKind}
+                    onValueChange={(value) => setTriggerKind(value as JobsTriggerFilter)}
+                  >
+                    <option value="all">All triggers</option>
+                    <option value="schedule">Schedule</option>
+                    <option value="once">One time</option>
+                    <option value="webhook">Webhook</option>
+                    <option value="github">GitHub</option>
+                    <option value="mcp-event">MCP event</option>
+                    <option value="manual">Manual</option>
+                  </ChoicePicker>
+                  <ChoicePicker
+                    aria-label="Filter by trigger state"
+                    className="h-7 w-auto text-xs"
+                    value={enabledFilter}
+                    onValueChange={(value) => setEnabledFilter(value as JobsEnabledFilter)}
+                  >
+                    <option value="all">All states</option>
+                    <option value="enabled">Enabled</option>
+                    <option value="paused">Paused</option>
+                  </ChoicePicker>
+                  {filtering && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 px-2 text-xs"
+                      onClick={resetFleetFilters}
+                    >
+                      Reset filters
+                    </Button>
+                  )}
+                  <p role="status" className="ml-auto text-micro text-ink-tertiary">
                     {loading && !rows.length ? (
                       uiText('Loading automations…')
                     ) : (
@@ -489,6 +626,38 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
                       </>
                     )}
                   </p>
+                </div>
+              )}
+              {pauseUndo && (
+                <div
+                  role="status"
+                  className="mx-auto mt-2 flex w-full max-w-4xl items-center justify-between gap-2 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2 px-3 py-1.5 text-xs"
+                >
+                  <span>
+                    {pauseUndo.previousEnabled ? 'Paused' : 'Resumed'} triggers for{' '}
+                    <strong>{pauseUndo.name}</strong>.
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-6 gap-1 px-2 text-micro"
+                      onClick={() => void undoPauseToggle()}
+                    >
+                      <Undo2 className="size-3" aria-hidden="true" />
+                      Undo
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-6 px-1.5 text-micro"
+                      onClick={() => setPauseUndo(null)}
+                    >
+                      Dismiss
+                    </Button>
+                  </div>
                 </div>
               )}
             </div>
@@ -725,6 +894,36 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
                               )}
                             </span>
                           </button>
+                          {!selected &&
+                            hasAutomaticTriggers(row.flow) &&
+                            connected &&
+                            isActiveRuntime(row.runtime.profile, activeRuntimeId, connection) && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                className="mr-1 h-7 shrink-0 gap-1 px-2 text-micro"
+                                disabled={busy}
+                                aria-label={
+                                  row.flow.enabled
+                                    ? `Pause triggers for ${row.flow.name}`
+                                    : `Resume triggers for ${row.flow.name}`
+                                }
+                                onClick={() => void toggleRowEnabled(row, !row.flow.enabled)}
+                              >
+                                {row.flow.enabled ? (
+                                  <>
+                                    <Pause className="size-3" aria-hidden="true" />
+                                    Pause
+                                  </>
+                                ) : (
+                                  <>
+                                    <Play className="size-3" aria-hidden="true" />
+                                    Resume
+                                  </>
+                                )}
+                              </Button>
+                            )}
                           {run &&
                             (row.needsInput ||
                               run.status === 'waiting' ||

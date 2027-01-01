@@ -173,6 +173,11 @@ export function NativeComposerInput({
   const uiText = useInterfaceText()
 
   const { colors } = useTheme()
+  const { fontScale } = useWindowDimensions()
+  const car = useCarMode()
+  const heightScale = Math.max(1, Math.min(2.5, fontScale * (car ? carZoom : 1)))
+  const minHeight = Math.round((expanded ? 64 : 44) * heightScale)
+  const maxHeight = Math.round((expanded ? 220 : 144) * heightScale)
   const [eventCount, setEventCount] = useState(0)
   const observed = useRef(0)
   const view = useRef<{
@@ -238,7 +243,7 @@ export function NativeComposerInput({
         ? { onRichContentImage: ({ nativeEvent }) => onRichContentImage(nativeEvent) }
         : {})}
       onSize={({ nativeEvent }) => setHeight(nativeEvent.height)}
-      style={{ height: Math.max(expanded ? 64 : 44, Math.min(144, height)) }}
+      style={{ height: Math.max(minHeight, Math.min(maxHeight, height)) }}
     />
   )
 }

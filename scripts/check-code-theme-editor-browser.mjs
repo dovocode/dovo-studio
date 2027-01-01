@@ -30,7 +30,7 @@ createRoot(document.getElementById('app')).render(<PierreEditor task={{id:"proof
   [
     {
       path: '@dovo/studio-core',
-      contents: `export const useWorkspace=()=>({connection:{address:'http://runtime',token:'test'},workspace:{repositories:[]}});export * from '${root}/packages/studio-core/src/preferences.ts';export * from '${root}/packages/studio-core/src/themes.ts';`,
+      contents: `export const useWorkspace=()=>({connection:{address:'http://runtime',token:'test'},workspace:{repositories:[]}});export const useStudioHost=()=>({});export * from '${root}/packages/studio-core/src/shortcuts.ts';export * from '${root}/packages/studio-core/src/preferences.ts';export * from '${root}/packages/studio-core/src/themes.ts';`,
     },
     {
       path: '@dovo/studio-core/state',

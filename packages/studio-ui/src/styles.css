@@ -5,9 +5,9 @@
 @import '@dovo/web-ui/markdown.css';
 @import './styles/base.css';
 @import './styles/shell-chrome.css';
-@import './styles/browser.css';
 @import './styles/workbench.css';
 @import './styles/settings-and-views.css';
+@import './styles/print.css';
 @source '../../web-ui/src';
 @source './';
 @source '../../extension-tasks/src';

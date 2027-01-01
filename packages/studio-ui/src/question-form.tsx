@@ -122,13 +122,20 @@ export function QuestionForm({
   const shortcutQuestion = questionShortcutQuestion(request.prompt.questions, shortcutQuestionId)
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (busy || attachmentsBusy) return
       if (
-        busy ||
-        attachmentsBusy ||
-        event.shiftKey ||
-        humanInputShortcutTarget(event) !== form.current
-      )
+        event.key === 'Enter' &&
+        (event.metaKey || event.ctrlKey) &&
+        !event.altKey &&
+        !event.shiftKey &&
+        form.current?.contains(event.target as Node)
+      ) {
+        if (!connected) return
+        event.preventDefault()
+        form.current.requestSubmit()
         return
+      }
+      if (event.shiftKey || humanInputShortcutTarget(event) !== form.current) return
       if (event.key === 'Enter') {
         // Offline edits stay in the form. Sending waits for the runtime to confirm the request.
         if (!connected) return

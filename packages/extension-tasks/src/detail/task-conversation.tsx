@@ -75,7 +75,7 @@ import { ActiveSubagentsStrip } from './active-subagents-strip'
 import { SupervisionStrip } from '../bots/orchestrator/supervision-strip'
 import { useUserAction } from './use-user-action'
 import { useTaskViewed } from '../chat/thread/use-task-viewed'
-import { Button } from '@dovo/studio-ui'
+import { Button, ErrorBoundary } from '@dovo/studio-ui'
 import { ArtifactOpenContext } from '../chat/artifact-open-context'
 import { TaskPullLinkDialog } from '../dialogs/task-pull-link-dialog'
 import { ChatImageEditProvider } from '../chat/composer/chat-image-edit'
@@ -1437,58 +1437,64 @@ export function TaskConversation({
             {task.machineHandoff ? (
               <MachineHandoffNotice handoff={task.machineHandoff} taskId={task.id} />
             ) : (
-              <Composer
-                startup={welcome}
-                onStartBackground={welcome ? onStartBackground : undefined}
-                collapsed={minimalComposer && collapseComposerOnScroll && composerCollapsed}
+              <ErrorBoundary
                 key={JSON.stringify([connection?.runtimeId, pendingScope])}
-                task={task}
-                temporary={temporary}
-                workspaceControls={workspaceControls}
-                workspaceMoving={projectMoving}
-                onWorkspaceMoving={setProjectMoving}
-                onSelectRemote={onSelectRemote}
-                queuedMessages={
-                  <ComposerActivity
-                    key={task.id}
-                    task={queueTask}
-                    pending={visiblePending}
-                    onSteer={followLatest}
-                    visible={visible}
-                    questionId={questionId}
-                    questionNavigation={questionNavigation}
-                    approvalId={approvalId}
-                    onUseDraft={(text, done) => {
-                      setComposerCollapsed(false)
-                      setRecoveryInsert({
-                        id: randomUUID(),
-                        taskId: task.id,
-                        scope: runtimeRecoveryScope(connection),
-                        text,
-                        once: true,
-                        done,
-                      })
-                    }}
-                  />
-                }
-                onPending={onPending}
-                onAside={onAside}
-                composerInsert={
-                  pendingRecovery ?? pendingTemplate ?? composerInsert ?? launch?.insert
-                }
-                onComposerInsertApplied={
-                  pendingRecovery
-                    ? () => {
-                        pendingRecovery.done()
-                        setRecoveryInsert(null)
-                      }
-                    : pendingTemplate
-                      ? () => setTemplateInsert(null)
-                      : composerInsert
-                        ? onComposerInsertApplied
-                        : launch?.onInsertApplied
-                }
-              />
+                scope="pane"
+                label="Composer"
+                diagnosticContext={{ surface: 'composer' }}
+              >
+                <Composer
+                  startup={welcome}
+                  onStartBackground={welcome ? onStartBackground : undefined}
+                  collapsed={minimalComposer && collapseComposerOnScroll && composerCollapsed}
+                  task={task}
+                  temporary={temporary}
+                  workspaceControls={workspaceControls}
+                  workspaceMoving={projectMoving}
+                  onWorkspaceMoving={setProjectMoving}
+                  onSelectRemote={onSelectRemote}
+                  queuedMessages={
+                    <ComposerActivity
+                      key={task.id}
+                      task={queueTask}
+                      pending={visiblePending}
+                      onSteer={followLatest}
+                      visible={visible}
+                      questionId={questionId}
+                      questionNavigation={questionNavigation}
+                      approvalId={approvalId}
+                      onUseDraft={(text, done) => {
+                        setComposerCollapsed(false)
+                        setRecoveryInsert({
+                          id: randomUUID(),
+                          taskId: task.id,
+                          scope: runtimeRecoveryScope(connection),
+                          text,
+                          once: true,
+                          done,
+                        })
+                      }}
+                    />
+                  }
+                  onPending={onPending}
+                  onAside={onAside}
+                  composerInsert={
+                    pendingRecovery ?? pendingTemplate ?? composerInsert ?? launch?.insert
+                  }
+                  onComposerInsertApplied={
+                    pendingRecovery
+                      ? () => {
+                          pendingRecovery.done()
+                          setRecoveryInsert(null)
+                        }
+                      : pendingTemplate
+                        ? () => setTemplateInsert(null)
+                        : composerInsert
+                          ? onComposerInsertApplied
+                          : launch?.onInsertApplied
+                  }
+                />
+              </ErrorBoundary>
             )}
             {welcome && launch?.content}
           </div>

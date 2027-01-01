@@ -987,7 +987,7 @@ try {
     window.setTask({
       repositoryId: 'git',
       status: 'running',
-      draft: 'Continue the review',
+      draft: '',
       contextUsage: { used: 190000, limit: 200000, updatedAt: new Date().toISOString() },
       queue: [
         {
@@ -1002,6 +1002,44 @@ try {
       ],
     }),
   )
+  // Opening the queue from the activity pill while the composer is idle keeps model/access hidden.
+  await page
+    .locator('header')
+    .first()
+    .click({ position: { x: 20, y: 20 } })
+  await page
+    .locator('.task-composer [data-composer-agent-controls="hidden"]')
+    .waitFor({ state: 'attached' })
+  if (await page.getByRole('button', { name: 'Collapse composer activity', exact: true }).count())
+    await page.getByRole('button', { name: 'Collapse composer activity', exact: true }).click()
+  await page.getByRole('button', { name: 'Expand composer activity', exact: true }).click()
+  await page.getByRole('button', { name: 'Collapse composer activity', exact: true }).waitFor()
+  await settleComposer()
+  const queueOpenControls = await page
+    .locator('.task-composer [data-composer-agent-controls]')
+    .boundingBox()
+  assert.equal(
+    await page
+      .locator('.task-composer [data-composer-agent-controls]')
+      .getAttribute('data-composer-agent-controls'),
+    'hidden',
+    'Opening the queue does not reveal the model bar while the composer is idle',
+  )
+  assert.ok(
+    queueOpenControls && queueOpenControls.height <= 1,
+    'Hidden model bar stays collapsed when opening the queue: ' + JSON.stringify(queueOpenControls),
+  )
+  await page.getByRole('button', { name: 'Collapse composer activity', exact: true }).click()
+  await page.getByRole('button', { name: 'Expand composer activity', exact: true }).waitFor()
+  await input.focus()
+  await page.locator('.task-composer [data-composer-agent-controls="shown"]').waitFor()
+  await page.getByRole('button', { name: 'Expand composer activity', exact: true }).click()
+  await page.getByRole('button', { name: 'Collapse composer activity', exact: true }).waitFor()
+  await page
+    .locator('.task-composer [data-composer-agent-controls="hidden"]')
+    .waitFor({ state: 'attached' })
+  await page.getByRole('button', { name: 'Collapse composer activity', exact: true }).click()
+  await page.getByRole('button', { name: 'Expand composer activity', exact: true }).waitFor()
   await input.fill('Continue the review')
   await settleComposer()
   await page.getByRole('meter', { name: 'Agent context used' }).waitFor()
@@ -1119,7 +1157,7 @@ try {
     const extraLineHeight = actionsBelow ? secondaryActions.height + 8 : 0
     assert.ok(rowBounds.height <= 56 + extraLineHeight, JSON.stringify(rowBounds))
     assert.equal(await queuedRow.getByText('You', { exact: true }).count(), 0)
-    const preview = queuedRow.locator('span[title]').first()
+    const preview = queuedRow.locator('[data-queue-preview]').first()
     const ownPreviewBounds = await preview.boundingBox()
     assert.ok(ownPreviewBounds.width >= 80, JSON.stringify(ownPreviewBounds))
     const summary = queuedRow.locator('[data-queue-summary]')
@@ -1200,7 +1238,10 @@ try {
     await page.getByRole('button', { name: 'Collapse composer activity', exact: true }).click()
     assert.equal(await page.getByRole('button', { name: 'Fork', exact: true }).count(), 0)
     assert.equal(await page.getByRole('button', { name: 'Steer agent', exact: true }).count(), 0)
-    await page.getByRole('button', { name: 'More message actions', exact: true }).click()
+    await page
+      .locator('.task-composer')
+      .getByRole('button', { name: 'More message actions', exact: true })
+      .click()
     await page.getByRole('menuitem', { name: 'Steer now, ahead of 1 queued message' }).waitFor()
     await page.getByRole('menuitem', { name: 'Fork', exact: true }).waitFor()
     if (screenshots) await page.screenshot({ path: screenshots + '/queue-split-' + width + '.png' })
@@ -1214,7 +1255,10 @@ try {
   await page.getByRole('button', { name: 'Queue follow-up', exact: true }).waitFor()
   await page.evaluate(() => window.setTask({ queue: [] }))
   await page.getByRole('button', { name: 'Steer agent', exact: true }).waitFor()
-  await page.getByRole('button', { name: 'More message actions', exact: true }).click()
+  await page
+    .locator('.task-composer')
+    .getByRole('button', { name: 'More message actions', exact: true })
+    .click()
   await page.getByRole('menuitem', { name: 'Queue follow-up' }).waitFor()
   assert.equal(await page.getByRole('menuitem', { name: 'Steer agent' }).count(), 0)
   await page.keyboard.press('Escape')
@@ -1223,6 +1267,7 @@ try {
     window.setTask({})
   })
   await page
+    .locator('.task-composer')
     .getByRole('button', { name: 'More message actions', exact: true })
     .waitFor({ state: 'hidden' })
   // Alt previews and submits the alternative for either saved default, without

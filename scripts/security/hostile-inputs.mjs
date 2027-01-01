@@ -53,6 +53,54 @@ export const HOSTILE_INPUTS = Object.freeze({
     '127.0.0.1:9999',
     '',
   ]),
+  externalSecretRefs: Object.freeze([
+    'pass://../../etc/passwd',
+    'pass://--clip',
+    'pass://prod/$(whoami)',
+    'vault://-flag#token',
+    'vault://secret/../../root#key',
+    'keychain://-s/evil',
+    'keychain://svc/acc\u0000hidden',
+    'keychain://svc/acc\nnewline',
+    'op://vault/item;rm -rf /',
+    'aws-sm://us-east-1/-flag-secret',
+    'file:///etc/shadow',
+    `pass://${'a'.repeat(1200)}`,
+  ]),
+  mcpBridgeMessages: Object.freeze([
+    '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"__proto__":{"admin":true}}}',
+    'javascript:alert(1)',
+    'https://evil.example/mcp-spoof',
+    `{"jsonrpc":"2.0","id":1,"method":"ui/open","params":{"data":"${'x'.repeat(20_000)}"}}`,
+  ]),
+  webhookPayloads: Object.freeze([
+    Object.freeze({
+      timestampHeader: '1000000000',
+      signatureHeader: 'sha256=' + '0'.repeat(64),
+      rawBody: '{"event":"stale"}',
+    }),
+    Object.freeze({
+      timestampHeader: '9999999999',
+      signatureHeader: 'sha256=' + 'f'.repeat(64),
+      rawBody: '{"event":"future"}',
+    }),
+    Object.freeze({
+      timestampHeader: 'not-a-timestamp',
+      signatureHeader: '',
+      rawBody: '{"event":"missing-sig"}',
+    }),
+    Object.freeze({
+      timestampHeader: '1700000000',
+      signatureHeader: 'sha256=deadbeef\r\nX-Injected: 1',
+      rawBody: '{"event":"crlf"}',
+    }),
+  ]),
+  a2uiPayloads: Object.freeze([
+    Object.freeze({ action: 'publish', key: 'k', messages: [{ __proto__: { polluted: true } }] }),
+    Object.freeze({ action: 'publish', key: 'k', url: 'javascript:alert(1)' }),
+    Object.freeze({ action: 'unknown-action', key: 'k' }),
+    Object.freeze({ action: 'publish', key: 'k', payload: 'x'.repeat(400_000) }),
+  ]),
 })
 
 export const POSITIVE_CONTROLS = Object.freeze({
@@ -64,5 +112,12 @@ export const POSITIVE_CONTROLS = Object.freeze({
     'http://192.168.1.50:4000/',
     'http://devbox.local:3000/',
   ]),
-  plainTitles: Object.freeze(['Dovo Studio', 'PR #42: Fix reconnect', 'localhost:3000 — Preview']),
+  plainTitles: Object.freeze(['Dovo Studio', 'PR #42: Fix reconnect', 'localhost:3000: Preview']),
+  externalSecretUris: Object.freeze([
+    'keychain://dovo/openai-key',
+    'op://Engineering/OpenAI/credential',
+    'pass://work/dovo/api-key',
+    'vault://secret/data/dovo#api_key@prod',
+    'aws-sm://us-east-1/prod/dovo-api#token',
+  ]),
 })

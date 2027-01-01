@@ -19,6 +19,8 @@ import type { GitService } from '../git/git.js'
 import type { GithubAccessContext, GithubCredentialSource } from '../git/github-access.js'
 import {
   pullLineCommentSchema,
+  pullBatchReviewResponseSchema,
+  pullBatchReviewSchema,
   pullLineCommentResponse,
   pullPageSchema,
   pullStackSchema,
@@ -443,6 +445,61 @@ export class PullRequests {
     )
     return decode(pullLineCommentResponse, {
       url: result.html_url,
+    })
+  }
+  async reviewBatch(cwd: string, value: unknown) {
+    const input = decode(pullBatchReviewSchema, value)
+    const repo = await this.location(cwd)
+    const pull = decode(
+      restDetail,
+      await this.json(cwd, ['api', '--hostname', repo.host, `${repo.path}/pulls/${input.number}`]),
+    )
+    if (
+      pull.head.sha !== input.headSha ||
+      (input.baseSha !== undefined && pull.base.sha !== input.baseSha)
+    )
+      throw new HttpError(409, 'This PR changed. Refresh before submitting your review.')
+    const payload = {
+      commit_id: input.headSha,
+      event: input.event,
+      body: input.body,
+      comments: input.comments.map((item) => {
+        const side = item.side === 'additions' ? 'RIGHT' : 'LEFT'
+        return {
+          path: item.path,
+          body: item.body,
+          side,
+          line: item.end,
+          ...(item.start === item.end ? {} : { start_line: item.start, start_side: side }),
+        }
+      }),
+    }
+    const rawResponse = await this.run(
+      cwd,
+      [
+        'api',
+        '--hostname',
+        repo.host,
+        `${repo.path}/pulls/${input.number}/reviews`,
+        '--method',
+        'POST',
+        '--input',
+        '-',
+      ],
+      false,
+      JSON.stringify(payload),
+    )
+    const parsedResponse = rawResponse.trim() ? JSON.parse(rawResponse) : {}
+    const result = decode(
+      mutableStruct({
+        html_url: Schema.optional(Schema.String),
+      }),
+      parsedResponse,
+    )
+    return decode(pullBatchReviewResponseSchema, {
+      ...(result.html_url ? { url: result.html_url } : {}),
+      submittedCount: input.comments.length,
+      batched: true,
     })
   }
   async status(cwd: string, number: number, background = false) {

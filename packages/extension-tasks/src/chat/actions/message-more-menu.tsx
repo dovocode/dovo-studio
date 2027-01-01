@@ -1,13 +1,20 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
+import { Schema } from 'effect'
 import {
+  BookmarkPlus,
+  Copy,
   Ellipsis,
   GitBranchPlus,
   GitFork,
+  Link2,
+  Minimize2,
+  Pencil,
   Quote,
   RotateCcw,
   SquareTerminal,
   Star,
 } from 'lucide-react'
+import { SavedPromptsDialog, suggestSavedPromptName } from '../../dialogs/saved-prompts-dialog'
 import {
   botResultSchema,
   codeBlockLabel,
@@ -15,6 +22,7 @@ import {
   forkFileDescription,
   forkMessagePreview,
   messageForkBlocker,
+  mutableStruct,
   randomUUID,
   resolveTaskDefaults,
   shellCommand,
@@ -45,6 +53,28 @@ import {
   MenuSeparator,
   MessageAction,
 } from '@dovo/studio-ui'
+import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
+
+const selectiveCompactApplyResponseSchema = mutableStruct({
+  snapshot: mutableStruct({ compactionId: Schema.String, summaryText: Schema.String }),
+})
+const selectiveCompactRestoreResponseSchema = mutableStruct({ ok: Schema.Boolean })
+
+export function markdownToPlainText(markdown: string): string {
+  return markdown
+    .replace(/```[a-zA-Z0-9_-]*\n([\s\S]*?)```/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/^>\s?/gm, '')
+    .replace(/^\s*[-*+]\s+/gm, '')
+    .replace(/(\*\*|__)(.*?)\1/g, '$2')
+    .replace(/(\*|_)(.*?)\1/g, '$2')
+    .replace(/~~(.*?)~~/g, '$1')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
 
 export function MessageMoreMenu({
   taskId,
@@ -54,6 +84,7 @@ export function MessageMoreMenu({
   ownsFooter,
   isPending,
   onQuote,
+  onEditAndResend,
   onBookmark,
   onTerminal,
 }: {
@@ -64,6 +95,7 @@ export function MessageMoreMenu({
   ownsFooter: boolean
   isPending: boolean
   onQuote?: () => void
+  onEditAndResend?: (text: string) => void
   onBookmark?: (messageId: string, bookmarked: boolean) => void
   onTerminal?: (terminalId: string) => void
 }) {
@@ -73,6 +105,7 @@ export function MessageMoreMenu({
   const host = useStudioHost()
   const forkId = useRef<string | undefined>(undefined)
   const [busy, setBusy] = useState(false)
+  const [savePromptOpen, setSavePromptOpen] = useState(false)
 
   const select = useCallback(
     (value: WorkspaceContextValue) => {
@@ -83,9 +116,12 @@ export function MessageMoreMenu({
       return {
         request: value.request,
         connected: value.connected,
+        activeRuntimeId: value.activeRuntimeId,
+        runtimeId: value.snapshot?.runtimeId,
         task,
         project,
         messageForkSupported: value.snapshot?.messageForkSupported,
+        liveSwarmExecutionSupported: value.snapshot?.liveSwarmExecutionSupported === true,
         botContextResetSupported: value.snapshot?.botContextResetSupported,
         defaults: value.snapshot?.defaults,
       }
@@ -95,9 +131,12 @@ export function MessageMoreMenu({
   const {
     request,
     connected,
+    activeRuntimeId,
+    runtimeId,
     task,
     project,
     messageForkSupported,
+    liveSwarmExecutionSupported,
     botContextResetSupported,
     defaults,
   } = useWorkspaceSelector(select, sameWorkspaceFields)
@@ -115,6 +154,24 @@ export function MessageMoreMenu({
 
   const canBookmark = message.role === 'assistant' && turn?.status !== 'running'
   const canQuote = message.role === 'assistant' && !!message.text && !!onQuote
+  const canCopyPlainText = !!message.text.trim()
+  const canCopyLink = !isPending
+  const canEditAndResend =
+    !isPending && message.role === 'user' && !!message.text.trim() && !!onEditAndResend
+  const canSaveAsPrompt =
+    !isPending &&
+    message.role === 'user' &&
+    !!message.text.trim() &&
+    !!task?.repositoryId &&
+    !!project &&
+    project.kind !== 'scratch'
+  const canSelectiveCompact =
+    !isPending &&
+    !!task &&
+    liveSwarmExecutionSupported &&
+    task.status !== 'running' &&
+    task.messages.length >= 3 &&
+    task.messages[0]?.id !== message.id
   const canForkMessage =
     !isPending &&
     !!task &&
@@ -131,12 +188,79 @@ export function MessageMoreMenu({
   const hasAnyItem =
     canBookmark ||
     canQuote ||
+    canCopyPlainText ||
+    canCopyLink ||
+    canEditAndResend ||
+    canSaveAsPrompt ||
+    canSelectiveCompact ||
     commands.length > 0 ||
     showForkConversation ||
     showTurnFork ||
     canResetBotContext
 
   if (!hasAnyItem) return null
+
+  const copyPlainText = () => {
+    const plain = markdownToPlainText(message.text)
+    void copyTextToClipboard(plain)
+      .then(() => toast.notify({ title: uiText('Copied plain text') }))
+      .catch((cause: unknown) =>
+        toast.notify({
+          title: uiText('Could not copy text'),
+          description: cause instanceof Error ? cause.message : String(cause),
+          tone: 'error',
+        }),
+      )
+  }
+
+  const copyMessageLink = () => {
+    const ref = `studio:${runtimeId ?? activeRuntimeId ?? 'local'}:thread:${taskId}#message-${message.id}`
+    void copyTextToClipboard(ref)
+      .then(() => toast.notify({ title: uiText('Copied message link') }))
+      .catch((cause: unknown) =>
+        toast.notify({
+          title: uiText('Could not copy link'),
+          description: cause instanceof Error ? cause.message : String(cause),
+          tone: 'error',
+        }),
+      )
+  }
+
+  const compactOlderTurns = async () => {
+    if (!connected || busy || !canSelectiveCompact) return
+    setBusy(true)
+    try {
+      const result = await request(
+        '/api/tasks/selective-compact/apply',
+        { taskId, direction: 'up_to_here', anchorMessageId: message.id },
+        selectiveCompactApplyResponseSchema,
+      )
+      const compactionId = result.snapshot.compactionId
+      toast.notify({
+        title: uiText('Compacted older turns'),
+        description: 'Older turns up to this message were summarized.',
+        action: {
+          label: uiText('Undo'),
+          onClick: async () => {
+            await request(
+              '/api/tasks/selective-compact/restore',
+              { compactionId },
+              selectiveCompactRestoreResponseSchema,
+            )
+            toast.notify({ title: uiText('Restored compacted turns') })
+          },
+        },
+      })
+    } catch (cause) {
+      toast.notify({
+        title: uiText('Could not compact turns'),
+        description: cause instanceof Error ? cause.message : String(cause),
+        tone: 'error',
+      })
+    } finally {
+      setBusy(false)
+    }
+  }
 
   const toggleBookmark = () => {
     if (!connected || busy) return
@@ -288,93 +412,146 @@ export function MessageMoreMenu({
     }
   }
 
-  const hasPrimaryItems = canBookmark || canQuote || commands.length > 0
-  const hasForkItems = showTurnFork || showForkConversation || canResetBotContext
+  const hasPrimaryItems =
+    canBookmark ||
+    canQuote ||
+    canCopyPlainText ||
+    canCopyLink ||
+    canEditAndResend ||
+    canSaveAsPrompt ||
+    commands.length > 0
+  const hasForkItems =
+    canSelectiveCompact || showTurnFork || showForkConversation || canResetBotContext
 
   return (
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger asChild>
-        <MessageAction
-          label={uiText('More message actions')}
-          className="size-6 text-muted-foreground hover:text-foreground"
-          disabled={busy}
-        >
-          <Ellipsis size={13} />
-        </MessageAction>
-      </DropdownMenu.Trigger>
-      <MenuContent align="start" className="min-w-48 max-w-80">
-        {canBookmark && (
-          <MenuItem disabled={!connected || busy} onSelect={toggleBookmark}>
-            <Star className={message.bookmarked ? 'fill-current text-primary' : ''} />
-            {message.bookmarked ? uiText('Remove bookmark') : uiText('Bookmark reply')}
-          </MenuItem>
-        )}
-        {canQuote && (
-          <MenuItem onSelect={() => onQuote?.()}>
-            <Quote />
-            {uiText('Quote selection…')}
-          </MenuItem>
-        )}
-        {commands.length === 1 && (
-          <MenuItem disabled={!connected || busy} onSelect={() => runCommand(commands[0].command)}>
-            <SquareTerminal />
-            <span className="truncate">
-              {uiText('Run in terminal')}: {commands[0].command.split('\n')[0]}
-            </span>
-          </MenuItem>
-        )}
-        {commands.length > 1 && (
-          <>
-            <MenuLabel>{uiText('Run in terminal')}</MenuLabel>
-            {commands.map((entry, index) => (
-              <MenuItem
-                key={index}
-                disabled={!connected || busy}
-                className="font-mono"
-                onSelect={() => runCommand(entry.command)}
-              >
-                <SquareTerminal />
-                <span className="truncate">{entry.label}</span>
-              </MenuItem>
-            ))}
-          </>
-        )}
-        {hasPrimaryItems && hasForkItems && <MenuSeparator />}
-        {showTurnFork && (
-          <MenuItem
-            disabled={!connected || busy || savingSnapshot}
-            onSelect={() => void forkTurn()}
+    <>
+      <DropdownMenu.Root>
+        <DropdownMenu.Trigger asChild>
+          <MessageAction
+            label={uiText('More message actions')}
+            className="size-6 text-muted-foreground hover:text-foreground"
+            disabled={busy}
           >
-            <GitBranchPlus />
-            {savingSnapshot
-              ? uiText('Saving the file snapshot…')
-              : snapshotTree
-                ? uiText('Fork with files from this turn')
-                : uiText('Fork from this reply')}
-          </MenuItem>
-        )}
-        {showForkConversation && (
-          <MenuItem disabled={!connected || busy} onSelect={() => void forkConversation()}>
-            <GitFork />
-            {showTurnFork ? uiText('Fork conversation only') : uiText('Fork conversation')}
-          </MenuItem>
-        )}
-        {canResetBotContext && (
-          <MenuItem
-            disabled={
-              !connected ||
-              busy ||
-              !botContextResetSupported ||
-              taskIsWorking(task) ||
-              !!task.queue?.length
-            }
-            onSelect={() => void resetBotContext()}
-          >
-            <RotateCcw />
-            {uiText('Reset context to here')}
-          </MenuItem>
-        )}
-      </MenuContent>
-    </DropdownMenu.Root>
+            <Ellipsis size={13} />
+          </MessageAction>
+        </DropdownMenu.Trigger>
+        <MenuContent align="start" className="min-w-48 max-w-80">
+          {canBookmark && (
+            <MenuItem disabled={!connected || busy} onSelect={toggleBookmark}>
+              <Star className={message.bookmarked ? 'fill-current text-primary' : ''} />
+              {message.bookmarked ? uiText('Remove bookmark') : uiText('Bookmark reply')}
+            </MenuItem>
+          )}
+          {canQuote && (
+            <MenuItem onSelect={() => onQuote?.()}>
+              <Quote />
+              {uiText('Quote selection…')}
+            </MenuItem>
+          )}
+          {canEditAndResend && (
+            <MenuItem onSelect={() => onEditAndResend?.(message.text)}>
+              <Pencil />
+              {uiText('Edit and resend')}
+            </MenuItem>
+          )}
+          {canSaveAsPrompt && (
+            <MenuItem onSelect={() => setSavePromptOpen(true)}>
+              <BookmarkPlus />
+              {uiText('Save as prompt…')}
+            </MenuItem>
+          )}
+          {canCopyPlainText && (
+            <MenuItem onSelect={copyPlainText}>
+              <Copy />
+              {uiText('Copy plain text')}
+            </MenuItem>
+          )}
+          {canCopyLink && (
+            <MenuItem onSelect={copyMessageLink}>
+              <Link2 />
+              {uiText('Copy link to message')}
+            </MenuItem>
+          )}
+          {commands.length === 1 && (
+            <MenuItem
+              disabled={!connected || busy}
+              onSelect={() => runCommand(commands[0].command)}
+            >
+              <SquareTerminal />
+              <span className="truncate">
+                {uiText('Run in terminal')}: {commands[0].command.split('\n')[0]}
+              </span>
+            </MenuItem>
+          )}
+          {commands.length > 1 && (
+            <>
+              <MenuLabel>{uiText('Run in terminal')}</MenuLabel>
+              {commands.map((entry, index) => (
+                <MenuItem
+                  key={index}
+                  disabled={!connected || busy}
+                  className="font-mono"
+                  onSelect={() => runCommand(entry.command)}
+                >
+                  <SquareTerminal />
+                  <span className="truncate">{entry.label}</span>
+                </MenuItem>
+              ))}
+            </>
+          )}
+          {hasPrimaryItems && hasForkItems && <MenuSeparator />}
+          {canSelectiveCompact && (
+            <MenuItem disabled={!connected || busy} onSelect={() => void compactOlderTurns()}>
+              <Minimize2 />
+              {uiText('Compact older turns up to here')}
+            </MenuItem>
+          )}
+          {showTurnFork && (
+            <MenuItem
+              disabled={!connected || busy || savingSnapshot}
+              onSelect={() => void forkTurn()}
+            >
+              <GitBranchPlus />
+              {savingSnapshot
+                ? uiText('Saving the file snapshot…')
+                : snapshotTree
+                  ? uiText('Fork with files from this turn')
+                  : uiText('Fork from this reply')}
+            </MenuItem>
+          )}
+          {showForkConversation && (
+            <MenuItem disabled={!connected || busy} onSelect={() => void forkConversation()}>
+              <GitFork />
+              {showTurnFork ? uiText('Fork conversation only') : uiText('Fork conversation')}
+            </MenuItem>
+          )}
+          {canResetBotContext && (
+            <MenuItem
+              disabled={
+                !connected ||
+                busy ||
+                !botContextResetSupported ||
+                taskIsWorking(task) ||
+                !!task.queue?.length
+              }
+              onSelect={() => void resetBotContext()}
+            >
+              <RotateCcw />
+              {uiText('Reset context to here')}
+            </MenuItem>
+          )}
+        </MenuContent>
+      </DropdownMenu.Root>
+      {savePromptOpen && task?.repositoryId && (
+        <SavedPromptsDialog
+          repositoryId={task.repositoryId}
+          initialPrompt={{
+            name: suggestSavedPromptName(message.text),
+            text: message.text,
+          }}
+          onClose={() => setSavePromptOpen(false)}
+        />
+      )}
+    </>
   )
 }

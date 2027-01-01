@@ -23,7 +23,13 @@ export function openDatabase(path: string): Database.Database {
   db.pragma('busy_timeout = 5000')
   db.pragma('temp_store = MEMORY')
   db.pragma('cache_size = -64000')
-  if (path !== ':memory:') db.pragma('mmap_size = 268435456')
+  if (path !== ':memory:') {
+    // Keep mmap disabled by default so external truncation, I/O errors, or FUSE/network mounts
+    // cannot raise an uncatchable SIGBUS; opt in via DOVO_SQLITE_MMAP_BYTES when verified safe.
+    const rawMmap = Number(process.env.DOVO_SQLITE_MMAP_BYTES ?? 0)
+    const mmapBytes = Number.isSafeInteger(rawMmap) && rawMmap > 0 ? rawMmap : 0
+    db.pragma(`mmap_size = ${mmapBytes}`)
+  }
   db.exec(`CREATE TABLE IF NOT EXISTS documents (id TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, name TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL, revoked_at TEXT);
     CREATE TABLE IF NOT EXISTS job_runs (id TEXT PRIMARY KEY, value TEXT NOT NULL);

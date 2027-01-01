@@ -4,7 +4,11 @@ const expose = vi.hoisted(() => vi.fn<(name: string, api: unknown) => void>())
 
 vi.mock('electron', () => ({
   contextBridge: { exposeInMainWorld: expose },
-  ipcRenderer: { sendSync: vi.fn<() => void>(), on: vi.fn<() => void>() },
+  ipcRenderer: {
+    sendSync: vi.fn<() => unknown>(() => ({ value: { theme: 'dark' } })),
+    invoke: vi.fn<() => Promise<unknown>>(async () => ({ ok: true })),
+    on: vi.fn<() => void>(),
+  },
 }))
 
 it.each([false, true])(

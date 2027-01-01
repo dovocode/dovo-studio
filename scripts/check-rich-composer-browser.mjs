@@ -66,6 +66,7 @@ createRoot(document.getElementById('app')).render(<Composer />);
         builder.onLoad({ filter: /.*/, namespace: 'rich-composer-environment' }, ({ path }) => ({
           contents: path.endsWith('studio-core')
             ? `export { composerCaretRecoveryKey } from '../studio-core/src/workspace/composer-recovery';
+export const useConfirmation = () => async () => true;
 import { useSyncExternalStore } from 'react';
 import { Effect } from 'effect';
 import { matchingModelMentions } from '@dovo/protocol';
@@ -100,6 +101,7 @@ export const useWorkspaceSelector = select => select(workspace);
 export const sameWorkspaceFields = (a, b) => Object.keys(b).every(key => Object.is(a[key], b[key]));
 export const useResolvedTheme = () => 'dark';`
             : `export {BotAvatar} from '../studio-ui/src/bot-avatar'; export { cn } from '../studio-ui/src/lib/utils'; export { ComposerTextarea } from '../studio-ui/src/composer-surface';
+export { Input } from '../studio-ui/src/components/ui/input'; export { Textarea } from '../studio-ui/src/components/ui/textarea'; export { SearchField } from '../studio-ui/src/search-field'; export * from '../studio-ui/src/components/ui/dialog'; export * from '../studio-ui/src/components/ui/select';
 export const Button = ({ children, variant, ...props }) => <button {...props}>{children}</button>;
 export const IconButton = ({ label, children, ...props }) => <button aria-label={label} {...props}>{children}</button>;`,
           resolveDir: fileURLToPath(new URL('../packages/extension-tasks/', import.meta.url)),

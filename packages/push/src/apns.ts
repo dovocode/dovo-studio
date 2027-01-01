@@ -1,4 +1,4 @@
-import { connect } from 'node:http2'
+import { connect, type ClientHttp2Session } from 'node:http2'
 import { readFile } from 'node:fs/promises'
 import { importPKCS8, SignJWT } from 'jose'
 
@@ -26,11 +26,29 @@ export function apnsConfig(
     production: (environment ?? env.DOVO_APNS_ENVIRONMENT) === 'production',
   }
 }
+
+const SESSION_IDLE_MS = 120_000
+const STREAM_TIMEOUT_MS = 10_000
+
 export class Apns {
   private jwt?: { value: string; expires: number }
   private signing?: Promise<{ value: string; expires: number }>
   private signingKey?: Promise<Awaited<ReturnType<typeof importPKCS8>>>
+  private session?: ClientHttp2Session
+  private idleTimer?: ReturnType<typeof setTimeout>
+  private activeStreams = 0
+  private closed = false
+
   constructor(readonly config: ApnsConfig) {}
+
+  close() {
+    this.closed = true
+    this.clearIdleTimer()
+    const current = this.session
+    this.session = undefined
+    if (current && !current.destroyed) current.destroy()
+  }
+
   async send(
     token: string,
     payload: object,
@@ -44,6 +62,56 @@ export class Apns {
   sendLiveActivity(token: string, payload: object, id: string, priority: 5 | 10 = 5) {
     return this.deliver(token, payload, { type: 'liveactivity', id, priority })
   }
+
+  private clearIdleTimer() {
+    if (!this.idleTimer) return
+    clearTimeout(this.idleTimer)
+    this.idleTimer = undefined
+  }
+
+  private scheduleIdleClose() {
+    this.clearIdleTimer()
+    if (this.activeStreams > 0 || !this.session || this.session.destroyed) return
+    this.idleTimer = setTimeout(() => {
+      this.idleTimer = undefined
+      if (this.activeStreams === 0 && this.session && !this.session.destroyed) {
+        const stale = this.session
+        this.session = undefined
+        stale.close()
+      }
+    }, SESSION_IDLE_MS)
+    this.idleTimer.unref()
+  }
+
+  private getSession(): ClientHttp2Session {
+    this.closed = false
+    if (this.session && !this.session.closed && !this.session.destroyed) {
+      this.clearIdleTimer()
+      return this.session
+    }
+    const client = connect(
+      this.config.production ? 'https://api.push.apple.com' : 'https://api.sandbox.push.apple.com',
+    )
+    this.session = client
+    const evict = () => {
+      if (this.session === client) {
+        this.session = undefined
+        this.clearIdleTimer()
+      }
+    }
+    client.once('error', () => {
+      evict()
+      if (!client.destroyed) client.destroy()
+    })
+    client.once('goaway', () => {
+      evict()
+    })
+    client.once('close', () => {
+      evict()
+    })
+    return client
+  }
+
   private async deliver(
     token: string,
     payload: object,
@@ -72,29 +140,35 @@ export class Apns {
       }
     }
     const authorization = this.jwt.value
+    const client = this.getSession()
     return new Promise((resolve, reject) => {
-      const client = connect(
-        this.config.production
-          ? 'https://api.push.apple.com'
-          : 'https://api.sandbox.push.apple.com',
-      )
       let reason: string | undefined
       const chunks: Buffer[] = []
       let received = 0
       let settled = false
+      this.activeStreams++
+      const onSessionError = (error: Error) => finish(error)
+      const onSessionGoaway = () => finish(new Error('APNs closed the connection'))
+      const onSessionClose = () =>
+        finish(new Error('APNs connection closed before response completed'))
+      const cleanupSessionListeners = () => {
+        client.off('error', onSessionError)
+        client.off('goaway', onSessionGoaway)
+        client.off('close', onSessionClose)
+      }
       const finish = (error?: Error, status = 0) => {
         if (settled) return
         settled = true
-        client.destroy()
+        cleanupSessionListeners()
+        this.activeStreams = Math.max(0, this.activeStreams - 1)
+        if (this.closed && this.activeStreams === 0 && !client.destroyed) client.destroy()
+        else this.scheduleIdleClose()
         if (error) reject(error)
         else resolve({ status, reason })
       }
-      client.once('error', (error) => finish(error))
-      client.once('goaway', () => finish(new Error('APNs closed the connection')))
-      client.once('close', () =>
-        finish(new Error('APNs connection closed before response completed')),
-      )
-      client.setTimeout(10_000, () => finish(new Error('APNs connection timed out')))
+      client.once('error', onSessionError)
+      client.once('goaway', onSessionGoaway)
+      client.once('close', onSessionClose)
       const request = client.request({
         ':method': 'POST',
         ':path': `/3/device/${token}`,
@@ -109,6 +183,10 @@ export class Apns {
         'apns-expiration':
           options.type === 'alert' ? String(Math.floor(Date.now() / 1000) + 3600) : '0',
         'content-type': 'application/json',
+      })
+      request.setTimeout(STREAM_TIMEOUT_MS, () => {
+        request.close()
+        finish(new Error('APNs connection timed out'))
       })
       let status = 0
       request.on('response', (headers) => {

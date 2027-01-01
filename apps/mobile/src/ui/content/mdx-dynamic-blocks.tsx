@@ -1265,10 +1265,10 @@ function MobileSortableTable({
                 <MdxDivider />
                 <View style={{ paddingHorizontal: PANEL_INSET, paddingVertical: 12, gap: 8 }}>
                   <Text style={[type.rowTitle, type.tabular, { color: colors.text }]}>
-                    {row[0] ?? '—'}
+                    {row[0] ?? '-'}
                   </Text>
                   {node.headers.slice(1).map((header, offset) => (
-                    <LabeledText key={offset} label={header} text={row[offset + 1] ?? '—'} />
+                    <LabeledText key={offset} label={header} text={row[offset + 1] ?? '-'} />
                   ))}
                 </View>
               </View>
@@ -1305,7 +1305,7 @@ function MobileSortableTable({
                           },
                         ]}
                       >
-                        {row[cIdx] ?? '—'}
+                        {row[cIdx] ?? '-'}
                       </Text>
                     ))}
                   </View>

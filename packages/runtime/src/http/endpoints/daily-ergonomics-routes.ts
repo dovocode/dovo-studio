@@ -234,6 +234,8 @@ export function createDailyErgonomicsRoute(s: Services) {
           query: string
           fallbackText?: string
           caseSensitive?: boolean
+          regex?: boolean
+          wholeWord?: boolean
         }
         let fallbackText = input.fallbackText ?? ''
         if (!fallbackText && input.terminalId) {
@@ -245,13 +247,20 @@ export function createDailyErgonomicsRoute(s: Services) {
           )
           fallbackText = live
         }
+        const hits = s.dailyErgonomics.searchTerminalOutput(
+          input.terminalId,
+          input.query,
+          fallbackText,
+          Boolean(input.caseSensitive),
+          { regex: Boolean(input.regex), wholeWord: Boolean(input.wholeWord) },
+        )
         return {
-          matches: s.dailyErgonomics.searchTerminalOutput(
-            input.terminalId,
-            input.query,
-            fallbackText,
-            Boolean(input.caseSensitive),
-          ),
+          matches: hits.map((hit) => ({
+            lineNumber: hit.line + 1,
+            line: hit.preview,
+            matchStart: hit.start,
+            matchEnd: hit.end,
+          })),
         }
       }
 

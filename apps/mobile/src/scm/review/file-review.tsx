@@ -12,6 +12,10 @@ import { IconButton } from '../../ui/controls/icon-button'
 import { Switch } from '../../ui/controls/switch'
 import { SafeModal } from '../../ui/layout/safe-modal'
 import { useTheme } from '../../ui/theme'
+import {
+  computeFileReviewProgress,
+  nextReviewTargetAfterViewed,
+} from '../../screens/mobile-refinements'
 export type ReviewListFile = FileTreeEntry & { viewed: boolean }
 export function MobileFileReview({
   files,
@@ -67,6 +71,11 @@ export function MobileFileReview({
   const changedLabel = uiText('Changed since viewed')
   const nextUnviewed = [...files.slice(index + 1), ...files.slice(0, index)].find(
     (file) => !file.viewed,
+  )
+  const reviewProgress = useMemo(() => computeFileReviewProgress(files), [files])
+  const nextAfterViewedPath = useMemo(
+    () => (file ? nextReviewTargetAfterViewed(files, file.path) : null),
+    [files, file],
   )
   const select = (path: string) => {
     if (!navigationDisabled) {
@@ -193,6 +202,44 @@ export function MobileFileReview({
         </View>
         <Icon name="down" size={11} color={colors.muted} />
       </Pressable>
+      {reviewProgress.totalCount > 0 && (
+        <View style={{ paddingHorizontal: 10, paddingBottom: 5, gap: 4 }}>
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+            }}
+          >
+            <Text style={{ color: colors.muted, fontSize: 12, fontVariant: ['tabular-nums'] }}>
+              {uiText('{value0} of {value1} viewed', {
+                value0: reviewProgress.viewedCount,
+                value1: reviewProgress.totalCount,
+              })}
+            </Text>
+            <Text style={{ color: colors.muted, fontSize: 12, fontVariant: ['tabular-nums'] }}>
+              {reviewProgress.percent}%
+            </Text>
+          </View>
+          <View
+            style={{
+              height: 3,
+              borderRadius: 999,
+              backgroundColor: colors.border,
+              overflow: 'hidden',
+            }}
+          >
+            <View
+              style={{
+                height: 3,
+                width: `${reviewProgress.percent}%`,
+                backgroundColor: colors.accent,
+                borderRadius: 999,
+              }}
+            />
+          </View>
+        </View>
+      )}
       <View style={{ height: hairline, backgroundColor: colors.border }} />
       <View
         style={{
@@ -264,6 +311,35 @@ export function MobileFileReview({
             alignItems: 'center',
           }}
         >
+          {!file?.viewed && nextAfterViewedPath && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={uiText('Mark reviewed and continue')}
+              disabled={disabled || busy || navigationDisabled}
+              onPress={() => {
+                onViewed(true)
+                select(nextAfterViewedPath)
+              }}
+              style={({ pressed }) => ({
+                minHeight: 32,
+                paddingHorizontal: 10,
+                paddingVertical: 4,
+                borderRadius: 999,
+                borderWidth: hairline,
+                borderColor: colors.accent,
+                backgroundColor: pressed
+                  ? colors.selection
+                  : (colors.elevated ?? colors.background),
+                justifyContent: 'center',
+                opacity: disabled || busy || navigationDisabled ? 0.45 : 1,
+                marginRight: 4,
+              })}
+            >
+              <Text style={{ color: colors.accent, fontSize: 12, fontWeight: '600' }}>
+                {`${uiText('Viewed')} · ${uiText('Next')}`}
+              </Text>
+            </Pressable>
+          )}
           {navIconButton(uiText('Previous file'), 'back', navigationDisabled || index <= 0, () => {
             const file = files[index - 1]
             if (file) select(file.path)

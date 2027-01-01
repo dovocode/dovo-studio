@@ -36,3 +36,36 @@ it('ignores keys embedded in multi-word prose and flags duplicate secret names c
   expect(duplicateSecretNames([first, second])).toEqual(new Set(['anthropic_api_key']))
   expect(maskSecretValue('sk-ant-1234567890abcd')).toBe('sk-a••••abcd')
 })
+
+it('detects DB URIs, multi-line PEM private keys, Bearer JWTs, and DATABASE_URL/DSN env assignments', () => {
+  const jwt =
+    'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyXzEyMyIsImV4cCI6OTk5OTk5OX0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c'
+  const pem = [
+    '-----BEGIN PRIVATE KEY-----',
+    'MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC',
+    '-----END PRIVATE KEY-----',
+  ].join('\n')
+  const pasted = [
+    'Run migrations against:',
+    'postgresql://admin:s3cr3tpass@db.internal:5432/app',
+    `Bearer ${jwt}`,
+    'REDIS_URL=redis://:redispass123@cache.internal:6379/0',
+    'SENTRY_DSN=https://publickey@o123.ingest.sentry.io/456',
+    'NEXT_PUBLIC_SENTRY_DSN=https://publickey@o123.ingest.sentry.io/456',
+    pem,
+  ].join('\n')
+
+  const result = detectPastedSecrets(pasted)
+  expect(result.secrets.map((s) => ({ name: s.name, provider: s.provider }))).toEqual([
+    { name: 'PRIVATE_KEY', provider: 'Private Key (PEM)' },
+    { name: 'DATABASE_URL', provider: 'Database URI' },
+    { name: 'AUTH_TOKEN', provider: 'Bearer JWT' },
+    { name: 'REDIS_URL', provider: 'Database URI' },
+    { name: 'SENTRY_DSN', provider: 'Environment' },
+  ])
+  expect(result.remainingText).toContain('Run migrations against:')
+  expect(result.remainingText).toContain('NEXT_PUBLIC_SENTRY_DSN=')
+  expect(result.remainingText).not.toContain('BEGIN PRIVATE KEY')
+  expect(result.remainingText).not.toContain('s3cr3tpass')
+  expect(result.remainingText).not.toContain(jwt)
+})

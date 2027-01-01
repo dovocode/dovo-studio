@@ -78,6 +78,12 @@
       "development": "./src/node/client-address.ts",
       "import": "./dist/node/client-address.js",
       "default": "./dist/node/client-address.js"
+    },
+    "./rate-limit": {
+      "types": "./src/node/rate-limit.ts",
+      "development": "./src/node/rate-limit.ts",
+      "import": "./dist/node/rate-limit.js",
+      "default": "./dist/node/rate-limit.js"
     }
   },
   "scripts": {

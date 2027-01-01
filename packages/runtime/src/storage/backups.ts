@@ -5,6 +5,7 @@ import { mkdir, readdir, stat, rm, rename, readFile, writeFile, statfs } from 'n
 import { dirname, join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { backupRuntimeDatabase, verifyRuntimeBackup } from './backup.js'
+import { telemetryDatabasePath } from './telemetry-db.js'
 import { acquireProcessLock } from './process-lock.js'
 import { errorMessage } from '../errors.js'
 import { carryTransferOwnership } from '../scm/repositories/project-transfer-fences.js'
@@ -12,10 +13,15 @@ import { preserveSourcePolicies } from '../studio/source-policies.js'
 
 export { verifyRuntimeBackup } from './backup.js'
 
-const MAX_BACKUPS = 5
-const MAX_BYTES = 512 * 1024 * 1024
+const DEFAULT_MAX_BACKUPS = 5
+const DEFAULT_MAX_BYTES = 512 * 1024 * 1024
 const AUTOMATIC_RETRY_MS = 60 * 60 * 1000
-const retentionBytes = (newestSize = 0) => Math.max(MAX_BYTES, newestSize * 2)
+const retentionBytes = (maxBytes: number, newestSize = 0) => Math.max(maxBytes, newestSize * 2)
+
+export interface BackupRetentionLimits {
+  maxCount?: number
+  maxBytes?: number
+}
 const failureSchema = Schema.NullOr(mutableStruct({ at: Schema.String, message: Schema.String }))
 function preserveCurrentState(staged: Database.Database, databasePath: string) {
   let current: Database.Database
@@ -99,6 +105,126 @@ function preserveCurrentState(staged: Database.Database, databasePath: string) {
       const add = staged.prepare('INSERT INTO peer_connections VALUES (?,?)')
       for (const row of peers) add.run(row.device_id, row.config)
     }
+    // Preserve newer side-effect operation journals and receipts so restoring an older backup
+    // never drops in-flight unknown operations or allows duplicate external side effects.
+    if (
+      current
+        .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mcp_action_receipts'")
+        .get()
+    ) {
+      const cols = new Set(
+        (
+          current.prepare('PRAGMA table_info(mcp_action_receipts)').all() as Array<{ name: string }>
+        ).map((c) => c.name),
+      )
+      if (cols.has('action_id') && cols.has('server') && cols.has('tool')) {
+        const receipts = current
+          .prepare(
+            'SELECT action_id, task_id, server, tool, status, summary, error, created_at, updated_at FROM mcp_action_receipts',
+          )
+          .all() as Array<{
+          action_id: string
+          task_id: string
+          server: string
+          tool: string
+          status: string
+          summary: string | null
+          error: string | null
+          created_at: string
+          updated_at: string
+        }>
+        staged.exec(`CREATE TABLE IF NOT EXISTS mcp_action_receipts (
+          action_id TEXT PRIMARY KEY,
+          task_id TEXT NOT NULL,
+          server TEXT NOT NULL,
+          tool TEXT NOT NULL,
+          status TEXT NOT NULL,
+          summary TEXT,
+          error TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        )`)
+        const upsert = staged.prepare(
+          `INSERT INTO mcp_action_receipts (action_id, task_id, server, tool, status, summary, error, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(action_id) DO UPDATE SET
+             status = CASE WHEN excluded.updated_at >= mcp_action_receipts.updated_at THEN excluded.status ELSE mcp_action_receipts.status END,
+             summary = CASE WHEN excluded.updated_at >= mcp_action_receipts.updated_at THEN excluded.summary ELSE mcp_action_receipts.summary END,
+             error = CASE WHEN excluded.updated_at >= mcp_action_receipts.updated_at THEN excluded.error ELSE mcp_action_receipts.error END,
+             updated_at = CASE WHEN excluded.updated_at >= mcp_action_receipts.updated_at THEN excluded.updated_at ELSE mcp_action_receipts.updated_at END`,
+        )
+        for (const r of receipts) {
+          upsert.run(
+            r.action_id,
+            r.task_id,
+            r.server,
+            r.tool,
+            r.status,
+            r.summary,
+            r.error,
+            r.created_at,
+            r.updated_at,
+          )
+        }
+      }
+    }
+    if (
+      current
+        .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='operation_journal'")
+        .get()
+    ) {
+      const ops = current
+        .prepare(
+          'SELECT id, action_key, idempotency_key, task_id, state, payload, digest, receipt_id, created_at, updated_at FROM operation_journal',
+        )
+        .all() as Array<{
+        id: string
+        action_key: string
+        idempotency_key: string | null
+        task_id: string | null
+        state: string
+        payload: string
+        digest: string | null
+        receipt_id: string | null
+        created_at: string
+        updated_at: string
+      }>
+      staged.exec(`CREATE TABLE IF NOT EXISTS operation_journal (
+        id TEXT PRIMARY KEY,
+        action_key TEXT NOT NULL,
+        idempotency_key TEXT,
+        task_id TEXT,
+        state TEXT NOT NULL,
+        payload TEXT NOT NULL,
+        digest TEXT,
+        receipt_id TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`)
+      const upsertOp = staged.prepare(
+        `INSERT INTO operation_journal (id, action_key, idempotency_key, task_id, state, payload, digest, receipt_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           state = CASE WHEN excluded.updated_at >= operation_journal.updated_at THEN excluded.state ELSE operation_journal.state END,
+           payload = CASE WHEN excluded.updated_at >= operation_journal.updated_at THEN excluded.payload ELSE operation_journal.payload END,
+           receipt_id = COALESCE(excluded.receipt_id, operation_journal.receipt_id),
+           updated_at = CASE WHEN excluded.updated_at >= operation_journal.updated_at THEN excluded.updated_at ELSE operation_journal.updated_at END`,
+      )
+      for (const op of ops) {
+        upsertOp.run(
+          op.id,
+          op.action_key,
+          op.idempotency_key,
+          op.task_id,
+          op.state,
+          op.payload,
+          op.digest,
+          op.receipt_id,
+          op.created_at,
+          op.updated_at,
+        )
+      }
+    }
   } finally {
     current.close()
   }
@@ -122,8 +248,25 @@ export class RuntimeBackups {
   private progress?: RuntimeBackupProgress
   private failure: { at: string; message: string } | null = null
   readonly directory: string
-  constructor(readonly databasePath: string) {
+  constructor(
+    readonly databasePath: string,
+    private readonly limits?: () => BackupRetentionLimits,
+  ) {
     this.directory = join(dirname(resolve(databasePath)), 'backups')
+  }
+  private resolvedLimits() {
+    const raw = this.limits?.()
+    const maxCount =
+      typeof raw?.maxCount === 'number' && Number.isFinite(raw.maxCount) && raw.maxCount >= 1
+        ? Math.min(50, Math.floor(raw.maxCount))
+        : DEFAULT_MAX_BACKUPS
+    const maxBytes =
+      typeof raw?.maxBytes === 'number' &&
+      Number.isFinite(raw.maxBytes) &&
+      raw.maxBytes >= 64 * 1024 * 1024
+        ? Math.floor(raw.maxBytes)
+        : DEFAULT_MAX_BYTES
+    return { maxCount, maxBytes }
   }
   async settle() {
     await this.active?.catch(() => undefined)
@@ -175,13 +318,14 @@ export class RuntimeBackups {
   }
   async status() {
     const entries = await this.list()
+    const { maxCount, maxBytes } = this.resolvedLimits()
     return {
       entries,
       failure: await this.savedFailure(),
       active: !!this.active,
       progress: this.progress,
-      maxCount: MAX_BACKUPS,
-      maxBytes: retentionBytes(entries[0]?.size),
+      maxCount,
+      maxBytes: retentionBytes(maxBytes, entries[0]?.size),
     }
   }
   create() {
@@ -265,9 +409,10 @@ export class RuntimeBackups {
     let bytes = 0,
       count = 0
     const entries = await this.list()
-    const budget = retentionBytes(entries[0]?.size)
+    const { maxCount, maxBytes } = this.resolvedLimits()
+    const budget = retentionBytes(maxBytes, entries[0]?.size)
     for (const entry of entries) {
-      if (count >= MAX_BACKUPS || (count > 0 && bytes + entry.size > budget)) await rm(entry.path)
+      if (count >= maxCount || (count > 0 && bytes + entry.size > budget)) await rm(entry.path)
       else {
         bytes += entry.size
         count++
@@ -341,6 +486,46 @@ export async function restoreRuntimeBackup(databasePath: string, source: string)
           )
       }
       await rename(temporary, databasePath)
+    }
+    // Clear remote-mcp-events-epoch and stale rebuildable caches in companion telemetry.sqlite
+    // so restored databases never inherit mismatched sequence epochs from the pre-restore host.
+    const telemetryPath = telemetryDatabasePath(databasePath)
+    const telemetryExists = await stat(telemetryPath).catch(() => undefined)
+    if (telemetryExists) {
+      const telemetryDb = new Database(telemetryPath)
+      try {
+        telemetryDb.transaction(() => {
+          if (
+            telemetryDb
+              .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='documents'")
+              .get()
+          ) {
+            telemetryDb
+              .prepare(
+                "DELETE FROM documents WHERE id IN ('remote-mcp-events-epoch','thread-search:v1')",
+              )
+              .run()
+          }
+          if (
+            telemetryDb
+              .prepare(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='remote_mcp_events'",
+              )
+              .get()
+          ) {
+            telemetryDb.exec('DELETE FROM remote_mcp_events')
+          }
+          if (
+            telemetryDb
+              .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='thread_search'")
+              .get()
+          ) {
+            telemetryDb.exec('DELETE FROM thread_search')
+          }
+        })()
+      } finally {
+        telemetryDb.close()
+      }
     }
     return { restored: databasePath, backup: source }
   } catch (error) {

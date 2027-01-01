@@ -26,13 +26,22 @@ async function legacyStorageKey(runtimeId: string): Promise<string | null> {
   return `dovo.locked.${encoded}`
 }
 
+function parseStoredKeyRecord(raw: string | null): StoredKeyRecord | null {
+  if (!raw) return null
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' ? (parsed as StoredKeyRecord) : null
+  } catch {
+    return null
+  }
+}
+
 async function readRecord(runtimeId: string): Promise<StoredKeyRecord | null> {
-  const direct = await SecureStore.getItemAsync(storageKey(runtimeId))
-  if (direct) return JSON.parse(direct) as StoredKeyRecord
+  const direct = parseStoredKeyRecord(await SecureStore.getItemAsync(storageKey(runtimeId)))
+  if (direct) return direct
   const legacyKey = await legacyStorageKey(runtimeId)
   if (!legacyKey) return null
-  const legacy = await SecureStore.getItemAsync(legacyKey)
-  return legacy ? (JSON.parse(legacy) as StoredKeyRecord) : null
+  return parseStoredKeyRecord(await SecureStore.getItemAsync(legacyKey))
 }
 
 export async function hasMobileLockedUseKey(runtimeId: string): Promise<boolean> {

@@ -9,6 +9,7 @@ import {
 } from '@dovo/protocol'
 import { Button, Input } from '@dovo/studio-ui'
 import { useSelectedWorkspace } from '../workspace-selector'
+import { SPEND_LIMIT_PRESETS } from './settings-refinements'
 
 const saved = Schema.Struct({ unattendedSpendLimitUsd: Schema.NullOr(Schema.Number) })
 
@@ -19,6 +20,7 @@ type SpendLimitHost = {
   name: string
   reported: number | null
   supported: boolean
+  scopedSupported: boolean
 }
 
 /** Settings → Usage & limits → Limits: the computer-wide limit on unattended spend. */
@@ -36,6 +38,7 @@ export function UsageSpendLimit({ computer }: { computer: string }) {
           name: runtimeComputerName(entry),
           reported: entry.snapshot?.unattendedSpendLimitUsd ?? null,
           supported: !!entry.snapshot?.unattendedSpendLimitSupported,
+          scopedSupported: !!entry.snapshot?.scopedSpendLimitsSupported,
         })),
     (a, b) =>
       a.length === b.length &&
@@ -46,7 +49,8 @@ export function UsageSpendLimit({ computer }: { computer: string }) {
           item.hasSnapshot === b[index]!.hasSnapshot &&
           item.name === b[index]!.name &&
           item.reported === b[index]!.reported &&
-          item.supported === b[index]!.supported,
+          item.supported === b[index]!.supported &&
+          item.scopedSupported === b[index]!.scopedSupported,
       ),
   )
   if (!hosts.length) return null
@@ -67,6 +71,13 @@ export function UsageSpendLimit({ computer }: { computer: string }) {
       {hosts.map((entry) => (
         <SpendLimitRow key={entry.profile.id} entry={entry} />
       ))}
+      {hosts.some((entry) => entry.hasSnapshot && entry.supported && !entry.scopedSupported) && (
+        <p className="text-micro text-muted-foreground">
+          {uiText(
+            'Update Dovo on older computers to configure per-project and per-bot spend limits.',
+          )}
+        </p>
+      )}
     </section>
   )
 }
@@ -86,6 +97,7 @@ function SpendLimitRow({ entry }: { entry: SpendLimitHost }) {
   const [edited, setEdited] = useState<string>()
   const text = edited ?? current?.toString() ?? ''
   const [busy, setBusy] = useState(false)
+  const [confirmTurnOff, setConfirmTurnOff] = useState(false)
   const [message, setMessage] = useState('')
   const name = entry.name
   if (entry.hasSnapshot && !entry.supported)
@@ -96,6 +108,7 @@ function SpendLimitRow({ entry }: { entry: SpendLimitHost }) {
     )
   const save = async (value: number | null) => {
     setBusy(true)
+    setConfirmTurnOff(false)
     setMessage('')
     try {
       const result = await readRuntime(
@@ -160,15 +173,60 @@ function SpendLimitRow({ entry }: { entry: SpendLimitHost }) {
         <Button type="submit" disabled={disabled}>
           {busy ? uiText('Saving…') : uiText('Save limit')}
         </Button>
-        <Button
-          type="button"
-          variant="outline"
-          disabled={disabled || current === null}
-          onClick={() => void save(null)}
-        >
-          {uiText('Turn off')}
-        </Button>
+        {confirmTurnOff ? (
+          <div className="flex flex-wrap items-center gap-1.5 rounded-[var(--radius-control)] border border-destructive/40 bg-destructive/10 px-2 py-1">
+            <span className="text-micro text-foreground">Remove unattended cap?</span>
+            <Button
+              type="button"
+              size="sm"
+              variant="destructive"
+              className="h-6 px-2 text-micro"
+              disabled={disabled}
+              onClick={() => void save(null)}
+            >
+              Confirm turn off
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-6 px-2 text-micro"
+              disabled={busy}
+              onClick={() => setConfirmTurnOff(false)}
+            >
+              {uiText('Cancel')}
+            </Button>
+          </div>
+        ) : (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={disabled || current === null}
+            onClick={() => setConfirmTurnOff(true)}
+          >
+            {uiText('Turn off')}
+          </Button>
+        )}
       </form>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="text-micro text-muted-foreground">Quick presets:</span>
+        {SPEND_LIMIT_PRESETS.map((amount) => (
+          <Button
+            key={amount}
+            type="button"
+            size="sm"
+            variant={current === amount ? 'secondary' : 'outline'}
+            className="h-6 px-2 text-micro"
+            disabled={disabled}
+            onClick={() => {
+              setEdited(String(amount))
+              void save(amount)
+            }}
+          >
+            ${amount}
+          </Button>
+        ))}
+      </div>
       {!!message && <p role="status">{message}</p>}
     </div>
   )

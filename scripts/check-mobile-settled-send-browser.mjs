@@ -71,7 +71,8 @@ createRoot(document.getElementById('app')).render(<App/>);`,
     {
       path: '../../../ui/haptics',
       importer: actions,
-      contents: 'window.sendHaptics=0;export const triggerImpactHaptic=()=>{window.sendHaptics++};',
+      contents:
+        'window.sendHaptics=0;export const triggerImpactHaptic=()=>{window.sendHaptics++};export const triggerSelectionHaptic=()=>{};export const triggerNotificationHaptic=()=>{};',
     },
     {
       path: '../../../runtime/preferences/app-preferences',

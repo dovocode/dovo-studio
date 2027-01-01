@@ -1656,6 +1656,14 @@ export async function studioTool(
     }
     if (!command.id) throw new HttpError(400, 'Choose a browser session ID from list or open')
     const desktop = command.id.startsWith(DESKTOP_BROWSER_PREFIX)
+    const assertTakeover = () => {
+      s.browserTakeover.assertAgentAllowed(taskId)
+      if (command.id) s.browserTakeover.assertAgentAllowed(command.id)
+    }
+    const browserCheck = () => {
+      check()
+      assertTakeover()
+    }
     if (command.action === 'capabilities') {
       const sessions = desktop ? await desktopBrowserList() : await s.browsers.studioList()
       const selected = sessions.find((session) => session.id === command.id)
@@ -1717,6 +1725,7 @@ export async function studioTool(
       }
     }
     if (command.action === 'upload' || command.action === 'save_download') {
+      assertTakeover()
       if (desktop && command.action === 'save_download')
         throw new HttpError(409, 'Choose a runtime browser tab to save downloads.')
       if (policy?.taskId !== taskId)
@@ -1726,7 +1735,7 @@ export async function studioTool(
           s,
           taskId,
           decode(agentBrowserUploadSchema, value),
-          check,
+          browserCheck,
           policy,
           command.id,
         )
@@ -1734,7 +1743,7 @@ export async function studioTool(
         s,
         taskId,
         decode(agentBrowserSaveSchema, value),
-        check,
+        browserCheck,
         command.id,
       )
     }
@@ -1750,6 +1759,7 @@ export async function studioTool(
       return result
     }
     if (command.action === 'batch') {
+      assertTakeover()
       const batch = decode(agentBrowserBatchSchema, value)
       if (policy?.readOnly && browserBatchNeedsWrite(batch.steps, false))
         throw new HttpError(403, 'This agent has read-only Studio Tools access')
@@ -1757,19 +1767,20 @@ export async function studioTool(
       return runBrowserBatch(
         batch.steps,
         (step) => {
+          assertTakeover()
           if (step.action === 'upload') {
             if (policy?.taskId !== taskId)
               throw new HttpError(
                 403,
                 'Use file transfers on the same computer that owns this thread.',
               )
-            return uploadAgentBrowserFiles(s, taskId, step, check, policy, sessionId)
+            return uploadAgentBrowserFiles(s, taskId, step, browserCheck, policy, sessionId)
           }
           return desktop
-            ? desktopBrowserCommand(sessionId, step, check)
-            : s.browsers.agentCommand(taskId, step, check, sessionId)
+            ? desktopBrowserCommand(sessionId, step, browserCheck)
+            : s.browsers.agentCommand(taskId, step, browserCheck, sessionId)
         },
-        check,
+        browserCheck,
       )
     }
     if (command.id.startsWith(DESKTOP_BROWSER_PREFIX)) {
@@ -1803,13 +1814,19 @@ export async function studioTool(
         )
         return desktopBrowserFocusedFrameOrigin(command.id, opts, check)
       }
-      return desktopBrowserCommand(command.id, decode(agentBrowserCommandSchema, value), check)
+      assertTakeover()
+      return desktopBrowserCommand(
+        command.id,
+        decode(agentBrowserCommandSchema, value),
+        browserCheck,
+      )
     }
     if (command.action === 'logs') return s.browsers.studioLogs(command.id)
+    assertTakeover()
     return s.browsers.agentCommand(
       taskId,
       decode(agentBrowserCommandSchema, value),
-      check,
+      browserCheck,
       command.id,
     )
   }

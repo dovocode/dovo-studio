@@ -11,6 +11,8 @@ import {
 } from '../../../../apps/mobile/src/browser/signed-deep-link.js'
 import { asSecret, isSecret, redactSecretsInText, reveal } from './secret.js'
 import { stripOAuthSensitiveParams, validateBrowserUrl } from '../browser/url-safety.js'
+import { parseExternalSecretUri } from '../auth/external-secrets.js'
+import { a2uiBounded, a2uiCommandSchema } from '../a2ui.js'
 import { terminalTextSchema } from '../runtime/connection/runtime.js'
 import { decodeResult } from '../shared/schema.js'
 
@@ -105,5 +107,30 @@ describe('hostile-input corpus asserted at real Dovo sinks with positive control
         ).ok,
       ).toBe(false)
     }
+  })
+
+  it('rejects hostile external secret URIs and A2UI payloads while accepting valid positive controls', () => {
+    for (const hostileUri of HOSTILE_INPUTS.externalSecretRefs) {
+      expect(
+        parseExternalSecretUri(hostileUri),
+        `hostile secret URI: ${hostileUri}`,
+      ).toBeUndefined()
+    }
+    for (const goodUri of POSITIVE_CONTROLS.externalSecretUris) {
+      expect(parseExternalSecretUri(goodUri), `valid secret URI: ${goodUri}`).toBeDefined()
+    }
+
+    for (const payload of HOSTILE_INPUTS.a2uiPayloads) {
+      const rejected = (() => {
+        try {
+          a2uiBounded(payload)
+          return !a2uiCommandSchema.safeParse(payload).success
+        } catch {
+          return true
+        }
+      })()
+      expect(rejected, `hostile A2UI payload: ${JSON.stringify(payload).slice(0, 80)}`).toBe(true)
+    }
+    expect(a2uiCommandSchema.safeParse({ action: 'catalog' }).success).toBe(true)
   })
 })

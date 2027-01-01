@@ -918,6 +918,11 @@ class RuntimeSync {
       s.preferences.revision,
       s.sessionLifecycle.revision,
       s.sessionDesktops.revision,
+      s.browserTakeover.revision,
+      s.agentWidgets.revision,
+      s.mdxSignals.revision,
+      s.terminalBrowserOpen.revision,
+      s.snapshotProjector.signature(),
     ])
   }
   private signatures() {

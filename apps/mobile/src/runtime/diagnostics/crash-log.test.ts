@@ -59,3 +59,21 @@ it('sanitizes legacy records and rejects malformed crash flags', async () => {
   store.set('dovo.lastCrash', JSON.stringify({ at: 'now', message: 'error', fatal: 'yes' }))
   expect(await readLastCrash()).toBeNull()
 })
+
+it('retains a 10-entry redacted ring buffer with scrubbed stack frames', async () => {
+  const { recordCrash, readCrashHistory, clearLastCrash } = await import('./crash-log')
+  for (let i = 1; i <= 12; i++) {
+    const err = new Error(`Crash #${i}`)
+    err.stack = `Error: Crash #${i}\n  at foo (Authorization: Bearer super-secret-token-${i})\n  at bar (app.tsx:${i})`
+    await recordCrash(err, i === 12)
+  }
+  const history = await readCrashHistory()
+  expect(history).toHaveLength(10)
+  expect(history[0]?.message).toBe('Error: Crash #12')
+  expect(history[0]?.fatal).toBe(true)
+  expect(history[0]?.stack).toContain('at bar (app.tsx:12)')
+  expect(history[0]?.stack).not.toContain('super-secret-token-12')
+  expect(history[9]?.message).toBe('Error: Crash #3')
+  await clearLastCrash()
+  expect(await readCrashHistory()).toEqual([])
+})

@@ -3,7 +3,7 @@ import { maxValue, minValue, mutableArray, mutableStruct } from '../shared/schem
 
 /** Run a thread's harness, its commands and its terminals inside a local container. */
 export const containerSandboxModeSchema = Schema.Literals(['off', 'mise'])
-export const containerSandboxNetworkSchema = Schema.Literals(['full', 'none'])
+export const containerSandboxNetworkSchema = Schema.Literals(['full', 'filtered', 'none'])
 export const containerSandboxSchema = mutableStruct({
   mode: containerSandboxModeSchema,
   /** Missing means full network access. */
@@ -22,9 +22,51 @@ export const containerSandboxSchema = mutableStruct({
       Schema.check(Schema.isBetween({ minimum: 256, maximum: 4 * 1024 * 1024 })),
     ),
   ),
+  /** Missing means the default runtime idle stop timeout (10 minutes). */
+  idleStopMinutes: Schema.optional(
+    Schema.Number.pipe(
+      Schema.check(Schema.isInt()),
+      Schema.check(Schema.isBetween({ minimum: 1, maximum: 1440 })),
+    ),
+  ),
 })
 export type ContainerSandbox = Schema.Schema.Type<typeof containerSandboxSchema>
 export type ContainerSandboxMode = Schema.Schema.Type<typeof containerSandboxModeSchema>
+
+export const containerSandboxStatsSchema = mutableStruct({
+  taskId: minValue(maxValue(Schema.String, 200), 1),
+  available: Schema.Boolean,
+  running: Schema.Boolean,
+  containerName: Schema.optional(Schema.String),
+  cpuPercent: Schema.optional(Schema.Number),
+  memoryUsage: Schema.optional(Schema.String),
+  memoryPercent: Schema.optional(Schema.Number),
+  pids: Schema.optional(Schema.Number),
+  blockIo: Schema.optional(Schema.String),
+  netIo: Schema.optional(Schema.String),
+  sampledAt: Schema.String,
+  error: Schema.optional(maxValue(Schema.String, 500)),
+})
+export type ContainerSandboxStats = Schema.Schema.Type<typeof containerSandboxStatsSchema>
+
+export const containerSandboxBuildLogSchema = mutableStruct({
+  taskId: minValue(maxValue(Schema.String, 200), 1),
+  available: Schema.Boolean,
+  logPath: Schema.optional(Schema.String),
+  content: Schema.String,
+  truncated: Schema.Boolean,
+  totalBytes: Schema.Number,
+})
+export type ContainerSandboxBuildLog = Schema.Schema.Type<typeof containerSandboxBuildLogSchema>
+
+export const containerSandboxRebuildResultSchema = mutableStruct({
+  taskId: minValue(maxValue(Schema.String, 200), 1),
+  rebuilt: Schema.Boolean,
+  detail: Schema.String,
+})
+export type ContainerSandboxRebuildResult = Schema.Schema.Type<
+  typeof containerSandboxRebuildResultSchema
+>
 
 export const defaultContainerSandboxMemoryMb = 8192
 
@@ -77,5 +119,7 @@ export type HarnessSandboxSupport = Schema.Schema.Type<typeof harnessSandboxSupp
 
 export function containerSandboxLabel(value: ContainerSandbox | undefined) {
   if (!containerSandboxEnabled(value)) return 'Off'
-  return value?.network === 'none' ? 'Mise sandbox, no network' : 'Mise sandbox'
+  if (value?.network === 'none') return 'Mise sandbox, no network'
+  if (value?.network === 'filtered') return 'Mise sandbox, filtered network'
+  return 'Mise sandbox'
 }

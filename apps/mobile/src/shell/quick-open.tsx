@@ -7,6 +7,7 @@ import {
   prepareRuntimeTask,
 } from '@dovo/protocol'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
+import AsyncStorage from '@react-native-async-storage/async-storage'
 import { randomUUID } from 'expo-crypto'
 import { router } from 'expo-router'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -29,7 +30,7 @@ import { Chip, chipRow } from '../ui/controls/chip'
 import { Icon, type IconName } from '../ui/controls/icon'
 import { Sheet, type SheetHandle } from '../ui/layout/sheet'
 import { useTheme } from '../ui/theme'
-import { companionCopy } from './companion-copy'
+import { useCompanionCopy } from './companion-copy'
 import {
   createCompanionOpenChannel,
   type CompanionLauncherMode,
@@ -39,10 +40,13 @@ import {
 import { useNavigation } from './navigation'
 import { QuickAiPanel } from './quick-ai-panel'
 import {
+  MOBILE_QUICK_AI_STORAGE_KEY,
   createQuickAiChat,
+  parsePersistedQuickAiState,
   prepareDelegatedThreadDraft,
   rememberQuickAiChat,
   resolveQuickAiRuntime,
+  serializePersistedQuickAiState,
   type QuickAiChat,
   type QuickAiSeed,
 } from './quick-ai-session'
@@ -70,9 +74,43 @@ export type { CompanionLauncherMode, CompanionLauncherTarget }
 
 const openChannel = createCompanionOpenChannel()
 
-// In-memory Quick AI session state preserved across sheet open/close during an app session.
+// In-memory Quick AI session state synced with AsyncStorage so history survives app restarts.
 let sessionActiveChat: QuickAiChat | null = null
 let sessionRecentChats: QuickAiChat[] = []
+let sessionQuickAiHydrated = false
+let sessionQuickAiDirty = false
+let sessionQuickAiHydrating: Promise<void> | null = null
+
+function persistQuickAiSession() {
+  sessionQuickAiDirty = true
+  void AsyncStorage.setItem(
+    MOBILE_QUICK_AI_STORAGE_KEY,
+    serializePersistedQuickAiState({
+      activeChat: sessionActiveChat,
+      recentChats: sessionRecentChats,
+    }),
+  ).catch(() => {})
+}
+
+function hydrateQuickAiSession(): Promise<void> {
+  if (sessionQuickAiHydrated) return Promise.resolve()
+  if (sessionQuickAiHydrating) return sessionQuickAiHydrating
+  sessionQuickAiHydrating = AsyncStorage.getItem(MOBILE_QUICK_AI_STORAGE_KEY)
+    .then((raw) => {
+      if (sessionQuickAiDirty) return
+      const restored = parsePersistedQuickAiState(raw)
+      if (!sessionActiveChat && restored.activeChat) sessionActiveChat = restored.activeChat
+      if (!sessionRecentChats.length && restored.recentChats.length) {
+        sessionRecentChats = restored.recentChats
+      }
+    })
+    .catch(() => {})
+    .finally(() => {
+      sessionQuickAiHydrated = true
+      sessionQuickAiHydrating = null
+    })
+  return sessionQuickAiHydrating
+}
 
 export function openQuickOpen(target?: CompanionLauncherTarget) {
   openChannel.open(target)
@@ -145,6 +183,7 @@ function QuickOpenContent({
   onClose: () => void
 }) {
   const uiText = useInterfaceText()
+  const copy = useCompanionCopy()
   const { colors, styles } = useTheme()
   const { navigate } = useNavigation()
   const car = useCarMode()
@@ -166,10 +205,19 @@ function QuickOpenContent({
   const mountedRef = useRef(true)
   useEffect(() => {
     mountedRef.current = true
+    void hydrateQuickAiSession().then(() => {
+      if (!mountedRef.current) return
+      if (!initial.seed && sessionActiveChat) {
+        setActiveChat((current) => current ?? sessionActiveChat)
+      }
+      if (sessionRecentChats.length > 0) {
+        setRecentChats((current) => (current.length > 0 ? current : sessionRecentChats))
+      }
+    })
     return () => {
       mountedRef.current = false
     }
-  }, [])
+  }, [initial.seed])
   const [activeChat, setActiveChat] = useState<QuickAiChat | null>(() => {
     if (initial.seed) {
       const target = resolveQuickAiRuntime(overviews, activeId, initial.seed.runtimeId)
@@ -199,16 +247,19 @@ function QuickOpenContent({
     sessionActiveChat = next
     setActiveChat(next)
     setDelegationError('')
+    persistQuickAiSession()
   }, [])
 
   const rememberChat = useCallback((chat: QuickAiChat) => {
     sessionRecentChats = rememberQuickAiChat(sessionRecentChats, chat)
     setRecentChats(sessionRecentChats)
+    persistQuickAiSession()
   }, [])
 
   const clearRecentChats = useCallback(() => {
     sessionRecentChats = []
     setRecentChats([])
+    persistQuickAiSession()
   }, [])
 
   const fleet = useMemo(() => summarizeCompanionFleetStatus(overviews, now), [overviews, now])
@@ -558,27 +609,17 @@ function QuickOpenContent({
     count?: number
     tone?: CompanionStatusTone
   }> = [
-    { key: 'all', label: companionCopy.statusAll },
-    ...(fleet.needsInput > 0
-      ? [
-          {
-            key: 'needs-input' as const,
-            label: uiText('Needs input'),
-            count: fleet.needsInput,
-            tone: 'warning' as const,
-          },
-        ]
-      : []),
-    ...(fleet.working > 0
-      ? [
-          {
-            key: 'working' as const,
-            label: uiText('Working'),
-            count: fleet.working,
-            tone: 'accent' as const,
-          },
-        ]
-      : []),
+    { key: 'all', label: copy.statusAll },
+    {
+      key: 'needs-input' as const,
+      label: uiText('Needs input'),
+      ...(fleet.needsInput > 0 ? { count: fleet.needsInput, tone: 'warning' as const } : {}),
+    },
+    {
+      key: 'working' as const,
+      label: uiText('Working'),
+      ...(fleet.working > 0 ? { count: fleet.working, tone: 'accent' as const } : {}),
+    },
     ...(fleet.waiting > 0
       ? [
           {
@@ -589,6 +630,10 @@ function QuickOpenContent({
           },
         ]
       : []),
+    {
+      key: 'recent' as const,
+      label: uiText('Recent'),
+    },
   ]
 
   const sheetBusy = aiBusy || delegating
@@ -596,7 +641,7 @@ function QuickOpenContent({
   return (
     <Sheet
       ref={sheet}
-      title={mode === 'ai' ? companionCopy.quickAi : companionCopy.launcher}
+      title={mode === 'ai' ? copy.quickAi : copy.launcher}
       busy={sheetBusy}
       onClose={onClose}
       scrollable={false}
@@ -618,7 +663,7 @@ function QuickOpenContent({
           {(
             [
               { key: 'search', label: uiText('Search'), icon: 'search' as const },
-              { key: 'ai', label: companionCopy.quickAi, icon: 'magic' as const },
+              { key: 'ai', label: copy.quickAi, icon: 'magic' as const },
             ] as const
           ).map((tab) => {
             const selected = mode === tab.key
@@ -690,7 +735,7 @@ function QuickOpenContent({
                 setQuery(next)
                 if (delegationError) setDelegationError('')
               }}
-              placeholder={companionCopy.searchPlaceholder}
+              placeholder={copy.searchPlaceholder}
               autoFocus
             />
             {!!delegationError && (
@@ -727,7 +772,7 @@ function QuickOpenContent({
                     }}
                   />
                   <Text style={[styles.muted, { fontSize: 13 }]}>
-                    {companionCopy.computersOnline(fleet.onlineComputers, fleet.totalComputers)}
+                    {copy.computersOnline(fleet.onlineComputers, fleet.totalComputers)}
                   </Text>
                 </View>
                 {statusChips.length > 1 &&

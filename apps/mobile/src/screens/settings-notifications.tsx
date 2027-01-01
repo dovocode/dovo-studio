@@ -2,7 +2,7 @@ import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Linking, View } from 'react-native'
 import { responses, diagnosticMessage } from '@dovo/protocol'
-import { SettingsAction as Action } from './settings-controls'
+import { SettingsAction as Action, SettingsChoice as Choice } from './settings-controls'
 import { useAction } from '../ui/controls/use-action'
 import { useApplicationState } from '../runtime/state/application-state'
 import { SettingsScrollView } from './settings-search'
@@ -23,10 +23,22 @@ export default function NotificationsSettingsScreen() {
   const uiText = useInterfaceText()
 
   const { styles } = useSettingsTheme()
-  const { inAppNotifications, pushNotifyMode } = useMobilePreferences()
+  const { inAppNotifications, pushNotifyMode, notificationQuietHours, mutedProjectIds } =
+    useMobilePreferences()
   const notifications = usePushNotifications()
   const activity = useLiveActivities()
   const { overviews, readRuntime } = useRuntime()
+  const uniqueProjects = [
+    ...new Map(
+      overviews.flatMap((entry) =>
+        (entry.snapshot?.workspace.repositories ?? []).map((repo) => [repo.id, repo] as const),
+      ),
+    ).values(),
+  ]
+  const hourChoices = Array.from({ length: 24 }, (_, hour) => ({
+    id: String(hour),
+    name: `${String(hour).padStart(2, '0')}:00`,
+  }))
   const anyPushFilterUnsupported = overviews.some(
     (entry) => entry.connected && entry.snapshot?.pushFilterSupported !== true,
   )
@@ -54,6 +66,70 @@ export default function NotificationsSettingsScreen() {
             onValueChange={(value) => updateMobilePreferences({ inAppNotifications: value })}
           />
         </SettingsGroup>
+        <SettingsGroup title={uiText('Pause')}>
+          <SettingsSwitchRow
+            first
+            label={uiText('Pause')}
+            value={notificationQuietHours.enabled}
+            onValueChange={(enabled) =>
+              updateMobilePreferences({
+                notificationQuietHours: { ...notificationQuietHours, enabled },
+              })
+            }
+          />
+          {notificationQuietHours.enabled && (
+            <>
+              <Choice
+                label={uiText('Start')}
+                value={String(notificationQuietHours.startHour)}
+                items={hourChoices}
+                onChange={(value) => {
+                  const startHour = Number(value)
+                  if (Number.isInteger(startHour) && startHour >= 0 && startHour <= 23) {
+                    updateMobilePreferences({
+                      notificationQuietHours: { ...notificationQuietHours, startHour },
+                    })
+                  }
+                }}
+              />
+              <Choice
+                label={uiText('Stop')}
+                value={String(notificationQuietHours.endHour)}
+                items={hourChoices}
+                onChange={(value) => {
+                  const endHour = Number(value)
+                  if (Number.isInteger(endHour) && endHour >= 0 && endHour <= 23) {
+                    updateMobilePreferences({
+                      notificationQuietHours: { ...notificationQuietHours, endHour },
+                    })
+                  }
+                }}
+              />
+            </>
+          )}
+        </SettingsGroup>
+        {uniqueProjects.length > 0 && (
+          <SettingsGroup title={uiText('Mute')}>
+            {uniqueProjects.map((repo, index) => {
+              const muted = mutedProjectIds.includes(repo.id)
+              return (
+                <SettingsSwitchRow
+                  key={repo.id}
+                  first={index === 0}
+                  label={repo.name}
+                  value={muted}
+                  onValueChange={(nextMuted) =>
+                    updateMobilePreferences({
+                      mutedProjectIds: nextMuted
+                        ? [...new Set([...mutedProjectIds, repo.id])]
+                        : mutedProjectIds.filter((id) => id !== repo.id),
+                    })
+                  }
+                />
+              )
+            })}
+          </SettingsGroup>
+        )}
         <SettingsGroup
           title={uiText('Push notifications')}
           footer={uiText(

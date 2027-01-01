@@ -67,6 +67,26 @@
   {
     "file": "apps/desktop/electron/connection-storage.ts",
     "kind": "ipcMain.handle",
+    "name": "app:settings-write-async"
+  },
+  {
+    "file": "apps/desktop/electron/connection-storage.ts",
+    "kind": "ipcMain.handle",
+    "name": "keyring:lock"
+  },
+  {
+    "file": "apps/desktop/electron/connection-storage.ts",
+    "kind": "ipcMain.handle",
+    "name": "keyring:status"
+  },
+  {
+    "file": "apps/desktop/electron/connection-storage.ts",
+    "kind": "ipcMain.handle",
+    "name": "keyring:unlock-passphrase"
+  },
+  {
+    "file": "apps/desktop/electron/connection-storage.ts",
+    "kind": "ipcMain.handle",
     "name": "locked-use:key-delete"
   },
   {
@@ -585,6 +605,16 @@
     "name": "url"
   },
   {
+    "file": "packages/runtime/src/connectors/external-connectors.ts",
+    "kind": "webhook.createHmac",
+    "name": "bot_signed_webhooks"
+  },
+  {
+    "file": "packages/runtime/src/connectors/external-connectors.ts",
+    "kind": "webhook.timingSafeEqual",
+    "name": "bot_signed_webhooks"
+  },
+  {
     "file": "packages/runtime/src/http/server.ts",
     "kind": "http.createServer",
     "name": "runtime-http"
@@ -593,5 +623,50 @@
     "file": "packages/runtime/src/http/server.ts",
     "kind": "ws.WebSocketServer",
     "name": "runtime-ws"
+  },
+  {
+    "file": "packages/runtime/src/mcp-apps/a2ui.ts",
+    "kind": "a2ui.boundary",
+    "name": "a2uiBounded"
+  },
+  {
+    "file": "packages/runtime/src/mcp-apps/a2ui.ts",
+    "kind": "a2ui.boundary",
+    "name": "command"
+  },
+  {
+    "file": "packages/runtime/src/mcp-apps/a2ui.ts",
+    "kind": "a2ui.boundary",
+    "name": "draft"
+  },
+  {
+    "file": "packages/runtime/src/mcp-apps/a2ui.ts",
+    "kind": "a2ui.boundary",
+    "name": "state"
+  },
+  {
+    "file": "packages/runtime/src/mcp-apps/a2ui.ts",
+    "kind": "a2ui.boundary",
+    "name": "submit"
+  },
+  {
+    "file": "packages/runtime/src/mcp-apps/bridge.ts",
+    "kind": "mcp.transport",
+    "name": "sse"
+  },
+  {
+    "file": "packages/runtime/src/mcp-apps/bridge.ts",
+    "kind": "mcp.transport",
+    "name": "stdio"
+  },
+  {
+    "file": "packages/runtime/src/mcp-apps/bridge.ts",
+    "kind": "mcp.transport",
+    "name": "streamable-http"
+  },
+  {
+    "file": "packages/runtime/src/storage/external-secret-resolver.ts",
+    "kind": "child_process.execFile",
+    "name": "external-secret-cli"
   }
 ]

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { launcherEvidence } from './endpoints/launcher-evidence.js'
 import {
   botWakeupToolInputSchema,
@@ -47,7 +48,6 @@ import {
   isPrivateBrowserProfile,
 } from '@dovo/protocol'
 import { usageHubs } from './endpoints/usage-hubs.js'
-import { peerConfigSchema } from '@dovo/protocol'
 import { sharingWriterConfigSchema } from '@dovo/protocol'
 import { threadReplicaReadSchema } from '@dovo/protocol'
 import {
@@ -78,6 +78,7 @@ import { botsRoute } from './endpoints/bots-routes.js'
 import { botItemsRoute } from './endpoints/bot-items-routes.js'
 import { botSuggestionsRoute } from './endpoints/bot-suggestions-routes.js'
 import { mcpGatewayRoute } from './endpoints/mcp-gateway-routes.js'
+import { isRuntimeNetworkPath, runtimeNetworkRoute } from './endpoints/runtime-network-routes.js'
 import { leapfrogRoute } from './endpoints/leapfrog-routes.js'
 import { botIntelRoute } from './endpoints/bot-intel-routes.js'
 import { tierFeaturesRoute } from './endpoints/tier-routes.js'
@@ -117,6 +118,7 @@ import {
   linearConnectionCommandSchema,
   linearIssueActionsQuerySchema,
   linearIssueActionSchema,
+  linearIssueCreateSchema,
 } from '@dovo/protocol'
 import { viewerControl } from '../previews/viewer-control.js'
 import { agentBrowserRequestSchema } from '../previews/agent-browser.js'
@@ -155,7 +157,6 @@ import {
   lockedUseEnrollRequestSchema,
   lockedUseRevokeRequestSchema,
   lockedUseUnenrollRequestSchema,
-  type CommandSettings,
 } from '@dovo/protocol'
 import { isIP } from 'node:net'
 import { pullRequestWatchRequestSchema } from '../scm/tasks/pull-request-watch.js'
@@ -215,14 +216,8 @@ import { scmRoute } from './endpoints/scm-routes.js'
 import { projectTransferRoute } from './endpoints/project-transfer-routes.js'
 import type { IncomingMessage } from 'node:http'
 import { Schema, Effect, Exit } from 'effect'
-import {
-  peerRelayProviderSchema,
-  customTurnSchema,
-  providerSchema,
-  runtimeConnectionModeSchema,
-} from '@dovo/protocol'
+import { peerRelayProviderSchema, providerSchema } from '@dovo/protocol'
 import { workspaceSchema } from '@dovo/protocol'
-import type { Services } from '../services.js'
 import { RuntimeServices } from '../runtime-services.js'
 import { HttpError, runtimeOperation, type RuntimeFailure } from '../errors.js'
 import type { PeerOrigin } from './peer-connections.js'
@@ -230,24 +225,12 @@ import { body } from './support/body.js'
 import { hashSecret, equalSecret } from '../auth/devices.js'
 import { clearLastCrash } from '../storage/last-crash.js'
 import { StateProtocolError, STATE_MAX_EXCHANGE_BYTES } from '@dovo/durable-connections'
+import {
+  authorizePeer,
+  parseSignedWebhookField,
+  preserveOmittedCommandFields,
+} from './support/route-guards.js'
 const idSchema = maxValue(minValue(Schema.String, 1), 200)
-const lockedUseCommandKeys = [
-  'cuaPreventDisplaySleep',
-  'cuaPrivateDesktop',
-  'cuaLockedUseEnabled',
-] as const
-function preserveOmittedCommandFields(raw: unknown, current: CommandSettings): unknown {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw
-  const record = raw as Record<string, unknown>
-  let merged: Record<string, unknown> | undefined
-  for (const key of lockedUseCommandKeys) {
-    if (!(key in record)) {
-      merged ??= { ...record }
-      merged[key] = current[key]
-    }
-  }
-  return merged ?? raw
-}
 const roomMembers = mutableArray(
   mutableStruct({
     runtimeId: botRoomMemberSchema.fields.runtimeId,
@@ -255,50 +238,10 @@ const roomMembers = mutableArray(
     displayName: botRoomMemberSchema.fields.displayName,
   }),
 )
-function parseSignedWebhookField(
-  primary: unknown,
-  fallback: unknown,
-  defaultValue: string,
-  field: 'senderId' | 'senderName',
-): string {
-  const value = primary ?? fallback
-  if (value === undefined || value === null) return defaultValue
-  if (field === 'senderId' && typeof value === 'number' && Number.isSafeInteger(value))
-    return String(value)
-  if (typeof value !== 'string')
-    throw new HttpError(400, `Signed webhook ${field} must be a string.`)
-  return value
-}
 // Unauthenticated routes read at most what they need before any credential is checked.
 const PAIRING_BODY_LIMIT = 4 * 1024
 // A webhook payload is copied into the run record and the task's first message.
 const WEBHOOK_BODY_LIMIT = 256 * 1024
-const PAIRING_PATHS = [
-  '/api/pair/request',
-  '/api/pair/claim',
-  '/api/pair/cancel',
-  '/api/pair/confirm',
-]
-/** Internet tunnels reach the runtime over loopback, so they are authorized by their own
- * provenance: one paired device per room, and pairing alone over a bootstrap invitation. */
-function authorizePeer(s: Services, peer: PeerOrigin, method?: string, path?: string, token = '') {
-  if (method === 'GET' && path === '/health') return
-  if (method === 'POST' && path && PAIRING_PATHS.includes(path)) return
-  if (isRunToken(token))
-    throw new HttpError(403, 'Agent credentials are not accepted over internet connections')
-  if (!peer.deviceId) {
-    // A bootstrap tunnel may only exchange the device it claimed for that device's own room.
-    if (
-      method === 'POST' &&
-      path === '/api/runtime/peer/enable' &&
-      peer.claimed(s.devices.authenticate(token).id)
-    )
-      return
-    throw new HttpError(403, 'This pairing connection can only complete pairing')
-  }
-  if (s.devices.authenticate(token).id !== peer.deviceId)
-    throw new HttpError(403, 'This internet connection belongs to another device')
-}
 export function route(
   request: IncomingMessage,
   url: URL,
@@ -339,13 +282,34 @@ export function route(
           )
         : undefined
       if (run && request.headers['x-dovo-code-mode'] === '1') checkCodeAccess(s.store, run)
-      if (method === 'GET' && path === '/health')
-        return yield* serviceResult({
+      if (method === 'GET' && path === '/health') {
+        const base = {
           ok: true,
           service: 'dovo-runtime',
           version: 1,
           runtimeId: s.runtimeId,
-        })
+        }
+        if (url.searchParams.get('detail') === '1' && token) {
+          const authDevice = s.devices.authenticate(token)
+          if (authDevice?.owner) {
+            return yield* serviceResult({
+              ...base,
+              detail: {
+                uptimeSeconds: Math.floor(process.uptime()),
+                activeRuns: s.store
+                  .publicWorkspace()
+                  .tasks.filter((entry) => entry.status === 'running' || Boolean(entry.activeRunId))
+                  .length,
+                pendingApprovals: s.approvals.list().length,
+                pendingQuestions: s.questions.list().length,
+                activeTerminals: s.terminals.list().filter((entry) => !entry.exited).length,
+                ready: true,
+              },
+            })
+          }
+        }
+        return yield* serviceResult(base)
+      }
       if (method === 'POST' && path === '/api/pair/request') {
         const input = decode(
           mutableStruct({
@@ -441,7 +405,7 @@ export function route(
           }),
         )
         const rawBody = Buffer.concat(chunks).toString('utf8')
-        const verified = s.externalTrust.verifySignedWebhookDelivery({
+        const verified = s.externalTrust.verifySignedWebhookDeliveryDetailed({
           botId,
           hookId,
           timestampHeader: request.headers['x-dovo-timestamp'] as string | undefined,
@@ -453,7 +417,18 @@ export function route(
             (request.headers['x-dovo-delivery'] as string | undefined),
           rawBody,
         })
-        if (!verified.ok) throw new HttpError(verified.status, verified.error)
+        if (!verified.ok) {
+          if (verified.status === 401 || verified.status === 409) {
+            s.externalTrust.recordWebhookDeadLetter({
+              hookId,
+              botId,
+              statusCode: verified.status,
+              reason: verified.error,
+              rawBody,
+            })
+          }
+          throw new HttpError(verified.status, verified.error)
+        }
         let parsed: Record<string, unknown> | undefined
         let plainText = false
         if (rawBody.trim()) {
@@ -472,7 +447,16 @@ export function route(
           `webhook:${hookId}`,
           'senderId',
         )
-        if (!senderId.trim()) throw new HttpError(400, 'Signed webhook senderId cannot be blank.')
+        if (!senderId.trim()) {
+          s.externalTrust.recordWebhookDeadLetter({
+            hookId,
+            botId,
+            statusCode: 400,
+            reason: 'Signed webhook senderId cannot be blank.',
+            rawBody,
+          })
+          throw new HttpError(400, 'Signed webhook senderId cannot be blank.')
+        }
         const senderName = parseSignedWebhookField(
           parsed?.senderName,
           parsed?.author,
@@ -487,19 +471,34 @@ export function route(
               : plainText
                 ? rawBody
                 : rawBody.slice(0, 8000)
-        const handled = processInboundExternalEvent(s, {
-          botId,
-          connector: 'signed-webhook',
-          senderId,
-          senderName,
-          text,
-          sourceLabel: hookId,
-        })
-        return yield* serviceResult({
-          ok: true,
-          usedSecondaryKey: verified.usedSecondaryKey,
-          ...handled,
-        })
+        try {
+          const handled = processInboundExternalEvent(s, {
+            botId,
+            connector: 'signed-webhook',
+            senderId,
+            senderName,
+            text,
+            sourceLabel: hookId,
+            webhookDeliveryId: verified.deliveryId,
+          })
+          return yield* serviceResult({
+            ok: true,
+            deliveryId: verified.deliveryId,
+            accepted: true,
+            usedSecondaryKey: verified.usedSecondaryKey,
+            ...handled,
+          })
+        } catch (cause) {
+          const message = cause instanceof Error ? cause.message : String(cause)
+          s.externalTrust.recordWebhookDeadLetter({
+            hookId,
+            botId,
+            statusCode: cause instanceof HttpError ? cause.status : 500,
+            reason: message,
+            rawBody,
+          })
+          throw cause
+        }
       }
       if (
         method === 'POST' &&
@@ -2729,6 +2728,91 @@ export function route(
           const webhook = s.externalTrust.rotateWebhookKey(String(input.hookId))
           return yield* serviceResult({ webhook })
         }
+        if (path === '/api/bot-trust/webhooks/dead-letters') {
+          const botId = typeof input.botId === 'string' ? input.botId : undefined
+          const limit = typeof input.limit === 'number' ? input.limit : undefined
+          const includeReplayed = input.includeReplayed === true
+          return yield* serviceResult({
+            deadLetters: s.externalTrust.listWebhookDeadLetters({
+              botId,
+              limit,
+              includeReplayed,
+            }),
+          })
+        }
+        if (path === '/api/bot-trust/webhooks/replay') {
+          const { id, replayKey } = decode(
+            mutableStruct({
+              id: idSchema,
+              replayKey: Schema.optional(maxValue(Schema.String, 200)),
+            }),
+            input,
+          )
+          const prepared = s.externalTrust.prepareWebhookDeadLetterReplay(id, replayKey)
+          if (prepared.alreadyReplayed) {
+            return yield* serviceResult({
+              ok: true,
+              alreadyReplayed: true,
+              deadLetter: prepared.item,
+            })
+          }
+          let parsed: Record<string, unknown> | undefined
+          let plainText = false
+          const rawBody = prepared.item.payloadJson
+          if (rawBody.trim()) {
+            try {
+              const decoded: unknown = JSON.parse(rawBody)
+              if (decoded && typeof decoded === 'object' && !Array.isArray(decoded)) {
+                parsed = decoded as Record<string, unknown>
+              }
+            } catch {
+              plainText = true
+            }
+          }
+          const senderId = parseSignedWebhookField(
+            parsed?.senderId,
+            parsed?.sender,
+            `webhook:${prepared.item.hookId}`,
+            'senderId',
+          )
+          const senderName = parseSignedWebhookField(
+            parsed?.senderName,
+            parsed?.author,
+            'Signed Webhook (Replayed)',
+            'senderName',
+          )
+          const text =
+            typeof parsed?.text === 'string'
+              ? parsed.text
+              : typeof parsed?.message === 'string'
+                ? parsed.message
+                : plainText
+                  ? rawBody
+                  : rawBody.slice(0, 8000)
+          const digest = createHash('sha256')
+            .update(`webhook-dead-letter-replay:${id}:${prepared.effectiveKey}`)
+            .digest('hex')
+          const deterministicTaskId = `${digest.slice(0, 8)}-${digest.slice(8, 12)}-4${digest.slice(13, 16)}-a${digest.slice(17, 20)}-${digest.slice(20, 32)}`
+          const handled = processInboundExternalEvent(s, {
+            botId: prepared.item.botId,
+            connector: 'signed-webhook',
+            senderId,
+            senderName,
+            text,
+            sourceLabel: prepared.item.hookId,
+            taskId: deterministicTaskId,
+          })
+          const deadLetter = s.externalTrust.markWebhookDeadLetterReplayed(
+            id,
+            prepared.effectiveKey,
+          )
+          return yield* serviceResult({
+            ok: true,
+            alreadyReplayed: false,
+            deadLetter,
+            ...handled,
+          })
+        }
         if (path === '/api/bot-trust/connectors/list') {
           const botId = typeof input.botId === 'string' ? input.botId : undefined
           const policy = botId ? s.externalTrust.getPolicy(botId) : undefined
@@ -2871,24 +2955,39 @@ export function route(
         return yield* serviceResult({ computer: hostname(), views })
       }
       if (method === 'POST' && path === '/api/previews/simulator/open') {
-        const { taskId, id, hostId } = decode(
+        const { taskId, id, hostId, generation } = decode(
           mutableStruct({
             taskId: idSchema,
             id: maxValue(minValue(Schema.String, 1), 500),
             hostId: Schema.optional(idSchema),
+            generation: Schema.optional(Schema.Number),
           }),
           yield* serviceResult(body(request)),
         )
         requirePreviewTask(taskId)
+        const resolvedDeviceId = s.deviceHosts.deviceId(id, hostId)
+        const assertDeviceReservation = () => {
+          if (!agentDeviceAccess) return
+          if (generation !== undefined) {
+            s.deviceReservations.assertControl(resolvedDeviceId, taskId, generation)
+            return
+          }
+          const reservation = s.deviceReservations.get(resolvedDeviceId)
+          if (reservation && reservation.ownerTaskId !== taskId) {
+            s.deviceReservations.assertControl(resolvedDeviceId, taskId, -1)
+          }
+        }
         if (agentDeviceAccess) s.deviceHosts.assertAgentDevice(id, hostId)
+        assertDeviceReservation()
         const result = yield* serviceResult(
           s.simulators.open(
             taskId,
-            s.deviceHosts.deviceId(id, hostId),
+            resolvedDeviceId,
             undefined,
             () => {
               authenticateRuntimeOperation(s, token)
               if (agentDeviceAccess) s.deviceHosts.assertAgentDevice(id, hostId)
+              assertDeviceReservation()
             },
             run?.signal,
           ),
@@ -2919,16 +3018,33 @@ export function route(
         })
       }
       if (method === 'POST' && path === '/api/previews/simulator/input') {
-        const { taskId, id, input } = decode(
-          mutableStruct({ taskId: idSchema, id: idSchema, input: simulatorInputSchema }),
+        const { taskId, id, input, generation } = decode(
+          mutableStruct({
+            taskId: idSchema,
+            id: idSchema,
+            input: simulatorInputSchema,
+            generation: Schema.optional(Schema.Number),
+          }),
           yield* serviceResult(body(request)),
         )
         requirePreviewTask(taskId)
+        const assertInputReservation = (deviceId: string) => {
+          if (!agentDeviceAccess) return
+          if (generation !== undefined) {
+            s.deviceReservations.assertControl(deviceId, taskId, generation)
+            return
+          }
+          const reservation = s.deviceReservations.get(deviceId)
+          if (reservation && reservation.ownerTaskId !== taskId) {
+            s.deviceReservations.assertControl(deviceId, taskId, -1)
+          }
+        }
         if (agentDeviceAccess)
           yield* serviceResult(
-            s.simulators.authorizeDevice(id, (deviceId) =>
-              s.deviceHosts.assertAgentDevice(deviceId),
-            ),
+            s.simulators.authorizeDevice(id, (deviceId) => {
+              s.deviceHosts.assertAgentDevice(deviceId)
+              assertInputReservation(deviceId)
+            }),
           )
         if (s.simulators.taskId(id) !== taskId)
           throw new HttpError(403, 'Simulator preview belongs to another task')
@@ -2941,6 +3057,14 @@ export function route(
               requirePreviewTask(taskId)
               if (s.simulators.taskId(id) !== taskId)
                 throw new HttpError(403, 'Simulator preview belongs to another task')
+              if (agentDeviceAccess) {
+                const reservation = s.deviceReservations
+                  .list()
+                  .find((entry) => entry.ownerTaskId !== taskId && id.includes(entry.deviceId))
+                if (reservation) {
+                  s.deviceReservations.assertControl(reservation.deviceId, taskId, -1)
+                }
+              }
             },
             run?.signal,
           ),
@@ -2978,14 +3102,55 @@ export function route(
         return yield* serviceResult({ profiles: s.preferences.get().browserProfiles, ...status })
       }
       if (method === 'POST' && path === '/api/previews/browser/agent') {
-        const { taskId, command } = decode(
-          agentBrowserRequestSchema,
-          yield* serviceResult(body(request)),
-        )
+        const rawBody = yield* serviceResult(body(request))
+        const { taskId, command } = decode(agentBrowserRequestSchema, rawBody)
+        const observationId =
+          rawBody &&
+          typeof rawBody === 'object' &&
+          'observationId' in rawBody &&
+          typeof (rawBody as { observationId?: unknown }).observationId === 'string'
+            ? (rawBody as { observationId: string }).observationId
+            : undefined
+        const observationContext =
+          rawBody &&
+          typeof rawBody === 'object' &&
+          'observationContext' in rawBody &&
+          typeof (rawBody as { observationContext?: unknown }).observationContext === 'object' &&
+          (rawBody as { observationContext?: unknown }).observationContext !== null
+            ? (
+                rawBody as {
+                  observationContext: {
+                    documentUrl?: string
+                    viewportWidth?: number
+                    viewportHeight?: number
+                    targetFingerprint?: string
+                  }
+                }
+              ).observationContext
+            : undefined
         s.store.taskSummary(taskId)
         const authorize = () => {
           authenticateRuntimeOperation(s, token)
           s.store.taskSummary(taskId)
+          s.browserTakeover.assertAgentAllowed(taskId)
+        }
+        s.browserTakeover.assertAgentAllowed(taskId)
+        if (observationId && observationContext && run) {
+          const check = s.observationGuard.verifyBeforeAction(observationId, {
+            runId: run.runId,
+            documentUrl: observationContext.documentUrl ?? '',
+            viewportWidth: observationContext.viewportWidth ?? 0,
+            viewportHeight: observationContext.viewportHeight ?? 0,
+            ...(observationContext.targetFingerprint
+              ? { targetFingerprint: observationContext.targetFingerprint }
+              : {}),
+          })
+          if (!check.ok) {
+            throw new HttpError(
+              409,
+              `Browser observation is stale (${check.reason}). Capture a fresh snapshot or screenshot before retrying.`,
+            )
+          }
         }
         if (command.action === 'upload') {
           if (!run) throw new HttpError(403, 'Browser uploads require an active agent run')
@@ -2994,7 +3159,6 @@ export function route(
         if (command.action === 'save_download')
           return yield* serviceResult(saveAgentBrowserDownload(s, taskId, command, authorize))
         if (command.action === 'batch') {
-          s.browserTakeover.assertAgentAllowed(taskId)
           return yield* serviceResult(
             runBrowserBatch(
               command.steps,
@@ -3010,7 +3174,6 @@ export function route(
             ),
           )
         }
-        s.browserTakeover.assertAgentAllowed(taskId)
         return yield* serviceResult(s.browsers.agentCommand(taskId, command, authorize))
       }
       if (method === 'POST' && path === '/api/preview-tunnel/ticket') {
@@ -3822,7 +3985,9 @@ export function route(
           agentDeviceAccess &&
           input &&
           typeof input === 'object' &&
-          'unattendedSpendLimitUsd' in input
+          ('unattendedSpendLimitUsd' in input ||
+            'unattendedSpendLimitOverrides' in input ||
+            'exemptLocalModelsFromSpendLimit' in input)
         )
           throw new HttpError(403, 'Only paired human clients can change the spend limit')
         if (input && typeof input === 'object' && 'memory' in input)
@@ -4096,138 +4261,15 @@ export function route(
           addresses: addresses(),
         })
       }
-      if (method === 'POST' && path === '/api/runtime/connection-mode') {
-        if (agentDeviceAccess || s.peers.internet.contains(device.id))
-          throw new HttpError(403, 'A separately paired human client is required')
-        const input = decode(
-          mutableStruct({ consent: Schema.Literal(true), mode: runtimeConnectionModeSchema }),
-          yield* serviceResult(body(request)),
-        )
-        return s.peers.setConnectionMode(input.mode)
-      }
-      if (method === 'POST' && path === '/api/runtime/relay') {
-        if (agentDeviceAccess || s.peers.internet.contains(device.id))
-          throw new HttpError(403, 'A separately paired human client is required')
-        const input = decode(
-          mutableStruct({ consent: Schema.Literal(true), config: Schema.NullOr(customTurnSchema) }),
-          yield* serviceResult(body(request, 24_576)),
-        )
-        return s.peers.relay.set(input.config ?? undefined)
-      }
-      if (method === 'POST' && path === '/api/runtime/internet/remote-mcp') {
-        if (agentDeviceAccess || s.peers.internet.contains(device.id))
-          throw new HttpError(403, 'A separately paired human client is required')
-        const input = decode(
-          mutableStruct({ consent: Schema.Literal(true), enabled: Schema.Boolean }),
-          yield* serviceResult(body(request, 4096)),
-        )
-        s.devices.authenticate(token)
-        return s.peers.internet.setRemoteMcp(input.enabled)
-      }
-      if (method === 'POST' && path === '/api/runtime/internet') {
-        owner()
-        requireLocalStudioUI(remoteAddress)
-        const input = decode(
-          mutableStruct({
-            enabled: Schema.Boolean,
-            accountToken: Schema.optional(Schema.String),
-            origin: Schema.optional(peerConfigSchema.fields.origin),
-          }),
-          yield* serviceResult(body(request)),
-        )
-        if (!input.enabled) return yield* serviceResult(s.peers.internet.disable())
-        if (!input.accountToken || !/^[A-Za-z0-9_-]{43}$/.test(input.accountToken))
-          throw new HttpError(400, 'Sign in to enable Dovo Connect')
-        return yield* serviceResult(
-          s.peers.internet.enable(input.accountToken, s.runtimeId, hostname(), input.origin),
-        )
-      }
-      if (
-        method === 'POST' &&
-        (path === '/api/runtime/internet/setup' || path === '/api/runtime/internet/complete')
-      ) {
-        // Account-derived tunnels and agent runs cannot expand account access. A separate
-        // pairing is trusted to grant access after explicit confirmation on that client.
-        if (agentDeviceAccess || s.peers.internet.contains(device.id))
-          throw new HttpError(403, 'A separately paired human client is required')
-        if (path === '/api/runtime/internet/setup') {
-          const input = decode(
-            mutableStruct({
-              session: Schema.String.pipe(Schema.check(Schema.isPattern(/^[A-Za-z0-9_-]{43}$/))),
-              consent: Schema.Literal(true),
-              relay: Schema.Literal('dovo'),
-              origin: Schema.optional(peerConfigSchema.fields.origin),
-            }),
-            yield* serviceResult(body(request, 4096)),
-          )
-          return s.peers.internet.prepareSetup(
-            device.id,
-            input.session,
-            s.runtimeId,
-            hostname(),
-            input.origin,
-          )
-        }
-        const input = decode(
-          mutableStruct({
-            id: uuidSchema,
-            grant: Schema.String.pipe(Schema.check(Schema.isPattern(/^[A-Za-z0-9_-]{43}$/))),
-          }),
-          yield* serviceResult(body(request, 4096)),
-        )
-        return yield* serviceResult(
-          s.peers.internet.completeSetup(device.id, input.id, input.grant, () => {
-            s.devices.authenticate(token)
-          }),
-        )
-      }
-      if (method === 'POST' && path === '/api/runtime/peer/enable') {
-        if (!peer?.claimed(device.id) && !s.peers.enabled(device.id))
-          throw new HttpError(
-            403,
-            'Enable internet access by pairing with a QR code from the computer',
-          )
-        return yield* serviceResult(s.peers.enable(device.id, peer?.relay))
-      }
-      if (method === 'POST' && path === '/api/runtime/peer/upgrade/request') {
-        const input = decode(
-          mutableStruct({ relay: Schema.optional(Schema.Literals(['dovo', 'custom'])) }),
-          yield* serviceResult(body(request)),
-        )
-        return s.peers.upgrades.request(device.id, input.relay)
-      }
-      if (method === 'POST' && path === '/api/runtime/peer/upgrade/approve') {
-        owner()
-        const input = decode(
-          mutableStruct({ id: idSchema, allow: Schema.Boolean }),
-          yield* serviceResult(body(request)),
-        )
-        s.peers.upgrades.approve(input.id, input.allow)
-        return { ok: true }
-      }
-      if (method === 'POST' && path === '/api/runtime/peer/upgrade/claim') {
-        const input = decode(mutableStruct({ id: idSchema }), yield* serviceResult(body(request)))
-        return yield* serviceResult(
-          s.peers.upgrades.claim(
-            device.id,
-            input.id,
-            (relay) => s.peers.enable(device.id, relay),
-            () => s.peers.disable(device.id),
-          ),
-        )
-      }
-      if (method === 'POST' && path === '/api/runtime/peer/upgrade/cancel') {
-        const input = decode(mutableStruct({ id: idSchema }), yield* serviceResult(body(request)))
-        if (s.peers.upgrades.cancel(device.id, input.id)) s.peers.disable(device.id)
-        return { ok: true }
-      }
-      if (method === 'POST' && path === '/api/runtime/peer/identity') {
-        owner()
-        return s.peers.relayIdentity()
-      }
-      if (method === 'POST' && path === '/api/runtime/peer/disable') {
-        s.peers.disable(device.id)
-        return yield* serviceResult({ ok: true })
+      if (method === 'POST' && isRuntimeNetworkPath(path)) {
+        return yield* runtimeNetworkRoute(request, path, {
+          device,
+          token,
+          remoteAddress,
+          agentDeviceAccess,
+          peer,
+          owner,
+        })
       }
       if (method === 'POST' && path === '/api/pair/approve') {
         owner()
@@ -4329,6 +4371,20 @@ export function route(
       if (path.startsWith('/api/review/')) return yield* reviewRoute(request, path)
       if (path.startsWith('/api/scm/project-transfer/'))
         return yield* projectTransferRoute(request, path, device.id, token)
+      if (method === 'POST' && path === '/api/scm/linear/issues/create') {
+        if (agentDeviceAccess)
+          throw new HttpError(403, 'Manage Linear issues from a paired human client.')
+        const hasProject = (id: string) =>
+          s.store
+            .get()
+            .repositories.some((project) => project.id === id && project.kind !== 'scratch')
+        const input = decode(linearIssueCreateSchema, yield* serviceResult(body(request, 32_000)))
+        return yield* runtimeOperation(() =>
+          s.linearSettings.createIssueForSource(input, hasProject, () => {
+            s.devices.authenticate(token)
+          }),
+        )
+      }
       if (
         method === 'POST' &&
         (path === '/api/scm/linear/issues/actions/read' || path === '/api/scm/linear/issues/action')

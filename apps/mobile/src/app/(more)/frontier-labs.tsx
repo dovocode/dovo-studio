@@ -751,7 +751,7 @@ export default function FrontierLabsScreen() {
                 rows.map((row) => {
                   const tokensText =
                     evidenceSupported && row.tokenRuns === 0
-                      ? '—'
+                      ? '-'
                       : `${Math.round(row.avgTokens ?? 0).toLocaleString()} ${uiText('Tokens')}`
                   const cost = formatScorecardCost(row, evidenceSupported, uiText)
                   const costText = [cost.primary, cost.secondary].filter(Boolean).join(' · ')

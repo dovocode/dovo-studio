@@ -1,6 +1,8 @@
 import { FlaskConical, Play, RotateCw } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import { useWorkspace, type Automation } from '@dovo/studio-core'
+import type { AutomationDryRunFields } from '@dovo/protocol'
+import type { Automation, WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from './workspace-selector'
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle } from '@dovo/studio-ui'
 import { DryRunPanel } from './dry-run'
 import { validateGraph } from './graph'
@@ -13,6 +15,8 @@ export function JobControls({
   onRun,
   children,
   configuringTriggers = false,
+  dryRunSeed,
+  onClearDryRunSeed,
 }: {
   flow: Automation
   onEnabled: (enabled: boolean) => void
@@ -20,8 +24,18 @@ export function JobControls({
   onRun: (id: string) => void
   children?: ReactNode
   configuringTriggers?: boolean
+  dryRunSeed?: { key: string; fields: AutomationDryRunFields } | null
+  onClearDryRunSeed?: () => void
 }) {
-  const { connected, snapshot, workspace, flush, syncError } = useWorkspace()
+  const { connected, snapshot, workspace, flush, syncError } = useSelectedWorkspace(
+    (store: WorkspaceContextValue) => ({
+      connected: store.connected,
+      snapshot: store.snapshot,
+      workspace: store.workspace,
+      flush: store.flush,
+      syncError: store.syncError,
+    }),
+  )
   const validation = validateGraph(flow, workspace)
   const active = snapshot?.runs.some(
     (run) => run.automationId === flow.id && (run.status === 'running' || run.status === 'waiting'),
@@ -32,6 +46,7 @@ export function JobControls({
   const webhook = actions.webhook(flow.id)
   const disabled = !connected || actions.busy || !!syncError
   const [dryRun, setDryRun] = useState(false)
+  const dryRunOpen = dryRun || !!dryRunSeed
   return (
     <div className="shrink-0 space-y-1.5 border-b border-border-hairline px-4 py-1.5">
       <div className="flex min-h-7.5 flex-wrap items-center gap-1.5">
@@ -128,14 +143,24 @@ export function JobControls({
           {pending && ' Retry start checks the same request without starting a duplicate run.'}
         </p>
       )}
-      <Dialog open={dryRun} onOpenChange={setDryRun}>
+      <Dialog
+        open={dryRunOpen}
+        onOpenChange={(open) => {
+          setDryRun(open)
+          if (!open) onClearDryRunSeed?.()
+        }}
+      >
         <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden sm:max-w-2xl">
           <DialogTitle>Dry run “{flow.name}”</DialogTitle>
           <DialogDescription className="sr-only">
             Test this automation with sample data without running its tasks.
           </DialogDescription>
           <div className="min-h-0 flex-1 overflow-y-auto">
-            <DryRunPanel key={flow.id} flow={flow} />
+            <DryRunPanel
+              key={`${flow.id}:${dryRunSeed?.key ?? 'default'}`}
+              flow={flow}
+              initialFields={dryRunSeed?.fields}
+            />
           </div>
         </DialogContent>
       </Dialog>

@@ -19,6 +19,63 @@ const SEARCH_MS = 2_000
 const skipName = (name: string, plain: boolean) =>
   name === '.git' || (plain && name === 'node_modules')
 
+export type ProjectContentSearchOptions = {
+  caseSensitive?: boolean
+  regex?: boolean
+  pathGlob?: string
+}
+
+function globTokenToRegex(pattern: string): RegExp | null {
+  const trimmed = pattern.trim().replace(/^\/+/, '')
+  if (!trimmed) return null
+  const hasSlash = trimmed.includes('/')
+  let body = ''
+  for (let i = 0; i < trimmed.length; i++) {
+    const ch = trimmed[i]!
+    if (ch === '*') {
+      if (trimmed[i + 1] === '*') {
+        body += '.*'
+        i++
+        if (trimmed[i + 1] === '/') i++
+      } else {
+        body += '[^/]*'
+      }
+    } else if (ch === '?') {
+      body += '[^/]'
+    } else {
+      body += ch.replace(/[.+^${}()|[\]\\]/g, '\\$&')
+    }
+  }
+  try {
+    return new RegExp(hasSlash ? `^${body}$` : `(?:^|/)${body}$`, 'i')
+  } catch {
+    return null
+  }
+}
+
+function compilePathGlobFilter(globSpec?: string): ((path: string) => boolean) | undefined {
+  if (!globSpec?.trim()) return undefined
+  const includes: RegExp[] = []
+  const excludes: RegExp[] = []
+  for (const raw of globSpec.split(',')) {
+    const token = raw.trim()
+    if (!token) continue
+    if (token.startsWith('!')) {
+      const re = globTokenToRegex(token.slice(1))
+      if (re) excludes.push(re)
+    } else {
+      const re = globTokenToRegex(token)
+      if (re) includes.push(re)
+    }
+  }
+  if (!includes.length && !excludes.length) return undefined
+  return (path: string) => {
+    if (excludes.some((re) => re.test(path))) return false
+    if (includes.length > 0 && !includes.some((re) => re.test(path))) return false
+    return true
+  }
+}
+
 /** Reads only visited directories; global composer path suggestions keep their existing cache. */
 export class ProjectBrowser {
   constructor(private git: GitService) {}
@@ -272,9 +329,24 @@ export class ProjectBrowser {
     query: string,
     plain = false,
     signal?: AbortSignal,
+    options?: ProjectContentSearchOptions,
   ): Promise<ProjectContentSearch> {
     if (!query || query.includes('\n') || query.includes('\r') || query.length > 256)
       throw new HttpError(400, 'Enter a single-line search of 1–256 characters')
+    const caseSensitive = options?.caseSensitive === true
+    const useRegex = options?.regex === true
+    let compiledRegex: RegExp | undefined
+    if (useRegex) {
+      try {
+        compiledRegex = new RegExp(query, caseSensitive ? '' : 'i')
+      } catch (cause) {
+        throw new HttpError(
+          400,
+          `Invalid regular expression: ${cause instanceof Error ? cause.message : String(cause)}`,
+        )
+      }
+    }
+    const matchesPath = compilePathGlobFilter(options?.pathGlob)
     const root = await realpath(cwd)
     const result: ProjectContentSearch = {
       matches: [],
@@ -286,7 +358,7 @@ export class ProjectBrowser {
     const directories = ['']
     let totalBytes = 0,
       visited = 0
-    const needle = normalizeSearchText(query)
+    const needle = caseSensitive ? query : normalizeSearchText(query)
     const expired = () =>
       Date.now() >= deadline ||
       result.scannedFiles >= MAX_FILES ||
@@ -370,6 +442,7 @@ export class ProjectBrowser {
                 directories.push(entry.path)
                 continue
               }
+              if (matchesPath && !matchesPath(entry.path)) continue
               try {
                 const filename = await safeFile(root, entry.path)
                 const file = await open(filename, constants.O_RDONLY | constants.O_NOFOLLOW)
@@ -405,20 +478,34 @@ export class ProjectBrowser {
                   const lines = text.split('\n')
                   for (let at = 0; at < lines.length; at++) {
                     const line = lines[at].replace(/\r$/, '')
-                    const normalized = normalizeSearchText(line)
-                    const index = normalized.indexOf(needle)
-                    if (index < 0) continue
-                    const originalOffset = (offset: number) => {
-                      if (normalized.length === line.length) return offset
-                      let consumed = 0
-                      for (const part of new Intl.Segmenter().segment(line)) {
-                        if (consumed >= offset) return part.index
-                        consumed += normalizeSearchText(part.segment).length
+                    let found = -1
+                    let end = -1
+                    if (compiledRegex) {
+                      const match = compiledRegex.exec(line)
+                      if (!match) continue
+                      found = match.index
+                      end = match.index + Math.max(1, match[0].length)
+                    } else if (caseSensitive) {
+                      const index = line.indexOf(needle)
+                      if (index < 0) continue
+                      found = index
+                      end = index + needle.length
+                    } else {
+                      const normalized = normalizeSearchText(line)
+                      const index = normalized.indexOf(needle)
+                      if (index < 0) continue
+                      const originalOffset = (offset: number) => {
+                        if (normalized.length === line.length) return offset
+                        let consumed = 0
+                        for (const part of new Intl.Segmenter().segment(line)) {
+                          if (consumed >= offset) return part.index
+                          consumed += normalizeSearchText(part.segment).length
+                        }
+                        return line.length
                       }
-                      return line.length
+                      found = originalOffset(index)
+                      end = originalOffset(index + needle.length)
                     }
-                    const found = originalOffset(index)
-                    const end = originalOffset(index + needle.length)
                     const start = Math.max(0, found - 120)
                     const excerpt = line.slice(start, Math.max(end, start + 512))
                     result.matches.push({

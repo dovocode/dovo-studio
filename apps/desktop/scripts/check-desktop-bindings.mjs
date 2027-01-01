@@ -98,6 +98,7 @@ createRoot(document.getElementById('app')).render(<App/>)`,
       path: '@dovo/studio-ui',
       contents: `
     export * from './packages/studio-ui/src/settings-layout'
+    export * from './packages/studio-ui/src/components/ui/badge'
     export * from './packages/studio-ui/src/components/ui/tooltip'
     export * from './packages/studio-ui/src/components/ui/button'
     export * from './packages/studio-ui/src/components/ui/input'

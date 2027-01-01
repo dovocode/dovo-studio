@@ -3,7 +3,8 @@ import { useEffect, useEffectEvent } from 'react'
 import { watchRuntimeSettled } from '@dovo/protocol'
 import { runtimeComputerName } from '@dovo/protocol'
 import { useApplicationState } from '@dovo/studio-core/state'
-import { useWorkspace } from '@dovo/studio-core'
+import type { WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../../workspace-selector'
 import { responses, type PullSummary } from '@dovo/protocol'
 import {
   Button,
@@ -23,7 +24,14 @@ export function AddPullsToThread({
 }) {
   const uiText = useInterfaceText()
 
-  const { runtimes, activeRuntimeId, workspace, readRuntime, refreshRuntime } = useWorkspace()
+  const { runtimes, activeRuntimeId, workspace, readRuntime, refreshRuntime } =
+    useSelectedWorkspace((store: WorkspaceContextValue) => ({
+      runtimes: store.runtimes,
+      activeRuntimeId: store.activeRuntimeId,
+      workspace: store.workspace,
+      readRuntime: store.readRuntime,
+      refreshRuntime: store.refreshRuntime,
+    }))
   const connections = JSON.stringify(runtimes.map((runtime) => runtime.profile.connection))
   const subscribe = useEffectEvent(() =>
     runtimes

@@ -41,12 +41,23 @@ import {
   useAppPreferences,
 } from '@dovo/studio-core'
 import { useSelectedWorkspace } from '../../workspace-selector'
-import { HeaderContent, Button, MessageResponse, ProjectIcon, DropdownMenu } from '@dovo/studio-ui'
+import {
+  HeaderContent,
+  Button,
+  MessageResponse,
+  ProjectIcon,
+  DropdownMenu,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@dovo/studio-ui'
 import {
   ArrowDownUp,
   ArrowLeft,
   ArrowUpRight,
+  Check,
   CircleAlert,
+  Copy,
   FileDiff,
   Layers,
   ListChecks,
@@ -54,6 +65,7 @@ import {
   RefreshCw,
   ShieldCheck,
 } from 'lucide-react'
+import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 import { PullArtifactsPanel } from './artifacts'
 import { PullComments } from './comments'
 import { pullCommentQuote } from './comment-quote'
@@ -71,6 +83,25 @@ import { createPullStateCache, useRetainedPullState, usePullStateKey } from '../
 type PullTab = 'overview' | 'changes' | 'checks' | 'artifacts' | 'review'
 const tabCache = createPullStateCache<PullTab>(50)
 const scrollCache = createPullStateCache<Record<PullTab, number>>(50)
+
+export function formatPullSummaryLine(
+  pull: {
+    number: number
+    title: string
+    head: string
+    base: string
+    url: string
+  },
+  checksLabel?: string,
+): string {
+  const parts = [
+    `#${pull.number} ${pull.title}`,
+    `${pull.head} -> ${pull.base}`,
+    ...(checksLabel ? [checksLabel] : []),
+    pull.url,
+  ]
+  return parts.join(' · ')
+}
 type PullDetailProps = {
   embedded?: boolean
   repositoryId: string
@@ -412,6 +443,8 @@ function PullDetailContent({
   }, [initialFragment, detail, tab, discussionFilter, changesOpened])
   const [mergingStack, setMergingStack] = useApplicationState(false)
   const [stackMergeError, setStackMergeError] = useApplicationState('')
+  const [copiedSummary, setCopiedSummary] = useState(false)
+  const [copiedBranch, setCopiedBranch] = useState<'' | 'branch' | 'checkout'>('')
   const readiness =
     detail &&
     pullReadiness(detail, sections, connected && pipelineRuns.fresh ? pipelineRuns.runs : [])
@@ -540,7 +573,7 @@ function PullDetailContent({
               repository={repository}
               className="size-4 shrink-0 max-sm:hidden @max-sm/pr-detail:hidden"
             />
-            <h1 className="studio-titlebar-heading min-w-0 flex-1" title={detail?.pull.title}>
+            <h1 className="studio-titlebar-heading min-w-0 flex-1">
               <span className="studio-titlebar-project">
                 {repository?.name ?? detail?.pull.repositoryUrl.split('/').slice(-2).join('/')}
               </span>
@@ -549,19 +582,57 @@ function PullDetailContent({
             </h1>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
-            <Button
-              size={embedded ? 'icon-sm' : 'icon'}
-              variant="ghost"
-              aria-label="Refresh details"
-              title="Refresh details"
-              className={`${embedded ? 'size-7' : 'size-8'} text-ink-secondary hover:text-ink-primary`}
-              disabled={!readConnected || busy}
-              onClick={refresh}
-            >
-              <RefreshCw
-                className={`${embedded ? 'size-3.5' : 'size-4'} ${busy ? 'animate-spin' : ''}`}
-              />
-            </Button>
+            {detail && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    size={embedded ? 'xs' : 'sm'}
+                    variant="ghost"
+                    aria-label="Copy PR summary"
+                    className={`${embedded ? 'h-7 px-2' : 'h-8 px-2.5'} gap-1.5 text-xs text-ink-secondary hover:text-ink-primary`}
+                    onClick={() => {
+                      const summary = formatPullSummaryLine(
+                        detail.pull,
+                        ciSummary?.label.replace(/^CI status:\s*/, ''),
+                      )
+                      void copyTextToClipboard(summary).then(() => {
+                        setCopiedSummary(true)
+                        setTimeout(() => setCopiedSummary(false), 1500)
+                      })
+                    }}
+                  >
+                    {copiedSummary ? (
+                      <Check className="size-3.5 text-status-success" />
+                    ) : (
+                      <Copy className="size-3.5" />
+                    )}
+                    <span className="hidden @lg/pr-detail:inline">
+                      {copiedSummary ? 'Copied' : 'Copy summary'}
+                    </span>
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>
+                  Copy PR summary (number, title, branches, checks, URL)
+                </TooltipContent>
+              </Tooltip>
+            )}
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  size={embedded ? 'icon-sm' : 'icon'}
+                  variant="ghost"
+                  aria-label="Refresh details"
+                  className={`${embedded ? 'size-7' : 'size-8'} text-ink-secondary hover:text-ink-primary`}
+                  disabled={!readConnected || busy}
+                  onClick={refresh}
+                >
+                  <RefreshCw
+                    className={`${embedded ? 'size-3.5' : 'size-4'} ${busy ? 'animate-spin' : ''}`}
+                  />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Refresh details</TooltipContent>
+            </Tooltip>
             {detail && repository && (
               <StartPullTask
                 repositoryId={repositoryId}
@@ -617,21 +688,68 @@ function PullDetailContent({
                     <AuthorAvatar author={detail.pull.author} url={detail.pull.authorAvatarUrl} />
                     <span className="truncate font-medium">{detail.pull.author}</span>
                   </span>
-                  <span
-                    className="inline-flex min-w-0 max-w-full items-center gap-1.5 font-mono"
-                    title={`${detail.pull.head} → ${detail.pull.base}`}
-                  >
-                    <span className="min-w-0 truncate">{detail.pull.head}</span>
-                    <span aria-hidden className="text-ink-tertiary">
-                      →
-                    </span>
-                    <span className="min-w-0 max-w-[50%] shrink-0 truncate">
-                      {detail.pull.base}
-                    </span>
+                  <span className="inline-flex min-w-0 max-w-full items-center gap-1 font-mono">
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <span className="inline-flex min-w-0 max-w-full items-center gap-1.5">
+                          <span className="min-w-0 truncate">{detail.pull.head}</span>
+                          <span aria-hidden className="text-ink-tertiary">
+                            →
+                          </span>
+                          <span className="min-w-0 max-w-[50%] shrink-0 truncate">
+                            {detail.pull.base}
+                          </span>
+                        </span>
+                      </TooltipTrigger>
+                      <TooltipContent>{`${detail.pull.head} → ${detail.pull.base}`}</TooltipContent>
+                    </Tooltip>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <button
+                          type="button"
+                          aria-label={
+                            copiedBranch === 'checkout'
+                              ? 'Copied checkout command'
+                              : copiedBranch === 'branch'
+                                ? 'Copied head branch'
+                                : 'Copy head branch'
+                          }
+                          className="inline-flex size-5 shrink-0 items-center justify-center rounded text-ink-tertiary transition-colors hover:bg-control-hover hover:text-ink-primary"
+                          onClick={(event) => {
+                            const mode = event.shiftKey ? 'checkout' : 'branch'
+                            const payload = event.shiftKey
+                              ? `git fetch origin ${detail.pull.head} && git checkout ${detail.pull.head}`
+                              : detail.pull.head
+                            void copyTextToClipboard(payload).then(() => {
+                              setCopiedBranch(mode)
+                              setTimeout(() => setCopiedBranch(''), 1500)
+                            })
+                          }}
+                        >
+                          {copiedBranch ? (
+                            <Check className="size-3 text-status-success" />
+                          ) : (
+                            <Copy className="size-3" />
+                          )}
+                        </button>
+                      </TooltipTrigger>
+                      <TooltipContent>
+                        {copiedBranch === 'checkout'
+                          ? 'Copied checkout command'
+                          : copiedBranch === 'branch'
+                            ? 'Copied branch name'
+                            : 'Copy head branch (Shift+Click for git checkout command)'}
+                      </TooltipContent>
+                    </Tooltip>
                   </span>
-                  <span className="font-mono text-ink-tertiary" title={detail.pull.headSha}>
-                    {detail.pull.headSha.slice(0, 8)}
-                  </span>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <span className="font-mono text-ink-tertiary">
+                        {detail.pull.headSha.slice(0, 8)}
+                      </span>
+                    </TooltipTrigger>
+                    <TooltipContent>{detail.pull.headSha}</TooltipContent>
+                  </Tooltip>
                   <button
                     type="button"
                     onClick={() => selectTab('changes')}
@@ -647,13 +765,14 @@ function PullDetailContent({
                       −{detail.pull.deletions?.toLocaleString() ?? '…'}
                     </span>
                   </button>
-                  <time
-                    className="text-ink-tertiary"
-                    dateTime={detail.pull.updatedAt}
-                    title={formatDateTime(detail.pull.updatedAt)}
-                  >
-                    Updated {formatDateTime(detail.pull.updatedAt, { dateStyle: 'medium' })}
-                  </time>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <time className="text-ink-tertiary" dateTime={detail.pull.updatedAt}>
+                        Updated {formatDateTime(detail.pull.updatedAt, { dateStyle: 'medium' })}
+                      </time>
+                    </TooltipTrigger>
+                    <TooltipContent>{formatDateTime(detail.pull.updatedAt)}</TooltipContent>
+                  </Tooltip>
                   <a
                     data-dovo-external="true"
                     href={detail.pull.url}
@@ -1110,12 +1229,14 @@ function PullDetailContent({
                               </span>
                               <ReviewBadge comment={review} />
                               {review.commitId && (
-                                <span
-                                  className="font-mono text-micro text-ink-tertiary"
-                                  title={`Reviewed commit ${review.commitId}`}
-                                >
-                                  {review.commitId.slice(0, 8)}
-                                </span>
+                                <Tooltip>
+                                  <TooltipTrigger asChild>
+                                    <span className="font-mono text-micro text-ink-tertiary">
+                                      {review.commitId.slice(0, 8)}
+                                    </span>
+                                  </TooltipTrigger>
+                                  <TooltipContent>{`Reviewed commit ${review.commitId}`}</TooltipContent>
+                                </Tooltip>
                               )}
                             </div>
                           ))}

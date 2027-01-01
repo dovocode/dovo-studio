@@ -67,6 +67,45 @@ const urlCache = createPullStateCache<string | null>(60)
 const personalCache = createPullStateCache<'all' | 'authored' | 'assigned' | 'involved' | 'review'>(
   20,
 )
+export type PullQuickPreset = 'all' | 'ready-to-merge' | 'needs-re-review'
+const presetCache = createPullStateCache<PullQuickPreset>(20)
+
+export function extractAuthorFilterToken(query: string): string | null {
+  const match = query.match(/(?:^|\s)author:@?([^\s]+)/i)
+  return match?.[1] ?? null
+}
+
+export function toggleAuthorFilter(query: string, author: string): string {
+  const normalized = author.trim().replace(/^@/, '')
+  if (!normalized) return query
+  const current = extractAuthorFilterToken(query)
+  const stripped = query
+    .replace(/(?:^|\s)author:@?[^\s]+/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (current && current.toLowerCase() === normalized.toLowerCase()) {
+    return stripped
+  }
+  const token = `author:@${normalized}`
+  return stripped ? `${stripped} ${token}` : token
+}
+
+export function pullMatchesQuickPreset(pull: PullSummary, preset: PullQuickPreset): boolean {
+  if (preset === 'all') return true
+  if (pull.state !== 'open' || pull.draft) return false
+  const checks = pullChecks(pull)
+  const review = (pull.reviewDecision ?? '').toUpperCase()
+  const hasConflict = (pull.statusError ?? '').toLowerCase().includes('conflict')
+  if (preset === 'ready-to-merge') {
+    return (
+      checks.tone === 'positive' &&
+      !hasConflict &&
+      review !== 'CHANGES_REQUESTED' &&
+      review !== 'REVIEW_REQUIRED'
+    )
+  }
+  return pull.viewerReviewRequested === true || review === 'CHANGES_REQUESTED'
+}
 type PullRuntimeSummary = {
   profile: WorkspaceContextValue['runtimes'][number]['profile']
   connected: boolean
@@ -129,6 +168,7 @@ export default function PullRequestsView({ entityId, pullTarget, navigationKey }
       false,
     ),
     [personal, setPersonal] = useRetainedPullState(personalCache, listKey, 'all'),
+    [preset, setPreset] = useRetainedPullState(presetCache, listKey + ':preset', 'all'),
     [picking, setPicking] = useApplicationState<'create' | 'connections' | null>(null),
     [connections, setConnections] = useApplicationState<RepositorySource | null>(null),
     [creating, setCreating] = useApplicationState<RepositorySource | null>(null),
@@ -290,6 +330,7 @@ export default function PullRequestsView({ entityId, pullTarget, navigationKey }
     .sort((a, b) => comparePulls(a, b, sort === 'attention'))
   const pulls = filteredPulls.filter(
     (pull) =>
+      pullMatchesQuickPreset(pull, preset) &&
       (personal !== 'authored' || pull.viewerIsAuthor === true) &&
       (personal !== 'review' || pull.viewerReviewRequested === true) &&
       (personal !== 'assigned' || pull.viewerIsAssigned === true) &&
@@ -405,6 +446,7 @@ export default function PullRequestsView({ entityId, pullTarget, navigationKey }
     search,
     draft,
     attention,
+    preset,
     sort,
     personal,
   ])
@@ -464,8 +506,8 @@ export default function PullRequestsView({ entityId, pullTarget, navigationKey }
   }
   const selectStyle =
     'h-8 w-auto max-w-52 rounded-[var(--radius-control)] border border-border-default bg-surface-l2 px-2.5 text-xs text-ink-primary'
-  const activeFilters =
-    Number(!!search) +
+  const activeAuthorFilter = extractAuthorFilterToken(search)
+  const drawerActiveFilters =
     Number(!!repositoryId) +
     Number(state !== 'open') +
     Number(sort !== 'updated') +
@@ -473,6 +515,7 @@ export default function PullRequestsView({ entityId, pullTarget, navigationKey }
     Number(!!pullLabels.length) +
     Number(attention) +
     Number(Object.values(pullProjectVisibility).some((value) => value !== 'all'))
+  const activeFilters = Number(!!search) + drawerActiveFilters + Number(preset !== 'all')
   const statusMessage = unavailable
     ? ''
     : !connected
@@ -585,11 +628,64 @@ export default function PullRequestsView({ entityId, pullTarget, navigationKey }
                     >
                       <SlidersHorizontal className="size-3.5" />
                       <span>{uiText('Filters')}</span>
-                      {!!activeFilters && (
-                        <span className="studio-list-filter-count">{activeFilters}</span>
+                      {!!(drawerActiveFilters || activeFilters) && (
+                        <span
+                          className={`studio-list-filter-count ${
+                            !filtersOpen && drawerActiveFilters > 0
+                              ? 'rounded-full bg-primary/15 px-1.5 font-semibold text-primary'
+                              : ''
+                          }`}
+                          title={
+                            drawerActiveFilters > 0
+                              ? `${drawerActiveFilters} active drawer ${drawerActiveFilters === 1 ? 'filter' : 'filters'}`
+                              : `${activeFilters} active ${activeFilters === 1 ? 'filter' : 'filters'}`
+                          }
+                        >
+                          {drawerActiveFilters || activeFilters}
+                        </span>
                       )}
                     </Button>
                   </div>
+                  {(activeAuthorFilter || (!filtersOpen && drawerActiveFilters > 0)) && (
+                    <div className="flex flex-wrap items-center gap-1.5 text-micro">
+                      {activeAuthorFilter && (
+                        <button
+                          type="button"
+                          aria-label={`Remove author filter @${activeAuthorFilter}`}
+                          className="inline-flex items-center gap-1 rounded-full border border-border-focus/40 bg-surface-selection px-2 py-0.5 font-medium text-ink-primary hover:bg-control-hover"
+                          onClick={() => {
+                            setMarked([])
+                            setSearch((current) => toggleAuthorFilter(current, activeAuthorFilter))
+                          }}
+                        >
+                          <span>author:@{activeAuthorFilter}</span>
+                          <X aria-hidden="true" className="size-3" />
+                        </button>
+                      )}
+                      {!filtersOpen && drawerActiveFilters > 0 && (
+                        <button
+                          type="button"
+                          className="inline-flex items-center gap-1 rounded-full border border-border-hairline bg-surface-l2 px-2 py-0.5 text-ink-secondary hover:text-ink-primary"
+                          onClick={() => {
+                            setMarked([])
+                            setRepository('')
+                            setState('open')
+                            setSort('updated')
+                            setDraft('all')
+                            setPullLabels([])
+                            setAttention(false)
+                            updateAppPreferences({ pullProjectVisibility: {} })
+                          }}
+                        >
+                          <span>
+                            {drawerActiveFilters} {drawerActiveFilters === 1 ? 'filter' : 'filters'}{' '}
+                            active · Reset
+                          </span>
+                          <X aria-hidden="true" className="size-3" />
+                        </button>
+                      )}
+                    </div>
+                  )}
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div
                       className="flex min-w-0 max-w-full items-center gap-1 overflow-x-auto [scrollbar-width:none]"
@@ -627,10 +723,45 @@ export default function PullRequestsView({ entityId, pullTarget, navigationKey }
                           variant="ghost"
                           aria-label={item.label}
                           pressed={personal === item.id}
-                          title={`${item.count} in loaded, filtered results`}
                           className="studio-list-quick-filter h-7 shrink-0 px-2.5"
                           onPressedChange={() => {
                             setPersonal(item.id)
+                            setMarked([])
+                          }}
+                        >
+                          {item.label}
+                          <span aria-hidden className="studio-list-filter-count">
+                            {item.count}
+                          </span>
+                        </ToggleButton>
+                      ))}
+                      {(
+                        [
+                          {
+                            id: 'ready-to-merge',
+                            label: 'Ready to merge',
+                            count: filteredPulls.filter((pull) =>
+                              pullMatchesQuickPreset(pull, 'ready-to-merge'),
+                            ).length,
+                          },
+                          {
+                            id: 'needs-re-review',
+                            label: 'Needs re-review',
+                            count: filteredPulls.filter((pull) =>
+                              pullMatchesQuickPreset(pull, 'needs-re-review'),
+                            ).length,
+                          },
+                        ] as const
+                      ).map((item) => (
+                        <ToggleButton
+                          key={item.id}
+                          size="sm"
+                          variant="ghost"
+                          aria-label={item.label}
+                          pressed={preset === item.id}
+                          className="studio-list-quick-filter h-7 shrink-0 px-2.5"
+                          onPressedChange={() => {
+                            setPreset((current) => (current === item.id ? 'all' : item.id))
                             setMarked([])
                           }}
                         >
@@ -789,6 +920,7 @@ export default function PullRequestsView({ entityId, pullTarget, navigationKey }
                             setDraft('all')
                             setPullLabels([])
                             setAttention(false)
+                            setPreset('all')
                           }}
                         >
                           {uiText('Clear filters')}
@@ -1020,13 +1152,63 @@ export default function PullRequestsView({ entityId, pullTarget, navigationKey }
                           : 'divide-y divide-border-hairline border-y border-border-hairline'
                       }
                       onKeyDown={(event) => {
+                        if (event.nativeEvent.isComposing) return
+                        const target = event.target as HTMLElement | null
                         if (
-                          event.key === 'Escape' &&
-                          marked.length &&
-                          !event.nativeEvent.isComposing
+                          target &&
+                          (target.tagName === 'INPUT' ||
+                            target.tagName === 'TEXTAREA' ||
+                            target.tagName === 'SELECT' ||
+                            target.isContentEditable)
                         ) {
+                          return
+                        }
+                        if (event.key === 'Escape' && marked.length) {
                           event.preventDefault()
                           setMarked([])
+                          return
+                        }
+                        if (event.metaKey || event.ctrlKey || event.altKey) return
+                        const rows = [
+                          ...event.currentTarget.querySelectorAll<HTMLButtonElement>(
+                            'button.studio-pr-row-trigger',
+                          ),
+                        ]
+                        if (!rows.length) return
+                        const activeButton = target?.closest<HTMLButtonElement>(
+                          'button.studio-pr-row-trigger',
+                        )
+                        const currentIndex = activeButton ? rows.indexOf(activeButton) : -1
+                        if (event.key === 'j' || event.key === 'k') {
+                          event.preventDefault()
+                          const delta = event.key === 'j' ? 1 : -1
+                          const nextIndex =
+                            currentIndex < 0
+                              ? event.key === 'j'
+                                ? 0
+                                : rows.length - 1
+                              : Math.max(0, Math.min(rows.length - 1, currentIndex + delta))
+                          rows[nextIndex]?.focus()
+                          return
+                        }
+                        if (event.key === 'x' && currentIndex >= 0) {
+                          const pull = pulls[currentIndex]
+                          if (!pull) return
+                          event.preventDefault()
+                          const key = rowKey(pull)
+                          setMarked((current) =>
+                            current.includes(key)
+                              ? current.filter((item) => item !== key)
+                              : [...current, key],
+                          )
+                          selectionAnchor.current = key
+                          return
+                        }
+                        if (event.key === 'Enter' && currentIndex >= 0 && !activeButton) {
+                          const pull = pulls[currentIndex]
+                          if (!pull) return
+                          event.preventDefault()
+                          open(pull.source, pull.number)
                         }
                       }}
                     >
@@ -1041,6 +1223,10 @@ export default function PullRequestsView({ entityId, pullTarget, navigationKey }
                             (selected?.source.key === p.source.key && selected.number === p.number)
                           }
                           onAddToThread={() => addSelection(p)}
+                          onFilterAuthor={(author) => {
+                            setMarked([])
+                            setSearch((current) => toggleAuthorFilter(current, author))
+                          }}
                           selectionCount={marked.includes(rowKey(p)) ? marked.length : 1}
                           onClick={(event) => selectRow(p, event)}
                           onSelect={() => open(p.source, p.number)}

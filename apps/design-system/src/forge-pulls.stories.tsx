@@ -139,7 +139,7 @@ const detail = decode(pullDetailSchema, {
   ],
   checks: [
     {
-      name: 'web / typecheck — React Native platform matrix',
+      name: 'web / typecheck: React Native platform matrix',
       status: 'SUCCESS',
       url: `${repo}/actions/runs/1001`,
       summary: 'Typecheck passed on the supported web and native targets.',

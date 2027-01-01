@@ -1,8 +1,8 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useAppPreferences, updateAppPreferences, useConfirmation } from '@dovo/studio-core'
 import { Disclosure } from '@dovo/studio-ui'
-import { useEffect } from 'react'
-import { Copy, Star, Plus, RotateCcw, Trash2 } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Activity, Copy, Star, Plus, RotateCcw, Trash2 } from 'lucide-react'
 import { useApplicationState } from '@dovo/studio-core/state'
 import {
   acpHarnessName,
@@ -21,7 +21,8 @@ import {
   type Repository,
   type SettingsScope,
 } from '@dovo/protocol'
-import { useWorkspace, providers } from '@dovo/studio-core'
+import { providers, type WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from './workspace-selector'
 import { AgentAvatar, Button, ChoicePicker, SettingSource } from '@dovo/studio-ui'
 import { SearchField } from '@dovo/studio-ui/search-field'
 import { AgentEditor } from './agent-editor'
@@ -38,7 +39,15 @@ export function ScopedAgents({
   const uiText = useInterfaceText()
 
   const { snapshot, workspace, request, connected, refreshRuntimes, runtimes, activeRuntimeId } =
-    useWorkspace()
+    useSelectedWorkspace((store: WorkspaceContextValue) => ({
+      snapshot: store.snapshot,
+      workspace: store.workspace,
+      request: store.request,
+      connected: store.connected,
+      refreshRuntimes: store.refreshRuntimes,
+      runtimes: store.runtimes,
+      activeRuntimeId: store.activeRuntimeId,
+    }))
   const { globalModelPreferences, globalModelPreferencesUpdatedAt } = useAppPreferences()
   const [settings, setSettings] = useApplicationState<
     typeof scopedSettingsResultSchema.Type | null
@@ -51,6 +60,8 @@ export function ScopedAgents({
   const [notice, setNotice] = useApplicationState('')
   const [query, setQuery] = useApplicationState('')
   const [retry, setRetry] = useApplicationState(0)
+  const [probingAll, setProbingAll] = useState(false)
+  const [probeMap, setProbeMap] = useState<Record<string, 'ready' | 'unavailable'>>({})
   const confirm = useConfirmation(
     JSON.stringify([scope, repository?.id, settings, selectedId, dirty, editing, busy]),
   )
@@ -148,6 +159,32 @@ export function ScopedAgents({
       id: randomUUID(),
       name: '',
     })
+  const probeAllAgents = async () => {
+    if (!connected || probingAll || !agents.length) return
+    setProbingAll(true)
+    const next: Record<string, 'ready' | 'unavailable'> = {}
+    try {
+      for (const agent of agents) {
+        try {
+          const res = await request(
+            '/api/agents/probe',
+            { id: agent.id, repositoryId: repository?.id, settingsScope: scope },
+            responses.provider,
+          )
+          next[agent.id] = res.available ? 'ready' : 'unavailable'
+        } catch {
+          next[agent.id] = 'unavailable'
+        }
+        setProbeMap({ ...next })
+      }
+      const readyCount = Object.values(next).filter((v) => v === 'ready').length
+      setNotice(
+        `Probed ${agents.length} profiles: ${readyCount} ready, ${agents.length - readyCount} unavailable.`,
+      )
+    } finally {
+      setProbingAll(false)
+    }
+  }
   const selectProfile = async (id: string) => {
     if (id === selected?.id) return
     if (
@@ -222,14 +259,26 @@ export function ScopedAgents({
             Customize a provider profile or add your own.
           </p>
         </div>
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={!connected || !settings || busy}
-          onClick={openAddProfile}
-        >
-          <Plus size={14} /> Add profile
-        </Button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {agents.length > 0 && (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={!connected || busy || probingAll}
+              onClick={() => void probeAllAgents()}
+            >
+              <Activity size={14} /> {probingAll ? 'Probing all…' : 'Probe all agents'}
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!connected || !settings || busy}
+            onClick={openAddProfile}
+          >
+            <Plus size={14} /> Add profile
+          </Button>
+        </div>
       </div>
       <div className="studio-agents-picker">
         <ChoicePicker
@@ -316,6 +365,14 @@ export function ScopedAgents({
                           aria-hidden="true"
                           className="size-3 shrink-0 text-status-warning"
                           fill="currentColor"
+                        />
+                      )}
+                      {probeMap[agent.id] && (
+                        <span
+                          title={probeMap[agent.id] === 'ready' ? 'Ready' : 'Not available'}
+                          className={`size-2 shrink-0 rounded-full ${
+                            probeMap[agent.id] === 'ready' ? 'bg-status-success' : 'bg-destructive'
+                          }`}
                         />
                       )}
                       {isCustomizedHere && (

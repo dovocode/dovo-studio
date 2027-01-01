@@ -60,6 +60,9 @@ import {
   QueueList,
   QueueItem,
   QueueItemContent,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
 } from '@dovo/studio-ui'
 const rowActionClass =
   'opacity-0 transition-opacity group-hover/queue-row:opacity-100 group-focus-within/queue-row:opacity-100 [@media(hover:none)]:opacity-100'
@@ -83,9 +86,12 @@ export function QueuedTurnSettings({
     .join(' · ')
   return (
     <div className="min-w-0 text-micro text-muted-foreground">
-      <p className="truncate" title={settings}>
-        {settings}
-      </p>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <p className="truncate">{settings}</p>
+        </TooltipTrigger>
+        <TooltipContent>{settings}</TooltipContent>
+      </Tooltip>
       {preview.previousAccess && queueAccessReviewSupported && (
         <p role="status" className="text-status-warning">
           {uiText('Queued with {before} access. Resume it to run with {after} access.', {
@@ -594,21 +600,39 @@ export function MessageQueue({
               >
                 {/* One column for the position, its state and the handle, so every text starts level. */}
                 <span className="relative flex size-3.5 shrink-0 items-center justify-center">
-                  <span
-                    className={`flex items-center justify-center text-micro tabular-nums text-muted-foreground ${queue.length > 1 ? handleHides : ''} ${queue.length > 1 && !state ? '[@media(hover:none)]:opacity-0' : ''}`}
-                    role={state ? 'img' : undefined}
-                    aria-label={state || undefined}
-                    aria-hidden={state ? undefined : true}
-                    title={state || undefined}
-                  >
-                    {paused ? (
-                      <Pause size={11} className="text-status-warning" />
-                    ) : blockedBy ? (
-                      <Clock3 size={11} />
-                    ) : (
-                      index + 1
-                    )}
-                  </span>
+                  {state ? (
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <span
+                          className={`flex items-center justify-center text-micro tabular-nums text-muted-foreground ${queue.length > 1 ? handleHides : ''}`}
+                          role="img"
+                          aria-label={state}
+                        >
+                          {paused ? (
+                            <Pause size={11} className="text-status-warning" />
+                          ) : blockedBy ? (
+                            <Clock3 size={11} />
+                          ) : (
+                            index + 1
+                          )}
+                        </span>
+                      </TooltipTrigger>
+                      <TooltipContent>{state}</TooltipContent>
+                    </Tooltip>
+                  ) : (
+                    <span
+                      className={`flex items-center justify-center text-micro tabular-nums text-muted-foreground ${queue.length > 1 ? handleHides : ''} ${queue.length > 1 ? '[@media(hover:none)]:opacity-0' : ''}`}
+                      aria-hidden="true"
+                    >
+                      {paused ? (
+                        <Pause size={11} className="text-status-warning" />
+                      ) : blockedBy ? (
+                        <Clock3 size={11} />
+                      ) : (
+                        index + 1
+                      )}
+                    </span>
+                  )}
                   {queue.length > 1 && (
                     <IconButton
                       type="button"
@@ -673,15 +697,19 @@ export function MessageQueue({
                     </div>
                   )}
                   <div className="flex min-w-0 items-center gap-1">
-                    <QueueItemContent
-                      title={
+                    {(() => {
+                      const previewText =
                         watchMessagePreview(message) ||
                         message.attachments?.map((file) => file.name).join(', ')
-                      }
-                    >
-                      {watchMessagePreview(message) ||
-                        message.attachments?.map((f) => f.name).join(', ')}
-                    </QueueItemContent>
+                      return (
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <QueueItemContent data-queue-preview="">{previewText}</QueueItemContent>
+                          </TooltipTrigger>
+                          {previewText && <TooltipContent>{previewText}</TooltipContent>}
+                        </Tooltip>
+                      )
+                    })()}
                     {message.text && !!message.attachments?.length && (
                       <span className="shrink-0 text-muted-foreground">
                         · {message.attachments.length}{' '}
@@ -698,12 +726,14 @@ export function MessageQueue({
                   )}
                 </div>
                 {message.plan && (
-                  <span
-                    className="shrink-0 rounded-full bg-primary/15 px-1.5 py-0.5 text-micro font-medium text-primary"
-                    title="Runs read-only and replies with a plan"
-                  >
-                    Plan
-                  </span>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <span className="shrink-0 rounded-full bg-primary/15 px-1.5 py-0.5 text-micro font-medium text-primary">
+                        Plan
+                      </span>
+                    </TooltipTrigger>
+                    <TooltipContent>Runs read-only and replies with a plan</TooltipContent>
+                  </Tooltip>
                 )}
                 {message.turnSettings &&
                   (() => {
@@ -713,42 +743,52 @@ export function MessageQueue({
                       : badge.iconProvider
                     const iconData = harnessIconData[iconKey] ?? harnessIconData.acp
                     return (
-                      <span
-                        className="inline-flex max-w-44 min-w-0 shrink items-center gap-1 rounded-full border border-border/60 bg-background/60 px-2 py-0.5 text-micro font-medium text-foreground/85"
-                        aria-label={`Custom turn settings: ${badge.fullLabel}`}
-                        title={badge.fullLabel}
-                      >
-                        <svg
-                          aria-hidden="true"
-                          data-harness={iconKey}
-                          data-harness-icon={iconKey}
-                          viewBox={iconData.viewBox}
-                          className="size-3 shrink-0"
-                          fill={iconData.fill ?? 'currentColor'}
-                        >
-                          {iconData.paths.map((path) => (
-                            <path key={path.d} d={path.d} opacity={path.opacity} />
-                          ))}
-                        </svg>
-                        <span className="truncate">{badge.pillLabel}</span>
-                      </span>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <span
+                            className="inline-flex max-w-44 min-w-0 shrink items-center gap-1 rounded-full border border-border/60 bg-background/60 px-2 py-0.5 text-micro font-medium text-foreground/85"
+                            aria-label={`Custom turn settings: ${badge.fullLabel}`}
+                          >
+                            <svg
+                              aria-hidden="true"
+                              data-harness={iconKey}
+                              data-harness-icon={iconKey}
+                              viewBox={iconData.viewBox}
+                              className="size-3 shrink-0"
+                              fill={iconData.fill ?? 'currentColor'}
+                            >
+                              {iconData.paths.map((path) => (
+                                <path key={path.d} d={path.d} opacity={path.opacity} />
+                              ))}
+                            </svg>
+                            <span className="truncate">{badge.pillLabel}</span>
+                          </span>
+                        </TooltipTrigger>
+                        <TooltipContent>{badge.fullLabel}</TooltipContent>
+                      </Tooltip>
                     )
                   })()}
-                {pending?.some((item) => item.message.id === message.id) && (
-                  <span
-                    role="status"
-                    className="max-w-[30%] shrink truncate text-muted-foreground"
-                    title={
-                      pending?.find((item) => item.message.id === message.id)?.state === 'failed'
-                        ? 'Retry from composer'
-                        : 'Waiting for confirmation'
-                    }
-                  >
-                    {pending?.find((item) => item.message.id === message.id)?.state === 'failed'
+                {(() => {
+                  const pendingItem = pending?.find((item) => item.message.id === message.id)
+                  if (!pendingItem) return null
+                  const pendingLabel =
+                    pendingItem.state === 'failed'
                       ? 'Retry from composer'
-                      : 'Waiting for confirmation'}
-                  </span>
-                )}
+                      : 'Waiting for confirmation'
+                  return (
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <span
+                          role="status"
+                          className="max-w-[30%] shrink truncate text-muted-foreground"
+                        >
+                          {pendingLabel}
+                        </span>
+                      </TooltipTrigger>
+                      <TooltipContent>{pendingLabel}</TooltipContent>
+                    </Tooltip>
+                  )
+                })()}
                 <div
                   data-queue-actions
                   className={`pointer-events-none z-10 flex shrink-0 flex-wrap justify-end items-center gap-0.5 rounded-md p-0.5 group-hover/queue-row:pointer-events-auto group-focus-within/queue-row:pointer-events-auto [@media(hover:none)]:order-last [@media(hover:none)]:basis-full [@media(hover:none)]:pointer-events-auto ${rowActionClass}`}

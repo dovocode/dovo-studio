@@ -48,6 +48,22 @@ export function BotFleet({
   const store = useTaskActionStore()
   const rows = fleetRows(entries, sources, now)
   const summary = fleetSummary(rows)
+  const [bulkBusy, setBulkBusy] = useState<'' | 'pause' | 'resume'>('')
+  const onlineRows = rows.filter((row) => row.entry.source.online)
+  const pausableRows = onlineRows.filter((row) => !row.paused)
+  const resumableRows = onlineRows.filter((row) => row.paused)
+  const setAllPaused = async (paused: boolean) => {
+    const targets = paused ? pausableRows : resumableRows
+    if (!targets.length || bulkBusy) return
+    setBulkBusy(paused ? 'pause' : 'resume')
+    try {
+      for (const row of targets) {
+        await actions.setPaused(row.entry, paused)
+      }
+    } finally {
+      setBulkBusy('')
+    }
+  }
   // The same queue that Orchestrators use, with each Bot as its own worker.
   const decisions = workerDecisions(
     rows.map(({ entry }) => ({
@@ -62,16 +78,44 @@ export function BotFleet({
   )
   return (
     <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-6 text-xs">
-      <header className="space-y-0.5">
-        <h2 className="text-lg font-semibold">{uiText('Bot Fleet')}</h2>
-        <p className="text-muted-foreground tabular-nums">
-          {uiText('{value0} Bots · {value1} running · {value2} need you · {value3} today', {
-            value0: summary.total,
-            value1: summary.running,
-            value2: summary.needsInput,
-            value3: dollars(summary.spentTodayUsd),
-          })}
-        </p>
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div className="space-y-0.5">
+          <h2 className="text-lg font-semibold">{uiText('Bot Fleet')}</h2>
+          <p className="text-muted-foreground tabular-nums">
+            {uiText('{value0} Bots · {value1} running · {value2} need you · {value3} today', {
+              value0: summary.total,
+              value1: summary.running,
+              value2: summary.needsInput,
+              value3: dollars(summary.spentTodayUsd),
+            })}
+          </p>
+        </div>
+        {onlineRows.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {pausableRows.length > 0 && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7 px-2.5 text-xs"
+                disabled={disabled || !!bulkBusy || !!actions.busyKey}
+                onClick={() => void setAllPaused(true)}
+              >
+                {bulkBusy === 'pause' ? 'Pausing…' : `Pause all (${pausableRows.length})`}
+              </Button>
+            )}
+            {resumableRows.length > 0 && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7 px-2.5 text-xs"
+                disabled={disabled || !!bulkBusy || !!actions.busyKey}
+                onClick={() => void setAllPaused(false)}
+              >
+                {bulkBusy === 'resume' ? 'Resuming…' : `Resume all (${resumableRows.length})`}
+              </Button>
+            )}
+          </div>
+        )}
       </header>
       {actions.error && (
         <p role="alert" className="text-destructive">

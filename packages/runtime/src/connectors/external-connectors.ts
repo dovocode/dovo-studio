@@ -27,6 +27,26 @@ export interface SignedWebhookConfig {
   createdAt: string
 }
 
+export interface WebhookDeadLetter {
+  id: string
+  hookId: string
+  botId: string
+  statusCode: number
+  reason: string
+  redactedPreview: string
+  payloadJson: string
+  receivedAt: string
+  replayedAt?: string
+  replayCount: number
+  lastReplayKey?: string
+}
+
+function redactPreview(rawBody: string): string {
+  return rawBody
+    .replace(/(?:token|secret|password|key)["']?\s*[:=]\s*["']?[^\s,"'}]+/gi, '[REDACTED]')
+    .slice(0, 2000)
+}
+
 export function computeWebhookSignature(
   secret: string,
   timestampSec: number,
@@ -86,6 +106,22 @@ export class ExternalTrustAndConnectorStore {
       redacted_preview TEXT NOT NULL,
       received_at TEXT NOT NULL
     )`)
+    db.exec(`CREATE TABLE IF NOT EXISTS bot_webhook_dead_letters (
+      id TEXT PRIMARY KEY,
+      hook_id TEXT NOT NULL,
+      bot_id TEXT NOT NULL,
+      status_code INTEGER NOT NULL,
+      reason TEXT NOT NULL,
+      redacted_preview TEXT NOT NULL,
+      payload_json TEXT NOT NULL,
+      received_at TEXT NOT NULL,
+      replayed_at TEXT,
+      replay_count INTEGER NOT NULL DEFAULT 0,
+      last_replay_key TEXT
+    )`)
+    db.exec(
+      `CREATE INDEX IF NOT EXISTS idx_bot_webhook_dead_letters_bot ON bot_webhook_dead_letters (bot_id, received_at DESC)`,
+    )
     db.exec(`CREATE TABLE IF NOT EXISTS bot_webhook_nonces (
       nonce_key TEXT PRIMARY KEY,
       bot_id TEXT NOT NULL,
@@ -333,6 +369,22 @@ export class ExternalTrustAndConnectorStore {
   }):
     | { ok: true; usedSecondaryKey: boolean }
     | { ok: false; status: 401 | 404 | 409; error: string } {
+    const detailed = this.verifySignedWebhookDeliveryDetailed(input)
+    if (!detailed.ok) return detailed
+    return { ok: true, usedSecondaryKey: detailed.usedSecondaryKey }
+  }
+
+  verifySignedWebhookDeliveryDetailed(input: {
+    botId: string
+    hookId: string
+    timestampHeader: string | undefined
+    signatureHeader: string | undefined
+    nonceHeader?: string | undefined
+    rawBody: string
+    nowMs?: number
+  }):
+    | { ok: true; usedSecondaryKey: boolean; deliveryId: string }
+    | { ok: false; status: 401 | 404 | 409; error: string } {
     const nowMs = input.nowMs ?? Date.now()
     const row = this.db
       .prepare<
@@ -379,10 +431,9 @@ export class ExternalTrustAndConnectorStore {
 
     const nonceKey = `${input.hookId}:${input.nonceHeader ?? input.signatureHeader}:${tsSec}`
     const nonceExpiresAtMs = nowMs + (WEBHOOK_REPLAY_WINDOW_SEC + 60) * 1000
-    const preview = input.rawBody
-      .replace(/(?:token|secret|password|key)["']?\s*[:=]\s*["']?[^\s,"'}]+/gi, '[REDACTED]')
-      .slice(0, 2000)
+    const preview = redactPreview(input.rawBody)
 
+    const deliveryId = randomUUID()
     const recorded = this.db.transaction((): boolean => {
       this.db.prepare('DELETE FROM bot_webhook_nonces WHERE expires_at_ms <= ?').run(nowMs)
       const inserted = this.db
@@ -405,7 +456,7 @@ export class ExternalTrustAndConnectorStore {
           `INSERT INTO bot_webhook_deliveries (id, hook_id, bot_id, status, redacted_preview, received_at)
            VALUES (?, ?, ?, 'accepted', ?, ?)`,
         )
-        .run(randomUUID(), input.hookId, input.botId, preview, new Date(nowMs).toISOString())
+        .run(deliveryId, input.hookId, input.botId, preview, new Date(nowMs).toISOString())
       return true
     })()
 
@@ -413,7 +464,211 @@ export class ExternalTrustAndConnectorStore {
       return { ok: false, status: 409, error: 'Duplicate webhook delivery (replay rejected).' }
     }
 
-    return { ok: true, usedSecondaryKey: matchedSecondary }
+    return { ok: true, usedSecondaryKey: matchedSecondary, deliveryId }
+  }
+
+  updateWebhookDeliveryStatus(deliveryId: string, status: string): void {
+    this.db
+      .prepare('UPDATE bot_webhook_deliveries SET status = ? WHERE id = ?')
+      .run(status, deliveryId)
+  }
+
+  recordWebhookDeadLetter(input: {
+    hookId: string
+    botId: string
+    statusCode: number
+    reason: string
+    rawBody: string
+    nowMs?: number
+  }): WebhookDeadLetter {
+    const nowIso = new Date(input.nowMs ?? Date.now()).toISOString()
+    const id = randomUUID()
+    const redactedPreview = redactPreview(input.rawBody)
+    const boundedPayload = input.rawBody.slice(0, 64 * 1024)
+    this.db
+      .prepare(
+        `INSERT INTO bot_webhook_dead_letters
+          (id, hook_id, bot_id, status_code, reason, redacted_preview, payload_json, received_at, replay_count)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+      )
+      .run(
+        id,
+        input.hookId,
+        input.botId,
+        input.statusCode,
+        input.reason.slice(0, 500),
+        redactedPreview,
+        boundedPayload,
+        nowIso,
+      )
+    this.db
+      .prepare(
+        `DELETE FROM bot_webhook_dead_letters
+         WHERE id NOT IN (
+           SELECT id FROM bot_webhook_dead_letters ORDER BY received_at DESC LIMIT 200
+         )`,
+      )
+      .run()
+    return {
+      id,
+      hookId: input.hookId,
+      botId: input.botId,
+      statusCode: input.statusCode,
+      reason: input.reason.slice(0, 500),
+      redactedPreview,
+      payloadJson: boundedPayload,
+      receivedAt: nowIso,
+      replayCount: 0,
+    }
+  }
+
+  listWebhookDeadLetters(options?: {
+    botId?: string
+    limit?: number
+    includeReplayed?: boolean
+  }): WebhookDeadLetter[] {
+    const limit = Math.max(1, Math.min(200, Math.floor(options?.limit ?? 50)))
+    const clauses: string[] = []
+    const params: unknown[] = []
+    if (options?.botId) {
+      clauses.push('bot_id = ?')
+      params.push(options.botId)
+    }
+    if (!options?.includeReplayed) {
+      clauses.push('replayed_at IS NULL')
+    }
+    const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : ''
+    params.push(limit)
+    const rows = this.db
+      .prepare(
+        `SELECT id, hook_id, bot_id, status_code, reason, redacted_preview, payload_json,
+                received_at, replayed_at, replay_count, last_replay_key
+         FROM bot_webhook_dead_letters ${where}
+         ORDER BY received_at DESC LIMIT ?`,
+      )
+      .all(...params) as Array<{
+      id: string
+      hook_id: string
+      bot_id: string
+      status_code: number
+      reason: string
+      redacted_preview: string
+      payload_json: string
+      received_at: string
+      replayed_at: string | null
+      replay_count: number
+      last_replay_key: string | null
+    }>
+    return rows.map((row) => ({
+      id: row.id,
+      hookId: row.hook_id,
+      botId: row.bot_id,
+      statusCode: row.status_code,
+      reason: row.reason,
+      redactedPreview: row.redacted_preview,
+      payloadJson: row.payload_json,
+      receivedAt: row.received_at,
+      ...(row.replayed_at ? { replayedAt: row.replayed_at } : {}),
+      replayCount: row.replay_count,
+      ...(row.last_replay_key ? { lastReplayKey: row.last_replay_key } : {}),
+    }))
+  }
+
+  getWebhookDeadLetter(id: string): WebhookDeadLetter | undefined {
+    const row = this.db
+      .prepare<
+        [string],
+        {
+          id: string
+          hook_id: string
+          bot_id: string
+          status_code: number
+          reason: string
+          redacted_preview: string
+          payload_json: string
+          received_at: string
+          replayed_at: string | null
+          replay_count: number
+          last_replay_key: string | null
+        }
+      >(
+        `SELECT id, hook_id, bot_id, status_code, reason, redacted_preview, payload_json,
+                received_at, replayed_at, replay_count, last_replay_key
+         FROM bot_webhook_dead_letters WHERE id = ?`,
+      )
+      .get(id)
+    if (!row) return undefined
+    return {
+      id: row.id,
+      hookId: row.hook_id,
+      botId: row.bot_id,
+      statusCode: row.status_code,
+      reason: row.reason,
+      redactedPreview: row.redacted_preview,
+      payloadJson: row.payload_json,
+      receivedAt: row.received_at,
+      ...(row.replayed_at ? { replayedAt: row.replayed_at } : {}),
+      replayCount: row.replay_count,
+      ...(row.last_replay_key ? { lastReplayKey: row.last_replay_key } : {}),
+    }
+  }
+
+  prepareWebhookDeadLetterReplay(
+    id: string,
+    replayKey?: string,
+  ): { item: WebhookDeadLetter; alreadyReplayed: boolean; effectiveKey: string } {
+    const existing = this.getWebhookDeadLetter(id)
+    if (!existing) throw new HttpError(404, 'Webhook dead letter not found.')
+    const effectiveKey = replayKey ?? existing.lastReplayKey ?? `replay:${id}`
+    if (
+      existing.replayedAt &&
+      (!replayKey || existing.lastReplayKey === replayKey || !existing.lastReplayKey)
+    ) {
+      return { item: existing, alreadyReplayed: true, effectiveKey }
+    }
+    return { item: existing, alreadyReplayed: false, effectiveKey }
+  }
+
+  markWebhookDeadLetterReplayed(
+    id: string,
+    replayKey?: string,
+    nowMs = Date.now(),
+  ): WebhookDeadLetter {
+    return this.db.transaction(() => {
+      const existing = this.getWebhookDeadLetter(id)
+      if (!existing) throw new HttpError(404, 'Webhook dead letter not found.')
+      const replayedAt = new Date(nowMs).toISOString()
+      const nextCount = existing.replayCount + 1
+      const effectiveKey = replayKey ?? existing.lastReplayKey ?? `replay:${id}`
+      this.db
+        .prepare(
+          `UPDATE bot_webhook_dead_letters
+           SET replayed_at = ?, replay_count = ?, last_replay_key = ?
+           WHERE id = ?`,
+        )
+        .run(replayedAt, nextCount, effectiveKey, id)
+      return {
+        ...existing,
+        replayedAt,
+        replayCount: nextCount,
+        lastReplayKey: effectiveKey,
+      }
+    })()
+  }
+
+  claimWebhookDeadLetterReplay(
+    id: string,
+    replayKey?: string,
+    nowMs = Date.now(),
+  ): { item: WebhookDeadLetter; alreadyReplayed: boolean } {
+    return this.db.transaction(() => {
+      const prepared = this.prepareWebhookDeadLetterReplay(id, replayKey)
+      if (prepared.alreadyReplayed) {
+        return { item: prepared.item, alreadyReplayed: true }
+      }
+      const item = this.markWebhookDeadLetterReplayed(id, prepared.effectiveKey, nowMs)
+      return { item, alreadyReplayed: false }
+    })()
   }
 
   deleteByBot(botId: string): void {
@@ -421,6 +676,7 @@ export class ExternalTrustAndConnectorStore {
     this.db.prepare('DELETE FROM bot_access_requests WHERE bot_id = ?').run(botId)
     this.db.prepare('DELETE FROM bot_signed_webhooks WHERE bot_id = ?').run(botId)
     this.db.prepare('DELETE FROM bot_webhook_deliveries WHERE bot_id = ?').run(botId)
+    this.db.prepare('DELETE FROM bot_webhook_dead_letters WHERE bot_id = ?').run(botId)
     this.db.prepare('DELETE FROM bot_webhook_nonces WHERE bot_id = ?').run(botId)
     this.invalidateAccessRequests()
   }

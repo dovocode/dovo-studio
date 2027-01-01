@@ -56,6 +56,9 @@ import {
   ProjectIcon,
   PullRequestIcon,
   pullRequestIconTone,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
   WorkspaceRowContent,
   type WorkspaceRowValues,
 } from '@dovo/studio-ui'
@@ -563,23 +566,29 @@ function ShareableThreadStatus({
   const showLabel = format === 'icon-label-time'
   const description = format ? [label, age].filter(Boolean).join(' · ') : label
   return (
-    <span
-      className={`studio-thread-status inline-flex items-center gap-1 text-micro font-normal ${format ? 'min-w-0 max-w-full' : 'shrink-0'}`}
-      data-thread-copy=""
-      data-tone={tone}
-      data-thread-state={state}
-      aria-label={description}
-      title={description}
-    >
-      {!format && age && <span className="tabular-nums">{age}</span>}
-      {Icon && <Icon className="studio-thread-status-icon size-3 shrink-0" aria-hidden="true" />}
-      {showLabel && <span className="min-w-0 truncate tabular-nums">{label}</span>}
-      {format && age && (
-        <span className="shrink-0 whitespace-nowrap tabular-nums">
-          {showLabel && label ? `· ${age}` : age}
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span
+          className={`studio-thread-status inline-flex items-center gap-1 text-micro font-normal ${format ? 'min-w-0 max-w-full' : 'shrink-0'}`}
+          data-thread-copy=""
+          data-tone={tone}
+          data-thread-state={state}
+          aria-label={description}
+        >
+          {!format && age && <span className="tabular-nums">{age}</span>}
+          {Icon && (
+            <Icon className="studio-thread-status-icon size-3 shrink-0" aria-hidden="true" />
+          )}
+          {showLabel && <span className="min-w-0 truncate tabular-nums">{label}</span>}
+          {format && age && (
+            <span className="shrink-0 whitespace-nowrap tabular-nums">
+              {showLabel && label ? `· ${age}` : age}
+            </span>
+          )}
         </span>
-      )}
-    </span>
+      </TooltipTrigger>
+      <TooltipContent>{description}</TooltipContent>
+    </Tooltip>
   )
 }
 
@@ -654,36 +663,42 @@ function ShareableThreadRow({
     thread.linkedPulls[0]?.url === task.pullStatus?.url ? task.pullStatus?.stack : undefined
 
   const pullIndicators = !!thread.linkedPulls.length && (
-    <span
-      className={cn(
-        'inline-flex shrink-0 items-center gap-0.5 rounded-[5px] bg-secondary/55 px-1 py-px font-mono text-micro font-medium leading-none tabular-nums',
-        failedChecks
-          ? 'text-destructive'
-          : pullRequestIconTone(badgeStatus?.state, badgeStatus?.draft),
-      )}
-      aria-label={`${thread.linkedPulls.length} linked pull ${thread.linkedPulls.length === 1 ? 'request' : 'requests'}`}
-      title={thread.linkedPulls.map((pull) => `#${pull.number} · ${pull.title}`).join(' · ')}
-    >
-      {stack ? (
-        <Layers
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span
           className={cn(
-            'size-3',
-            pullRequestIconTone(task.pullStatus?.state, task.pullStatus?.draft),
+            'inline-flex shrink-0 items-center gap-0.5 rounded-[5px] bg-secondary/55 px-1 py-px font-mono text-micro font-medium leading-none tabular-nums',
+            failedChecks
+              ? 'text-destructive'
+              : pullRequestIconTone(badgeStatus?.state, badgeStatus?.draft),
           )}
-          aria-label={pullStackLabel(stack)}
-        />
-      ) : (
-        <PullRequestIcon
-          state={badgeStatus?.state}
-          draft={badgeStatus?.draft}
-          className={failedChecks ? 'text-destructive' : undefined}
-        />
-      )}
-      {!layout?.iconOnly.includes('pulls') &&
-        (thread.linkedPulls.length > 1
-          ? `${thread.linkedPulls.length} PRs`
-          : `#${thread.linkedPulls[0]!.number}`)}
-    </span>
+          aria-label={`${thread.linkedPulls.length} linked pull ${thread.linkedPulls.length === 1 ? 'request' : 'requests'}`}
+        >
+          {stack ? (
+            <Layers
+              className={cn(
+                'size-3',
+                pullRequestIconTone(task.pullStatus?.state, task.pullStatus?.draft),
+              )}
+              aria-label={pullStackLabel(stack)}
+            />
+          ) : (
+            <PullRequestIcon
+              state={badgeStatus?.state}
+              draft={badgeStatus?.draft}
+              className={failedChecks ? 'text-destructive' : undefined}
+            />
+          )}
+          {!layout?.iconOnly.includes('pulls') &&
+            (thread.linkedPulls.length > 1
+              ? `${thread.linkedPulls.length} PRs`
+              : `#${thread.linkedPulls[0]!.number}`)}
+        </span>
+      </TooltipTrigger>
+      <TooltipContent>
+        {thread.linkedPulls.map((pull) => `#${pull.number} · ${pull.title}`).join(' · ')}
+      </TooltipContent>
+    </Tooltip>
   )
 
   const terminalIndicator = thread.terminals > 0 && (
@@ -805,15 +820,19 @@ function ShareableThreadRow({
           <WorkspaceRowContent layout={layout} values={layoutValues} />
         ) : (
           <>
-            <span
-              className={cn(
-                'studio-thread-project-icon relative inline-flex shrink-0 items-center justify-center',
-                comfortable && 'mt-0.5',
-              )}
-              title={projectName}
-            >
-              {projectIcon}
-            </span>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span
+                  className={cn(
+                    'studio-thread-project-icon relative inline-flex shrink-0 items-center justify-center',
+                    comfortable && 'mt-0.5',
+                  )}
+                >
+                  {projectIcon}
+                </span>
+              </TooltipTrigger>
+              <TooltipContent>{projectName}</TooltipContent>
+            </Tooltip>
             <span
               className={cn(
                 'studio-thread-card-body flex min-w-0 flex-1',
@@ -828,14 +847,18 @@ function ShareableThreadRow({
                   comfortable && 'items-start text-control leading-[19px]',
                 )}
               >
-                <span
-                  className={cn('min-w-0 flex-1', comfortable ? 'line-clamp-2' : 'truncate')}
-                  data-thread-title
-                  data-thread-copy=""
-                  title={thread.title}
-                >
-                  {thread.title}
-                </span>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <span
+                      className={cn('min-w-0 flex-1', comfortable ? 'line-clamp-2' : 'truncate')}
+                      data-thread-title
+                      data-thread-copy=""
+                    >
+                      {thread.title}
+                    </span>
+                  </TooltipTrigger>
+                  <TooltipContent>{thread.title}</TooltipContent>
+                </Tooltip>
                 {singleLine && terminalIndicator}
                 {minimal && pullIndicators && (
                   <span className="inline-flex shrink-0">{pullIndicators}</span>
@@ -846,29 +869,40 @@ function ShareableThreadRow({
               {singleLine && executionIcons}
               {!singleLine && (
                 <span className="studio-thread-card-context flex min-w-0 items-center gap-1 text-xs">
-                  <span
-                    className={cn(
-                      'truncate',
-                      !task.bot && !general && displayProject && 'studio-thread-checkout-project',
-                    )}
-                    data-thread-copy=""
-                    title={task.bot ? task.bot.role : projectName}
-                  >
-                    {task.bot ? task.bot.role : projectName}
-                  </span>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <span
+                        className={cn(
+                          'truncate',
+                          !task.bot &&
+                            !general &&
+                            displayProject &&
+                            'studio-thread-checkout-project',
+                        )}
+                        data-thread-copy=""
+                      >
+                        {task.bot ? task.bot.role : projectName}
+                      </span>
+                    </TooltipTrigger>
+                    <TooltipContent>{task.bot ? task.bot.role : projectName}</TooltipContent>
+                  </Tooltip>
                   {!task.bot && !general && displayProject && (
                     <>
                       <span className="studio-thread-checkout-project" aria-hidden="true">
                         ·
                       </span>
-                      <span
-                        className="min-w-0 flex-1 truncate text-left"
-                        data-thread-branch
-                        data-thread-copy=""
-                        title={branch || uiText('Local checkout')}
-                      >
-                        {branchDisplay}
-                      </span>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <span
+                            className="min-w-0 flex-1 truncate text-left"
+                            data-thread-branch
+                            data-thread-copy=""
+                          >
+                            {branchDisplay}
+                          </span>
+                        </TooltipTrigger>
+                        <TooltipContent>{branch || uiText('Local checkout')}</TooltipContent>
+                      </Tooltip>
                     </>
                   )}
                   {task.pinned && <Pin aria-label={uiText('Pinned')} className="size-3 shrink-0" />}

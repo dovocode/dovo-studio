@@ -8,9 +8,12 @@ import {
   Eraser,
   Highlighter,
   Pen,
+  Redo2,
   Type,
   Undo2,
   X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react'
 import { base64ToUint8Array, buildPdfFromJpegPages, uint8ArrayToBase64 } from './pdf-export'
 
@@ -113,8 +116,12 @@ export function BrowserPdfAnnotator({
   const [tool, setTool] = useState<AnnotationTool>('highlight')
   const [color, setColor] = useState<string>(HIGHLIGHT_COLORS[0].value)
   const [pageNumber, setPageNumber] = useState(1)
+  const [pageInput, setPageInput] = useState('1')
   const [numPages, setNumPages] = useState(1)
+  const [zoom, setZoom] = useState(1)
+  const [fitWidth, setFitWidth] = useState(true)
   const [annotationsByPage, setAnnotationsByPage] = useState<Record<number, PageAnnotation[]>>({})
+  const [redoByPage, setRedoByPage] = useState<Record<number, PageAnnotation[]>>({})
   const [noteDraft, setNoteDraft] = useState<{ x: number; y: number; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState('Loading PDF…')
@@ -127,6 +134,11 @@ export function BrowserPdfAnnotator({
   const drawingRef = useRef<StrokeAnnotation | null>(null)
 
   const currentAnnotations = annotationsByPage[pageNumber] ?? []
+  const currentRedo = redoByPage[pageNumber] ?? []
+
+  useEffect(() => {
+    setPageInput(String(pageNumber))
+  }, [pageNumber])
 
   useEffect(() => {
     setColor(tool === 'highlight' ? HIGHLIGHT_COLORS[0].value : INK_COLORS[0].value)
@@ -281,6 +293,7 @@ export function BrowserPdfAnnotator({
       ...prev,
       [pageNumber]: [...(prev[pageNumber] ?? []), active],
     }))
+    setRedoByPage((prev) => ({ ...prev, [pageNumber]: [] }))
   }
 
   const commitNote = () => {
@@ -299,25 +312,71 @@ export function BrowserPdfAnnotator({
       ...prev,
       [pageNumber]: [...(prev[pageNumber] ?? []), note],
     }))
+    setRedoByPage((prev) => ({ ...prev, [pageNumber]: [] }))
     setNoteDraft(null)
   }
 
   const undo = () => {
-    setAnnotationsByPage((prev) => {
-      const list = prev[pageNumber] ?? []
-      if (!list.length) return prev
-      return { ...prev, [pageNumber]: list.slice(0, -1) }
-    })
+    const list = annotationsByPage[pageNumber] ?? []
+    if (!list.length) return
+    const removed = list[list.length - 1]!
+    setAnnotationsByPage((prev) => ({
+      ...prev,
+      [pageNumber]: (prev[pageNumber] ?? []).slice(0, -1),
+    }))
+    setRedoByPage((prev) => ({
+      ...prev,
+      [pageNumber]: [...(prev[pageNumber] ?? []), removed],
+    }))
+  }
+
+  const redo = () => {
+    const stack = redoByPage[pageNumber] ?? []
+    if (!stack.length) return
+    const restored = stack[stack.length - 1]!
+    setRedoByPage((prev) => ({
+      ...prev,
+      [pageNumber]: (prev[pageNumber] ?? []).slice(0, -1),
+    }))
+    setAnnotationsByPage((prev) => ({
+      ...prev,
+      [pageNumber]: [...(prev[pageNumber] ?? []), restored],
+    }))
   }
 
   const clearPage = () => {
+    const list = annotationsByPage[pageNumber] ?? []
+    if (!list.length) return
+    setRedoByPage((prev) => ({ ...prev, [pageNumber]: [...(prev[pageNumber] ?? []), ...list] }))
     setAnnotationsByPage((prev) => ({ ...prev, [pageNumber]: [] }))
   }
+
+  const jumpToPage = (raw: string) => {
+    const parsed = Number.parseInt(raw, 10)
+    if (!Number.isFinite(parsed)) {
+      setPageInput(String(pageNumber))
+      return
+    }
+    const clamped = Math.max(1, Math.min(numPages, parsed))
+    setPageNumber(clamped)
+    setPageInput(String(clamped))
+  }
+
+  const totalAnnotations = Object.values(annotationsByPage).reduce(
+    (sum, items) => sum + items.length,
+    0,
+  )
 
   const exportAnnotatedPdf = async () => {
     setBusy(true)
     setError('')
     try {
+      // Preserve the original selectable-text PDF bytes verbatim when no visual annotations were added.
+      if (totalAnnotations === 0) {
+        const suggested = filename.replace(/\.pdf$/i, '') + '.pdf'
+        await onSave(dataBase64, suggested)
+        return
+      }
       const pages: { jpegBytes: Uint8Array; width: number; height: number }[] = []
       const doc = pdfDocRef.current
       const temp = document.createElement('canvas')
@@ -426,6 +485,15 @@ export function BrowserPdfAnnotator({
         </IconButton>
         <IconButton
           type="button"
+          label="Redo annotation"
+          className="size-7"
+          disabled={!currentRedo.length}
+          onClick={redo}
+        >
+          <Redo2 size={14} />
+        </IconButton>
+        <IconButton
+          type="button"
           label="Clear page annotations"
           className="size-7"
           disabled={!currentAnnotations.length}
@@ -433,6 +501,43 @@ export function BrowserPdfAnnotator({
         >
           <Eraser size={14} />
         </IconButton>
+        <div className="flex items-center gap-1 rounded-lg border bg-background px-1 py-0.5">
+          <IconButton
+            type="button"
+            label="Zoom out"
+            className="size-6"
+            disabled={!fitWidth && zoom <= 0.5}
+            onClick={() => {
+              setFitWidth(false)
+              setZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))
+            }}
+          >
+            <ZoomOut size={13} />
+          </IconButton>
+          <button
+            type="button"
+            aria-pressed={fitWidth}
+            onClick={() => {
+              setFitWidth((v) => !v)
+              setZoom(1)
+            }}
+            className="min-w-12 rounded px-1.5 py-0.5 text-center font-mono text-micro tabular-nums hover:bg-muted"
+          >
+            {fitWidth ? 'Fit' : `${Math.round(zoom * 100)}%`}
+          </button>
+          <IconButton
+            type="button"
+            label="Zoom in"
+            className="size-6"
+            disabled={!fitWidth && zoom >= 3}
+            onClick={() => {
+              setFitWidth(false)
+              setZoom((z) => Math.min(3, Number((z + 0.25).toFixed(2))))
+            }}
+          >
+            <ZoomIn size={13} />
+          </IconButton>
+        </div>
         <div className="ml-auto flex items-center gap-1.5">
           <IconButton
             type="button"
@@ -443,9 +548,25 @@ export function BrowserPdfAnnotator({
           >
             <ChevronLeft size={14} />
           </IconButton>
-          <span className="tabular-nums text-muted-foreground">
-            Page {pageNumber} / {numPages}
-          </span>
+          <form
+            className="flex items-center gap-1 text-muted-foreground"
+            onSubmit={(event) => {
+              event.preventDefault()
+              jumpToPage(pageInput)
+            }}
+          >
+            <Input
+              aria-label="Jump to PDF page"
+              type="number"
+              min={1}
+              max={numPages}
+              value={pageInput}
+              onChange={(event) => setPageInput(event.target.value)}
+              onBlur={() => jumpToPage(pageInput)}
+              className="h-7 w-14 px-1.5 text-center text-xs tabular-nums"
+            />
+            <span className="tabular-nums">/ {numPages}</span>
+          </form>
           <IconButton
             type="button"
             label="Next PDF page"
@@ -510,7 +631,14 @@ export function BrowserPdfAnnotator({
         </div>
       )}
       <div className="min-h-0 flex-1 overflow-auto bg-muted/20 p-4">
-        <div className="relative mx-auto w-fit shadow-md">
+        <div
+          className={
+            fitWidth
+              ? 'relative mx-auto w-full max-w-4xl shadow-md'
+              : 'relative mx-auto w-fit shadow-md'
+          }
+          style={fitWidth ? undefined : { width: `${Math.round(900 * zoom)}px` }}
+        >
           {!pdfDocRef.current && fallbackBlobUrl && (
             <iframe
               title={filename}
@@ -518,7 +646,7 @@ export function BrowserPdfAnnotator({
               className="pointer-events-none absolute inset-0 h-full w-full border-0 opacity-90"
             />
           )}
-          <canvas ref={baseCanvasRef} className="block max-w-full bg-white" />
+          <canvas ref={baseCanvasRef} className="block w-full bg-white" />
           <canvas
             ref={overlayCanvasRef}
             onPointerDown={handlePointerDown}

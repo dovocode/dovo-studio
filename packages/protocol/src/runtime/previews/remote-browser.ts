@@ -50,6 +50,7 @@ export const remoteBrowserFindSchema = mutableStruct({
   url: maxValue(minValue(Schema.String, 1), 8192),
   text: maxValue(Schema.String, 1000),
   matchCase: Schema.Boolean,
+  regex: Schema.optional(Schema.Boolean),
   index: Schema.Int.check(Schema.isBetween({ minimum: -1, maximum: 500 })),
 })
 export type RemoteBrowserFind = typeof remoteBrowserFindSchema.Type
@@ -58,6 +59,7 @@ export const remoteBrowserFindResultSchema = mutableStruct({
   active: matchCount,
   total: matchCount,
   limited: Schema.Boolean,
+  error: Schema.optional(Schema.String),
 })
 export const remoteBrowserCloseSchema = mutableStruct({
   ...remoteBrowserOpenSchema.fields,

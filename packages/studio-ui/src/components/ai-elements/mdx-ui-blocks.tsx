@@ -30,8 +30,6 @@ import {
 } from 'lucide-react'
 import {
   resolveMdxUiBlock,
-  type MdxSignalDispatchResponse,
-  type MdxSignalEntry,
   type MdxUiBlock,
   MdxUiCalloutVariant,
   MdxUiChangeType,
@@ -51,23 +49,14 @@ import {
   MdxUiTone,
 } from '@dovo/protocol'
 import { copyTextToClipboard } from '../../clipboard'
+import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip'
 import { cn } from '../../lib/utils'
 import { FileTypeIcon } from '../../file-tree'
 import { MdxDynamicNodeView } from './mdx-dynamic-blocks'
-
-export interface MdxSignalsRuntime {
-  readonly signals: ReadonlyMap<string, MdxSignalEntry>
-  readonly supported: boolean
-  readonly dispatch?: (request: {
-    key: string
-    event: string
-    payload?: unknown
-    confirmed?: boolean
-  }) => Promise<MdxSignalDispatchResponse>
-}
+import { MdxSignalsContext, type MdxSignalsRuntime } from './mdx-signals-context'
+export { MdxSignalsContext, type MdxSignalsRuntime }
 
 const MdxUiOpenFileContext = createContext<((path: string) => void) | undefined>(undefined)
-export const MdxSignalsContext = createContext<MdxSignalsRuntime | undefined>(undefined)
 
 const HAS_INLINE_MARKDOWN_RE = /[*_`~[\]]|<https?:\/\/|mailto:/i
 const MDX_TABLE_LINK_RE = /\[([^\]]+)\]\([^)]+\)/g
@@ -242,25 +231,34 @@ function MdxFileRefPill({
     'inline-flex max-w-full items-center gap-1.5 rounded-md border border-border-hairline bg-surface-l1 px-2 py-0.5 font-mono text-micro text-ink-primary'
   if (onOpenFile) {
     return (
-      <button
-        type="button"
-        onClick={() => onOpenFile(path)}
-        title={`Open ${path}${loc}`}
-        className={cn(
-          cls,
-          'cursor-pointer focus-visible:ring-2 focus-visible:ring-ring hover:border-ink-accent/40 hover:bg-control-hover hover:text-ink-accent',
-        )}
-      >
-        <FileTypeIcon path={path} />
-        <span className="truncate">{display}</span>
-      </button>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button
+            type="button"
+            onClick={() => onOpenFile(path)}
+            className={cn(
+              cls,
+              'cursor-pointer focus-visible:ring-2 focus-visible:ring-ring hover:border-ink-accent/40 hover:bg-control-hover hover:text-ink-accent',
+            )}
+          >
+            <FileTypeIcon path={path} />
+            <span className="truncate">{display}</span>
+          </button>
+        </TooltipTrigger>
+        <TooltipContent>{`Open ${path}${loc}`}</TooltipContent>
+      </Tooltip>
     )
   }
   return (
-    <span className={cls} title={`${path}${loc}`}>
-      <FileTypeIcon path={path} />
-      <span className="truncate">{display}</span>
-    </span>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span className={cls}>
+          <FileTypeIcon path={path} />
+          <span className="truncate">{display}</span>
+        </span>
+      </TooltipTrigger>
+      <TooltipContent>{`${path}${loc}`}</TooltipContent>
+    </Tooltip>
   )
 }
 
@@ -1005,7 +1003,10 @@ function MdxNodeView({
 
     case 'card':
       return (
-        <section className="min-w-0 max-w-full rounded-xl border border-border-hairline bg-surface-l2/75 p-3.5">
+        <section
+          data-mdx-card
+          className="min-w-0 max-w-full rounded-xl border border-border-hairline bg-surface-l2/75 p-3.5"
+        >
           {(node.title || node.subtitle || node.badge) && (
             <div className="mb-2 flex items-start justify-between gap-2">
               <div className="min-w-0">
@@ -1115,7 +1116,10 @@ function MdxNodeView({
 
     case 'grid':
       return (
-        <div className={cn('grid min-w-0 gap-3 [&>*]:min-w-0', gridColsClass[node.cols])}>
+        <div
+          data-mdx-grid
+          className={cn('grid min-w-0 gap-3 [&>*]:min-w-0', gridColsClass[node.cols])}
+        >
           {node.children.map((child, idx) => (
             <MdxNodeView key={idx} node={child} renderMarkdown={renderMarkdown} />
           ))}
@@ -1469,49 +1473,54 @@ function MdxNodeView({
     case 'table': {
       const colTiers = computeMdxTableColumnTiers(node.headers, node.rows)
       return (
-        <section className="min-w-0 max-w-full overflow-hidden rounded-xl border border-border-hairline bg-surface-l2/70">
-          {node.title && (
-            <div className="border-b border-border-hairline bg-surface-l1/75 px-3.5 py-2 text-xs font-semibold text-ink-primary">
-              {node.title}
-            </div>
-          )}
-          <div
-            data-mdx-table-scroll
-            className="w-full min-w-0 overflow-x-auto overscroll-x-contain"
+        <div data-chat-wide-surface="table" className="min-w-0 max-w-full">
+          <section
+            data-chat-wide-table-inner
+            className="min-w-0 max-w-full overflow-hidden rounded-xl border border-border-hairline bg-surface-l2/70"
           >
-            <table className="m-0 w-full min-w-full border-collapse text-left text-xs">
-              {node.headers.length > 0 && (
-                <thead>
-                  <tr className="border-b border-border-hairline bg-surface-l1/60">
-                    {node.headers.map((header, idx) => (
-                      <th
-                        key={idx}
-                        className="whitespace-nowrap px-3.5 py-2 font-semibold text-ink-secondary"
-                      >
-                        {header}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-              )}
-              <tbody className="divide-y divide-border-hairline">
-                {node.rows.map((row, rIdx) => (
-                  <tr key={rIdx} className="hover:bg-control-hover/40">
-                    {row.map((cell, cIdx) => (
-                      <td
-                        key={cIdx}
-                        data-mdx-col={colTiers[cIdx]}
-                        className="px-3.5 py-2 align-top text-ink-primary first:font-medium tabular-nums"
-                      >
-                        <MdxInlineMarkdown text={cell} renderMarkdown={renderMarkdown} />
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
+            {node.title && (
+              <div className="border-b border-border-hairline bg-surface-l1/75 px-3.5 py-2 text-xs font-semibold text-ink-primary">
+                {node.title}
+              </div>
+            )}
+            <div
+              data-mdx-table-scroll
+              className="w-full min-w-0 overflow-x-auto overscroll-x-contain"
+            >
+              <table className="m-0 w-full min-w-full border-collapse text-left text-xs">
+                {node.headers.length > 0 && (
+                  <thead>
+                    <tr className="border-b border-border-hairline bg-surface-l1/60">
+                      {node.headers.map((header, idx) => (
+                        <th
+                          key={idx}
+                          className="whitespace-nowrap px-3.5 py-2 font-semibold text-ink-secondary"
+                        >
+                          {header}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                )}
+                <tbody className="divide-y divide-border-hairline">
+                  {node.rows.map((row, rIdx) => (
+                    <tr key={rIdx} className="hover:bg-control-hover/40">
+                      {row.map((cell, cIdx) => (
+                        <td
+                          key={cIdx}
+                          data-mdx-col={colTiers[cIdx]}
+                          className="px-3.5 py-2 align-top text-ink-primary first:font-medium tabular-nums"
+                        >
+                          <MdxInlineMarkdown text={cell} renderMarkdown={renderMarkdown} />
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
       )
     }
 
@@ -1901,7 +1910,7 @@ function MdxNodeView({
               {(node.author || node.source) && (
                 <footer className="flex flex-wrap items-center gap-1.5 text-xs not-italic text-ink-secondary">
                   {node.author && (
-                    <span className="font-medium text-ink-primary">— {node.author}</span>
+                    <span className="font-medium text-ink-primary">{node.author}</span>
                   )}
                   {node.source &&
                     (node.href ? (
@@ -2388,17 +2397,22 @@ function MdxNodeView({
                   {row.values.map((val, cIdx) => {
                     const intensity = val <= 0 ? 0.08 : 0.2 + 0.8 * Math.min(1, val / maxVal)
                     return (
-                      <span
-                        key={cIdx}
-                        title={`${row.label} ${node.columns[cIdx] ?? cIdx + 1}: ${val}`}
-                        className={cn(
-                          'inline-flex h-6 w-7 items-center justify-center rounded font-mono text-micro tabular-nums text-ink-primary',
-                          heatTone[node.tone],
-                        )}
-                        style={{ opacity: intensity }}
-                      >
-                        {val}
-                      </span>
+                      <Tooltip key={cIdx}>
+                        <TooltipTrigger asChild>
+                          <span
+                            className={cn(
+                              'inline-flex h-6 w-7 items-center justify-center rounded font-mono text-micro tabular-nums text-ink-primary',
+                              heatTone[node.tone],
+                            )}
+                            style={{ opacity: intensity }}
+                          >
+                            {val}
+                          </span>
+                        </TooltipTrigger>
+                        <TooltipContent>
+                          {`${row.label} ${node.columns[cIdx] ?? cIdx + 1}: ${val}`}
+                        </TooltipContent>
+                      </Tooltip>
                     )
                   })}
                 </div>
@@ -2582,7 +2596,7 @@ function MdxNodeView({
         fail: '✕',
         running: '◉',
         pending: '○',
-        skipped: '—',
+        skipped: '-',
       }
       return (
         <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
@@ -2863,10 +2877,10 @@ function MdxNodeView({
                           {allowed ? (
                             <span className="font-semibold text-status-success">✓</span>
                           ) : denied ? (
-                            <span className="text-ink-tertiary">—</span>
+                            <span className="text-ink-tertiary">-</span>
                           ) : (
                             <span className="rounded bg-surface-l2 px-1.5 py-px text-micro text-ink-secondary">
-                              {row.permissions[cIdx] ?? '—'}
+                              {row.permissions[cIdx] ?? '-'}
                             </span>
                           )}
                         </td>
@@ -3182,12 +3196,17 @@ function MdxNodeView({
           )}
           <div className="flex h-3 w-full overflow-hidden rounded-full bg-surface-l2">
             {node.segments.map((seg, idx) => (
-              <div
-                key={idx}
-                className={cn('h-full', toneBarClass[seg.tone])}
-                style={{ width: `${(seg.value / total) * 100}%` }}
-                title={`${seg.label}: ${seg.value}${node.unit ? ` ${node.unit}` : ''}`}
-              />
+              <Tooltip key={idx}>
+                <TooltipTrigger asChild>
+                  <div
+                    className={cn('h-full', toneBarClass[seg.tone])}
+                    style={{ width: `${(seg.value / total) * 100}%` }}
+                  />
+                </TooltipTrigger>
+                <TooltipContent>
+                  {`${seg.label}: ${seg.value}${node.unit ? ` ${node.unit}` : ''}`}
+                </TooltipContent>
+              </Tooltip>
             ))}
           </div>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
@@ -3351,7 +3370,7 @@ function MdxNodeView({
                                 </span>
                               ))
                             ) : (
-                              <span className="text-ink-tertiary">—</span>
+                              <span className="text-ink-tertiary">-</span>
                             )}
                           </div>
                         </td>
@@ -4372,11 +4391,11 @@ function MdxNodeView({
                     <td className="px-3 py-2 font-medium text-ink-primary">{row.criterion}</td>
                     {hasWeights && (
                       <td className="px-3 py-2 text-micro text-ink-tertiary">
-                        {row.weight ?? '—'}
+                        {row.weight ?? '-'}
                       </td>
                     )}
                     {node.options.map((opt, colIdx) => {
-                      const val = row.values[colIdx] ?? '—'
+                      const val = row.values[colIdx] ?? '-'
                       const isWinner = row.winner === opt
                       const isRec = node.recommended === opt
                       return (
@@ -5393,12 +5412,12 @@ function MdxNodeView({
                       )}
                     </td>
                     <td className="px-3 py-2 font-mono text-xs text-ink-secondary">
-                      {item.baseline ?? '—'}
+                      {item.baseline ?? '-'}
                     </td>
                     <td className="px-3 py-2 font-mono text-xs font-semibold text-status-success">
                       {item.target}
                     </td>
-                    <td className="px-3 py-2 text-ink-secondary">{item.method ?? '—'}</td>
+                    <td className="px-3 py-2 text-ink-secondary">{item.method ?? '-'}</td>
                   </tr>
                 ))}
               </tbody>
@@ -5686,23 +5705,27 @@ function MdxSignalActionNode({ node }: { node: Extract<MdxUiNode, { kind: 'signa
           </button>
         </span>
       ) : (
-        <button
-          type="button"
-          disabled={disabled}
-          title={
-            !runtime?.supported
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={handlePress}
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium motion-safe:transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+                toneBadgeClass[node.tone],
+                'hover:brightness-105',
+              )}
+            >
+              <span>{busy ? uiText('Running…') : node.label}</span>
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>
+            {!runtime?.supported
               ? 'Live MDX signals require a newer runtime'
-              : `${node.signal} → ${node.event}`
-          }
-          onClick={handlePress}
-          className={cn(
-            'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium motion-safe:transition-colors disabled:cursor-not-allowed disabled:opacity-50',
-            toneBadgeClass[node.tone],
-            'hover:brightness-105',
-          )}
-        >
-          <span>{busy ? uiText('Running…') : node.label}</span>
-        </button>
+              : `${node.signal} → ${node.event}`}
+          </TooltipContent>
+        </Tooltip>
       )}
       {feedback && (
         <span

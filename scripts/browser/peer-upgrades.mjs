@@ -65,7 +65,7 @@ export async function checkPeerUpgrades(browser, root) {
       },
       {
         path: '@dovo/studio-ui',
-        contents: `export {Disclosure} from '${root}/packages/studio-ui/src/disclosure.tsx';export const ChoicePicker=({value,onValueChange,children,...props})=><select {...props} value={value} onChange={event=>onValueChange(event.target.value)}>{children}</select>;export const Button=({children,onClick,disabled,...props})=><button aria-label={props['aria-label']} onClick={onClick} disabled={disabled}>{children}</button>;export const Input=props=><input {...props}/>;export const Textarea=props=><textarea {...props}/>;`,
+        contents: `export {Disclosure} from '${root}/packages/studio-ui/src/disclosure.tsx';export const Badge=({children,...props})=><span {...props}>{children}</span>;export const Checkbox=({checked,onCheckedChange,...props})=><input type="checkbox" checked={Boolean(checked)} onChange={event=>onCheckedChange?.(event.target.checked)} {...props}/>;export const ChoicePicker=({value,onValueChange,children,...props})=><select {...props} value={value} onChange={event=>onValueChange(event.target.value)}>{children}</select>;export const Button=({children,onClick,disabled,...props})=><button aria-label={props['aria-label']} onClick={onClick} disabled={disabled}>{children}</button>;export const Input=props=><input {...props}/>;export const Textarea=props=><textarea {...props}/>;`,
       },
       {
         path: './desktop-network',

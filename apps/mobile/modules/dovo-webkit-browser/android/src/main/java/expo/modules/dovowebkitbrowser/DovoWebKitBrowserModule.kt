@@ -302,6 +302,12 @@ class DovoWebKitBrowserModule : Module() {
       runOnMain(promise) { engine().tab(tabId).toStateMap() }
     }
 
+    AsyncFunction("captureThumbnail") { tabId: String, maxWidth: Int?, quality: Int?, promise: Promise ->
+      runOnMain(promise) {
+        engine().tab(tabId).captureThumbnail(maxWidth ?: 480, quality ?: 75)
+      }
+    }
+
     AsyncFunction("getSelection") { tabId: String, promise: Promise ->
       runAsyncOnMain(promise) { resolve, reject ->
         val tab = engine().tab(tabId)

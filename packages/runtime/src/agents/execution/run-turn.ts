@@ -73,6 +73,7 @@ import { providerSupportsBackgroundCompaction } from '@dovo/protocol'
 import { compactBotSession, completedCompaction } from '../tasks/compaction.js'
 import type { BackgroundCompactionCoordinator } from '../tasks/background-compaction.js'
 import type { McpGatewayStore } from '../../mcp-oauth/gateway.js'
+import type { OutputSecretScrubber } from './secret-scrubber.js'
 import { updateSubagents } from './subagents.js'
 import { ReasoningEvents, safeReasoningEvent } from './reasoning-event.js'
 import type { AcpLaunch, AgentSteer, AgentRun, NativeAgentSession } from './types.js'
@@ -197,6 +198,12 @@ export class TaskTurnRunner {
   setMcpGateway(gateway: McpGatewayStore, isEnabled: () => boolean) {
     this.mcpGateway = gateway
     this.mcpGatewayEnabled = isEnabled
+  }
+  private secretScrubber?: OutputSecretScrubber
+  private secretScrubbingEnabled: () => boolean = () => false
+  setSecretScrubber(scrubber: OutputSecretScrubber, isEnabled: () => boolean) {
+    this.secretScrubber = scrubber
+    this.secretScrubbingEnabled = isEnabled
   }
   setNativeSessions(
     callback: NonNullable<TaskTurnRunner['onNativeSession']>,
@@ -921,7 +928,7 @@ export class TaskTurnRunner {
           taskId: id,
           provider: agent.provider,
           currentSessionId: resumeId,
-          currentAttemptId: task.activeRunId,
+          currentAttemptId: turns.at(-1)?.id ?? task.activeRunId,
           currentMessageCount: currentMessages.length,
           manualCompactRequested: compactRequested,
           nextTurnWouldExceedLimit: exhausted,
@@ -933,6 +940,28 @@ export class TaskTurnRunner {
           compactionSwap.forkSessionId
             ? compactionSwap.forkSessionId
             : undefined
+        const postForkDeltaPrefix = (() => {
+          if (
+            !swappedForkSessionId ||
+            compactionSwap?.decision !== 'swap-with-delta' ||
+            compactionSwap.deltaFromMessageCount === undefined
+          ) {
+            return ''
+          }
+          const deltaMessages = currentMessages
+            .slice(compactionSwap.deltaFromMessageCount)
+            .filter(
+              (message) =>
+                !pendingIds.has(message.id) && (message.text || message.attachments?.length),
+            )
+          if (!deltaMessages.length) return ''
+          return [
+            'Context appended after the background compaction snapshot (preserve these facts):',
+            ...deltaMessages.map(
+              (message) => `${message.role === 'user' ? 'User' : 'Assistant'}: ${message.text}`,
+            ),
+          ].join('\n\n')
+        })()
         const sessionId = swappedForkSessionId ?? (exhausted ? undefined : resumeId)
         if (this.taskTools && !orchestrator) {
           controller.signal.throwIfAborted()
@@ -950,6 +979,9 @@ export class TaskTurnRunner {
               },
               readOnly: effective.readOnly,
               sandboxMode: effective.sandboxMode,
+              ...(sandboxes && sandboxSettings
+                ? { containerNetwork: sandboxSettings.network ?? 'full' }
+                : {}),
               studioTools,
               skills: enabledSkills,
               artifacts: artifactsEnabled,
@@ -1002,41 +1034,6 @@ export class TaskTurnRunner {
             resources.mcpServers = resources.mcpServers.map((server) =>
               server.name === 'dovo_task' ? sandboxes.toolServer(id, server) : server,
             )
-        }
-        // Expose enabled MCP Gateway servers directly over Streamable HTTP with a scoped session token.
-        if (!orchestrator && this.mcpGateway && this.mcpGatewayEnabled() && this.taskTools) {
-          const gatewayServers = this.mcpGateway.list().filter((srv) => srv.enabled)
-          if (gatewayServers.length > 0) {
-            const gatewayToken = this.mcpGateway.issueSessionToken(id)
-            const gwHost =
-              this.taskTools.host === '0.0.0.0' || this.taskTools.host === '::'
-                ? '127.0.0.1'
-                : this.taskTools.host
-            const formattedHost = gwHost.includes(':') ? `[${gwHost}]` : gwHost
-            const existingNames = new Set(resources.mcpServers.map((server) => server.name))
-            for (const gwServer of gatewayServers) {
-              const serverName = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/.test(gwServer.name)
-                ? gwServer.name
-                : gwServer.id
-              if (
-                existingNames.has(serverName) ||
-                serverName === 'dovo_task' ||
-                serverName === CUA_SERVER_NAME
-              ) {
-                continue
-              }
-              let entry = decode(mcpServerSchema, {
-                name: serverName,
-                enabled: true,
-                transport: 'http',
-                url: `http://${formattedHost}:${this.taskTools.port}/api/mcp/up/${encodeURIComponent(gwServer.id)}`,
-                headerValues: { Authorization: `Bearer ${gatewayToken}` },
-              })
-              if (sandboxes) entry = sandboxes.toolServer(id, entry)
-              resources.mcpServers.push(entry)
-              existingNames.add(serverName)
-            }
-          }
         }
         // Warm providers retain MCP connections with their native children. Bind tools to
         // the provider session; resolve the active attempt at admission without a restart.
@@ -1102,6 +1099,49 @@ export class TaskTurnRunner {
               Authorization: `Bearer ${taskToolsToken}`,
               'X-Dovo-Task-Id': id,
               ...(task.activeRunId ? { 'X-Dovo-Run-Id': task.activeRunId } : {}),
+            }
+          }
+        }
+        // Expose enabled MCP Gateway servers directly over Streamable HTTP with a binding-stable
+        // session token (so warm-process keys stay stable) and never attach them on read-only runs.
+        if (
+          !orchestrator &&
+          !effective.readOnly &&
+          this.mcpGateway &&
+          this.mcpGatewayEnabled() &&
+          this.taskTools
+        ) {
+          const gatewayServers = this.mcpGateway.list().filter((srv) => srv.enabled)
+          if (gatewayServers.length > 0) {
+            const gatewayBindingKey = toolBinding?.id ?? task.activeRunId ?? id
+            const gatewayToken = this.mcpGateway.sessionTokenForBinding(id, gatewayBindingKey)
+            const gwHost =
+              this.taskTools.host === '0.0.0.0' || this.taskTools.host === '::'
+                ? '127.0.0.1'
+                : this.taskTools.host
+            const formattedHost = gwHost.includes(':') ? `[${gwHost}]` : gwHost
+            const existingNames = new Set(resources.mcpServers.map((server) => server.name))
+            for (const gwServer of gatewayServers) {
+              const serverName = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/.test(gwServer.name)
+                ? gwServer.name
+                : gwServer.id
+              if (
+                existingNames.has(serverName) ||
+                serverName === 'dovo_task' ||
+                serverName === CUA_SERVER_NAME
+              ) {
+                continue
+              }
+              let entry = decode(mcpServerSchema, {
+                name: serverName,
+                enabled: true,
+                transport: 'http',
+                url: `http://${formattedHost}:${this.taskTools.port}/api/mcp/up/${encodeURIComponent(gwServer.id)}`,
+                headerValues: { Authorization: `Bearer ${gatewayToken}` },
+              })
+              if (sandboxes) entry = sandboxes.toolServer(id, entry)
+              resources.mcpServers.push(entry)
+              existingNames.add(serverName)
             }
           }
         }
@@ -1362,6 +1402,36 @@ export class TaskTurnRunner {
             ),
           )
         }
+        const prepareSandboxForTurn =
+          sandboxes && sandboxSettings
+            ? (resolved: Agent, acpLaunch: AcpLaunch | undefined, signal = controller.signal) => {
+                let shown = 0
+                return sandboxes.ensure({
+                  taskId: id,
+                  sandbox: sandboxSettings,
+                  cwd,
+                  linked: linked.map((item) => ({
+                    path: item.directory,
+                    access: item.access,
+                  })),
+                  agent: resolved,
+                  acpLaunch,
+                  signal,
+                  progress: (text) => {
+                    if (Date.now() - shown < 500 || !acceptsProviderEvents()) return
+                    shown = Date.now()
+                    this.store.updateTask(id, (t) => ({ ...t, activity: text }))
+                  },
+                })
+              }
+            : undefined
+        const streamScrubber = this.secretScrubber?.createStream(() =>
+          this.secretScrubbingEnabled(),
+        )
+        const scrubActivityData = <T>(value: T): T =>
+          this.secretScrubber
+            ? this.secretScrubber.scrubValue(value, this.secretScrubbingEnabled())
+            : value
         let buffer = '',
           timer: ReturnType<typeof setTimeout> | undefined
         let textStarted = false
@@ -1422,6 +1492,13 @@ export class TaskTurnRunner {
                 nativeGoalSupported: pendingGoalSupported,
               }
             : {}
+        let activeStartActionId = `start:${turnId}`
+        let pendingBriefReceipts: Array<{
+          briefId: string
+          decisionKey: string
+          revisionKey: string
+          deliveryKind: 'context' | 'update'
+        }> = []
         const acceptPrompt = () => {
           if (!acceptsProviderEvents() || promptAccepted) return
           this.store.transaction(() => {
@@ -1455,13 +1532,17 @@ export class TaskTurnRunner {
               }),
               undefined,
               {
-                id: `start:${turnId}`,
+                id: activeStartActionId,
                 taskId: id,
                 attemptId: turnId,
                 kind: 'start',
                 state: 'acknowledged',
               },
             )
+            if (pendingBriefReceipts.length) {
+              this.briefs?.commitTurnReceipts(id, pendingBriefReceipts)
+              pendingBriefReceipts = []
+            }
             for (const input of inputs) {
               const child = this.store
                 .get()
@@ -1624,6 +1705,12 @@ export class TaskTurnRunner {
                     forkSession: true,
                     compact: true,
                     tools: 'none',
+                    ...(prepareSandboxForTurn
+                      ? {
+                          prepareSandbox: (resolved, acpLaunch) =>
+                            prepareSandboxForTurn(resolved, acpLaunch, bgSignal),
+                        }
+                      : {}),
                     signal: bgSignal,
                     onSession: (nextSessionId) => {
                       if (nextSessionId && nextSessionId !== trigger.sessionId) {
@@ -1644,6 +1731,12 @@ export class TaskTurnRunner {
                   sessionId: trigger.sessionId,
                   compact: true,
                   tools: 'none',
+                  ...(prepareSandboxForTurn
+                    ? {
+                        prepareSandbox: (resolved, acpLaunch) =>
+                          prepareSandboxForTurn(resolved, acpLaunch, bgSignal),
+                      }
+                    : {}),
                   signal: bgSignal,
                   onSession: () => {},
                   onActivity: () => {},
@@ -1658,7 +1751,14 @@ export class TaskTurnRunner {
         }
         let steering: Promise<void> | undefined
         let flushError: unknown
-        const flush = () => {
+        const flushScrubTail = () => {
+          const tail = streamScrubber?.flush() ?? ''
+          if (!tail) return
+          buffer += tail
+          ownText(tail.length)
+        }
+        const flush = (drainScrubber = false) => {
+          if (drainScrubber) flushScrubTail()
           if (timer) clearTimeout(timer)
           timer = undefined
           if (!buffer) return
@@ -1667,7 +1767,7 @@ export class TaskTurnRunner {
           buffer = ''
         }
         markTextBoundary = () => {
-          flush()
+          flush(true)
           this.store.updateTaskMessage(id, assistantId, (message) => {
             if (!message.text.length || message.textBreaks?.at(-1) === message.text.length)
               return message
@@ -1738,6 +1838,9 @@ export class TaskTurnRunner {
             id,
             turnId,
             acceptsProviderEvents,
+            (actionId) => {
+              activeStartActionId = actionId
+            },
           )
           const isSubagent = task.origin === 'dovo-subagent' || Boolean(task.delegation)
           const canonicalLinked = [...linked].sort((a, b) => a.id.localeCompare(b.id))
@@ -1791,6 +1894,9 @@ export class TaskTurnRunner {
                 ...activeCompactions.map((record) => `- ${record.summaryText}`),
               ].join('\n')
             : ''
+          const briefTurn = !compact ? this.briefs?.prepareTurnPromptContext(task) : undefined
+          const briefPrefix = briefTurn?.prefix ?? ''
+          pendingBriefReceipts = briefTurn?.receipts ? [...briefTurn.receipts] : []
           const recoveryPrompt = async (input?: AgentRun) => {
             // Hook repairs may follow output/steering from this turn. Use the saved
             // transcript at rejection time, excluding only empty response placeholders.
@@ -1820,6 +1926,7 @@ export class TaskTurnRunner {
               pendingIds,
               (history, omitted) =>
                 [
+                  input ? briefPrefix : '',
                   compactionSummaryBlock,
                   composePrompt(history, omitted),
                   input && input.prompt !== prompt
@@ -1834,8 +1941,6 @@ export class TaskTurnRunner {
             )
             return { ...replay, attachments: attachmentsFor(replay.messages) }
           }
-          const briefTurn = !compact ? this.briefs?.prepareTurnPromptContext(task) : undefined
-          const briefPrefix = briefTurn?.prefix ?? ''
           const workerTurnClockPrefix = task.botJob
             ? `This worker turn begins at ${new Date().toISOString()}.`
             : ''
@@ -1850,6 +1955,7 @@ export class TaskTurnRunner {
             prompt = [
               workerTurnClockPrefix,
               briefPrefix,
+              postForkDeltaPrefix,
               !sessionId ? compactionSummaryBlock : '',
               prompt,
               mentionContext,
@@ -1857,9 +1963,6 @@ export class TaskTurnRunner {
             ]
               .filter(Boolean)
               .join('\n\n')
-          }
-          if (briefTurn?.receipts.length) {
-            this.briefs?.commitTurnReceipts(id, briefTurn.receipts)
           }
           const nativeWorkAtDispatch = nativeWorkActive()
           if (
@@ -1971,28 +2074,10 @@ export class TaskTurnRunner {
               },
               {
                 taskId: id,
-                ...(sandboxes && sandboxSettings
+                ...(prepareSandboxForTurn
                   ? {
-                      prepareSandbox: (resolved: Agent, acpLaunch: AcpLaunch | undefined) => {
-                        let shown = 0
-                        return sandboxes.ensure({
-                          taskId: id,
-                          sandbox: sandboxSettings,
-                          cwd,
-                          linked: linked.map((item) => ({
-                            path: item.directory,
-                            access: item.access,
-                          })),
-                          agent: resolved,
-                          acpLaunch,
-                          signal: controller.signal,
-                          progress: (text) => {
-                            if (Date.now() - shown < 500 || !acceptsProviderEvents()) return
-                            shown = Date.now()
-                            this.store.updateTask(id, (t) => ({ ...t, activity: text }))
-                          },
-                        })
-                      },
+                      prepareSandbox: (resolved: Agent, acpLaunch: AcpLaunch | undefined) =>
+                        prepareSandboxForTurn(resolved, acpLaunch, controller.signal),
                     }
                   : {}),
                 onOwnedProcess: (() => {
@@ -2090,7 +2175,7 @@ export class TaskTurnRunner {
                       prompt: [message.text, attachmentPrompt(files)].filter(Boolean).join('\n\n'),
                       attachments: files,
                     })
-                    flush()
+                    flush(true)
                     acceptedIds.add(messageId)
                     acceptedIds.add(assistantId)
                     const nextAssistantId = randomUUID()
@@ -2153,6 +2238,7 @@ export class TaskTurnRunner {
                     if (toolBinding) {
                       if (this.toolBindings.get(id) === toolBinding) this.toolBindings.delete(id)
                       runCredentials(this.store).releaseBinding(toolBinding.id)
+                      this.mcpGateway?.revokeBindingToken(toolBinding.id)
                     }
                   }
                   const current = this.store.get().tasks.find((task) => task.id === id)
@@ -2352,10 +2438,12 @@ export class TaskTurnRunner {
                       nativeGoalSupported: undefined,
                     }))
                 },
-                onText: (text) => {
+                onText: (rawText) => {
                   if (!acceptsProviderEvents()) return
-                  if (text.length) recoverProviderRetry()
+                  if (rawText.length) recoverProviderRetry()
                   acceptPrompt()
+                  const text = streamScrubber ? streamScrubber.push(rawText) : rawText
+                  if (!text.length) return
                   buffer += text
                   ownText(text.length)
                   // Deliver the first visible text without a batching delay;
@@ -2375,18 +2463,26 @@ export class TaskTurnRunner {
                       }
                     }, 100)
                 },
-                onTextReplace: (text, previousLength) => {
+                onTextReplace: (rawText, previousLength) => {
                   if (!acceptsProviderEvents()) return
+                  flush(true)
+                  const totalOwned = textOwners.reduce((sum, owner) => sum + owner.length, 0)
+                  const effectivePrevious =
+                    this.secretScrubber && this.secretScrubbingEnabled()
+                      ? Math.min(previousLength, totalOwned)
+                      : previousLength
                   if (
-                    !Number.isSafeInteger(previousLength) ||
-                    previousLength < 0 ||
-                    previousLength > textOwners.reduce((sum, owner) => sum + owner.length, 0)
+                    !Number.isSafeInteger(effectivePrevious) ||
+                    effectivePrevious < 0 ||
+                    effectivePrevious > totalOwned
                   )
                     throw new Error('Provider text replacement exceeds its streamed output')
+                  const text = this.secretScrubber
+                    ? this.secretScrubber.scrub(rawText, this.secretScrubbingEnabled())
+                    : rawText
                   acceptPrompt()
-                  flush()
                   const removed = new Map<string, number>()
-                  let remaining = previousLength
+                  let remaining = effectivePrevious
                   while (remaining) {
                     const owner = textOwners.at(-1)
                     if (!owner) throw new Error('Provider text replacement lost its message owner')
@@ -2649,15 +2745,15 @@ export class TaskTurnRunner {
                     this.activity?.add(
                       tool ? 'tool' : 'agent-event',
                       id,
-                      tool?.title || `${agent.provider} · ${name}`,
-                      {
+                      scrubActivityData(tool?.title || `${agent.provider} · ${name}`),
+                      scrubActivityData({
                         turnId,
                         messageId,
                         ...(tool ? { providerTool: true, providerSessionId: nativeSessionId } : {}),
                         ...tool,
                         textOffset: offset,
                         event: safeReasoningEvent(payload),
-                      },
+                      }),
                     )
                   if (
                     tool &&
@@ -2745,7 +2841,7 @@ export class TaskTurnRunner {
               },
               resources.hooks ?? [],
               (result) => {
-                flush()
+                flush(true)
                 this.activity?.add('tool', id, `Hook · ${result.hook.name}`, {
                   turnId,
                   messageId: assistantId,
@@ -2758,7 +2854,7 @@ export class TaskTurnRunner {
                 })
               },
               () => {
-                flush()
+                flush(true)
                 const nextAssistantId = randomUUID()
                 acceptedIds.add(assistantId)
                 acceptedIds.add(nextAssistantId)
@@ -2820,7 +2916,7 @@ export class TaskTurnRunner {
           if (task.delegation) yield* runtimeOperation(() => this.registry.releaseTask(id))
           if (flushError) throw flushError
           if (controller.signal.aborted) throw new Error('Task cancelled')
-          flush()
+          flush(true)
           if (
             this.store
               .task(id)
@@ -2837,7 +2933,7 @@ export class TaskTurnRunner {
             )
           const finishedAt = new Date().toISOString()
           providerFinishedAt = finishedAt
-          flush()
+          flush(true)
           this.store.updateTaskHistory(
             id,
             (t) => ({
@@ -3017,7 +3113,7 @@ export class TaskTurnRunner {
               }
               // Preparation can fail before entering the provider's finalizer.
               if (retire) yield* retire(false, preservesNativeSession(error))
-              flush()
+              flush(true)
               const finishedAt = new Date().toISOString()
               const cancelled =
                 controller.signal.aborted &&
@@ -3122,7 +3218,7 @@ export class TaskTurnRunner {
           Effect.ensuring(
             Effect.sync(() => {
               try {
-                flush()
+                flush(true)
               } finally {
                 finishSearchIndex()
               }

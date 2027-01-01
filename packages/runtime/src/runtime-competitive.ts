@@ -1,5 +1,10 @@
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import {
+  listQuarantinedKv,
+  readQuarantinedJson,
+  type QuarantinedKvRecord,
+} from './storage/kv-quarantine.js'
 import type Database from 'better-sqlite3'
 import {
   applyEditedApprovalArgs,
@@ -185,11 +190,11 @@ export class CompetitiveRuntimeStore {
       | { payload: string }
       | undefined
     if (!row) return fallback
-    try {
-      return JSON.parse(row.payload) as T
-    } catch {
-      return fallback
-    }
+    return readQuarantinedJson(this.db, 'competitive_kv', key, row.payload, fallback)
+  }
+
+  listCorruptedKv(): QuarantinedKvRecord[] {
+    return listQuarantinedKv(this.db, 'competitive_kv')
   }
 
   private writeKv(key: string, value: unknown): void {

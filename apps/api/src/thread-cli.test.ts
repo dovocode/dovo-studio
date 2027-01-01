@@ -202,9 +202,9 @@ describe('thread-cli', () => {
     })
     const attachTerminal = vi.fn(async () => 0)
     const mockFetch = vi.fn(async () => Response.json(snapshotWithTerminal))
-    let out = ''
+    let _out = ''
     const code = await runThreadCommand(dir, 'attach', ['11111111'], {}, 'dovo-server', {
-      stdout: { write: (chunk: string) => ((out += chunk), true) },
+      stdout: { write: (chunk: string) => ((_out += chunk), true) },
       fetch: mockFetch as typeof fetch,
       attachTerminal,
     })

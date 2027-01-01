@@ -28,7 +28,12 @@ vi.mock('react', async (original) => {
   const { hooks } = await import('../tasks/test-hooks')
   return { ...react, ...hooks, useContext: () => toggle }
 })
-vi.mock('react-native', () => ({ Platform: { OS: 'ios' }, View: 'View', ScrollView: 'ScrollView' }))
+vi.mock('react-native', () => ({
+  Platform: { OS: 'ios' },
+  RefreshControl: 'RefreshControl',
+  View: 'View',
+  ScrollView: 'ScrollView',
+}))
 vi.mock('expo-router', () => ({ useLocalSearchParams: () => ({}) }))
 vi.mock('expo-crypto', () => ({ randomUUID: () => 'new-host' }))
 vi.mock('@dovo/studio-core/interface-language', () => ({
@@ -81,7 +86,16 @@ vi.mock('./settings-search', () => ({ SettingsScrollView: 'Scroll' }))
 vi.mock('../ui/layout/scroll', () => ({ AppScrollView: 'ScrollView' }))
 vi.mock('./device-host-editor', () => ({ DeviceHostEditor: 'Editor' }))
 vi.mock('../runtime/connection/database-space', () => ({ DatabaseSpace: 'DatabaseSpace' }))
-vi.mock('../shell/companion-copy', () => ({ companionCopy: 'companionCopy' }))
+vi.mock('../shell/companion-copy', () => ({
+  companionCopy: 'companionCopy',
+  useCompanionCopy: () => ({
+    quickAi: 'Quick AI',
+    shortcutsQuickAiIos: 'Shortcuts iOS',
+    shortcutsQuickAiAndroid: 'Shortcuts Android',
+    shortcutsQuickAiUrl: 'dovo://quick-ai',
+    shortcutsSearchUrl: 'dovo://search',
+  }),
+}))
 vi.mock('../shell/quick-open', () => ({ openQuickOpen: 'openQuickOpen' }))
 vi.mock('../runtime/connection/account-panel', () => ({ AccountPanel: 'AccountPanel' }))
 vi.mock('../runtime/connection/service-url-settings', () => ({

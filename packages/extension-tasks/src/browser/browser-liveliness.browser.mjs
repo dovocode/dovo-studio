@@ -77,7 +77,8 @@ addEventListener('message',({data})=>{if(data?.channel==='fixture')window.inputs
 const root=createRoot(document.getElementById('app'))
 window.renderPane=()=>root.render(<TooltipProvider delayDuration={0}><BrowserPane taskId="task"/></TooltipProvider>)
 const noop=()=>{}
-window.renderRow=(tab,state)=>root.render(<BrowserTabRow tab={tab} state={state} active={false} busy={false} windows={[]} onSelect={noop} onPin={noop} onSettle={noop} onSnooze={noop} onClose={noop} onMenuOpen={noop} onError={noop}/>)
+window.renderRow=(tab,state)=>root.render(<TooltipProvider delayDuration={0}><BrowserTabRow tab={tab} state={state} active={false} busy={false} windows={[]} onSelect={noop} onPin={noop} onSettle={noop} onSnooze={noop} onClose={noop} onMenuOpen={noop} onError={noop}/></TooltipProvider>)
+window.renderPinnedGrid=(tabs,activeId)=>root.render(<TooltipProvider delayDuration={0}><div className="studio-browser-sidebar" style={{width:'100%'}}><div className="studio-browser-pin-card"><div className="studio-browser-pin-grid">{tabs.map(({tab,state})=><BrowserTabRow key={tab.id} tab={tab} state={state} active={tab.id===activeId} busy={false} windows={[]} onSelect={noop} onPin={noop} onSettle={noop} onSnooze={noop} onClose={noop} onMenuOpen={noop} onError={noop}/>)}</div></div></div></TooltipProvider>)
 `
 
 const styles = readdirSync(`${root}apps/desktop/dist/assets`)
@@ -417,7 +418,12 @@ await describe('browser liveliness', { concurrency: 4 }, () => {
     })
     const copy = button(page, 'Copy URL')
     const opacity = () =>
-      copy.evaluate((element) => getComputedStyle(element.parentElement).opacity)
+      copy.evaluate((element) => {
+        let value = 1
+        for (let node = element; node && node !== document.body; node = node.parentElement)
+          value *= Number(getComputedStyle(node).opacity)
+        return String(value)
+      })
     await page.mouse.move(500, 500)
     assert.equal(await opacity(), '0')
     const width = (await address(page).boundingBox()).width
@@ -471,6 +477,64 @@ await describe('browser liveliness', { concurrency: 4 }, () => {
       const moves = reducedMotion === 'no-preference'
       assert.equal((await animation(ring)) !== 'none', moves)
       assert.equal((await animation(agent)) !== 'none', moves)
+    }
+  })
+
+  void test('pinned browser tabs render side by side as stacked icon-over-label tiles matching unified mode', async (t) => {
+    const tabs = [
+      {
+        tab: {
+          id: 'pin-a',
+          url: 'http://192.168.1.20:3000/docs',
+          title: 'Docs',
+          kind: 'web',
+          profileId: 'default',
+          pinned: true,
+        },
+        state: {
+          key: 'pin-a',
+          url: 'http://192.168.1.20:3000/docs',
+          title: 'Docs',
+          loading: false,
+        },
+      },
+      {
+        tab: {
+          id: 'pin-b',
+          url: 'http://192.168.1.20:3000/mail',
+          title: 'Mail',
+          kind: 'web',
+          profileId: 'default',
+          pinned: true,
+        },
+        state: undefined,
+      },
+    ]
+    for (const width of [200, 320]) {
+      const page = await openFixture(t, { width })
+      await page.evaluate(({ tabs }) => window.renderPinnedGrid(tabs, 'pin-a'), { tabs })
+      const first = page.locator('[data-browser-tab-id="pin-a"]')
+      const second = page.locator('[data-browser-tab-id="pin-b"]')
+      await first.waitFor()
+      assert.equal(await first.getAttribute('data-pinned'), 'tile')
+      assert.equal(await second.getAttribute('data-pinned'), 'tile')
+      const [boxA, boxB] = await Promise.all([first.boundingBox(), second.boundingBox()])
+      assert.ok(boxA && boxB)
+      assert.ok(Math.abs(boxA.y - boxB.y) < 2, `pinned tiles stay side by side at ${width}px`)
+      assert.ok(boxB.x > boxA.x, `second pinned tile sits to the right at ${width}px`)
+
+      const favicon = first.locator('.studio-browser-tab-favicon')
+      const title = first.locator('.studio-browser-tab-title')
+      const live = first.locator('.studio-row-live')
+      assert.equal(await title.innerText(), 'Docs')
+      assert.equal(await live.count(), 1)
+      const [favBox, titleBox] = await Promise.all([favicon.boundingBox(), title.boundingBox()])
+      assert.ok(favBox && titleBox)
+      assert.ok(
+        Math.abs(favBox.width - 36) <= 1 && Math.abs(favBox.height - 36) <= 1,
+        '36x36 icon well',
+      )
+      assert.ok(titleBox.y >= favBox.y + favBox.height, 'title sits beneath the icon well')
     }
   })
 })

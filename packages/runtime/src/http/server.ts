@@ -365,10 +365,14 @@ export function createRuntimeServer(
     noServer: true,
     maxPayload: 128 * 1024,
   })
+  sockets.on('error', (error) => console.error('Runtime WebSocket server error', error))
   const forwardSockets = new WebSocketServer({
     noServer: true,
     maxPayload: 16 * 1024 * 1024,
   })
+  forwardSockets.on('error', (error) =>
+    console.error('Runtime forward WebSocket server error', error),
+  )
   // One activity row per keystroke would grow the database with every character typed.
   // Compress sync JSON only: terminal/video transports retain their existing behavior.
   // Keeping server context takeover lets repeated JSON keys, epochs, and tags across
@@ -383,6 +387,7 @@ export function createRuntimeServer(
       zlibDeflateOptions: { level: 3 },
     },
   })
+  syncSockets.on('error', (error) => console.error('Runtime sync WebSocket server error', error))
   // Record terminal input as a count per terminal, at most every few seconds.
   const typed = new Map<string, { characters: number; timer: ReturnType<typeof setTimeout> }>()
   // Several sockets can watch one terminal. Only the one that typed last sets its grid.
@@ -501,6 +506,9 @@ export function createRuntimeServer(
     client.on('error', () => forget(client))
   }
   server.on('upgrade', (request, socket, head) => {
+    // Raw upgrade sockets lose http.Server's default error listener; prevent client resets
+    // during async auth/ticket checks or 401/503 replies from crashing the runtime daemon.
+    socket.on('error', () => {})
     if (stopping) {
       socket.destroy()
       return
@@ -821,7 +829,12 @@ export function createRuntimeServer(
       if (url.pathname === '/ws/local-preview') {
         const ticket = services.tickets.consume(url.searchParams.get('ticket') ?? '')
         if (isRunToken(ticket.token)) throw new HttpError(403, 'A paired device is required.')
-        const value: unknown = JSON.parse(ticket.resourceId)
+        let value: unknown
+        try {
+          value = JSON.parse(ticket.resourceId)
+        } catch {
+          throw new HttpError(403, 'Invalid local preview ticket.')
+        }
         if (
           !Array.isArray(value) ||
           value.length !== 3 ||
@@ -895,9 +908,10 @@ export function createRuntimeServer(
         track(client, ticket.token)
         services.activity.add('terminal', ticket.resourceId, 'Terminal connected')
         const binary = url.searchParams.get('stream') === 'binary-v1'
-        const stream = binary
-          ? new BinaryTerminalStream(client, services.terminals.pressure(ticket.resourceId))
-          : undefined
+        // Isolate slow remote/mobile viewers from pausing the shared PTY: BinaryTerminalStream
+        // enforces per-viewer queue caps and stale-client disconnect independently without
+        // calling `session.process.pause()` on fast subscribers or running commands.
+        const stream = binary ? new BinaryTerminalStream(client) : undefined
         const detach = stream
           ? services.terminals.attachScreen(
               ticket.resourceId,
@@ -995,8 +1009,10 @@ export function createRuntimeServer(
         })
       })
     } catch {
-      socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n')
-      socket.destroy()
+      if (!socket.destroyed) {
+        socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n')
+        socket.destroy()
+      }
     }
   })
   const closeSockets = () => {

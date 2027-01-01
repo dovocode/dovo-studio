@@ -205,6 +205,13 @@ export default createWidget<Props>(
               ]}
             />
           </Link>
+          <Link destination="dovo://launch?dictate=1">
+            <Label
+              title="Dictate"
+              systemImage="mic.fill"
+              modifiers={[...action, ...card(palette.elevated, 16)]}
+            />
+          </Link>
           <Link destination="dovo://search">
             <Label
               title="Search"

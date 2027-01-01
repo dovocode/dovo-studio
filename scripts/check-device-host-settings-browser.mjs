@@ -9,7 +9,7 @@ const mocks = {
   '@dovo/studio-core': `export {ConfirmationContext,useConfirmation} from '${root}/packages/studio-core/src/confirmation.tsx';export const useWorkspace=()=>window.runtime;export const useWorkspaceSelector=(select)=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));export const useSettingsDraft=()=>{};`,
   '@dovo/studio-core/state': `export {useState as useApplicationState} from 'react';`,
   '@dovo/studio-ui':
-    ['button', 'input', 'select', 'dialog']
+    ['button', 'input', 'select', 'dialog', 'badge']
       .map((name) => `export * from '${ui}/components/ui/${name}.tsx';`)
       .join('\n') +
     `\nexport * from '${ui}/settings-layout.tsx';export * from '${ui}/choice-picker.tsx';export * from '${ui}/components/form-field.tsx';`,

@@ -226,7 +226,7 @@ it('includes pipeline job links and distinguishes reference SHA from the selecte
   expect(task.draft).toContain('Attempt: 2')
   expect(task.draft).toContain('Run error: Pipeline check failed')
   expect(task.draft).toContain('Runner: worker-1')
-  expect(task.draft).toContain('Step 1: Compile — failure')
+  expect(task.draft).toContain('Step 1: Compile (failure)')
   expect(task.draft).toContain('Step error: Missing required export')
 })
 it.each([

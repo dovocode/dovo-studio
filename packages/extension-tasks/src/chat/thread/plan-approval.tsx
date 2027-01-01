@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ClipboardCheck, MessageSquarePlus, X } from 'lucide-react'
 import {
   buildPlanImplementationPrompt,
@@ -19,6 +19,7 @@ export function PlanApproval({ task, embedded = false }: { task: Task; embedded?
   const [error, setError] = useState('')
   const [edits, setEdits] = useState<Record<number, PlanStepEdit>>({})
   const [editingNoteStep, setEditingNoteStep] = useState<number | null>(null)
+  const sectionRef = useRef<HTMLElement>(null)
 
   const planTask = planAwaitingApproval(task) ? task : null
 
@@ -28,23 +29,19 @@ export function PlanApproval({ task, embedded = false }: { task: Task; embedded?
     return md ? parsePlanSteps(md) : []
   }, [planTask])
 
-  if (!planTask) return null
-
-  const editCount = Object.values(edits).filter((e) => e.skip || e.note?.trim()).length
-
-  const toggleSkip = (index: number) => {
+  const toggleSkip = useCallback((index: number) => {
     setEdits((prev) => {
       const current = prev[index]
       return { ...prev, [index]: { ...current, skip: !current?.skip } }
     })
-  }
+  }, [])
 
-  const updateNote = (index: number, note: string) => {
+  const updateNote = useCallback((index: number, note: string) => {
     setEdits((prev) => ({ ...prev, [index]: { ...prev[index], note, skip: false } }))
-  }
+  }, [])
 
-  const implement = () => {
-    if (busy) return
+  const implement = useCallback(() => {
+    if (busy || !connected || !planTask) return
     setBusy(true)
     setError('')
     const text = buildPlanImplementationPrompt(steps, edits)
@@ -55,10 +52,55 @@ export function PlanApproval({ task, embedded = false }: { task: Task; embedded?
       })
       .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)))
       .finally(() => setBusy(false))
-  }
+  }, [busy, connected, edits, planTask, request, steps, task.id])
+
+  useEffect(() => {
+    if (!planTask) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || busy) return
+      const target = event.target instanceof HTMLElement ? event.target : null
+      if (target?.closest('[role="dialog"], [role="alertdialog"], [role="menu"]')) return
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        !event.altKey &&
+        !event.shiftKey &&
+        event.key === 'Enter'
+      ) {
+        if (!connected) return
+        if (!target || target === document.body || sectionRef.current?.contains(target)) {
+          event.preventDefault()
+          implement()
+        }
+        return
+      }
+      if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return
+      }
+      const num = Number(event.key)
+      if (!Number.isInteger(num) || num < 1 || num > 9) return
+      const step = steps.find((item) => item.index === num) ?? steps[num - 1]
+      if (!step) return
+      event.preventDefault()
+      toggleSkip(step.index)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [busy, connected, implement, planTask, steps, toggleSkip])
+
+  if (!planTask) return null
+
+  const editCount = Object.values(edits).filter((e) => e.skip || e.note?.trim()).length
 
   return (
     <section
+      ref={sectionRef}
       aria-label="Plan ready"
       className={embedded ? 'w-full' : 'mx-auto w-full max-w-[var(--chat-max)] px-5 pb-2'}
     >

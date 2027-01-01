@@ -70,3 +70,41 @@ it('only skips successful completions and can pause and restore every alert', ()
     expect(shouldNotify(kind, true, true)).toBe(false)
   }
 })
+
+it('exposes New Thread, Quick Launcher, and clickable waiting threads in the tray menu', () => {
+  const onNewThread = vi.fn<() => void>()
+  const onOpenLauncher = vi.fn<() => void>()
+  const onOpenWaitingThread =
+    vi.fn<(thread: { id: string; title: string; runtimeId: string }) => void>()
+  const tray = studioTray(
+    'icon.png',
+    () => {},
+    () => {},
+    () => {},
+    {
+      onNewThread,
+      onOpenLauncher,
+      onOpenWaitingThread,
+    },
+  )
+  tray.update(true, 1, 2, [
+    { id: 't1', title: 'Review PR #42', runtimeId: 'rt-1' },
+    { id: 't2', title: 'Approve deployment', runtimeId: 'rt-2' },
+  ])
+  const click = (label: string) => {
+    const entry = fixture.menu.find((item) => item.label === label)
+    if (!entry?.click) throw new Error('Missing action ' + label)
+    Reflect.apply(entry.click, entry, [])
+  }
+  click('New Thread')
+  click('Quick Launcher')
+  click('Review PR #42')
+  expect(onNewThread).toHaveBeenCalledOnce()
+  expect(onOpenLauncher).toHaveBeenCalledOnce()
+  expect(onOpenWaitingThread).toHaveBeenCalledWith({
+    id: 't1',
+    title: 'Review PR #42',
+    runtimeId: 'rt-1',
+  })
+  tray.dispose()
+})

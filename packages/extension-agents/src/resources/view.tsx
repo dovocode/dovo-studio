@@ -25,8 +25,10 @@ import { mutableStruct } from '@dovo/protocol'
 import { decode } from '@dovo/protocol'
 import { resourceError } from './error'
 import { Schema } from 'effect'
-import { useId } from 'react'
-import { Bot, Building2, Layers, Plus, Search } from 'lucide-react'
+import { useCallback, useId, useState } from 'react'
+import { Activity, Bot, Building2, Copy, Layers, Plus, Search } from 'lucide-react'
+import type { McpServerProbeResult } from '@dovo/protocol'
+import { scopeResourceMatchCount, tallyMcpProbeResults } from '../agents-refinements'
 import {
   resourceSettingsSchema,
   useWorkspace,
@@ -53,6 +55,7 @@ import { McpPresetPicker } from '@dovo/studio-ui/resource-editors'
 import { CatalogPicker } from './catalog-picker'
 import { SkillEditor } from './skill-editor'
 import { ProjectMcpServers } from './project-mcp-servers'
+import { McpServerProbePanel } from './mcp-probe'
 import { InheritedRow, ResourceRow, ResourceSection } from './resource-rows'
 import { scopedResourcesSave } from './scoped-resources'
 export default function ResourcesView() {
@@ -133,9 +136,12 @@ function ComputerResources({
       return { ...entry, resources, total, title, where, summary }
     })
   const selected = scopes.find((entry) => entry.id === selectedId) ?? scopes[0]
-  const filtered = scopes.filter((entry) =>
-    `${entry.title} ${entry.where}`.toLowerCase().includes(query.trim().toLowerCase()),
-  )
+  const trimmedQuery = query.trim().toLowerCase()
+  const filtered = scopes.filter((entry) => {
+    if (!trimmedQuery) return true
+    if (`${entry.title} ${entry.where}`.toLowerCase().includes(trimmedQuery)) return true
+    return scopeResourceMatchCount(entry.resources, trimmedQuery) > 0
+  })
   const scopeIcon = (entry: (typeof scopes)[number]) =>
     entry.scope === 'organization' ? Building2 : entry.namedAgentId || !entry.scope ? Bot : Layers
   return (
@@ -214,12 +220,12 @@ function ComputerResources({
       ) : (
         <div className="studio-agents-layout">
           <nav aria-label="Resource targets" className="studio-agents-navigation min-w-0">
-            {scopes.length > 5 && (
+            {scopes.length > 1 && (
               <div className="shrink-0 border-b border-border-hairline px-2.5 py-2">
                 <SearchField
-                  aria-label="Search resource targets"
+                  aria-label="Search resource targets, MCP servers, skills, and hooks"
                   className="h-7.5 rounded-[var(--radius-control)] text-xs"
-                  placeholder="Find a target…"
+                  placeholder="Search scopes, MCPs, skills, hooks…"
                   value={query}
                   onValueChange={setQuery}
                 />
@@ -229,6 +235,9 @@ function ComputerResources({
               {filtered.map((entry) => {
                 const Icon = scopeIcon(entry)
                 const isSelected = selected?.id === entry.id
+                const resourceMatches = trimmedQuery
+                  ? scopeResourceMatchCount(entry.resources, trimmedQuery)
+                  : 0
                 return (
                   <button
                     key={entry.id}
@@ -245,13 +254,17 @@ function ComputerResources({
                         <span className="truncate text-control font-medium text-foreground">
                           {entry.title}
                         </span>
-                        {entry.total > 0 && (
+                        {resourceMatches > 0 ? (
+                          <span className="ml-auto shrink-0 rounded-full bg-primary/15 px-1.5 py-0.5 text-micro font-medium tabular-nums text-primary">
+                            {resourceMatches}
+                          </span>
+                        ) : entry.total > 0 ? (
                           <span
                             aria-hidden="true"
                             title={`${entry.total} configured here`}
                             className="ml-auto size-1.5 shrink-0 rounded-full bg-primary"
                           />
-                        )}
+                        ) : null}
                       </span>
                       <span className="mt-0.5 block truncate text-xs text-muted-foreground">
                         {entry.summary}
@@ -472,6 +485,96 @@ function ResourceScopeView({
   const [busy, setBusy] = useApplicationState(false)
   const [instructions, setInstructions] = useApplicationState<string | null>(null)
   const [error, setError] = useApplicationState('')
+  const [copyNotice, setCopyNotice] = useState('')
+  const [batchProbeTick, setBatchProbeTick] = useState(0)
+  const [probeStatuses, setProbeStatuses] = useState<
+    Record<string, McpServerProbeResult['status'] | 'error'>
+  >({})
+  const recordProbeStatus = useCallback(
+    (name: string, status: McpServerProbeResult['status'] | 'error') => {
+      setProbeStatuses((prev) => ({ ...prev, [name]: status }))
+    },
+    [],
+  )
+  const copyTargets = resourceScopeChoices(
+    snapshot?.defaults,
+    workspace,
+    snapshot?.organizationSettingsSupported,
+  ).filter(
+    (entry) =>
+      entry.collection === 'settings' &&
+      entry.scope &&
+      !(
+        entry.scope === settingsScope &&
+        entry.repository?.id === repositoryId &&
+        entry.namedAgentId === namedAgentId &&
+        entry.organizationId === organizationId
+      ),
+  )
+  const copyToTarget = async (
+    targetId: string,
+    payload: { kind: 'mcp'; server: McpServer } | { kind: 'skill'; skill: ManagedSkill },
+  ) => {
+    const target = copyTargets.find((entry) => entry.id === targetId)
+    if (!target || !target.scope) return
+    const targetShared =
+      target.scope === 'global' ||
+      target.scope === 'project' ||
+      (target.scope === 'organization' &&
+        !!snapshot?.defaults?.sharedOrganizations?.names.some(
+          (row) => row.id === target.organizationId,
+        ))
+    const existing = decode(resourceSettingsSchema, target.item.resources ?? {})
+    const nextResources: ResourceSettings =
+      payload.kind === 'mcp'
+        ? {
+            ...existing,
+            mcpServers: [
+              ...existing.mcpServers.filter((s) => s.name !== payload.server.name),
+              targetShared ? stripMachineOwnedMcpServerFields(payload.server) : payload.server,
+            ],
+          }
+        : {
+            ...existing,
+            skills: [
+              ...existing.skills.filter((s) => s.name !== payload.skill.name),
+              targetShared ? stripMachineOwnedSkillFields(payload.skill) : payload.skill,
+            ],
+          }
+    setBusy(true)
+    setError('')
+    setCopyNotice('')
+    try {
+      await request(
+        '/api/agents/settings/save',
+        scopedResourcesSave({
+          defaults: snapshot?.defaults,
+          scope: target.scope,
+          repository: target.repository,
+          organizationId: target.organizationId,
+          namedAgentId: target.namedAgentId,
+          resources: nextResources,
+        }),
+        scopedSettingsResultSchema,
+      )
+      const owner = runtimes.find(
+        (entry) =>
+          entry.profile.connection.address === connection?.address &&
+          entry.profile.connection.token === connection?.token,
+      )
+      if (owner) await refreshRuntime(owner.profile).catch(() => undefined)
+      const targetName =
+        target.scope === 'organization'
+          ? target.item.name
+          : `${settingsScopeLabels[target.scope]}${target.repository ? ` · ${target.repository.name}` : ''}`
+      const resourceName = payload.kind === 'mcp' ? payload.server.name : payload.skill.name
+      setCopyNotice(`Copied "${resourceName}" to ${targetName}.`)
+    } catch (cause) {
+      setError(resourceError(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
   const repository = workspace.repositories.find((item) => item.id === repositoryId)
   const scopedValue = settingsScope
     ? scopeEditorValue(snapshot?.defaults, repository, settingsScope, organizationId)
@@ -591,11 +694,16 @@ function ResourceScopeView({
         </p>
       ) : (
         <>
-          {(error || syncError || !connected || busy) && (
+          {(error || syncError || !connected || busy || copyNotice) && (
             <div className="space-y-1 px-5 py-3">
               {(error || syncError) && (
                 <p role="alert" className="text-xs text-destructive">
                   {error || syncError}
+                </p>
+              )}
+              {copyNotice && (
+                <p role="status" className="text-xs text-muted-foreground">
+                  {copyNotice}
                 </p>
               )}
               {!connected && (
@@ -615,6 +723,21 @@ function ResourceScopeView({
             description="Tool servers the agent can call: local commands or Streamable HTTP endpoints."
             actions={
               <>
+                {snapshot?.mcpHealthProbeSupported &&
+                  settings.mcpServers.length + inheritedServers.length > 0 && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={disabled}
+                      onClick={() => {
+                        setProbeStatuses({})
+                        setBatchProbeTick((tick) => tick + 1)
+                      }}
+                    >
+                      <Activity className="size-3" />
+                      {uiText('Probe all')}
+                    </Button>
+                  )}
                 <Button
                   variant="ghost"
                   size="sm"
@@ -649,6 +772,19 @@ function ResourceScopeView({
                 : undefined
             }
           >
+            {(() => {
+              const tally = tallyMcpProbeResults(probeStatuses)
+              if (tally.total === 0) return null
+              return (
+                <p
+                  role="status"
+                  className="border-t border-border-hairline px-5 py-2 text-xs text-muted-foreground tabular-nums"
+                >
+                  Probe summary: {tally.healthy} healthy · {tally.authRequired} auth required ·{' '}
+                  {tally.errors} errors
+                </p>
+              )
+            })()}
             {settings.mcpServers.map((server) => {
               const overrides = !!inherited?.mcpServers.some((entry) => entry.name === server.name)
               return (
@@ -661,6 +797,46 @@ function ResourceScopeView({
                   source={settingsScope}
                   overrides={overrides}
                   disabled={disabled}
+                  extraContent={
+                    <div className="space-y-1.5">
+                      <McpServerProbePanel
+                        server={server}
+                        disabled={disabled}
+                        batchProbeTick={batchProbeTick}
+                        onProbeStatus={recordProbeStatus}
+                      />
+                      {copyTargets.length > 0 && (
+                        <div className="flex items-center gap-1.5">
+                          <Copy aria-hidden="true" className="size-3 text-muted-foreground" />
+                          <Select
+                            value=""
+                            disabled={disabled}
+                            onValueChange={(targetId) =>
+                              void copyToTarget(targetId, { kind: 'mcp', server })
+                            }
+                          >
+                            <SelectTrigger
+                              aria-label={`Copy MCP server ${server.name} to another scope`}
+                              className="h-6.5 w-auto max-w-52 px-2 text-micro"
+                            >
+                              <SelectValue placeholder="Copy to scope…" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {copyTargets.map((target) => (
+                                <SelectItem key={target.id} value={target.id}>
+                                  {target.scope === 'organization'
+                                    ? `Org · ${target.item.name}`
+                                    : `${settingsScopeLabels[target.scope!]}` +
+                                      (target.repository ? ` · ${target.repository.name}` : '') +
+                                      (target.namedAgentId ? ` · ${target.item.name}` : '')}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      )}
+                    </div>
+                  }
                   onToggle={(checked) =>
                     act((value) => ({
                       ...value,
@@ -688,6 +864,14 @@ function ResourceScopeView({
                 enabled={server.enabled}
                 source={origin('mcpServers', server.name)}
                 disabled={disabled}
+                extraContent={
+                  <McpServerProbePanel
+                    server={server}
+                    disabled={disabled}
+                    batchProbeTick={batchProbeTick}
+                    onProbeStatus={recordProbeStatus}
+                  />
+                }
                 onOverride={() =>
                   setEditing({
                     kind: 'mcp',
@@ -741,6 +925,38 @@ function ResourceScopeView({
                   source={settingsScope}
                   overrides={overrides}
                   disabled={disabled}
+                  extraContent={
+                    copyTargets.length > 0 ? (
+                      <div className="mt-1.5 flex items-center gap-1.5">
+                        <Copy aria-hidden="true" className="size-3 text-muted-foreground" />
+                        <Select
+                          value=""
+                          disabled={disabled}
+                          onValueChange={(targetId) =>
+                            void copyToTarget(targetId, { kind: 'skill', skill })
+                          }
+                        >
+                          <SelectTrigger
+                            aria-label={`Copy skill ${skill.name} to another scope`}
+                            className="h-6.5 w-auto max-w-52 px-2 text-micro"
+                          >
+                            <SelectValue placeholder="Copy to scope…" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {copyTargets.map((target) => (
+                              <SelectItem key={target.id} value={target.id}>
+                                {target.scope === 'organization'
+                                  ? `Org · ${target.item.name}`
+                                  : `${settingsScopeLabels[target.scope!]}` +
+                                    (target.repository ? ` · ${target.repository.name}` : '') +
+                                    (target.namedAgentId ? ` · ${target.item.name}` : '')}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    ) : undefined
+                  }
                   onToggle={(checked) =>
                     act((value) => ({
                       ...value,

@@ -93,6 +93,12 @@ vi.mock('electron', () => ({
   },
   clipboard: { writeText: fixture.copy, readText: fixture.readClipboard },
   nativeTheme: { shouldUseDarkColors: true },
+  screen: {
+    getAllDisplays: () => [{ workArea: { x: 0, y: 0, width: 1920, height: 1080 } }],
+  },
+  Menu: {
+    buildFromTemplate: vi.fn<() => { popup: () => void }>(() => ({ popup: () => {} })),
+  },
   powerMonitor: {
     on: vi.fn<(...args: unknown[]) => void>(),
     off: vi.fn<(...args: unknown[]) => void>(),
@@ -262,7 +268,6 @@ it('rejects untrusted senders before returning runtime credentials or activating
     'runtime:windows-save',
     'runtime:windows-connection',
     'runtime:windows-security',
-    'app:info',
   ]) {
     const handler = fixture.handlers.get(channel)
     if (!handler) throw new Error(`Missing IPC handler ${channel}`)
@@ -270,6 +275,11 @@ it('rejects untrusted senders before returning runtime credentials or activating
       Promise.resolve().then(() => handler({ senderFrame: null }, 'extension')),
     ).rejects.toThrow('Untrusted desktop request')
   }
+  const appInfoHandler = fixture.handlers.get('app:info')
+  if (!appInfoHandler) throw new Error('Missing IPC handler app:info')
+  const untrustedEvent = { senderFrame: null, returnValue: 'sentinel' as unknown }
+  expect(() => appInfoHandler(untrustedEvent)).not.toThrow()
+  expect(untrustedEvent.returnValue).toBeUndefined()
 })
 
 const trustedEvent = () => {

@@ -3,6 +3,20 @@ import { ChevronUp, ChevronDown, X } from 'lucide-react'
 import { IconButton, Input, Button } from '@dovo/studio-ui'
 import { remoteFindIndex, type BrowserBridge, type BrowserFindResult } from '@dovo/protocol'
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+export function buildFindQuery(
+  text: string,
+  regex: boolean,
+  wholeWord: boolean,
+): { text: string; regex: boolean } {
+  if (!wholeWord || !text) return { text, regex }
+  const body = regex ? text : escapeRegExp(text)
+  return { text: `\\b(?:${body})\\b`, regex: true }
+}
+
 export function BrowserFindBar({
   browser,
   remote,
@@ -15,7 +29,12 @@ export function BrowserFindBar({
   pageRevision,
 }: {
   browser?: BrowserBridge
-  remote?: (text: string, index: number, matchCase: boolean) => Promise<BrowserFindResult>
+  remote?: (
+    text: string,
+    index: number,
+    matchCase: boolean,
+    regex: boolean,
+  ) => Promise<BrowserFindResult>
   browserKey: string
   url: string
   globalShortcut: boolean
@@ -29,21 +48,28 @@ export function BrowserFindBar({
   const [text, setText] = useState('')
   const [regex, setRegex] = useState(false)
   const [matchCase, setMatchCase] = useState(false)
+  const [wholeWord, setWholeWord] = useState(false)
   const [result, setResult] = useState<BrowserFindResult>({ active: 0, total: 0 })
   const version = useRef(0)
   const search = useEffectEvent(async (direction?: 'next' | 'previous') => {
     const revision = ++version.current
+    const compiled = buildFindQuery(text, regex, wholeWord)
     try {
       if (remote) {
-        const value = await remote(text, remoteFindIndex(result.active, direction), matchCase)
+        const value = await remote(
+          compiled.text,
+          remoteFindIndex(result.active, direction),
+          matchCase,
+          compiled.regex,
+        )
         if (revision === version.current) setResult(value)
         return
       }
       const response = await browser?.({
         action: 'find',
         key: browserKey,
-        text,
-        regex,
+        text: compiled.text,
+        regex: compiled.regex,
         matchCase,
         direction,
       })
@@ -77,13 +103,27 @@ export function BrowserFindBar({
         (event.metaKey || event.ctrlKey) &&
         !event.altKey &&
         !event.shiftKey &&
-        event.key.toLowerCase() === 'f'
+        (event.key.toLowerCase() === 'f' || event.code === 'KeyF')
       ) {
         event.preventDefault()
         event.stopPropagation()
+        const selected =
+          typeof window !== 'undefined' ? (window.getSelection()?.toString().trim() ?? '') : ''
+        if (!text && selected && selected.length <= 200 && !selected.includes('\n')) {
+          setText(selected)
+        }
         onOpenChange(true)
         input.current?.focus()
         input.current?.select()
+      } else if (
+        open &&
+        (event.metaKey || event.ctrlKey) &&
+        !event.altKey &&
+        (event.key.toLowerCase() === 'g' || event.code === 'KeyG')
+      ) {
+        event.preventDefault()
+        event.stopPropagation()
+        if (text) void search(event.shiftKey ? 'previous' : 'next')
       } else if (open && event.key === 'Escape') {
         event.preventDefault()
         event.stopPropagation()
@@ -92,7 +132,7 @@ export function BrowserFindBar({
     }
     window.addEventListener('keydown', shortcut, true)
     return () => window.removeEventListener('keydown', shortcut, true)
-  }, [open, onOpenChange, globalShortcut])
+  }, [open, onOpenChange, globalShortcut, text])
   useEffect(() => {
     if (open) {
       input.current?.focus()
@@ -108,12 +148,12 @@ export function BrowserFindBar({
       clearTimeout(timer)
       version.current++
     }
-  }, [open, text, regex, matchCase, url, pageRevision])
+  }, [open, text, regex, matchCase, wholeWord, url, pageRevision])
   useEffect(() => {
     if (!remote || !open) return
     return () => {
       version.current++
-      void remote('', 0, false).catch(() => {})
+      void remote('', 0, false, false).catch(() => {})
     }
   }, [browserKey, url, open])
   useEffect(
@@ -159,18 +199,27 @@ export function BrowserFindBar({
           >
             Aa
           </Button>
-          {!remote && (
-            <Button
-              type="button"
-              variant={regex ? 'secondary' : 'ghost'}
-              className="h-8 px-2 font-mono text-xs"
-              aria-label="Use regular expression"
-              aria-pressed={regex}
-              onClick={() => setRegex((value) => !value)}
-            >
-              .*
-            </Button>
-          )}
+          <Button
+            type="button"
+            variant={wholeWord ? 'secondary' : 'ghost'}
+            className="h-8 px-2 font-mono text-xs"
+            aria-label="Match whole word"
+            title="Match whole word"
+            aria-pressed={wholeWord}
+            onClick={() => setWholeWord((value) => !value)}
+          >
+            W
+          </Button>
+          <Button
+            type="button"
+            variant={regex ? 'secondary' : 'ghost'}
+            className="h-8 px-2 font-mono text-xs"
+            aria-label="Use regular expression"
+            aria-pressed={regex}
+            onClick={() => setRegex((value) => !value)}
+          >
+            .*
+          </Button>
           <span
             role="status"
             aria-live="polite"

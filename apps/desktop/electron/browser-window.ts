@@ -9,6 +9,8 @@ import { offerLink } from './links.js'
 import { registerQuitShortcut } from './quit-shortcut.js'
 import { registerWindowUnload } from './window-unload.js'
 
+const RELOAD_INTERVAL = 60_000
+
 /** Each browser window hosts browser-only controls and its own independent tab workspace. */
 export function registerBrowserWindows(rendererPath: string, preload: string) {
   const windows = new Set<BrowserWindow>()
@@ -103,6 +105,52 @@ export function registerBrowserWindows(rendererPath: string, preload: string) {
     }
     studioContents(window).on('will-navigate', guardNavigation)
     studioContents(window).on('will-redirect', guardNavigation)
+    let reloadedAt = 0
+    studioContents(window).on('render-process-gone', (_event, details) => {
+      if (window.isDestroyed() || details.reason === 'clean-exit') return
+      console.error(
+        `Browser window renderer gone (${details.reason}, exit code ${details.exitCode})`,
+      )
+      if (Date.now() - reloadedAt > RELOAD_INTERVAL) {
+        reloadedAt = Date.now()
+        studioContents(window).reload()
+        return
+      }
+      void dialog
+        .showMessageBox(window, {
+          type: 'error',
+          title: app.getName(),
+          message: 'This browser window stopped unexpectedly.',
+          detail: `Reason: ${details.reason}. Reload the window or close it.`,
+          buttons: ['Reload', 'Close window'],
+          defaultId: 0,
+          cancelId: 1,
+        })
+        .then(({ response }) => {
+          if (window.isDestroyed()) return
+          if (response === 0) studioContents(window).reload()
+          else window.destroy()
+        })
+        .catch((error: unknown) => console.error('Browser window recovery prompt failed', error))
+    })
+    studioContents(window).on('unresponsive', () => {
+      if (window.isDestroyed()) return
+      void dialog
+        .showMessageBox(window, {
+          type: 'warning',
+          title: app.getName(),
+          message: 'This browser window is not responding.',
+          detail: 'Wait for it to recover, or reload the window.',
+          buttons: ['Wait', 'Reload'],
+          defaultId: 0,
+          cancelId: 0,
+        })
+        .then(({ response }) => {
+          if (!window.isDestroyed() && response === 1)
+            studioContents(window).forcefullyCrashRenderer()
+        })
+        .catch((error: unknown) => console.error('Browser window recovery prompt failed', error))
+    })
     registerQuitShortcut(studioContents(window))
     registerWindowUnload(window)
     const hash = `browser-window=${randomUUID()}`

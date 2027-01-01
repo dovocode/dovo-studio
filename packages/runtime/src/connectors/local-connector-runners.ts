@@ -264,12 +264,18 @@ export function processInboundExternalEvent(
     existingReviewItemId?: string
     taskId?: string
     forceReviewFirst?: boolean
+    webhookDeliveryId?: string
   },
 ):
   | { outcome: 'access-requested'; requestId: string }
   | { outcome: 'blocked'; reason: string }
   | { outcome: 'queued-review-item'; itemId: string; attribution: string }
-  | { outcome: 'started-turn'; taskId: string; attribution: string } {
+  | {
+      outcome: 'started-turn'
+      dispatchStatus: 'accepted'
+      taskId: string
+      attribution: string
+    } {
   const botTask = s.store.get().tasks.find((t) => t.id === input.botId)
   if (!botTask?.bot || botTask.archivedAt) {
     throw new HttpError(404, 'Target Bot not found.')
@@ -343,9 +349,31 @@ export function processInboundExternalEvent(
     childId,
   })
   if (input.startWorker !== false) {
-    void s.tasks.start(childId).catch(() => {})
+    void s.tasks.start(childId).catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error)
+      if (input.webhookDeliveryId) {
+        try {
+          s.externalTrust.updateWebhookDeliveryStatus(input.webhookDeliveryId, 'start-failed')
+        } catch {
+          // Best-effort status update if runtime is shutting down.
+        }
+      }
+      s.activity.add('task', input.botId, `Failed to start accepted ${input.connector} turn`, {
+        childId,
+        error: message,
+      })
+      try {
+        s.store.updateTask(childId, (current) =>
+          current.status === 'draft'
+            ? { ...current, status: 'failed', error: `Turn startup failed: ${message}` }
+            : current,
+        )
+      } catch {
+        // Task may have been removed before startup failed.
+      }
+    })
   }
-  return { outcome: 'started-turn', taskId: childId, attribution }
+  return { outcome: 'started-turn', dispatchStatus: 'accepted', taskId: childId, attribution }
 }
 
 interface GitHubRestItem {
@@ -1275,7 +1303,7 @@ export class LocalConnectorManager {
 
       signal.throwIfAborted()
       this.stopSocket(connectorId)
-      const ws = new WebSocket(json.url)
+      const ws = new WebSocket(json.url, { maxPayload: 4 * 1024 * 1024 })
       this.sockets.set(connectorId, ws)
       ws.on('open', () => {
         if (this.sockets.get(connectorId) !== ws) return

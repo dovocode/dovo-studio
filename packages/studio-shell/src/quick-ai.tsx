@@ -12,6 +12,7 @@ import {
   Clipboard,
   ChevronLeft,
   ChevronRight,
+  Code2,
   Copy,
   Plus,
   RotateCcw,
@@ -39,8 +40,9 @@ import {
 } from '@dovo/protocol'
 import {
   QUICK_AI_RECENT_HEADING,
-  nextStep,
   asThreadDraft,
+  extractFencedCodeBlocks,
+  nextStep,
   recentTurns,
   regenerate,
   switchReply,
@@ -104,6 +106,7 @@ export function QuickAi({
   const [reading, setReading] = useState(false)
   const clipboardRead = useRef(0)
   const [copied, mark] = useState(false)
+  const [copiedCode, setCopiedCode] = useState(false)
   const [editing, setEditing] = useState(!!seed.context)
   const input = useRef<HTMLTextAreaElement>(null)
   const scroll = useRef<HTMLDivElement>(null)
@@ -113,6 +116,7 @@ export function QuickAi({
   const model = models.find((m) => m.id === chat?.model) ?? (!chat?.model ? models[0] : undefined)
   const step = chat && nextStep(chat)
   const last = chat?.turns.at(-1)
+  const lastCodeBlocks = last ? extractFencedCodeBlocks(last.answer) : []
   const tooLong =
     !!chat && (chat.question.length > quickAiTextLimit || chat.context.length > quickAiTextLimit)
   const full = !!chat && chat.turns.length >= 20
@@ -170,6 +174,7 @@ export function QuickAi({
     )
       remember(next)
     mark(false)
+    setCopiedCode(false)
   }
   function select(next: AiChat) {
     if (request.current) return
@@ -212,6 +217,7 @@ export function QuickAi({
     setBusy(true)
     fail('')
     mark(false)
+    setCopiedCode(false)
     try {
       const latest = await bridge.current()
       if (!resolveRuntimeTarget(latest.profiles, chat.profile))
@@ -335,6 +341,19 @@ export function QuickAi({
           event.preventDefault()
           if (last) void ask(true)
         }
+        if (
+          event.shiftKey &&
+          event.key.toLowerCase() === 'm' &&
+          chat &&
+          !busy &&
+          !reading &&
+          models.length > 1
+        ) {
+          event.preventDefault()
+          const currentIndex = models.findIndex((m) => m.id === (model?.id ?? chat.model))
+          const nextModel = models[(currentIndex + 1 + models.length) % models.length]
+          if (nextModel) update({ ...chat, model: nextModel.id })
+        }
       }}
     >
       <header className={LAUNCHER_HEADER_BAR}>
@@ -345,7 +364,7 @@ export function QuickAi({
           <Sparkles size={13} />
         </span>
         <h2 className="flex-1 text-control font-semibold tracking-[-0.01em] text-ink-primary">
-          Quick AI
+          {uiText('Quick AI')}
         </h2>
         <Button
           size="sm"
@@ -355,7 +374,7 @@ export function QuickAi({
           onClick={() => profile && select(fresh(profile))}
         >
           <Plus size={14} />
-          New chat
+          {uiText('New chat')}
         </Button>
         <Button
           size="icon-sm"
@@ -386,7 +405,7 @@ export function QuickAi({
                 ))}
               </ChoicePicker>
             </div>
-            <div className="min-w-0 flex-[1.4]">
+            <div className="min-w-0 flex-[1.4]" title={`Switch model (${shortcuts}Shift+M)`}>
               <ChoicePicker
                 aria-label="AI model"
                 value={model?.id ?? ''}
@@ -463,7 +482,7 @@ export function QuickAi({
                           select(fresh(profile))
                         }}
                       >
-                        Clear chats
+                        {uiText('Clear chats')}
                       </Button>
                     </div>
                     {recent.map((item) => (
@@ -494,7 +513,7 @@ export function QuickAi({
                 {turn.context && (
                   <details className="rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l1/60 px-2.5 py-1.5 text-xs text-ink-secondary">
                     <summary className="cursor-pointer font-medium text-ink-secondary">
-                      Attached text
+                      {uiText('Attached text')}
                     </summary>
                     <p className="mt-1.5 whitespace-pre-wrap break-words text-ink-tertiary">
                       {turn.context}
@@ -550,6 +569,28 @@ export function QuickAi({
                   <Copy size={13} />
                   {copied ? uiText('Copied') : 'Copy answer'}
                 </Button>
+                {lastCodeBlocks.length > 0 && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      void copyTextToClipboard(lastCodeBlocks.join('\n\n')).then(
+                        () => {
+                          setCopiedCode(true)
+                          setTimeout(() => setCopiedCode(false), 1800)
+                        },
+                        () => fail('Copy failed. Select the code block to copy it.'),
+                      )
+                    }
+                  >
+                    <Code2 size={13} />
+                    {copiedCode
+                      ? 'Code copied'
+                      : lastCodeBlocks.length === 1
+                        ? 'Copy code'
+                        : `Copy code (${lastCodeBlocks.length})`}
+                  </Button>
+                )}
                 <Button
                   size="sm"
                   variant="outline"
@@ -558,7 +599,7 @@ export function QuickAi({
                   onClick={() => void ask(true)}
                 >
                   <RotateCcw size={13} />
-                  Regenerate
+                  {uiText('Regenerate')}
                 </Button>
                 <Button
                   size="sm"
@@ -566,7 +607,7 @@ export function QuickAi({
                   disabled={busy || reading}
                   onClick={() => select(fresh(profile, { question: '', context: last.answer }))}
                 >
-                  Use as input
+                  {uiText('Use as input')}
                 </Button>
                 {step && (
                   <Button
@@ -689,7 +730,7 @@ export function QuickAi({
                 <Textarea
                   disabled={busy || reading}
                   className="h-20 min-w-0 flex-1 resize-none text-xs"
-                  aria-label="Attached text"
+                  aria-label={uiText('Attached text')}
                   placeholder="Paste or type the text to work on…"
                   value={chat.context}
                   onChange={(e) => update({ ...chat, context: e.target.value })}
@@ -711,7 +752,7 @@ export function QuickAi({
             <Textarea
               className="h-16 resize-none text-sm"
               ref={input}
-              aria-label="Ask Quick AI"
+              aria-label={uiText('Ask Quick AI')}
               placeholder={last ? uiText('Ask a follow-up…') : 'Ask anything…'}
               readOnly={busy || reading}
               value={chat.question}
@@ -725,12 +766,12 @@ export function QuickAi({
             />
             {full && (
               <p role="status" className="text-xs text-ink-secondary">
-                20 questions reached. Continue in a thread or start a new chat.
+                {uiText('20 questions reached. Continue in a thread or start a new chat.')}
               </p>
             )}
             {tooLong && (
               <p role="alert" className="text-xs text-destructive">
-                Use up to 16,000 characters in each field.
+                {uiText('Use up to 16,000 characters in each field.')}
               </p>
             )}
             <div className="flex items-center gap-1">
@@ -741,7 +782,7 @@ export function QuickAi({
                 onClick={() => void attach()}
               >
                 <Clipboard size={14} />
-                Attach clipboard
+                {uiText('Attach clipboard')}
               </Button>
               <div className="flex-1" />
               {(last || chat.context.trim() || chat.question.trim()) && (
@@ -760,7 +801,7 @@ export function QuickAi({
                 disabled={busy || reading || (!last && !chat.question.trim() && !chat.context)}
                 onClick={() => prompt(asThreadDraft(chat), profile.id)}
               >
-                Continue in thread
+                {uiText('Continue in thread')}
               </Button>
               {busy ? (
                 <Button size="sm" variant="outline" onClick={stop}>
@@ -794,7 +835,7 @@ export function QuickAi({
               )
             }
           >
-            Continue in thread
+            {uiText('Continue in thread')}
           </Button>
         </div>
       )}

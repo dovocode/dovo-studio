@@ -27,9 +27,41 @@ import {
   type UsageRow,
 } from '@dovo/studio-core'
 import { useSelectedWorkspace } from '../workspace-selector'
-import { Badge, Button, ChoicePicker } from '@dovo/studio-ui'
+import {
+  Badge,
+  Button,
+  ChoicePicker,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@dovo/studio-ui'
 import { SettingsSelect } from './settings-select'
 import { SettingsGroup, SettingsPage, Segmented } from './layout'
+import {
+  evaluatePaceBurnAlert,
+  loadPaceAlertThreshold,
+  PACE_ALERT_THRESHOLDS,
+  savePaceAlertThreshold,
+  sortScorecardRows,
+  sortUsageRows,
+  usageRowsToCsv,
+  usageRowsToJson,
+  type PaceAlertThreshold,
+  type ScorecardSortKey,
+  type SortDirection,
+  type UsageSortKey,
+} from './settings-refinements'
+
+function downloadUsageExport(filename: string, content: string, mimeType: string) {
+  if (typeof document === 'undefined' || typeof URL === 'undefined') return
+  const blob = new Blob([content], { type: mimeType })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  link.click()
+  URL.revokeObjectURL(url)
+}
 
 const modelScorecardSchema = mutableStruct({
   scorecard: mutableArray(
@@ -51,8 +83,23 @@ function LocalModelScorecard() {
     request: store.request,
   }))
   const [rows, setRows] = useState<Schema.Schema.Type<typeof modelScorecardSchema>['scorecard']>([])
+  const [sortKey, setSortKey] = useState<ScorecardSortKey>('runs')
+  const [sortDir, setSortDir] = useState<SortDirection>('desc')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const sortedRows = useMemo(
+    () => sortScorecardRows(rows, sortKey, sortDir),
+    [rows, sortKey, sortDir],
+  )
+  const toggleSort = (key: ScorecardSortKey) => {
+    if (sortKey === key) setSortDir((dir) => (dir === 'asc' ? 'desc' : 'asc'))
+    else {
+      setSortKey(key)
+      setSortDir(key === 'model' ? 'asc' : 'desc')
+    }
+  }
+  const sortArrow = (key: ScorecardSortKey) =>
+    sortKey === key ? (sortDir === 'asc' ? ' ↑' : ' ↓') : ''
   useEffect(() => {
     if (!connected) return
     let active = true
@@ -90,21 +137,48 @@ function LocalModelScorecard() {
             <thead className="text-left text-xs text-muted-foreground">
               <tr>
                 <th scope="col" className="py-1.5 font-normal">
-                  {uiText('Model')}
+                  <button
+                    type="button"
+                    onClick={() => toggleSort('model')}
+                    className="hover:text-foreground"
+                  >
+                    {uiText('Model')}
+                    {sortArrow('model')}
+                  </button>
                 </th>
                 <th scope="col" className="py-1.5 text-right font-normal">
-                  {uiText('Runs')}
+                  <button
+                    type="button"
+                    onClick={() => toggleSort('runs')}
+                    className="hover:text-foreground"
+                  >
+                    {uiText('Runs')}
+                    {sortArrow('runs')}
+                  </button>
                 </th>
                 <th scope="col" className="py-1.5 text-right font-normal">
-                  {uiText('Avg tokens')}
+                  <button
+                    type="button"
+                    onClick={() => toggleSort('avgTokens')}
+                    className="hover:text-foreground"
+                  >
+                    {uiText('Avg tokens')}
+                    {sortArrow('avgTokens')}
+                  </button>
                 </th>
                 <th scope="col" className="py-1.5 text-right font-normal">
-                  Total cost
+                  <button
+                    type="button"
+                    onClick={() => toggleSort('totalCostUsd')}
+                    className="hover:text-foreground"
+                  >
+                    Total cost{sortArrow('totalCostUsd')}
+                  </button>
                 </th>
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => (
+              {sortedRows.map((row) => (
                 <tr
                   key={`${row.provider}:${row.model}`}
                   className="border-t border-border-hairline"
@@ -140,6 +214,18 @@ const Rows = memo(function Rows({
   disabled: ReadonlySet<string>
 }) {
   const uiText = useInterfaceText()
+  const [sortKey, setSortKey] = useState<UsageSortKey>('durationMs')
+  const [sortDir, setSortDir] = useState<SortDirection>('desc')
+  const sortedRows = useMemo(() => sortUsageRows(rows, sortKey, sortDir), [rows, sortKey, sortDir])
+  const toggleSort = (key: UsageSortKey) => {
+    if (sortKey === key) setSortDir((dir) => (dir === 'asc' ? 'desc' : 'asc'))
+    else {
+      setSortKey(key)
+      setSortDir(key === 'label' ? 'asc' : 'desc')
+    }
+  }
+  const sortArrow = (key: UsageSortKey) =>
+    sortKey === key ? (sortDir === 'asc' ? ' ↑' : ' ↓') : ''
 
   if (!rows.length)
     return (
@@ -156,30 +242,66 @@ const Rows = memo(function Rows({
         <thead className="text-left text-xs text-muted-foreground">
           <tr>
             <th scope="col" className="py-1.5 font-normal">
-              {uiText('Name')}
+              <button
+                type="button"
+                onClick={() => toggleSort('label')}
+                className="hover:text-foreground"
+              >
+                {uiText('Name')}
+                {sortArrow('label')}
+              </button>
             </th>
             <th scope="col" className="py-1.5 text-right font-normal">
-              Turns / requests
+              <button
+                type="button"
+                onClick={() => toggleSort('turns')}
+                className="hover:text-foreground"
+              >
+                Turns / requests{sortArrow('turns')}
+              </button>
             </th>
             <th scope="col" className="py-1.5 text-right font-normal">
-              {uiText('Agent time')}
+              <button
+                type="button"
+                onClick={() => toggleSort('durationMs')}
+                className="hover:text-foreground"
+              >
+                {uiText('Agent time')}
+                {sortArrow('durationMs')}
+              </button>
             </th>
             <th scope="col" className="py-1.5 text-right font-normal">
-              {uiText('Tokens')}
+              <button
+                type="button"
+                onClick={() => toggleSort('tokens')}
+                className="hover:text-foreground"
+              >
+                {uiText('Tokens')}
+                {sortArrow('tokens')}
+              </button>
             </th>
             <th scope="col" className="py-1.5 text-right font-normal">
-              Est. cost
+              <button
+                type="button"
+                onClick={() => toggleSort('estimatedCostUsd')}
+                className="hover:text-foreground"
+              >
+                Est. cost{sortArrow('estimatedCostUsd')}
+              </button>
             </th>
           </tr>
         </thead>
         <tbody>
-          {rows.map((row) => (
+          {sortedRows.map((row) => (
             <tr key={row.key} className="border-t border-border-hairline">
               <td className="max-w-64 py-1.5 pr-2">
                 <div className="flex min-w-0 items-center gap-1.5">
-                  <span className="truncate" title={row.label}>
-                    {row.label}
-                  </span>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <span className="truncate">{row.label}</span>
+                    </TooltipTrigger>
+                    <TooltipContent>{row.label}</TooltipContent>
+                  </Tooltip>
                   {disabled.has(row.key) && (
                     <Badge variant="secondary" className="shrink-0">
                       {uiText('Disabled')}
@@ -187,9 +309,14 @@ const Rows = memo(function Rows({
                   )}
                 </div>
                 {row.detail && (
-                  <span title={row.detail} className="block truncate text-xs text-muted-foreground">
-                    {row.detail}
-                  </span>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <span className="block truncate text-xs text-muted-foreground">
+                        {row.detail}
+                      </span>
+                    </TooltipTrigger>
+                    <TooltipContent>{row.detail}</TooltipContent>
+                  </Tooltip>
                 )}
               </td>
               <td className="py-1.5 text-right tabular-nums">
@@ -201,34 +328,42 @@ const Rows = memo(function Rows({
               <td className="py-1.5 text-right tabular-nums">
                 {formatUsageDuration(row.durationMs)}
               </td>
-              <td
-                className="py-1.5 text-right tabular-nums"
-                title={
-                  row.tokenTurns < row.turns
-                    ? `${row.turns - row.tokenTurns} turns did not report tokens`
-                    : undefined
-                }
-              >
-                {row.tokenTurns ? formatUsageTokens(row.tokens) : uiText('None')}
-                {row.tokenTurns < row.turns && (
-                  <span className="block text-micro text-muted-foreground">
-                    {row.tokenTurns}/{row.turns} reported
-                  </span>
+              <td className="py-1.5 text-right tabular-nums">
+                {row.tokenTurns < row.turns ? (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <div>
+                        {row.tokenTurns ? formatUsageTokens(row.tokens) : uiText('None')}
+                        <span className="block text-micro text-muted-foreground">
+                          {row.tokenTurns}/{row.turns} reported
+                        </span>
+                      </div>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      {row.turns - row.tokenTurns} turns did not report tokens
+                    </TooltipContent>
+                  </Tooltip>
+                ) : (
+                  <>{row.tokenTurns ? formatUsageTokens(row.tokens) : uiText('None')}</>
                 )}
               </td>
-              <td
-                className="py-1.5 text-right tabular-nums"
-                title={
-                  row.pricedTurns < row.turns
-                    ? `${row.turns - row.pricedTurns} turns could not be priced`
-                    : undefined
-                }
-              >
-                {row.pricedTurns ? formatUsageCost(row.estimatedCostUsd) : uiText('None')}
-                {row.pricedTurns < row.turns && (
-                  <span className="block text-micro text-muted-foreground">
-                    {row.pricedTurns}/{row.turns} priced
-                  </span>
+              <td className="py-1.5 text-right tabular-nums">
+                {row.pricedTurns < row.turns ? (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <div>
+                        {row.pricedTurns ? formatUsageCost(row.estimatedCostUsd) : uiText('None')}
+                        <span className="block text-micro text-muted-foreground">
+                          {row.pricedTurns}/{row.turns} priced
+                        </span>
+                      </div>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      {row.turns - row.pricedTurns} turns could not be priced
+                    </TooltipContent>
+                  </Tooltip>
+                ) : (
+                  <>{row.pricedTurns ? formatUsageCost(row.estimatedCostUsd) : uiText('None')}</>
                 )}
               </td>
             </tr>
@@ -297,6 +432,13 @@ export default function UsageSettings() {
     [hosts, histories, period, now, projectUsage, view],
   )
   const [breakdown, setBreakdown] = useState<'accounts' | 'models' | 'tasks'>('accounts')
+  const [paceAlertThreshold, setPaceAlertThreshold] = useState<PaceAlertThreshold>(() =>
+    loadPaceAlertThreshold(),
+  )
+  const updatePaceAlertThreshold = (next: PaceAlertThreshold) => {
+    setPaceAlertThreshold(next)
+    savePaceAlertThreshold(next)
+  }
   const startable = useStartableProviders(hosts, showTotals)
   const disabledRows = useMemo(
     () =>
@@ -495,18 +637,23 @@ export default function UsageSettings() {
                   const maximum = chartMaximum
                   const label = `${day.label}: ${view === 'tokens' ? (day.tokenTurns ? formatUsageTokens(value) + ' tokens' : day.turns ? 'Tokens not reported' : 'No usage') : day.pricedTurns ? formatUsageCost(value) : day.turns ? 'Unpriced' : 'No usage'}`
                   return (
-                    <div
-                      key={day.key}
-                      role="img"
-                      aria-label={label}
-                      title={label}
-                      className="flex h-full min-w-0 flex-1 items-end"
-                    >
-                      <div
-                        className="w-full rounded-t bg-primary"
-                        style={{ height: `${Math.max(value ? 2 : 0, (value / maximum) * 100)}%` }}
-                      />
-                    </div>
+                    <Tooltip key={day.key}>
+                      <TooltipTrigger asChild>
+                        <div
+                          role="img"
+                          aria-label={label}
+                          className="flex h-full min-w-0 flex-1 items-end"
+                        >
+                          <div
+                            className="w-full rounded-t bg-primary"
+                            style={{
+                              height: `${Math.max(value ? 2 : 0, (value / maximum) * 100)}%`,
+                            }}
+                          />
+                        </div>
+                      </TooltipTrigger>
+                      <TooltipContent>{label}</TooltipContent>
+                    </Tooltip>
                   )
                 })}
               {!chartHasData && (
@@ -562,11 +709,35 @@ export default function UsageSettings() {
                 .flatMap((hub) => hub.accounts ?? []),
             )}
           />
-          <div>
-            <h2 className="text-sm font-medium">{uiText('Account limits')}</h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              Subscription windows and OpenCode budgets reported by connected agents.
-            </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-medium">{uiText('Account limits')}</h2>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Subscription windows and OpenCode budgets reported by connected agents.
+              </p>
+            </div>
+            <div className="flex items-center gap-1.5 text-xs">
+              <span className="text-muted-foreground">Burn alert:</span>
+              <div
+                role="group"
+                aria-label="Quota pace burn-rate alert threshold"
+                className="inline-flex items-center gap-1"
+              >
+                {PACE_ALERT_THRESHOLDS.map((threshold) => (
+                  <Button
+                    key={threshold}
+                    type="button"
+                    size="sm"
+                    variant={paceAlertThreshold === threshold ? 'secondary' : 'outline'}
+                    className="h-6 px-2 text-micro"
+                    aria-pressed={paceAlertThreshold === threshold}
+                    onClick={() => updatePaceAlertThreshold(threshold)}
+                  >
+                    {threshold === 0 ? 'Off' : `+${threshold}%`}
+                  </Button>
+                ))}
+              </div>
+            </div>
           </div>
           {!limits.length && (
             <p
@@ -609,6 +780,14 @@ export default function UsageSettings() {
                         const expired = state === 'awaiting'
                         const remaining = Math.max(0, Math.min(100, 100 - limit.usedPercent))
                         const pace = limitPace(limit, now)
+                        const burnAlert =
+                          !expired && pace
+                            ? evaluatePaceBurnAlert(
+                                limit.usedPercent,
+                                pace.elapsedPercent,
+                                paceAlertThreshold,
+                              )
+                            : null
                         const paceLabel =
                           pace &&
                           uiText('Even pace: {value0}% of window elapsed', {
@@ -616,8 +795,18 @@ export default function UsageSettings() {
                           })
                         return (
                           <div key={limit.key} className="text-xs">
-                            <div className="flex items-baseline justify-between gap-2">
-                              <span className="font-medium">{limit.window}</span>
+                            <div className="flex flex-wrap items-baseline justify-between gap-2">
+                              <span className="flex items-center gap-1.5 font-medium">
+                                <span>{limit.window}</span>
+                                {burnAlert?.isHot && (
+                                  <Badge
+                                    variant="outline"
+                                    className="border-status-warning/50 bg-status-warning/15 text-micro text-status-warning"
+                                  >
+                                    +{burnAlert.aheadPercent}% ahead of pace
+                                  </Badge>
+                                )}
+                              </span>
                               <span className="font-semibold tabular-nums">
                                 {expired
                                   ? uiText('Awaiting reading')
@@ -639,12 +828,17 @@ export default function UsageSettings() {
                                   style={{ width: `${remaining}%` }}
                                 />
                                 {pace && (
-                                  <span
-                                    aria-hidden
-                                    title={paceLabel}
-                                    className="absolute inset-y-0 w-0.5 -translate-x-1/2 bg-foreground"
-                                    style={{ left: `${pace.markPercent}%` }}
-                                  />
+                                  <Tooltip>
+                                    <TooltipTrigger asChild>
+                                      <span
+                                        data-pace-mark=""
+                                        aria-hidden
+                                        className="absolute inset-y-0 w-0.5 -translate-x-1/2 bg-foreground"
+                                        style={{ left: `${pace.markPercent}%` }}
+                                      />
+                                    </TooltipTrigger>
+                                    <TooltipContent>{paceLabel}</TooltipContent>
+                                  </Tooltip>
                                 )}
                               </div>
                             )}
@@ -688,16 +882,48 @@ export default function UsageSettings() {
         <section className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-sm font-medium">{uiText('Usage breakdown')}</h2>
-            <Segmented
-              label={uiText('Group usage by')}
-              value={breakdown}
-              options={[
-                ['accounts', 'Accounts'],
-                ['models', 'Models'],
-                ['tasks', 'Threads'],
-              ]}
-              onChange={setBreakdown}
-            />
+            <div className="flex flex-wrap items-center gap-2">
+              <Segmented
+                label={uiText('Group usage by')}
+                value={breakdown}
+                options={[
+                  ['accounts', 'Accounts'],
+                  ['models', 'Models'],
+                  ['tasks', 'Threads'],
+                ]}
+                onChange={setBreakdown}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={!summary[breakdown].length}
+                onClick={() =>
+                  downloadUsageExport(
+                    `dovo-usage-${breakdown}-${period}.csv`,
+                    usageRowsToCsv(summary[breakdown]),
+                    'text/csv;charset=utf-8',
+                  )
+                }
+              >
+                Export CSV
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={!summary[breakdown].length}
+                onClick={() =>
+                  downloadUsageExport(
+                    `dovo-usage-${breakdown}-${period}.json`,
+                    usageRowsToJson(summary[breakdown]),
+                    'application/json;charset=utf-8',
+                  )
+                }
+              >
+                Export JSON
+              </Button>
+            </div>
           </div>
           <SettingsGroup
             title={

@@ -133,7 +133,7 @@ try {
       )
       assert.deepEqual(await page.evaluate(() => window.selection), { start: 4, end: 7 })
       await page.evaluate(() => window.nativeProps.onSize({ nativeEvent: { height: 999 } }))
-      await page.waitForFunction(() => window.nativeProps.style.height === 144)
+      await page.waitForFunction(() => window.nativeProps.style.height === 216)
       assert.equal(
         await page.evaluate(async () => {
           window.snapshot = {

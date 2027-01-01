@@ -1,5 +1,6 @@
 import { useRef } from 'react'
 import { CircleCheck, CircleDot, FolderGit2, Monitor, User } from 'lucide-react'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@dovo/studio-ui'
 import { formatDateTime, issueLabel, type ForgeIssue } from '@dovo/studio-core'
 import type { WorkSource } from './work-sources'
 import { jiraWorkflowStatuses } from '@dovo/protocol'
@@ -135,19 +136,20 @@ export function JiraIssueList({
                             {item.labels.slice(0, 3).map((label) => (
                               <span
                                 key={label}
-                                title={label}
                                 className="max-w-36 truncate rounded-full border border-border-hairline bg-surface-l2 px-2 py-0 text-micro text-ink-secondary"
                               >
                                 {label}
                               </span>
                             ))}
                             {item.labels.length > 3 && (
-                              <span
-                                className="text-micro text-ink-tertiary"
-                                title={item.labels.slice(3).join(', ')}
-                              >
-                                +{item.labels.length - 3}
-                              </span>
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <span className="text-micro text-ink-tertiary">
+                                    +{item.labels.length - 3}
+                                  </span>
+                                </TooltipTrigger>
+                                <TooltipContent>{item.labels.slice(3).join(', ')}</TooltipContent>
+                              </Tooltip>
                             )}
                           </div>
                         )}
@@ -160,13 +162,15 @@ export function JiraIssueList({
                           </span>
                           <div className="flex shrink-0 items-center gap-2">
                             {linkedProject && (
-                              <span
-                                className="inline-flex max-w-28 items-center gap-1 truncate text-ink-secondary"
-                                title={`Linked project: ${linkedProject}`}
-                              >
-                                <FolderGit2 aria-hidden="true" className="size-3 shrink-0" />
-                                <span className="truncate">{linkedProject}</span>
-                              </span>
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <span className="inline-flex max-w-28 items-center gap-1 truncate text-ink-secondary">
+                                    <FolderGit2 aria-hidden="true" className="size-3 shrink-0" />
+                                    <span className="truncate">{linkedProject}</span>
+                                  </span>
+                                </TooltipTrigger>
+                                <TooltipContent>{`Linked project: ${linkedProject}`}</TooltipContent>
+                              </Tooltip>
                             )}
                             {distinctSources > 1 && !linkedProject && (
                               <span className="max-w-24 truncate font-mono text-micro">
@@ -174,13 +178,14 @@ export function JiraIssueList({
                               </span>
                             )}
                             {dateLabel && (
-                              <time
-                                className="tabular-nums"
-                                dateTime={item.updatedAt}
-                                title={formatDate(item.updatedAt)}
-                              >
-                                {dateLabel}
-                              </time>
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <time className="tabular-nums" dateTime={item.updatedAt}>
+                                    {dateLabel}
+                                  </time>
+                                </TooltipTrigger>
+                                <TooltipContent>{formatDate(item.updatedAt)}</TooltipContent>
+                              </Tooltip>
                             )}
                           </div>
                         </div>
@@ -263,12 +268,14 @@ export function JiraIssueList({
                     {!source.connected ? ' · Offline' : stale ? ' · Cached' : ''}
                   </span>
                   {cachedAt && (
-                    <span
-                      className="ml-auto font-normal text-ink-tertiary"
-                      title="Oldest fetch time among the loaded pages"
-                    >
-                      Synced {formatDate(cachedAt)}
-                    </span>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <span className="ml-auto font-normal text-ink-tertiary">
+                          Synced {formatDate(cachedAt)}
+                        </span>
+                      </TooltipTrigger>
+                      <TooltipContent>Oldest fetch time among the loaded pages</TooltipContent>
+                    </Tooltip>
                   )}
                 </>
               )}
@@ -279,7 +286,7 @@ export function JiraIssueList({
                 const active = selected?.source.scope === source.scope && selected.id === item.id
                 const assignee = (item.assigneeNames ?? item.assignees).join(', ') || 'Unassigned'
                 const assigned = !!(item.assigneeNames ?? item.assignees).length
-                const priority = item.priority || '—'
+                const priority = item.priority || '-'
                 const tone = resolveIssueStatusTone(item.state, item.statusCategory)
                 const linkedProject = source.projectLinks?.[item.id]
                 if (compact) {
@@ -407,30 +414,32 @@ export function JiraIssueList({
                           <span
                             key={label}
                             className="max-w-44 truncate rounded-full border border-border-hairline bg-surface-l2 px-2 py-0.5 text-micro leading-none text-ink-secondary"
-                            title={label}
                           >
                             {label}
                           </span>
                         ))}
                         {item.labels.length > 3 && (
-                          <span
-                            className="text-ink-tertiary"
-                            title={item.labels.slice(3).join(', ')}
-                          >
-                            +{item.labels.length - 3} labels
-                          </span>
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <span className="text-ink-tertiary">
+                                +{item.labels.length - 3} labels
+                              </span>
+                            </TooltipTrigger>
+                            <TooltipContent>{item.labels.slice(3).join(', ')}</TooltipContent>
+                          </Tooltip>
                         )}
                       </span>
                     </span>
-                    <time
-                      className="studio-collection-date"
-                      dateTime={item.updatedAt}
-                      title={formatDate(item.updatedAt)}
-                    >
-                      {item.updatedAt && !Number.isNaN(Date.parse(item.updatedAt))
-                        ? formatDateTime(item.updatedAt, { dateStyle: 'medium' })
-                        : ''}
-                    </time>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <time className="studio-collection-date" dateTime={item.updatedAt}>
+                          {item.updatedAt && !Number.isNaN(Date.parse(item.updatedAt))
+                            ? formatDateTime(item.updatedAt, { dateStyle: 'medium' })
+                            : ''}
+                        </time>
+                      </TooltipTrigger>
+                      <TooltipContent>{formatDate(item.updatedAt)}</TooltipContent>
+                    </Tooltip>
                   </button>
                 )
               })}

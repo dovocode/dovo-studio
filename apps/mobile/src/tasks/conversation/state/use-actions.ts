@@ -44,7 +44,8 @@ import type { Runtime } from '../../../runtime/connection/provider'
 import { useRuntimeLiveRef, useSelectedRuntime } from '../../../runtime/connection/selector'
 import { readMobilePreferences } from '../../../runtime/preferences/app-preferences'
 import { useAction } from '../../../ui/controls/use-action'
-import { triggerImpactHaptic } from '../../../ui/haptics'
+import { triggerImpactHaptic, triggerSelectionHaptic } from '../../../ui/haptics'
+import { composerActionHapticKind } from '../../composer/composer-haptics'
 import { useDraftSync } from '../../draft/use-draft-sync'
 import { useDraft } from '../../draft/use-draft'
 import { useQueueEdit } from '../../draft/use-queue-edit'
@@ -1002,7 +1003,11 @@ export function useConversationActions(task: Task, visible = true, historyLoaded
         },
       })
       yield* storedDraft.stageEffect(attempt)
-      triggerImpactHaptic()
+      const sendHaptic = composerActionHapticKind(
+        sendDestination(task, mode) === 'queue' ? 'queue' : 'send',
+      )
+      if (sendHaptic === 'selection') triggerSelectionHaptic()
+      else triggerImpactHaptic(sendHaptic)
       if (firstMessage && !task.bot && task.autoProject && !snapshot?.messageSetupSupported) {
         yield* callEffect(
           '/api/tasks/projects/select',
@@ -1426,6 +1431,7 @@ export function useConversationActions(task: Task, visible = true, historyLoaded
       const targetId = task.id
       const run = () => {
         if (currentStopScope.current !== stopScope || pendingStop.current) return
+        triggerImpactHaptic('medium')
         const stopped = cancellation.run(() =>
           callEffect(
             '/api/tasks/cancel',

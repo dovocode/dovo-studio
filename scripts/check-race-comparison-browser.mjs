@@ -36,6 +36,7 @@ export const Pressable=({children,onPress,disabled,accessibilityLabel,onLayout})
 }} disabled={disabled}>{children}</button>
 export const useTheme=()=>({styles:{muted:{}}})
 export const Toggle=({label,checked,onChange})=><input type="checkbox" aria-label={label} checked={checked} onChange={()=>onChange(!checked)} />
+export const Badge=({children,...props})=><span {...props}>{children}</span>
 export const cn=()=>''`
 const built = await bundleBrowser(
   {

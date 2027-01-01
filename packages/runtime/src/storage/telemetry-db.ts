@@ -1,5 +1,5 @@
 import Database from 'better-sqlite3'
-import { chmodSync, existsSync } from 'node:fs'
+import { chmodSync, existsSync, renameSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { compressText } from './compression.js'
 import { prepareDatabaseDirectory } from './database-directory.js'
@@ -29,6 +29,58 @@ function bindCloseLifecycle(coreDb: Database.Database, companion: Database.Datab
   }
 }
 
+function isCorruptSqliteError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false
+  const code = 'code' in error ? String(error.code) : ''
+  return (
+    code === 'SQLITE_CORRUPT' ||
+    code === 'SQLITE_NOTADB' ||
+    /database disk image is malformed|file is not a database/i.test(error.message)
+  )
+}
+
+function quarantineCorruptTelemetryFiles(path: string) {
+  const stamp = Date.now()
+  for (const suffix of ['', '-wal', '-shm']) {
+    const source = `${path}${suffix}`
+    if (!existsSync(source)) continue
+    try {
+      renameSync(source, `${path}.corrupt.${stamp}${suffix}`)
+    } catch {
+      // Best-effort quarantine; leave untouched if another handle prevents rename.
+    }
+  }
+}
+
+function configureTelemetryDatabase(path: string): Database.Database {
+  const db = new Database(path)
+  try {
+    if (Number(db.pragma('page_count', { simple: true })) === 0) {
+      db.pragma('auto_vacuum = INCREMENTAL')
+    }
+    db.pragma('journal_mode = WAL')
+    db.pragma('synchronous = NORMAL')
+    db.pragma('busy_timeout = 5000')
+    db.pragma('temp_store = MEMORY')
+    db.pragma('cache_size = -16000')
+    // Keep mmap disabled by default so external truncation or FUSE/I/O errors cannot SIGBUS.
+    const rawMmap = Number(process.env.DOVO_SQLITE_MMAP_BYTES ?? 0)
+    const mmapBytes = Number.isSafeInteger(rawMmap) && rawMmap > 0 ? rawMmap : 0
+    db.pragma(`mmap_size = ${mmapBytes}`)
+    db.exec('CREATE TABLE IF NOT EXISTS documents (id TEXT PRIMARY KEY, value TEXT NOT NULL)')
+    chmodSync(path, 0o600)
+    db.pragma('optimize = 0x10002')
+    return db
+  } catch (error) {
+    try {
+      db.close()
+    } catch {
+      // Ignore secondary close error on a damaged database handle.
+    }
+    throw error
+  }
+}
+
 /** Opens (or returns the cached) companion `telemetry.sqlite` database for high-churn logs
  * and rebuildable caches. For `:memory:` databases, returns `coreDb` itself so in-memory
  * tests stay self-contained with zero filesystem side effects. */
@@ -47,19 +99,18 @@ export function openTelemetryDatabase(coreDb: Database.Database): Database.Datab
   }
 
   prepareDatabaseDirectory(dirname(path))
-  const db = new Database(path)
-  if (Number(db.pragma('page_count', { simple: true })) === 0) {
-    db.pragma('auto_vacuum = INCREMENTAL')
+  let db: Database.Database
+  try {
+    db = configureTelemetryDatabase(path)
+  } catch (error) {
+    if (!isCorruptSqliteError(error)) throw error
+    console.error(
+      'Quarantining corrupt telemetry database and recreating fresh companion DB:',
+      error,
+    )
+    quarantineCorruptTelemetryFiles(path)
+    db = configureTelemetryDatabase(path)
   }
-  db.pragma('journal_mode = WAL')
-  db.pragma('synchronous = NORMAL')
-  db.pragma('busy_timeout = 5000')
-  db.pragma('temp_store = MEMORY')
-  db.pragma('cache_size = -16000')
-  db.pragma('mmap_size = 134217728')
-  db.exec('CREATE TABLE IF NOT EXISTS documents (id TEXT PRIMARY KEY, value TEXT NOT NULL)')
-  chmodSync(path, 0o600)
-  db.pragma('optimize = 0x10002')
 
   companionMap.set(coreDb, db)
   bindCloseLifecycle(coreDb, db)

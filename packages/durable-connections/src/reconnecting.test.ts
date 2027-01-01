@@ -35,8 +35,46 @@ describe('startReconnecting permanent error parking', () => {
     })
     expect(attempts).toBe(1)
     expect(handle.isParked()).toBe(true)
+    expect(handle.state()).toMatchObject({
+      status: 'parked',
+      attempt: 1,
+      parked: true,
+      nextRetryAt: null,
+      lastError: 'Terminal not found',
+    })
     expect(onError).toHaveBeenCalledTimes(1)
 
+    await handle.stop()
+    expect(handle.state().status).toBe('stopped')
+  })
+
+  it('emits structured connecting, waiting, and connected state transitions via onStateChange', async () => {
+    const states: string[] = []
+    let attemptCount = 0
+    const handle = startReconnecting(
+      async (_signal, connected) => {
+        attemptCount++
+        if (attemptCount === 1) throw new Error('503 Service Unavailable')
+        connected()
+        await new Promise(() => {})
+      },
+      () => {},
+      {
+        now: () => 50_000,
+        onStateChange: (next) => states.push(next.status),
+      },
+    )
+
+    await vi.waitFor(() => {
+      expect(states).toContain('waiting')
+    })
+    expect(handle.state().nextRetryAt).toBeGreaterThan(50_000)
+    expect(handle.state().attempt).toBe(1)
+
+    handle.restart()
+    await vi.waitFor(() => {
+      expect(handle.state().status).toBe('connected')
+    })
     await handle.stop()
   })
 })

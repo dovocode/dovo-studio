@@ -1,6 +1,11 @@
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { promisify } from 'node:util'
+import {
+  listQuarantinedKv,
+  readQuarantinedJson,
+  type QuarantinedKvRecord,
+} from './storage/kv-quarantine.js'
 import type Database from 'better-sqlite3'
 import {
   auditRecordedToolCalls,
@@ -501,7 +506,18 @@ export class Round34RuntimeStore {
       .prepare('SELECT payload FROM round34_kv WHERE key = ?')
       .get('proxy_bridge') as { payload: string } | undefined
     if (!row) return { bridgeMode: 'disabled' }
-    return decode(proxyBridgeConfigSchema, JSON.parse(row.payload))
+    const parsed = readQuarantinedJson<unknown>(
+      this.db,
+      'round34_kv',
+      'proxy_bridge',
+      row.payload,
+      { bridgeMode: 'disabled' },
+    )
+    return decode(proxyBridgeConfigSchema, parsed)
+  }
+
+  listCorruptedKv(): QuarantinedKvRecord[] {
+    return listQuarantinedKv(this.db, 'round34_kv')
   }
 
   saveProxyBridgeConfig(config: ProxyBridgeConfig): ProxyBridgeConfig {

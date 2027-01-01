@@ -68,9 +68,19 @@ export function registerRuntimeSync(
   })
   const onResume = () => {
     connections.retryAll()
+    for (const sender of owners.keys()) {
+      if (!sender.isDestroyed()) {
+        try {
+          sender.send('os:power-resume')
+        } catch {
+          // Ignore destroyed renderers during wake broadcast.
+        }
+      }
+    }
     onResumeWake?.()
   }
   powerMonitor.on('resume', onResume)
+  powerMonitor.on('unlock-screen', onResume)
   return {
     dispose: () => {
       ipcMain.removeHandler?.('runtime:sync-watch')
@@ -78,6 +88,7 @@ export function registerRuntimeSync(
       ipcMain.removeHandler?.('runtime:sync-refresh')
       ipcMain.removeHandler?.('runtime:sync-prepare')
       powerMonitor.off('resume', onResume)
+      powerMonitor.off('unlock-screen', onResume)
       connections.dispose()
       owners.clear()
     },

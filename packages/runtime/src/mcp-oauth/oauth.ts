@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
+import { isIP } from 'node:net'
 import type Database from 'better-sqlite3'
 import { Schema } from 'effect'
 import { auth, type OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js'
@@ -58,13 +59,65 @@ export function mcpOAuthKey(server: Pick<McpOAuthServer, 'name' | 'url'>) {
     .digest('hex')
 }
 
-/** OAuth requests never follow redirects and always time out. */
-const oauthFetch = (input: string | URL, init?: RequestInit) =>
-  fetch(input, {
-    ...init,
-    redirect: 'error',
-    signal: init?.signal ?? AbortSignal.timeout(REQUEST_MS),
-  })
+function isPrivateOrLocalHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '')
+  if (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    !host.includes('.')
+  ) {
+    return true
+  }
+  const normalized = host.replace(/^::ffff:/, '')
+  const ipVersion = isIP(normalized)
+  if (ipVersion === 4) {
+    const parts = normalized.split('.').map(Number)
+    const [a, b] = parts
+    if (a === 127 || a === 10 || a === 0) return true
+    if (a === 169 && b === 254) return true
+    if (a === 172 && b >= 16 && b <= 31) return true
+    if (a === 192 && b === 168) return true
+    if (a === 100 && b >= 64 && b <= 127) return true
+    return false
+  }
+  if (ipVersion === 6) {
+    return (
+      normalized === '::1' ||
+      normalized === '::' ||
+      normalized.startsWith('fc') ||
+      normalized.startsWith('fd') ||
+      normalized.startsWith('fe80:')
+    )
+  }
+  return false
+}
+
+/** OAuth requests never follow redirects, always time out, and prevent public MCP servers
+ * from redirecting OAuth discovery/token fetches to private/loopback/metadata endpoints
+ * while preserving user-configured HTTP LAN/VPN/Tailscale/NetBird MCP servers. */
+export function createOAuthFetch(serverUrl: string) {
+  const serverOrigin = new URL(serverUrl)
+  const serverIsPublic = !isPrivateOrLocalHost(serverOrigin.hostname)
+  return (input: string | URL, init?: RequestInit) => {
+    const target = input instanceof URL ? input : new URL(String(input))
+    if (!['http:', 'https:'].includes(target.protocol)) {
+      throw new HttpError(400, `Blocked unsupported OAuth URL protocol: ${target.protocol}`)
+    }
+    if (serverIsPublic && isPrivateOrLocalHost(target.hostname)) {
+      throw new HttpError(
+        403,
+        `Blocked OAuth metadata/token request from public MCP server to private host "${target.hostname}".`,
+      )
+    }
+    return fetch(target, {
+      ...init,
+      redirect: 'error',
+      signal: init?.signal ?? AbortSignal.timeout(REQUEST_MS),
+    })
+  }
+}
 
 /** Reported to the harness as a tool error, so the agent can tell the person what to do. */
 export class McpOAuthRequired extends McpError {
@@ -256,6 +309,7 @@ export class McpOAuth {
   private readonly flows = new Map<string, Flow>()
   private readonly refreshTimers = new Map<string, ReturnType<typeof setTimeout>>()
   private readonly refreshInFlight = new Set<string>()
+  private readonly refreshFlights = new Map<string, Promise<void>>()
   private readonly refreshFailures = new Map<string, number>()
   private readonly refreshScheduledAt = new Map<string, string>()
   private readonly lastRefreshedAt = new Map<string, string>()
@@ -413,21 +467,53 @@ export class McpOAuth {
     this.refreshScheduledAt.delete(key)
   }
 
+  /** Single-flight OAuth refresh lock per connection key shared across background & foreground callers. */
+  async runSingleFlightRefresh(key: string, fn: () => Promise<void>): Promise<void> {
+    const existing = this.refreshFlights.get(key)
+    if (existing) return existing
+    this.refreshInFlight.add(key)
+    const flight = Promise.resolve()
+      .then(fn)
+      .finally(() => {
+        this.refreshInFlight.delete(key)
+        if (this.refreshFlights.get(key) === flight) this.refreshFlights.delete(key)
+      })
+    this.refreshFlights.set(key, flight)
+    return flight
+  }
+
+  /** Foreground single-flight token refresh for an OAuth-connected MCP server. */
+  async refreshServerTokens(server: Pick<McpOAuthServer, 'name' | 'url' | 'scope'>): Promise<void> {
+    const key = mcpOAuthKey(server)
+    await this.runSingleFlightRefresh(key, async () => {
+      const saved = this.read(key)
+      const tokens = saved?.tokens ? decode(tokenFieldsSchema, saved.tokens) : undefined
+      if (!saved || !tokens?.refresh_token || saved.needsSignIn) return
+      const provider = new StoredProvider(this, key, server, saved.connectionId, false)
+      if (this.backgroundRefreshFn) {
+        await this.backgroundRefreshFn(provider, { name: saved.name, url: saved.url })
+      } else {
+        await auth(provider, { serverUrl: saved.url, fetchFn: createOAuthFetch(saved.url) })
+      }
+    })
+  }
+
   private async runBackgroundRefresh(key: string): Promise<void> {
     if (this.closed || this.revokedKeys.has(key) || this.refreshInFlight.has(key)) return
     const saved = this.read(key)
     const tokens = saved?.tokens ? decode(tokenFieldsSchema, saved.tokens) : undefined
     if (!saved || !tokens?.refresh_token || saved.needsSignIn) return
-    this.refreshInFlight.add(key)
     const target = { name: saved.name, url: saved.url }
     const provider = new StoredProvider(this, key, target, saved.connectionId, true)
     let minNextDelayMs = 0
     try {
-      if (this.backgroundRefreshFn) {
-        await this.backgroundRefreshFn(provider, target)
-      } else {
-        await auth(provider, { serverUrl: saved.url, fetchFn: oauthFetch })
-      }
+      await this.runSingleFlightRefresh(key, async () => {
+        if (this.backgroundRefreshFn) {
+          await this.backgroundRefreshFn(provider, target)
+        } else {
+          await auth(provider, { serverUrl: saved.url, fetchFn: createOAuthFetch(saved.url) })
+        }
+      })
       if (!this.closed && !this.revokedKeys.has(key)) {
         this.refreshFailures.delete(key)
         this.lastRefreshedAt.set(key, new Date(this.now()).toISOString())
@@ -448,7 +534,6 @@ export class McpOAuth {
         this.refreshFailures.set(key, (this.refreshFailures.get(key) ?? 0) + 1)
       }
     } finally {
-      this.refreshInFlight.delete(key)
       if (!this.closed && !this.revokedKeys.has(key)) {
         this.scheduleBackgroundRefresh(key, minNextDelayMs)
       }
@@ -563,7 +648,7 @@ export class McpOAuth {
         new FlowProvider(this, flow, (url) => {
           authorizationUrl = url
         }),
-        { serverUrl: server.url, scope: server.scope, fetchFn: oauthFetch },
+        { serverUrl: server.url, scope: server.scope, fetchFn: createOAuthFetch(server.url) },
       )
       if (result !== 'REDIRECT' || !authorizationUrl)
         throw new Error('The server did not request a browser sign-in')
@@ -624,7 +709,7 @@ export class McpOAuth {
         serverUrl: flow.server.url,
         scope: flow.server.scope,
         authorizationCode: code,
-        fetchFn: oauthFetch,
+        fetchFn: createOAuthFetch(flow.server.url),
       })
       if (result !== 'AUTHORIZED') throw new Error('The provider did not issue a token')
       if (flow.status === 'pending') this.finish(flow, 'connected')
@@ -662,7 +747,8 @@ export class McpOAuth {
         [tokens.access_token, 'access_token'],
       ] as const) {
         if (!token) continue
-        const response = await oauthFetch(endpoint, {
+        const revokeFetch = createOAuthFetch(saved?.url ?? endpoint)
+        const response = await revokeFetch(endpoint, {
           method: 'POST',
           headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
           body: new URLSearchParams({ token, token_type_hint: hint, client_id: clientId }),

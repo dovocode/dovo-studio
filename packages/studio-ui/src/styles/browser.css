@@ -1,3 +1,5 @@
+@layer reset, tokens, themes, skins, theme, base, layouts, components, primitives, patterns, utilities;
+
 /* Browser Workspace Chrome in @layer patterns, 4px spatial grid, OKLCH mixes, closed --z-*. */
 
 @layer layouts {
@@ -100,8 +102,9 @@
   }
   .studio-browser-pin-grid {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
     gap: var(--space-1);
+    padding: var(--space-0_5) var(--space-1) var(--space-1_5);
   }
   .studio-browser-group-heading {
     display: flex;
@@ -263,67 +266,71 @@
     background-color: var(--surface-l3-raised);
   }
 
-  .studio-browser-pin-card .studio-browser-tab[data-pinned='row'] {
-    height: 34px;
-    min-height: 34px;
-    margin: 0;
-    padding-block: 0;
-  }
-  .studio-browser-pin-card .studio-browser-tab[data-pinned='row'] .studio-browser-tab-activity {
-    grid-row: 1;
-  }
-  .studio-browser-pin-card .studio-browser-tab[data-pinned='row'] .studio-browser-tab-title {
-    grid-column: 2;
-  }
   .studio-browser-tab[data-pinned='tile'] {
     display: flex;
     flex-direction: column;
     align-items: center;
-    height: 40px;
+    justify-content: flex-start;
+    min-height: 0;
     margin-bottom: 0;
     padding: 0;
     border-radius: var(--radius-control);
   }
   .studio-browser-tab[data-pinned='tile'] .studio-browser-tab-select {
-    height: 100%;
-    padding: 0 var(--space-1_5);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 6px;
+    width: 100%;
+    padding: 6px 4px;
+    text-align: center;
   }
   .studio-browser-tab[data-pinned='tile'] .studio-browser-tab-source {
-    position: absolute;
-    top: 50%;
-    transform: translateY(-50%);
-    left: 0;
-    right: 0;
-    width: 100%;
-    height: 24px;
+    width: 36px;
+    height: 36px;
   }
-  .studio-browser-tab[data-pinned='tile'] .studio-browser-tab-favicon,
+  .studio-browser-tab[data-pinned='tile'] .studio-browser-tab-favicon {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    background-color: var(--surface-l3-raised);
+    box-shadow: inset 0 0 0 1px var(--border-hairline);
+    transition: transform var(--motion-instant) var(--ease-tactile);
+  }
+  .studio-browser-tab[data-pinned='tile']:hover .studio-browser-tab-favicon {
+    transform: scale(1.03);
+  }
+  .studio-browser-tab[data-pinned='tile'][data-active] .studio-browser-tab-favicon {
+    box-shadow: inset 0 0 0 1.5px color-mix(in oklch, var(--ink-accent) 55%, var(--border-strong));
+  }
   .studio-browser-tab[data-pinned='tile'] .studio-browser-tab-favicon > :is(img, svg) {
-    width: 24px;
-    height: 24px;
-  }
-  .studio-browser-tab[data-pinned='tile'] .studio-browser-tab-favicon > img {
-    border-radius: var(--radius-sm);
+    width: 20px;
+    height: 20px;
+    border-radius: 4px;
     object-fit: contain;
   }
-  .studio-browser-tab[data-pinned='tile'] .studio-browser-tab-badge {
-    top: 0;
-    right: -4px;
+  .studio-browser-tab[data-pinned='tile'] .studio-browser-tab-title {
+    width: 100%;
+    max-width: 100%;
+    padding-right: 0;
+    text-align: center;
+    font-size: var(--type-overline-micro-size);
+    font-weight: 500;
+    line-height: 1rem;
+    letter-spacing: -0.01em;
+    color: var(--ink-secondary);
   }
-  .studio-browser-pin-status {
+  .studio-browser-tab[data-pinned='tile']:is(:hover, [data-active]) .studio-browser-tab-title {
+    color: var(--ink-primary);
+  }
+  .studio-browser-tab[data-pinned='tile'] .studio-row-live {
     position: absolute;
-    bottom: 2px;
-    left: 50%;
-    width: 12px;
-    height: 2px;
-    transform: translateX(-50%);
-    border-radius: var(--radius-pill);
-    background-color: var(--status-success-ink);
-    opacity: 0;
-    transition: opacity var(--motion-instant) var(--ease-tactile);
+    top: 5px;
+    right: 9px;
   }
-  .studio-browser-pin-status[data-awake] {
-    opacity: 0.9;
+  .studio-browser-tab[data-pinned='tile']:has(.studio-browser-tab-activity) .studio-row-live {
+    display: none;
   }
   .studio-browser-tab[data-pinned='tile'] .studio-browser-tab-activity {
     position: absolute;
@@ -332,6 +339,7 @@
     display: flex;
     flex-wrap: wrap;
     justify-content: flex-end;
+    align-items: center;
     gap: 1px;
     width: max-content;
     max-width: calc(100% - 6px);
@@ -340,7 +348,7 @@
     border: 1px solid var(--border-hairline);
     border-radius: var(--radius-sm);
     background-color: var(--surface-l3-raised);
-    align-items: center;
+    z-index: var(--z-raised, 10);
   }
   .studio-browser-tab[data-pinned='tile'] .studio-browser-tab-activity > [data-browser-activity] {
     display: inline-flex;
@@ -982,9 +990,7 @@
   }
 
   @media (pointer: coarse) {
-    .studio-browser-tab[data-pinned='tile'] {
-      height: 80px;
-    }
+    .studio-browser-tab[data-pinned='tile'],
     [data-workspace-list] .studio-workspace-pinned-pages .studio-browser-tab[data-density] {
       min-height: 64px;
     }

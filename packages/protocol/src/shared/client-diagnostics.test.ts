@@ -2,6 +2,7 @@ import { expect, it, vi } from 'vite-plus/test'
 import {
   clientDiagnostic,
   diagnosticMessage,
+  installWindowErrorRecorder,
   redactCredentialText,
   recordClientAction,
   recentClientActions,
@@ -127,4 +128,43 @@ it('removes URL credentials for any scheme, private keys and command-line secret
   ])
     expect(redacted).toContain(kept)
   expect(redactCredentialText(redacted)).toBe(redacted)
+})
+
+it('installs global window error listeners once per target and cleans up on uninstall', () => {
+  const listeners = new Map<string, Set<(event: unknown) => void>>()
+  const target = {
+    addEventListener: vi.fn(
+      (type: 'error' | 'unhandledrejection', fn: (event: unknown) => void) => {
+        let set = listeners.get(type)
+        if (!set) {
+          set = new Set()
+          listeners.set(type, set)
+        }
+        set.add(fn)
+      },
+    ),
+    removeEventListener: vi.fn(
+      (type: 'error' | 'unhandledrejection', fn: (event: unknown) => void) => {
+        listeners.get(type)?.delete(fn)
+      },
+    ),
+  }
+  const uninstall = installWindowErrorRecorder(target)
+  const second = installWindowErrorRecorder(target)
+  expect(target.addEventListener).toHaveBeenCalledTimes(2)
+  second()
+  expect(target.removeEventListener).not.toHaveBeenCalled()
+
+  for (const fn of listeners.get('error') ?? []) fn({ error: new Error('boot error') })
+  for (const fn of listeners.get('unhandledrejection') ?? [])
+    fn({ reason: new Error('boot rejection') })
+  expect(recentClientErrors().slice(-2)).toEqual([
+    expect.objectContaining({ message: 'boot error', source: 'window' }),
+    expect.objectContaining({ message: 'boot rejection', source: 'unhandled rejection' }),
+  ])
+
+  uninstall()
+  expect(target.removeEventListener).toHaveBeenCalledTimes(2)
+  expect(listeners.get('error')?.size ?? 0).toBe(0)
+  expect(listeners.get('unhandledrejection')?.size ?? 0).toBe(0)
 })

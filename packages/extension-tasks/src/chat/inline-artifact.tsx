@@ -1,6 +1,6 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useRef, useState } from 'react'
-import { CodeXml, Eye, Layers, RotateCw } from 'lucide-react'
+import { CodeXml, Eye, FoldHorizontal, Layers, RotateCw, UnfoldHorizontal } from 'lucide-react'
 import {
   artifactLabel,
   artifactPreviewHtml,
@@ -47,6 +47,7 @@ export function InlineArtifact({
   const [reload, setReload] = useState(0)
   const [source, setSource] = useState(false)
   const [placement, setPlacement] = useState<PreviewPlacement>('inline')
+  const [wideConstrained, setWideConstrained] = useState(false)
   useEffect(() => {
     const element = root.current
     if (!element) return
@@ -95,6 +96,8 @@ export function InlineArtifact({
       ref={root}
       className="my-3 min-w-0 overflow-visible rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 shadow-2xs"
       data-inline-artifact={reference.id}
+      data-chat-wide-surface={interactive && placement === 'inline' ? 'html' : undefined}
+      data-wide-constrained={wideConstrained ? 'true' : undefined}
     >
       <FloatingPreview
         title={reference.title}
@@ -105,6 +108,19 @@ export function InlineArtifact({
         actions={
           <>
             <ArtifactSharedBadge artifact={reference} />
+            {interactive && placement === 'inline' && (
+              <IconButton
+                label={wideConstrained ? 'Expand to available width' : 'Fit to thread width'}
+                className={cn(
+                  'studio-chat-wide-toggle size-7 shrink-0',
+                  !wideConstrained && 'studio-selected-surface',
+                )}
+                aria-pressed={!wideConstrained}
+                onClick={() => setWideConstrained((value) => !value)}
+              >
+                {wideConstrained ? <UnfoldHorizontal size={14} /> : <FoldHorizontal size={14} />}
+              </IconButton>
+            )}
             <IconButton
               label={source ? 'Show rendered artifact' : 'View artifact source'}
               className={cn('size-7 shrink-0', source && 'studio-selected-surface')}

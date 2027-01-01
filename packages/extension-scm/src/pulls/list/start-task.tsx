@@ -5,10 +5,11 @@ import { useApplicationState } from '@dovo/studio-core/state'
 import {
   pullTaskResponse,
   useStudioHost,
-  useWorkspace,
   useRuntimeSources,
   type PullDetail,
+  type WorkspaceContextValue,
 } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../../workspace-selector'
 import { pullReviewRepositories, resolvePullReviewSource } from '@dovo/studio-core/pull-code-review'
 import { Button, DropdownMenu } from '@dovo/studio-ui'
 import { Check, ChevronDown, Plus } from 'lucide-react'
@@ -33,7 +34,14 @@ export function StartPullTask({
   const uiText = useInterfaceText()
 
   const { request, connected, activeRuntimeId, runtimeRegistry, switchRuntime, readRuntime } =
-    useWorkspace()
+    useSelectedWorkspace((store: WorkspaceContextValue) => ({
+      request: store.request,
+      connected: store.connected,
+      activeRuntimeId: store.activeRuntimeId,
+      runtimeRegistry: store.runtimeRegistry,
+      switchRuntime: store.switchRuntime,
+      readRuntime: store.readRuntime,
+    }))
   const computers = useRuntimeSources()
   const [chosenComputer, setChosenComputer] = useApplicationState('')
   const [chosenProject, setChosenProject] = useApplicationState('')

@@ -254,9 +254,12 @@ export function createRound2Route(s: Services) {
           checkoutId?: string
           path: string
           maxLines?: number
+          rev?: string
         }
         const cwd = yield* serviceResult(resolveGitInsightsDirectory(s, input))
-        return yield* serviceResult(readGitBlame(cwd, input.path, { maxLines: input.maxLines }))
+        return yield* serviceResult(
+          readGitBlame(cwd, input.path, { maxLines: input.maxLines, rev: input.rev }),
+        )
       }
       if (path === '/api/scm/pulls/auto-merge-stack') {
         const input = decode(

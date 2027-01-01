@@ -11,7 +11,14 @@ import {
   SquareTerminal,
 } from 'lucide-react'
 import type { Task } from '@dovo/studio-core'
-import { cn, ProjectIcon, WorkspaceRowContent } from '@dovo/studio-ui'
+import {
+  cn,
+  ProjectIcon,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+  WorkspaceRowContent,
+} from '@dovo/studio-ui'
 import { useWorkspaceRowLayout } from '@dovo/studio-core/preferences'
 import { RuntimeIcon } from '@dovo/studio-ui/runtime-icon'
 import type { Repository, RuntimeSnapshot } from '@dovo/protocol'
@@ -485,38 +492,42 @@ export function WorkspaceTerminalRow({
             />
           ) : (
             <>
-              <span
-                className={cn(
-                  'studio-thread-project-icon relative inline-flex shrink-0 items-center justify-center',
-                  comfortable && 'mt-0.5',
-                )}
-                title={project}
-              >
-                {repository && !(workspaceType && minimal) ? (
-                  <ProjectIcon
-                    repository={repository}
-                    className={cn(
-                      minimal
-                        ? 'size-4 rounded-[5px] text-glyph'
-                        : comfortable
-                          ? 'size-7 rounded-[8px] text-xs'
-                          : 'size-6 rounded-[7px] text-xs',
-                      'shrink-0',
-                    )}
-                  />
-                ) : (
+              <Tooltip>
+                <TooltipTrigger asChild>
                   <span
                     className={cn(
-                      'inline-flex shrink-0 items-center justify-center text-muted-foreground/80',
-                      minimal ? 'size-4' : comfortable ? 'size-7' : 'size-6',
+                      'studio-thread-project-icon relative inline-flex shrink-0 items-center justify-center',
+                      comfortable && 'mt-0.5',
                     )}
-                    aria-hidden="true"
                   >
-                    <SquareTerminal className={minimal ? 'size-3.5' : 'size-4'} />
+                    {repository && !(workspaceType && minimal) ? (
+                      <ProjectIcon
+                        repository={repository}
+                        className={cn(
+                          minimal
+                            ? 'size-4 rounded-[5px] text-glyph'
+                            : comfortable
+                              ? 'size-7 rounded-[8px] text-xs'
+                              : 'size-6 rounded-[7px] text-xs',
+                          'shrink-0',
+                        )}
+                      />
+                    ) : (
+                      <span
+                        className={cn(
+                          'inline-flex shrink-0 items-center justify-center text-muted-foreground/80',
+                          minimal ? 'size-4' : comfortable ? 'size-7' : 'size-6',
+                        )}
+                        aria-hidden="true"
+                      >
+                        <SquareTerminal className={minimal ? 'size-3.5' : 'size-4'} />
+                      </span>
+                    )}
+                    {workspaceType && <WorkspaceTypeBadge kind="terminal" />}
                   </span>
-                )}
-                {workspaceType && <WorkspaceTypeBadge kind="terminal" />}
-              </span>
+                </TooltipTrigger>
+                <TooltipContent>{project}</TooltipContent>
+              </Tooltip>
               <span
                 className={cn(
                   'studio-thread-card-body flex min-w-0 flex-1',
@@ -531,31 +542,53 @@ export function WorkspaceTerminalRow({
                     comfortable && 'items-start text-control leading-[19px]',
                   )}
                 >
-                  <span
-                    className={cn('min-w-0 flex-1', comfortable ? 'line-clamp-2' : 'truncate')}
-                    title={title}
-                  >
-                    {title}
-                  </span>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <span
+                        className={cn('min-w-0 flex-1', comfortable ? 'line-clamp-2' : 'truncate')}
+                      >
+                        {title}
+                      </span>
+                    </TooltipTrigger>
+                    <TooltipContent>{title}</TooltipContent>
+                  </Tooltip>
                   <LifecycleMark status={status} />
-                  <span
-                    data-terminal-status=""
-                    title={minimalChildAttention ? childAttention : (stateDetail ?? state)}
-                    className={cn(
-                      quiet ? 'sr-only' : 'min-w-0 max-w-[56%] shrink-0 truncate font-normal',
-                      quiet
-                        ? undefined
-                        : comfortable
-                          ? 'rounded-full bg-secondary/75 px-2 py-0.5 text-micro font-medium leading-tight'
-                          : 'text-micro',
-                      minimalChildAttention ? 'text-status-warning' : toneClass,
-                      !offline && !minimalChildAttention && state === 'Idle' && 'opacity-65',
-                    )}
-                  >
-                    {offline ? uiText('Offline') : minimalChildAttention ? childAttention : state}
-                  </span>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <span
+                        data-terminal-status=""
+                        data-terminal-status-detail={
+                          minimalChildAttention ? childAttention : (stateDetail ?? state)
+                        }
+                        className={cn(
+                          quiet ? 'sr-only' : 'min-w-0 max-w-[56%] shrink-0 truncate font-normal',
+                          quiet
+                            ? undefined
+                            : comfortable
+                              ? 'rounded-full bg-secondary/75 px-2 py-0.5 text-micro font-medium leading-tight'
+                              : 'text-micro',
+                          minimalChildAttention ? 'text-status-warning' : toneClass,
+                          !offline && !minimalChildAttention && state === 'Idle' && 'opacity-65',
+                        )}
+                      >
+                        {offline
+                          ? uiText('Offline')
+                          : minimalChildAttention
+                            ? childAttention
+                            : state}
+                      </span>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      {minimalChildAttention ? childAttention : (stateDetail ?? state)}
+                    </TooltipContent>
+                  </Tooltip>
                   {quiet && !request && (
-                    <span className="studio-row-live" title={state} aria-hidden="true" />
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <span className="studio-row-live" aria-hidden="true" />
+                      </TooltipTrigger>
+                      <TooltipContent>{state}</TooltipContent>
+                    </Tooltip>
                   )}
                   {minimal && showComputer && (
                     <RuntimeIcon
@@ -566,15 +599,19 @@ export function WorkspaceTerminalRow({
                   )}
                 </span>
                 {!minimal && childAttention && (
-                  <span
-                    className={cn(
-                      'truncate text-xs text-status-warning',
-                      comfortable && 'rounded-md bg-status-warning/10 px-2 py-0.5 text-micro',
-                    )}
-                    title={childAttention}
-                  >
-                    {childAttention}
-                  </span>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <span
+                        className={cn(
+                          'truncate text-xs text-status-warning',
+                          comfortable && 'rounded-md bg-status-warning/10 px-2 py-0.5 text-micro',
+                        )}
+                      >
+                        {childAttention}
+                      </span>
+                    </TooltipTrigger>
+                    <TooltipContent>{childAttention}</TooltipContent>
+                  </Tooltip>
                 )}
                 {!minimal && (
                   <span
@@ -585,9 +622,14 @@ export function WorkspaceTerminalRow({
                   >
                     {!hideProject && project !== checkout && (
                       <>
-                        <span className="studio-thread-checkout-project truncate" title={project}>
-                          {project}
-                        </span>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <span className="studio-thread-checkout-project truncate">
+                              {project}
+                            </span>
+                          </TooltipTrigger>
+                          <TooltipContent>{project}</TooltipContent>
+                        </Tooltip>
                         <span
                           className="studio-thread-checkout-project opacity-50"
                           aria-hidden="true"
@@ -597,9 +639,12 @@ export function WorkspaceTerminalRow({
                       </>
                     )}
                     {!checkoutIsBranch && <FolderOpen className="size-3 shrink-0 opacity-65" />}
-                    <span className="min-w-0 flex-1 truncate" title={checkout}>
-                      {checkout}
-                    </span>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <span className="min-w-0 flex-1 truncate">{checkout}</span>
+                      </TooltipTrigger>
+                      <TooltipContent>{checkout}</TooltipContent>
+                    </Tooltip>
                     {pinned && !workspaceType && (
                       <Pin aria-label="Pinned" className="size-3 shrink-0" />
                     )}

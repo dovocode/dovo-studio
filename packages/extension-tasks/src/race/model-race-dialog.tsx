@@ -465,7 +465,7 @@ export function ModelRaceDialog({
             )}
             <p className="text-micro text-muted-foreground">
               {uiText(
-                'Tip: Click Inspect to view any thread—the Model Race comparison bar stays pinned above the conversation.',
+                'Tip: Click Inspect to view any thread. The Model Race comparison bar stays pinned above the conversation.',
               )}
             </p>
           </div>

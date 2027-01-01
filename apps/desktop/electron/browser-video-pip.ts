@@ -1,6 +1,37 @@
+export function normalizePipOrigin(urlOrOrigin: string): string | null {
+  try {
+    const parsed = new URL(urlOrOrigin)
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null
+    return parsed.origin
+  } catch {
+    return null
+  }
+}
+
+export function isAutoPipExcluded(
+  urlOrOrigin: string,
+  excludedOrigins: readonly string[],
+): boolean {
+  const origin = normalizePipOrigin(urlOrOrigin)
+  return origin !== null && excludedOrigins.includes(origin)
+}
+
+/** Reversible per-origin exclusion toggle for automatic Picture-in-Picture. */
+export function toggleAutoPipExclusion(
+  urlOrOrigin: string,
+  excludedOrigins: readonly string[],
+): string[] {
+  const origin = normalizePipOrigin(urlOrOrigin)
+  if (!origin) return [...excludedOrigins]
+  return excludedOrigins.includes(origin)
+    ? excludedOrigins.filter((entry) => entry !== origin)
+    : [...excludedOrigins, origin]
+}
+
 /** Runs in the website's main frame after the host checks automatic-PiP permission. */
-export async function enterAutomaticVideoPip(url: string) {
+export async function enterAutomaticVideoPip(url: string, excludedOrigins?: readonly string[]) {
   if (location.href !== url || !document.hidden || !document.pictureInPictureEnabled) return false
+  if (Array.isArray(excludedOrigins) && excludedOrigins.includes(location.origin)) return false
   if (document.pictureInPictureElement) return true
   const videos = [...document.querySelectorAll('video')]
     .filter((video) => {

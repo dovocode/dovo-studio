@@ -3,7 +3,33 @@ import { createComponentImplementation } from './component-impl'
 import { a2uiApis } from '@dovo/protocol/a2ui'
 import { evidenceComponents } from './evidence-components'
 import { disabledContext } from './surface-context'
-import { changedRowIds, visibleRows, type TableRow, type TableSort } from './table-rows'
+import {
+  changedRowIds,
+  serializeTableCsv,
+  serializeTableJson,
+  visibleRows,
+  type TableRow,
+  type TableSort,
+} from './table-rows'
+
+function downloadTableText(filename: string, content: string, mime: string) {
+  if (typeof document === 'undefined' || typeof URL === 'undefined') return
+  const blob = new Blob([content], { type: mime })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  link.click()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+function slugifyTableName(label: string): string {
+  const cleaned = label
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+  return cleaned || 'table'
+}
 
 /** A card can receive new rows while it is open. The filter and the sort order stay. */
 function useChangedRows(rows: readonly TableRow[]) {
@@ -168,11 +194,22 @@ export const workbenchComponents = [
     const [query, setQuery] = useState('')
     const [sort, setSort] = useState<TableSort>()
     const [openRow, setOpenRow] = useState<string>()
+    const [hiddenColumns, setHiddenColumns] = useState<string[]>([])
     const selectable = props.value !== undefined
     const multiple = props.multiple !== false
     const selected = props.value ?? []
-    const rows = visibleRows(props.rows, props.columns, query, sort)
+    const visibleColumns = props.columns.filter((col) => !hiddenColumns.includes(col.key))
+    const activeColumns = visibleColumns.length > 0 ? visibleColumns : props.columns
+    const rows = visibleRows(props.rows, activeColumns, query, sort)
     const changed = useChangedRows(props.rows)
+    const toggleColumn = (key: string) => {
+      setHiddenColumns((current) => {
+        if (current.includes(key)) return current.filter((item) => item !== key)
+        if (props.columns.length - current.length <= 1) return current
+        return [...current, key]
+      })
+    }
+    const baseName = slugifyTableName(props.label)
     return (
       <section className="data-table" aria-label={props.label}>
         <div className="table-tools">
@@ -187,6 +224,67 @@ export const workbenchComponents = [
           <span className="caption" role="status">
             {changed.size > 0 && `${changed.size} updated`}
           </span>
+          <div className="table-actions">
+            {props.columns.length > 1 && (
+              <details className="column-picker">
+                <summary>
+                  Columns ({activeColumns.length}/{props.columns.length})
+                </summary>
+                <div className="column-picker-list">
+                  {props.columns.map((column) => {
+                    const checked = activeColumns.some((col) => col.key === column.key)
+                    const isLastVisible = checked && activeColumns.length <= 1
+                    return (
+                      <label key={column.key} className="column-picker-item">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          disabled={isLastVisible}
+                          onChange={() => toggleColumn(column.key)}
+                        />
+                        <span>{column.label}</span>
+                      </label>
+                    )
+                  })}
+                  {hiddenColumns.length > 0 && (
+                    <button
+                      type="button"
+                      className="secondary table-action-button"
+                      onClick={() => setHiddenColumns([])}
+                    >
+                      Show all
+                    </button>
+                  )}
+                </div>
+              </details>
+            )}
+            <button
+              type="button"
+              className="secondary table-action-button"
+              onClick={() =>
+                downloadTableText(
+                  `${baseName}.csv`,
+                  serializeTableCsv(rows, activeColumns),
+                  'text/csv;charset=utf-8',
+                )
+              }
+            >
+              Export CSV
+            </button>
+            <button
+              type="button"
+              className="secondary table-action-button"
+              onClick={() =>
+                downloadTableText(
+                  `${baseName}.json`,
+                  serializeTableJson(rows, activeColumns),
+                  'application/json;charset=utf-8',
+                )
+              }
+            >
+              Export JSON
+            </button>
+          </div>
           {props.searchable && (
             <input
               type="search"
@@ -206,7 +304,7 @@ export const workbenchComponents = [
           <table
             className="table-grid"
             aria-label={props.label}
-            data-compact={props.columns.length < 4}
+            data-compact={activeColumns.length < 4}
           >
             <thead>
               <tr>
@@ -215,7 +313,7 @@ export const workbenchComponents = [
                     Select
                   </th>
                 )}
-                {props.columns.map((column) => (
+                {activeColumns.map((column) => (
                   <th
                     key={column.key}
                     scope="col"
@@ -247,7 +345,7 @@ export const workbenchComponents = [
             </thead>
             <tbody>
               {rows.map((row, index) => {
-                const label = String(row.cells[props.columns[0].key] ?? row.id)
+                const label = String(row.cells[activeColumns[0].key] ?? row.id)
                 const expanded = openRow === row.id
                 const detailId = `${tableId}-row-${index}`
                 return (
@@ -276,7 +374,7 @@ export const workbenchComponents = [
                           />
                         </td>
                       )}
-                      {props.columns.map((column, columnIndex) => (
+                      {activeColumns.map((column, columnIndex) => (
                         <td key={column.key}>
                           {columnIndex === 0 && row.detail ? (
                             <button
@@ -300,7 +398,7 @@ export const workbenchComponents = [
                       <tr>
                         <td
                           className="table-detail"
-                          colSpan={props.columns.length + Number(selectable)}
+                          colSpan={activeColumns.length + Number(selectable)}
                         >
                           <div id={detailId}>{buildChild(row.detail)}</div>
                         </td>

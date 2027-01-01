@@ -17,6 +17,8 @@ import { GitBlobReader } from '../scm/git/cat-file-batch.js'
 import { hardenedGitConfig } from '../scm/git/hardened-git.js'
 
 const MAX_MARKDOWN_BLOB_BYTES = 256 * 1024
+const MAX_GIT_STDOUT_BYTES = 16 * 1024 * 1024
+const MAX_GIT_STDERR_BYTES = 64 * 1024
 const GIT_TIMEOUT_MS = 15_000
 
 function safeGitEnv(extra?: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
@@ -47,6 +49,8 @@ async function runGit(
     })
     let stdout = ''
     let stderr = ''
+    let stdoutBytes = 0
+    let stderrBytes = 0
     let settled = false
     const timer = setTimeout(() => {
       if (settled) return
@@ -56,11 +60,27 @@ async function runGit(
     }, GIT_TIMEOUT_MS)
     timer.unref()
 
+    child.stdin.on('error', () => {
+      // Early child exit or timeout can emit EPIPE on stdin; close/error handlers settle the promise.
+    })
     child.stdout.on('data', (chunk: Buffer) => {
+      if (settled) return
+      stdoutBytes += chunk.byteLength
+      if (stdoutBytes > MAX_GIT_STDOUT_BYTES) {
+        settled = true
+        clearTimeout(timer)
+        child.kill('SIGKILL')
+        reject(new HttpError(413, `Git output exceeded limit: git ${args[0] ?? ''}`))
+        return
+      }
       stdout += chunk.toString('utf8')
     })
     child.stderr.on('data', (chunk: Buffer) => {
-      stderr += chunk.toString('utf8')
+      if (stderrBytes >= MAX_GIT_STDERR_BYTES) return
+      const remaining = MAX_GIT_STDERR_BYTES - stderrBytes
+      const slice = chunk.byteLength > remaining ? chunk.subarray(0, remaining) : chunk
+      stderrBytes += slice.byteLength
+      stderr += slice.toString('utf8')
     })
     child.on('error', (error) => {
       if (settled) return
@@ -195,7 +215,13 @@ export class BriefGitReader {
         ['ls-tree', '-r', '-l', '-z', commitSha, '--', dir],
         { allowFailure: true },
       )
-      if (listed.code !== 0 || !listed.stdout) return []
+      if (listed.code !== 0) {
+        const detail = listed.stderr.trim() || `git ls-tree exited with code ${listed.code}`
+        throw new Error(
+          `Failed to read Brief path "${dir}" at ${commitSha.slice(0, 12)}: ${detail}`,
+        )
+      }
+      if (!listed.stdout) return []
       return parseLsTreeOutput(listed.stdout)
     }
 

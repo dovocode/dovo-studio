@@ -1,4 +1,5 @@
 const SECRET_TAG: unique symbol = Symbol('dovo.secret')
+const SECRET_PHANTOM: unique symbol = Symbol('dovo.secret.value')
 const INSPECT_CUSTOM: symbol = Symbol.for('nodejs.util.inspect.custom')
 
 export const SECRET_REDACTED_TEXT = '[REDACTED]'
@@ -11,6 +12,7 @@ export const SECRET_REDACTED_TEXT = '[REDACTED]'
  */
 export interface Secret<T extends string = string> {
   readonly [SECRET_TAG]: true
+  readonly [SECRET_PHANTOM]?: T
   readonly label: string
   toString(): string
   toJSON(): string

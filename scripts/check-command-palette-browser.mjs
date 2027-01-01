@@ -164,7 +164,12 @@ try {
   assert.deepEqual(await page.evaluate(() => window.executed), ['history', 'new'])
   await opener.click()
   await input.fill('  ')
-  assert.deepEqual(await titles(), declarationOrder)
+  const recentOrder = [
+    'New thread',
+    'Thread history',
+    ...declarationOrder.filter((title) => title !== 'New thread' && title !== 'Thread history'),
+  ]
+  assert.deepEqual(await titles(), recentOrder)
   await input.fill('fonts')
   assert.deepEqual(await titles(), ['Open Appearance'])
   await input.fill('no-command-can-match-this')

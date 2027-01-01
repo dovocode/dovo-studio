@@ -21,7 +21,10 @@ import { pinnedSovereignAppLinkSchema } from '../../tasks/sovereign-app.js'
 import { studioToolsSchema } from '../studio-tools.js'
 import { runtimeIconSchema } from './runtime-icon.js'
 import { providerLaunchSchema } from './provider-launch.js'
-import { unattendedSpendLimitSchema } from '../../tasks/spend-limit.js'
+import {
+  unattendedSpendLimitOverridesSchema,
+  unattendedSpendLimitSchema,
+} from '../../tasks/spend-limit.js'
 import { botItemSchema } from '../../tasks/bot-items.js'
 import { botSuggestionSchema } from '../../tasks/bot-look-around.js'
 import { botDigestConfigSchema, defaultBotDigestConfig } from '../../tasks/bot-proactivity.js'
@@ -448,6 +451,8 @@ export const snapshotSchema = mutableStruct({
   desktopPhoneLayoutSupported: Schema.optional(Schema.Boolean),
   terminalExportBufferSupported: Schema.optional(Schema.Boolean),
   terminalExportRangeSupported: Schema.optional(Schema.Literal(true)),
+  terminalSearchOptionsSupported: Schema.optional(Schema.Literal(true)),
+  projectContentSearchOptionsSupported: Schema.optional(Schema.Literal(true)),
   inboxStateSyncSupported: Schema.optional(Schema.Boolean),
   threadHandoffSupported: Schema.optional(Schema.Boolean),
   appearanceSyncSupported: Schema.optional(Schema.Boolean),
@@ -588,6 +593,19 @@ export const snapshotSchema = mutableStruct({
   threadPendingHarnessSupported: Schema.optional(Schema.Literal(true)),
   /** Human Take control / Hand back toggle on agent-driven browser tabs. */
   browserTakeoverSupported: Schema.optional(Schema.Literal(true)),
+  /** Browser & desktop human takeovers stay paused across viewer disconnect until explicit hand-back. */
+  browserTakeoverExplicitHandbackSupported: Schema.optional(Schema.Literal(true)),
+  /** Active human browser takeovers synced across all paired devices. */
+  browserTakeovers: Schema.optional(
+    mutableArray(
+      mutableStruct({
+        resourceId: Schema.String,
+        deviceId: Schema.String,
+        reason: Schema.optional(Schema.String),
+        takenAt: Schema.String,
+      }),
+    ),
+  ),
   /** Expanded local browser bookmarks and history import alongside cookies. */
   browserHistoryImportSupported: Schema.optional(Schema.Literal(true)),
   browserTransferSupported: Schema.optional(Schema.Literal(true)),
@@ -917,6 +935,16 @@ export const snapshotSchema = mutableStruct({
   automationRruleSupported: Schema.optional(Schema.Literal(true)),
   /** External secret providers (OS Keychain, 1Password CLI, AWS Secrets Manager). */
   externalSecretsSupported: Schema.optional(Schema.Literal(true)),
+  /** Additional host-only external secret providers (`pass`, HashiCorp `vault`) with coalesced lookup. */
+  extendedExternalSecretsSupported: Schema.optional(Schema.Literal(true)),
+  /** Per-project and per-Bot unattended spend limit overrides plus zero-cost local model exemption. */
+  scopedSpendLimitsSupported: Schema.optional(Schema.Literal(true)),
+  /** Live container sandbox CPU/RAM/disk telemetry, full build log viewer, and one-click rebuild. */
+  sandboxTelemetryAndRebuildSupported: Schema.optional(Schema.Literal(true)),
+  /** Configurable backup retention caps, recovery export, restore rehearsal, and scheduled storage cleanup. */
+  storageRecoveryAndScheduleSupported: Schema.optional(Schema.Literal(true)),
+  /** Dead-letter queue inspection and idempotent replay for failed signed webhooks and automation runs. */
+  deadLetterReplaySupported: Schema.optional(Schema.Literal(true)),
   /** Multi-account isolated auth homes (`CODEX_HOME`, `CLAUDE_CONFIG_DIR`) & account failover. */
   providerAccountsSupported: Schema.optional(Schema.Literal(true)),
   /** Opt-in safe idle session hibernation with deterministic `--resume`. */
@@ -1117,6 +1145,10 @@ export const snapshotSchema = mutableStruct({
   desktopLockSummary: Schema.optional(desktopLockSummarySchema),
   /** Zero-SSH direct paired-runtime Device Host transport with HTTP artifact upload and WS port forwarding. */
   directDeviceHostsSupported: Schema.optional(Schema.Literal(true)),
+  /** Import candidate SSH device hosts from the local ~/.ssh/config file. */
+  sshConfigImportSupported: Schema.optional(Schema.Literal(true)),
+  /** Inline Linear issue creation from paired Studio clients. */
+  linearIssueCreateSupported: Schema.optional(Schema.Literal(true)),
   /** Expanded Device Hub v2 controls (all-platform orientation/appearance, logs, clipboard, location, permissions, wake). */
   deviceHubControlsV2Supported: Schema.optional(Schema.Literal(true)),
   /** Review-card proposals for MCP servers, Bots, redacted problem reports, and guest shares. */
@@ -1152,6 +1184,28 @@ export const snapshotSchema = mutableStruct({
   capabilityLeasesSupported: Schema.optional(Schema.Literal(true)),
   /** Unified fleet Needs You Decision Deck, loop breaker, and Morning Executive Brief (#260, #262). */
   decisionDeckSupported: Schema.optional(Schema.Literal(true)),
+  /** Durable OperationJournal with content-bound decision digests and crash-to-unknown reconciliation. */
+  operationDecisionsSupported: Schema.optional(Schema.Literal(true)),
+  /** Event-driven DurableWait conditions and deadlines replacing polling loops. */
+  durableWaitsSupported: Schema.optional(Schema.Literal(true)),
+  /** Durable ContextLedger epochs, pinned Brief rulings, and acceptance-committed delivery receipts. */
+  contextDeliverySupported: Schema.optional(Schema.Literal(true)),
+  /** Unified ScopedCredentialResolver with probe redaction and stdio env allow-list auditing. */
+  scopedCredentialCheckSupported: Schema.optional(Schema.Literal(true)),
+  /** Multi-repo pre+post-verified checkpoint manifests and background checkout writer ownership. */
+  checkpointManifestSupported: Schema.optional(Schema.Literal(true)),
+  /** Durable row-indexed SourceInbox external delivery lifecycle and provenance tracking. */
+  externalDeliveryStatusSupported: Schema.optional(Schema.Literal(true)),
+  /** Unified durable SurfaceControl controller leases with generation and observation freshness enforcement. */
+  surfaceLeaseSupported: Schema.optional(Schema.Literal(true)),
+  /** Owner-bound cross-peer operation receipts in PeerDirectory. */
+  peerOperationReceiptsSupported: Schema.optional(Schema.Literal(true)),
+  /** Manifest-bound resumable byte-range project transfers. */
+  projectTransferResumeSupported: Schema.optional(Schema.Literal(true)),
+  /** Reversible filtered container sandbox network routed through an active egress forwarder. */
+  filteredSandboxNetworkSupported: Schema.optional(Schema.Literal(true)),
+  /** Per-PTY monotonic byte cursor ring buffers with subscriber-isolated stream backpressure. */
+  terminalOutputCursorSupported: Schema.optional(Schema.Literal(true)),
   /** One-click redacted full-stack Bug Capsules, multi-viewport visual gate, and Meta-Studio trigger (#267, #268, #293). */
   bugCapsuleSupported: Schema.optional(Schema.Literal(true)),
   /** Offline-verifiable Ed25519 Proof-Carrying Code ledger in refs/notes/dovo-proof (#252, #296). */
@@ -1185,6 +1239,16 @@ export const snapshotSchema = mutableStruct({
   proofIdentityResolutionSupported: Schema.optional(Schema.Literal(true)),
   /** `/api/scm/git-blame` and `/api/scm/git-graph` accept `taskId` and `checkoutId` to read thread worktrees. */
   worktreeGitInsightsSupported: Schema.optional(Schema.Literal(true)),
+  /** `/api/scm/pulls/review-batch` submits multiple inline PR review comments atomically. */
+  batchedPullReviewSupported: Schema.optional(Schema.Literal(true)),
+  /** `/api/scm/work/pipelines/failed-logs` streams failed CI job step logs inline. */
+  pipelineJobLogsSupported: Schema.optional(Schema.Literal(true)),
+  /** `/api/mcp-gateway/probe` and `/api/mcp-gateway/reconnect` inspect and recycle MCP servers live. */
+  mcpHealthProbeSupported: Schema.optional(Schema.Literal(true)),
+  /** `/api/runtime/lan-discover` discovers local LAN runtimes via mDNS/Bonjour (HTTP + pairing codes preserved). */
+  lanDiscoverySupported: Schema.optional(Schema.Literal(true)),
+  /** `/api/tasks/commit` accepts `amend: true` for unpushed HEAD commits. */
+  commitAmendSupported: Schema.optional(Schema.Literal(true)),
   /** Pinned Sovereign Apps exposed directly in the Desktop rail, Launcher, and Mobile More/Quick Open. */
   pinnedSovereignApps: Schema.optional(mutableArray(pinnedSovereignAppLinkSchema)),
   /** Count of unresolved items currently waiting in this computer's Decision Deck. */
@@ -1457,6 +1521,31 @@ export const RUNTIME_CAPABILITY_CATALOG: readonly RuntimeCapabilityEntry[] = [
     label: 'Race Mode worktree cleanup',
     category: 'review',
   },
+  {
+    flag: 'batchedPullReviewSupported',
+    label: 'Batched PR review submission',
+    category: 'review',
+  },
+  {
+    flag: 'pipelineJobLogsSupported',
+    label: 'Inline failed CI job logs',
+    category: 'review',
+  },
+  {
+    flag: 'mcpHealthProbeSupported',
+    label: 'Live MCP server health & reconnect',
+    category: 'devices',
+  },
+  {
+    flag: 'lanDiscoverySupported',
+    label: 'Local LAN runtime discovery (mDNS)',
+    category: 'sync',
+  },
+  {
+    flag: 'commitAmendSupported',
+    label: 'Safe local commit amend',
+    category: 'review',
+  },
 ]
 
 export type MissingCapabilitySummary = {
@@ -1703,6 +1792,44 @@ export const runtimePreferencesSchema = mutableStruct({
   unattendedSpendLimitUsd: Schema.NullOr(unattendedSpendLimitSchema).pipe(
     Schema.withDecodingDefaultType(Effect.sync(() => null)),
   ),
+  /** Optional per-project (`repository:<id>`) or per-Bot (`bot:<id>`) spend limit overrides. */
+  unattendedSpendLimitOverrides: unattendedSpendLimitOverridesSchema.pipe(
+    Schema.withDecodingDefaultType(Effect.sync(() => ({}))),
+  ),
+  /** Exempt explicitly zero-cost / local models (e.g. Ollama, LM Studio, $0 overrides) from blocking spend limits. */
+  exemptLocalModelsFromSpendLimit: Schema.Boolean.pipe(
+    Schema.withDecodingDefaultType(Effect.sync(() => true)),
+  ),
+  /** Maximum retained local SQLite backup files. */
+  backupMaxCount: Schema.Number.pipe(
+    Schema.check(Schema.isInt()),
+    Schema.check(Schema.isBetween({ minimum: 1, maximum: 50 })),
+    Schema.withDecodingDefaultType(Effect.sync(() => 5)),
+  ),
+  /** Maximum total retained bytes across local SQLite backup files. */
+  backupMaxBytes: Schema.Number.pipe(
+    Schema.check(Schema.isInt()),
+    Schema.check(
+      Schema.isBetween({ minimum: 64 * 1024 * 1024, maximum: 100 * 1024 * 1024 * 1024 }),
+    ),
+    Schema.withDecodingDefaultType(Effect.sync(() => 512 * 1024 * 1024)),
+  ),
+  /** Opt-in periodic database cleanup schedule (reversible). */
+  scheduledStorageCleanup: mutableStruct({
+    enabled: Schema.Boolean,
+    intervalDays: Schema.Literals([7, 14, 30]),
+    pruneToolPayloadsOlderThanDays: Schema.Literals([30, 60, 90, 180, 365]),
+    vacuum: Schema.Boolean,
+  }).pipe(
+    Schema.withDecodingDefaultType(
+      Effect.sync(() => ({
+        enabled: false,
+        intervalDays: 7 as const,
+        pruneToolPayloadsOlderThanDays: 90 as const,
+        vacuum: true,
+      })),
+    ),
+  ),
   enableSmartModelSelection: Schema.Boolean.pipe(
     Schema.withDecodingDefaultType(Effect.sync(() => false)),
   ),
@@ -1898,6 +2025,8 @@ export const runtimePreferencesSchema = mutableStruct({
   activityRetentionDays: Schema.Literals([0, 30, 90, 365]).pipe(
     Schema.withDecodingDefaultType(Effect.sync(() => 90 as const)),
   ),
+  /** Optional mDNS/Bonjour advertisement on the local LAN so nearby devices find this runtime without typing its IP. Pairing codes remain required. */
+  enableLanDiscovery: Schema.Boolean.pipe(Schema.withDecodingDefaultType(Effect.sync(() => true))),
   /** Prefix for new task branches, e.g. `dovo/` or `feature/`; empty for none. */
   branchPrefix: Schema.String.pipe(
     Schema.check(Schema.isMaxLength(40)),
@@ -1935,3 +2064,89 @@ export function normalizeBranchPrefix(input: string) {
   const valid = Schema.decodeUnknownResult(runtimePreferencesSchema)({ branchPrefix: prefix })
   return { prefix, valid: valid._tag === 'Success' }
 }
+
+/** Batched PR review submission request (`POST /api/scm/pulls/review-batch`). */
+export const pullBatchReviewCommentSchema = mutableStruct({
+  path: maxValue(minValue(Schema.String, 1), 4000),
+  side: Schema.Literals(['additions', 'deletions']),
+  start: Schema.Int.check(Schema.isGreaterThan(0)),
+  end: Schema.Int.check(Schema.isGreaterThan(0)),
+  body: maxValue(minValue(Schema.String, 1), 65000),
+})
+export const pullBatchReviewSchema = mutableStruct({
+  repositoryId: Schema.optional(maxValue(minValue(Schema.String, 1), 200)),
+  connectionId: Schema.optional(maxValue(minValue(Schema.String, 1), 200)),
+  number: Schema.Int.check(Schema.isGreaterThan(0)),
+  headSha: maxValue(minValue(Schema.String, 1), 200),
+  baseSha: Schema.optional(maxValue(minValue(Schema.String, 1), 200)),
+  event: Schema.Literals(['COMMENT', 'APPROVE', 'REQUEST_CHANGES']),
+  body: maxValue(Schema.String, 65000),
+  comments: maxValue(mutableArray(pullBatchReviewCommentSchema), 100),
+})
+export const pullBatchReviewResponseSchema = mutableStruct({
+  url: Schema.optional(Schema.String),
+  submittedCount: Schema.Number,
+  batched: Schema.Boolean,
+})
+export type PullBatchReviewComment = Schema.Schema.Type<typeof pullBatchReviewCommentSchema>
+export type PullBatchReviewRequest = Schema.Schema.Type<typeof pullBatchReviewSchema>
+export type PullBatchReviewResponse = Schema.Schema.Type<typeof pullBatchReviewResponseSchema>
+
+/** Inline failed pipeline job log inspection (`POST /api/scm/work/pipelines/failed-logs`). */
+export const pipelineFailedLogsQuerySchema = mutableStruct({
+  repositoryId: maxValue(minValue(Schema.String, 1), 200),
+  runId: maxValue(minValue(Schema.String, 1), 200),
+  jobId: Schema.optional(maxValue(minValue(Schema.String, 1), 200)),
+})
+export const pipelineFailedLogsResponseSchema = mutableStruct({
+  runId: Schema.String,
+  jobId: Schema.optional(Schema.String),
+  jobName: Schema.optional(Schema.String),
+  url: Schema.optional(Schema.String),
+  logs: Schema.String,
+  truncated: Schema.optional(Schema.Boolean),
+  message: Schema.optional(Schema.String),
+})
+export type PipelineFailedLogsResponse = Schema.Schema.Type<typeof pipelineFailedLogsResponseSchema>
+
+/** Live MCP server health probe (`POST /api/mcp-gateway/probe`). */
+export const mcpServerProbeRequestSchema = mutableStruct({
+  name: maxValue(minValue(Schema.String, 1), 200),
+  transport: Schema.Literals(['http', 'stdio']),
+  url: Schema.optional(maxValue(Schema.String, 4096)),
+  command: Schema.optional(maxValue(Schema.String, 4096)),
+  args: Schema.optional(maxValue(mutableArray(maxValue(Schema.String, 1000)), 64)),
+  headers: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+})
+export const mcpServerProbeToolSchema = mutableStruct({
+  name: Schema.String,
+  description: Schema.optional(Schema.String),
+})
+export const mcpServerProbeResultSchema = mutableStruct({
+  name: Schema.String,
+  ok: Schema.Boolean,
+  status: Schema.Literals(['healthy', 'auth-required', 'unreachable', 'error']),
+  latencyMs: Schema.Number,
+  toolCount: Schema.optional(Schema.Number),
+  tools: Schema.optional(mutableArray(mcpServerProbeToolSchema)),
+  error: Schema.optional(Schema.String),
+  checkedAt: Schema.String,
+})
+export type McpServerProbeResult = Schema.Schema.Type<typeof mcpServerProbeResultSchema>
+
+/** Local LAN runtime discovered over mDNS/Bonjour (`POST /api/runtime/lan-discover`). */
+export const lanDiscoveredRuntimeSchema = mutableStruct({
+  runtimeId: Schema.String,
+  name: Schema.String,
+  address: Schema.String,
+  host: Schema.String,
+  port: Schema.Number,
+  protocolVersion: Schema.optional(Schema.Number),
+  lastSeenAt: Schema.String,
+})
+export const lanDiscoveryResultSchema = mutableStruct({
+  enabled: Schema.Boolean,
+  runtimes: mutableArray(lanDiscoveredRuntimeSchema),
+})
+export type LanDiscoveredRuntime = Schema.Schema.Type<typeof lanDiscoveredRuntimeSchema>
+export type LanDiscoveryResult = Schema.Schema.Type<typeof lanDiscoveryResultSchema>

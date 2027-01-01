@@ -15,6 +15,7 @@ import {
   useWebViewLoad,
   type BrowserActivity,
 } from './browser-liveliness'
+import { useWebViewRecovery } from '../ui/content/use-webview-recovery'
 import { BrowserLoadProgress } from './browser-load-progress'
 import { browserCopy } from './browser-copy'
 import { BrowserFindBar } from './browser-find-bar'
@@ -41,11 +42,14 @@ import { WorkspaceRowContent } from '../workspace/row-content'
 import { websiteRowValues } from '../workspace/website-row-values'
 import * as Clipboard from 'expo-clipboard'
 import { randomUUID } from 'expo-crypto'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react'
+import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react'
 import {
+  Alert,
+  BackHandler,
+  type GestureResponderEvent,
+  Image,
   Keyboard,
   KeyboardAvoidingView,
-  type LayoutChangeEvent,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   Platform,
@@ -55,6 +59,8 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native'
+import { useBrowserBar } from './use-browser-bar'
+import { BrowserDraftThreadPicker } from './browser-draft-thread-picker'
 import { WebView } from 'react-native-webview'
 import { BrowserSearchSettings } from './browser-search-settings'
 import { WebsiteCustomizationEditor } from './website-customization-editor'
@@ -70,14 +76,6 @@ import {
 } from './browser-profiles-support'
 import { BrowserGroupsSheet } from './browser-groups-sheet'
 import {
-  browserBarPresentation,
-  createBrowserScrollTracker,
-  markBrowserScrollResized,
-  offerBrowserScroll,
-  resetBrowserScroll,
-  setBrowserBarFolded,
-  type BrowserBarHoldReason,
-  type BrowserScrollSample,
   browserProfilesResultSchema,
   browserSelectionSchema,
   remoteBrowserFindResultSchema,
@@ -142,19 +140,24 @@ import { Choice } from '../ui/controls/choice'
 import { Field, SearchField } from '../ui/controls/field'
 import { designTokens } from '@dovo/design'
 import { Text } from '../ui/content/text'
+import { triggerNotificationHaptic, triggerSelectionHaptic } from '../ui/haptics'
+import { AppScrollView } from '../ui/layout/scroll'
 import { Sheet, type SheetHandle } from '../ui/layout/sheet'
 import { useTheme } from '../ui/theme'
 import { ScreenHeader } from '../ui/layout/screen-header'
 import {
+  adjacentActiveBrowserTab,
   promoteTab,
   remotePreviewTab,
   tabFromSavedPage,
   inactivePreviews,
   moveBrowserTab,
   browserAddress,
+  browserTabSite,
   browserTabProjectName,
   browserTabThreadContext,
   recordPage,
+  recentBrowserTargetThreads,
   recentTabs,
   visitTab,
   addTab,
@@ -177,6 +180,7 @@ import {
   saveProfileTabsAsBookmarks,
   clearBrowserHistory,
   type BrowserHistoryRangeHours,
+  type BrowserTargetThread,
   type RemovedTabGroupSnapshot,
   type BrowserSelection,
   type BrowserTab,
@@ -588,7 +592,16 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
   const nativePageFor = (tab: BrowserTab) =>
     native.status?.tabs.find((page) => page.tabId === tab.id && page.profileId === tab.profileId)
   const nativePage = nativePageFor(active)
-  const webKey = `${active.id}:${active.profileId}:${websiteReload}:${active.desktopSite ? 'desktop' : 'mobile'}`
+  const localWebRecovery = useWebViewRecovery(`${active.id}:${active.profileId}:${active.url}`, {
+    onAutoReload: () => setLocalPageError(''),
+    onGiveUp: () =>
+      setLocalPageError(uiText('This page stopped unexpectedly. Reload to try again.')),
+  })
+  const resetLocalWebRecovery = localWebRecovery.reset
+  useEffect(() => {
+    if (websiteReload > 0) resetLocalWebRecovery()
+  }, [websiteReload, resetLocalWebRecovery])
+  const webKey = `${active.id}:${active.profileId}:${websiteReload}:${localWebRecovery.generation}:${active.desktopSite ? 'desktop' : 'mobile'}`
   const webLoad = useWebViewLoad(!nativeAvailable && active.kind === 'local' ? webKey : undefined)
   const [remoteActivity, setRemoteActivity] = useState<BrowserActivity>()
   const agentActive = useBrowserAgentActive(
@@ -1348,7 +1361,7 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
         throw new Error(localProfileCapability.blockedNavigateError)
       if (DovoWebKitBrowser && !native.status)
         throw new Error(native.error || 'Native browser is still starting.')
-      const url = browserAddress(address, searchProfile?.search)
+      const url = browserAddress(address, searchProfile?.search, preferences.browserSearchBangs)
       setLocalPageError('')
       editing.current = false
       addressField.current?.blur()
@@ -1372,6 +1385,113 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
       } else if (direction === 'back') web.current?.goBack()
       else web.current?.goForward()
     })
+  const androidBackState = useRef({
+    focused,
+    certificateFor,
+    customization,
+    snoozingTab,
+    selection,
+    groupsOpen,
+    rowLayoutOpen,
+    threadOpen,
+    pageActionsOpen,
+    optionsOpen,
+    library,
+    findOpen,
+    addressEditing,
+    activeKind: active.kind,
+    canGoBack: nativeAvailable ? Boolean(nativePage?.canGoBack) : navigation.back,
+    moveBack: () => moveHistory('back'),
+    closeFind: () => closeFindInPage(true),
+    stopAddressEdit: () => {
+      addressField.current?.blur()
+      onAddressEditing(false)
+    },
+  })
+  androidBackState.current = {
+    focused,
+    certificateFor,
+    customization,
+    snoozingTab,
+    selection,
+    groupsOpen,
+    rowLayoutOpen,
+    threadOpen,
+    pageActionsOpen,
+    optionsOpen,
+    library,
+    findOpen,
+    addressEditing,
+    activeKind: active.kind,
+    canGoBack: nativeAvailable ? Boolean(nativePage?.canGoBack) : navigation.back,
+    moveBack: () => moveHistory('back'),
+    closeFind: () => closeFindInPage(true),
+    stopAddressEdit: () => {
+      addressField.current?.blur()
+      onAddressEditing(false)
+    },
+  }
+  useEffect(() => {
+    if (Platform.OS !== 'android') return
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      const state = androidBackState.current
+      if (!state.focused) return false
+      if (state.certificateFor) {
+        setCertificateFor('')
+        return true
+      }
+      if (state.customization) {
+        setCustomization(null)
+        return true
+      }
+      if (state.snoozingTab) {
+        setSnoozingTab(null)
+        return true
+      }
+      if (state.selection) {
+        setSelection(null)
+        return true
+      }
+      if (state.groupsOpen) {
+        setGroupsOpen(false)
+        return true
+      }
+      if (state.rowLayoutOpen) {
+        setRowLayoutOpen(false)
+        return true
+      }
+      if (state.threadOpen) {
+        setThreadOpen(false)
+        return true
+      }
+      if (state.pageActionsOpen) {
+        setPageActionsOpen(false)
+        return true
+      }
+      if (state.optionsOpen) {
+        setOptionsOpen(false)
+        return true
+      }
+      if (state.library) {
+        setLibrary(null)
+        return true
+      }
+      if (state.findOpen) {
+        state.closeFind()
+        return true
+      }
+      if (state.addressEditing) {
+        state.stopAddressEdit()
+        return true
+      }
+      if (state.activeKind === 'local' && state.canGoBack) {
+        state.moveBack()
+        return true
+      }
+      return false
+    })
+    return () => subscription.remove()
+  }, [])
   const reloadLocal = () =>
     void act(async () => {
       setLocalPageError('')
@@ -1762,6 +1882,11 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
         </View>
       )
     })
+  const recentTargetThreads = useMemo(
+    () => recentBrowserTargetThreads(runtime.overviews, 3),
+    [runtime.overviews],
+  )
+  const remoteBarSwipeStart = useRef<{ x: number; y: number } | null>(null)
   const iosTabCanvas = Platform.OS === 'ios' && !unified
   if (!loaded)
     return (
@@ -1801,6 +1926,33 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
         : 12
   const floatingBarInset =
     floatingBarHeight?.keyboard === keyboard ? floatingBarHeight.height : TAB_BAR_PILL_HEIGHT + 8
+  const swipeAdjacentTab = (direction: 'prev' | 'next') => {
+    const target = adjacentActiveBrowserTab(current.current.tabs, active.id, direction, clock)
+    if (!target || target.id === active.id) return
+    triggerSelectionHaptic()
+    change((state) => visitTab(state, target.id))
+  }
+  const sendPageToRecentThread = (target: BrowserTargetThread) =>
+    void act(async () => {
+      const entry = runtime.overviews.find((item) => item.profile.id === target.runtimeId)
+      const task = entry?.snapshot?.workspace.tasks.find((item) => item.id === target.taskId)
+      if (!entry?.connected || !task) {
+        throw new Error('This thread’s computer is offline or the thread is unavailable.')
+      }
+      await appendRuntimeDraft(
+        entry.profile.id,
+        task.id,
+        appendBrowserDraft('', { text: '', url: active.url, title: active.title }),
+        task.draft,
+      )
+      triggerNotificationHaptic('success')
+      setNotice(
+        uiText('Added page to “{value0}” draft. Review before sending.', {
+          value0: target.title,
+        }),
+      )
+      pageActionsSheet.current?.dismiss()
+    })
   const openNewTabFromBar = () => {
     newTab()
     if (source === 'device') {
@@ -1844,6 +1996,8 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
       onOptions={() => setOptionsOpen(true)}
       onThreads={fullBleed ? () => navigate('tasks') : undefined}
       onNewTab={fullBleed && !library ? openNewTabFromBar : undefined}
+      onSwipeTab={swipeAdjacentTab}
+      customBangs={preferences.browserSearchBangs}
     />
   )
   const findBar = findOpen && capabilities.findInPage.supported && (
@@ -1898,6 +2052,22 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
           </BrowserBarSurface>
         )}
         <BrowserBarSurface
+          onTouchStart={(event: GestureResponderEvent) => {
+            remoteBarSwipeStart.current = {
+              x: event.nativeEvent.pageX,
+              y: event.nativeEvent.pageY,
+            }
+          }}
+          onTouchEnd={(event: GestureResponderEvent) => {
+            const start = remoteBarSwipeStart.current
+            remoteBarSwipeStart.current = null
+            if (!start) return
+            const dx = event.nativeEvent.pageX - start.x
+            const dy = event.nativeEvent.pageY - start.y
+            if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+              swipeAdjacentTab(dx < 0 ? 'next' : 'prev')
+            }
+          }}
           style={{
             flex: 1,
             minWidth: 0,
@@ -2149,6 +2319,7 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
                   targetId={active.remoteTargetId}
                   profileId={active.profileId}
                   searchEngine={searchProfile?.search}
+                  customBangs={preferences.browserSearchBangs}
                   searchReady={profilesOwner === active.runtimeId}
                   initialUrl={active.url}
                   reloadToken={websiteReload}
@@ -2312,6 +2483,7 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
               })
             }
             onError={(event) => setLocalPageError(event.nativeEvent.description)}
+            {...localWebRecovery.webViewProps}
             onLoad={() => {
               setLocalPageError('')
               if (findOpenRef.current && findQueryRef.current.trim()) {
@@ -2608,6 +2780,23 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
               setQuery('')
             }}
           />
+          {recentTargetThreads.length > 0 && !!active.url && !nativeOpening && (
+            <View style={{ gap: 6, paddingTop: 4 }}>
+              <Text style={[styles.muted, { fontSize: 12 }]}>
+                {uiText('Send to recent thread')}
+              </Text>
+              {recentTargetThreads.map((target) => (
+                <Action
+                  key={`${target.runtimeId}:${target.taskId}`}
+                  compact
+                  secondary
+                  label={`${target.title} · ${target.runtimeName}`}
+                  disabled={busy}
+                  onPress={() => sendPageToRecentThread(target)}
+                />
+              ))}
+            </View>
+          )}
         </Sheet>
       )}
       {certificateFor === certificateKey && active.kind === 'local' && websiteOrigin && (
@@ -2772,6 +2961,10 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
                   (!owner?.connected || profilesOwner !== active.runtimeId))
               }
               onSave={saveSearchEngine}
+              customBangs={preferences.browserSearchBangs}
+              onSaveCustomBangs={(browserSearchBangs) =>
+                updateMobilePreferences({ browserSearchBangs })
+              }
             />
           )}
           {active.kind === 'remote' && !isPrivateBrowserProfile(active.profileId) && (
@@ -3301,7 +3494,140 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
                               </>
                             )}
                           </View>
-                          {!collapsed && (
+                          {!collapsed && group.key === 'pinned' ? (
+                            <AppScrollView
+                              horizontal
+                              testID="Browser pinned tabs strip"
+                              accessibilityLabel={uiText('Pinned')}
+                              contentContainerStyle={{
+                                flexDirection: 'row',
+                                alignItems: 'flex-start',
+                                gap: 10,
+                                paddingHorizontal: 4,
+                                paddingTop: 4,
+                                paddingBottom: 6,
+                              }}
+                            >
+                              {group.items.map((tab) => {
+                                const selected = tab.id === active.id
+                                const site = browserTabSite(tab)
+                                const label = tab.title || site || uiText('New tab')
+                                const icon =
+                                  'favicon' in tab && typeof tab.favicon === 'string'
+                                    ? tab.favicon
+                                    : undefined
+                                return (
+                                  <Pressable
+                                    key={tab.id}
+                                    accessibilityRole="button"
+                                    accessibilityLabel={uiText('Open {value0}', {
+                                      value0: label,
+                                    })}
+                                    accessibilityHint={[describe(tab), tab.url]
+                                      .filter(Boolean)
+                                      .join(' · ')}
+                                    accessibilityState={{ selected }}
+                                    accessibilityActions={[
+                                      { name: 'unpin', label: uiText('Unpin') },
+                                    ]}
+                                    onAccessibilityAction={(event) => {
+                                      if (event.nativeEvent.actionName === 'unpin' && !busy)
+                                        change((state) => togglePinnedTab(state, tab.id))
+                                    }}
+                                    onPress={() => open(tab)}
+                                    onLongPress={() => {
+                                      if (busy) return
+                                      Alert.alert(label, site || tab.url, [
+                                        { text: uiText('Cancel'), style: 'cancel' },
+                                        {
+                                          text: uiText('Unpin'),
+                                          onPress: () =>
+                                            change((state) => togglePinnedTab(state, tab.id)),
+                                        },
+                                      ])
+                                    }}
+                                    style={({ pressed }) => ({
+                                      width: 58,
+                                      alignItems: 'center',
+                                      gap: 5,
+                                      paddingVertical: 4,
+                                      paddingHorizontal: 2,
+                                      borderRadius: 12,
+                                      backgroundColor:
+                                        pressed || selected ? colors.selection : 'transparent',
+                                    })}
+                                  >
+                                    <View style={{ position: 'relative', width: 44, height: 44 }}>
+                                      <View
+                                        style={{
+                                          flex: 1,
+                                          borderRadius: 12,
+                                          overflow: 'hidden',
+                                          alignItems: 'center',
+                                          justifyContent: 'center',
+                                          borderWidth: selected ? 1.5 : 1,
+                                          borderColor: selected ? colors.accent : colors.border,
+                                          backgroundColor: colors.elevated,
+                                        }}
+                                      >
+                                        {icon ? (
+                                          <Image
+                                            source={{ uri: icon }}
+                                            style={{ width: 24, height: 24, borderRadius: 4 }}
+                                          />
+                                        ) : (
+                                          <Text
+                                            style={[
+                                              styles.text,
+                                              { fontSize: 14, fontWeight: '700' },
+                                            ]}
+                                          >
+                                            {(site || label).slice(0, 2).toUpperCase()}
+                                          </Text>
+                                        )}
+                                      </View>
+                                      {tab.kind === 'remote' && (
+                                        <View
+                                          style={{
+                                            position: 'absolute',
+                                            right: -2,
+                                            bottom: -2,
+                                            width: 16,
+                                            height: 16,
+                                            borderRadius: 8,
+                                            alignItems: 'center',
+                                            justifyContent: 'center',
+                                            backgroundColor: colors.surface,
+                                            borderWidth: 1,
+                                            borderColor: colors.border,
+                                          }}
+                                        >
+                                          <Icon name="device" size={10} color={colors.muted} />
+                                        </View>
+                                      )}
+                                    </View>
+                                    <Text
+                                      numberOfLines={1}
+                                      style={[
+                                        styles.text,
+                                        {
+                                          width: '100%',
+                                          fontSize: 12,
+                                          lineHeight: 15,
+                                          letterSpacing: -0.1,
+                                          textAlign: 'center',
+                                          color: selected ? colors.text : colors.muted,
+                                          fontWeight: selected ? '600' : '500',
+                                        },
+                                      ]}
+                                    >
+                                      {label}
+                                    </Text>
+                                  </Pressable>
+                                )
+                              })}
+                            </AppScrollView>
+                          ) : !collapsed ? (
                             <View
                               style={{
                                 borderRadius: designTokens.radius.card,
@@ -3499,7 +3825,7 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
                                 )
                               })}
                             </View>
-                          )}
+                          ) : null}
                         </View>
                       )
                     })}
@@ -3745,74 +4071,5 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
         </Sheet>
       )}
     </KeyboardAvoidingView>
-  )
-}
-
-function useBrowserBar(page: string, url: string, loading: boolean, hold: BrowserBarHoldReason) {
-  const scroll = useRef(createBrowserScrollTracker())
-  const viewport = useRef<{ width: number; height: number } | undefined>(undefined)
-  const [folded, setFolded] = useState(false)
-  const held = browserBarPresentation(true, hold) === 'expanded'
-  const reset = () => {
-    scroll.current = resetBrowserScroll()
-    setFolded(false)
-  }
-  useLayoutEffect(reset, [page, url, held])
-  useLayoutEffect(() => {
-    if (loading) reset()
-  }, [loading])
-  const onScroll = (sample: Omit<BrowserScrollSample, 'nowMs'>) => {
-    if (held) return
-    const previous = scroll.current
-    const next = offerBrowserScroll(previous, { ...sample, nowMs: Date.now() })
-    scroll.current = next
-    if (next.folded !== previous.folded) setFolded(next.folded)
-  }
-  const onLayout = ({ nativeEvent: { layout } }: LayoutChangeEvent) => {
-    const previous = viewport.current
-    viewport.current = layout
-    if (previous && (previous.height !== layout.height || previous.width !== layout.width))
-      scroll.current = markBrowserScrollResized(scroll.current, Date.now())
-  }
-  const expand = () => {
-    scroll.current = setBrowserBarFolded(scroll.current, false)
-    setFolded(false)
-  }
-  return { collapsed: folded && !held, onScroll, onLayout, expand }
-}
-
-function BrowserDraftThreadPicker({
-  query,
-  busy,
-  onPick,
-}: {
-  query: string
-  busy: boolean
-  onPick: (runtimeId: string, taskId: string) => void
-}) {
-  const uiText = useInterfaceText()
-  const overviews = useSelectedRuntime(runtimeProvider, (value) => value.overviews)
-  const lower = query.toLowerCase()
-  return (
-    <>
-      {overviews.flatMap((entry) =>
-        (entry.snapshot?.workspace.tasks ?? [])
-          .filter(
-            (task) =>
-              !task.archived &&
-              !task.example &&
-              `${task.title} ${entry.profile.name}`.toLowerCase().includes(lower),
-          )
-          .map((task) => (
-            <Action
-              key={entry.profile.id + task.id}
-              secondary
-              label={`${task.title || uiText('Untitled thread')} · ${entry.profile.name}`}
-              disabled={busy || !entry.connected}
-              onPress={() => onPick(entry.profile.id, task.id)}
-            />
-          )),
-      )}
-    </>
   )
 }

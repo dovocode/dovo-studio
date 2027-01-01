@@ -27,6 +27,8 @@ import {
   type SelectionRange,
 } from './selection'
 import { lastUpdateBoundary, SYNCHRONIZED_OUTPUT_MODE } from './synchronized-output'
+import { Osc8LinkTracker } from './osc8-links'
+import { TerminalBellDetector } from './bell-detector'
 import type {
   TerminalRenderer,
   TerminalRenderOptions,
@@ -38,6 +40,7 @@ import type {
   BrowserTerminalOptions,
   TerminalPoint,
   TerminalPortEvent,
+  TerminalSearchHighlight,
   TerminalViewportLine,
   TerminalViewport,
   TerminalWorkerEvent,
@@ -54,6 +57,9 @@ let canvas: OffscreenCanvas | undefined
 let presentation: OffscreenCanvasRenderingContext2D | undefined
 let lastFrame: TerminalRenderFrame | undefined
 let lastViewport: TerminalViewport | undefined
+const osc8Links = new Osc8LinkTracker()
+const bellDetector = new TerminalBellDetector()
+let searchHighlight: TerminalSearchHighlight | null = null
 let offscreenOutput = false
 let renderingSuspended = false
 let options: BrowserTerminalOptions
@@ -357,6 +363,9 @@ function draw() {
         range !== undefined && absolute >= range.start.y && absolute <= range.end.y
       const selStart = rowSelected ? (absolute === range!.start.y ? range!.start.x : 0) : 0
       const selEnd = rowSelected ? (absolute === range!.end.y ? range!.end.x : cols) : 0
+      const rowHighlighted = searchHighlight !== null && searchHighlight.line === absolute
+      const hlStart = rowHighlighted ? searchHighlight!.start : 0
+      const hlEnd = rowHighlighted ? searchHighlight!.end : 0
       for (let x = 0; x < cols; x++) {
         const cell = inHistory ? historyLine?.[x] : viewport[offset + x]
         const chars = cell ? cellText(cell, absolute, x, history) : ' '
@@ -371,6 +380,9 @@ function draw() {
         if (rowSelected && x >= selStart && x < selEnd) {
           background = selBg
           foreground = selFg
+        } else if (rowHighlighted && x >= hlStart && x < hlEnd) {
+          background = options.theme.yellow ?? '#eab308'
+          foreground = options.theme.black ?? '#111111'
         } else if (
           cell &&
           cell.codepoint > 32 &&
@@ -441,6 +453,7 @@ function draw() {
       metrics: { cellWidth: metrics.cellWidth, cellHeight: metrics.cellHeight },
       cursor,
       mouseTracking: terminal.hasMouseTracking(),
+      bracketedPaste: terminal.hasBracketedPaste(),
       linesFromBottom: history - top,
       altScreen,
     }
@@ -451,6 +464,7 @@ function draw() {
       top !== lastViewport.top ||
       history !== lastViewport.history ||
       nextViewport.mouseTracking !== lastViewport.mouseTracking ||
+      nextViewport.bracketedPaste !== lastViewport.bracketedPaste ||
       altScreen !== lastViewport.altScreen ||
       lines.some((line, y) => line !== lastViewport?.lines[y])
     ) {
@@ -576,6 +590,12 @@ function insideSynchronizedUpdate() {
 }
 function parseOutput(data: Uint8Array) {
   if (!data.length) return
+  if (osc8Links.feed(data)) {
+    post({ type: 'osc8Links', links: osc8Links.snapshot() })
+  }
+  if (bellDetector.feed(data) && !replaying) {
+    post({ type: 'bell' })
+  }
   terminal.write(data)
   if (insideSynchronizedUpdate()) renders.output('unfinished')
   else renders.output(lastUpdateBoundary(data)?.action === 'end' ? 'finished' : 'plain')
@@ -614,6 +634,8 @@ function receive(data: ArrayBuffer | string, id: number) {
       if (frame.type === 'replayStart') {
         savedTop = top
         savedFollow = follow
+        osc8Links.reset()
+        bellDetector.reset()
         createEngine()
         replaying = true
       } else if (frame.type === 'replayEnd') {
@@ -864,7 +886,11 @@ async function handle(message: TerminalWorkerRequest) {
         mods,
         utf8: message.key.length === 1 ? message.key : undefined,
       })
-      if (encoded.length) input(decoder.decode(encoded))
+      if (encoded.length) {
+        const decoded = decoder.decode(encoded)
+        input(decoded)
+        post({ type: 'userInput', text: decoded, paste: false })
+      }
       break
     }
     case 'focus':
@@ -908,6 +934,33 @@ async function handle(message: TerminalWorkerRequest) {
       }
       break
     }
+    case 'setSearchHighlight':
+      searchHighlight = message.highlight
+      lastFrame = undefined
+      renders.viewChanged()
+      break
+    case 'clearScrollback':
+      terminal.write('\x1b[3J\x1b[2J\x1b[H')
+      searchHighlight = null
+      forgetSelection()
+      post({ type: 'selection', text: '' })
+      top = 0
+      follow = true
+      lastFrame = undefined
+      renders.paintNow()
+      break
+    case 'hardReset':
+      terminal.write('\x1bc\x1b[3J')
+      osc8Links.reset()
+      bellDetector.reset()
+      searchHighlight = null
+      forgetSelection()
+      post({ type: 'selection', text: '' })
+      top = 0
+      follow = true
+      lastFrame = undefined
+      renders.paintNow()
+      break
     case 'selectAll':
       selection = {
         start: { x: 0, y: 0 },

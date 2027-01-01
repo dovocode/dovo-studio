@@ -67,7 +67,7 @@ function findRevealCallsInFile(fullPath) {
   return calls
 }
 
-test('AST reveal() sink audit: only explicitly allowlisted cryptographic/IPC sinks unwrap Secret<T>', () => {
+void test('AST reveal() sink audit: only explicitly allowlisted cryptographic/IPC sinks unwrap Secret<T>', () => {
   const roots = [
     join(repoRoot, 'apps/desktop/electron'),
     join(repoRoot, 'apps/mobile/src'),

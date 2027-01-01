@@ -105,7 +105,7 @@ export const mcpPresets: ReadonlyArray<McpPreset> = [
     name: 'Google Workspace (gwscli)',
     category: 'email-calendar',
     description:
-      'Google’s official Workspace CLI (gwscli) for Gmail, Calendar, Drive, Docs, Sheets, Slides, Chat, and Tasks — CLI + agent skills, no MCP server needed.',
+      'Google’s official Workspace CLI (gwscli) for Gmail, Calendar, Drive, Docs, Sheets, Slides, Chat, and Tasks: CLI + agent skills, no MCP server needed.',
     authMode: 'cli',
     docsUrl: 'https://developers.google.com/workspace/guides/workspace-cli',
     commands: [
@@ -127,7 +127,7 @@ export const mcpPresets: ReadonlyArray<McpPreset> = [
       },
     ],
     setupNotes: [
-      'Uses Google’s official Workspace CLI (gwscli) directly from the shell with bundled agent skills — no MCP server entry is required (the community @googleworkspace/cli mcp command is unsupported).',
+      'Uses Google’s official Workspace CLI (gwscli) directly from the shell with bundled agent skills. No MCP server entry is required (the community @googleworkspace/cli mcp command is unsupported).',
       'Create a personal-mode Google Cloud OAuth client at https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=desktop&isAgent=true, download client_secret.json, then run `gwscli auth setup` and `gwscli auth login` interactively.',
     ],
   },

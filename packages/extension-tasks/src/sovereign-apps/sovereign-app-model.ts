@@ -1,3 +1,4 @@
+import type { SovereignApp, SovereignAppMigration, SovereignAppVersion } from '@dovo/protocol'
 import type { InterfaceValues } from '@dovo/studio-core/interface-language'
 
 type UiText = (text: string, values?: InterfaceValues) => string
@@ -10,6 +11,75 @@ export function cellText(value: unknown): string {
 
 export function rowColumns(rows: readonly Row[]): string[] {
   return [...new Set(rows.flatMap((row) => Object.keys(row)))]
+}
+
+export function filterSovereignRows(
+  rows: readonly Row[],
+  columns: readonly string[],
+  query: string,
+): Row[] {
+  const needle = query.trim().toLowerCase()
+  if (!needle) return [...rows]
+  return rows.filter((row) =>
+    columns.some((col) => cellText(row[col]).toLowerCase().includes(needle)),
+  )
+}
+
+function escapeCsvCell(value: string): string {
+  if (/[",\r\n]/.test(value)) return `"${value.replaceAll('"', '""')}"`
+  return value
+}
+
+export function serializeSovereignRowsCsv(
+  rows: readonly Row[],
+  columns: readonly string[],
+): string {
+  const header = columns.map(escapeCsvCell).join(',')
+  const body = rows.map((row) => columns.map((col) => escapeCsvCell(cellText(row[col]))).join(','))
+  return [header, ...body].join('\n')
+}
+
+export function serializeSovereignRowsJson(
+  rows: readonly Row[],
+  columns: readonly string[],
+): string {
+  const projected = rows.map((row) => {
+    const out: Record<string, unknown> = {}
+    for (const col of columns) out[col] = row[col] ?? null
+    return out
+  })
+  return JSON.stringify(projected, null, 2)
+}
+
+export interface SovereignVersionDiff {
+  from: SovereignAppVersion
+  to: SovereignAppVersion
+  bundleChanged: boolean
+  migrationsBetween: SovereignAppMigration[]
+  direction: 'upgrade' | 'downgrade' | 'same'
+}
+
+export function buildSovereignVersionDiff(
+  app: SovereignApp,
+  fromVersion: number,
+  toVersion: number,
+): SovereignVersionDiff | undefined {
+  const from = app.versions.find((entry) => entry.version === fromVersion)
+  const to = app.versions.find((entry) => entry.version === toVersion)
+  if (!from || !to) return undefined
+  const low = Math.min(from.version, to.version)
+  const high = Math.max(from.version, to.version)
+  const migrationsBetween = app.migrations
+    .filter((migration) => migration.version > low && migration.version <= high)
+    .sort((a, b) => a.version - b.version)
+  return {
+    from,
+    to,
+    bundleChanged: from.bundleHash !== to.bundleHash,
+    migrationsBetween,
+    direction:
+      to.version > from.version ? 'upgrade' : to.version < from.version ? 'downgrade' : 'same',
+  }
 }
 
 export function tableQuery(table: string | undefined): string {

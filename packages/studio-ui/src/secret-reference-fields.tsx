@@ -20,10 +20,12 @@ export function SecretReferenceFields({
   value,
   onChange,
   disabled,
+  extendedSecretsSupported,
 }: {
   value: AgentSecretReference
   onChange: (value: AgentSecretReference) => void
   disabled?: boolean
+  extendedSecretsSupported?: boolean
 }) {
   const uiText = useInterfaceText()
 
@@ -50,6 +52,13 @@ export function SecretReferenceFields({
           </SelectContent>
         </Select>
       </FormField>
+      {extendedSecretsSupported === false && (
+        <p className="text-micro text-muted-foreground">
+          {uiText(
+            'Update Dovo on this computer to resolve HashiCorp Vault, AWS Secrets Manager, and GCP Secret Manager references.',
+          )}
+        </p>
+      )}
       <FormField
         label={
           value.provider === 'onepassword'

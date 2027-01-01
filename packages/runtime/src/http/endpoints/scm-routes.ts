@@ -11,6 +11,7 @@ import {
   forgeWorkOptionsSchema,
   jiraBoardsSchema,
   jiraSprintsSchema,
+  pipelineFailedLogsQuerySchema,
   pullDetailSectionSchema,
   pullArtifactDeleteInputSchema,
   pullArtifactDetailInputSchema,
@@ -325,6 +326,12 @@ export function scmRoute(request: IncomingMessage, path: string) {
         )
       if (method === 'POST' && path === '/api/scm/work/task')
         return yield* createWorkTaskEffect(s, yield* serviceResult(body(request)))
+      if (method === 'POST' && path === '/api/scm/work/pipelines/failed-logs') {
+        const query = decode(pipelineFailedLogsQuerySchema, yield* serviceResult(body(request)))
+        return yield* serviceResult(
+          s.forgeWork.pipelineFailedLogs(query.repositoryId, query.runId, query.jobId),
+        )
+      }
       if (method === 'POST' && path.startsWith('/api/scm/work/')) {
         const input = decode(
           refine(
@@ -907,6 +914,20 @@ export function scmRoute(request: IncomingMessage, path: string) {
             input.taskId,
             input,
           )
+        if (path === '/api/scm/pulls/review-batch') {
+          const result = yield* serviceResult(s.pulls.reviewBatch(cwd, input))
+          s.pullCache.invalidate(
+            cwd,
+            decode(
+              Schema.Number.pipe(Schema.check(Schema.isFinite())).pipe(
+                Schema.check(Schema.isInt()),
+                Schema.check(Schema.isGreaterThan(0)),
+              ),
+              input.number,
+            ),
+          )
+          return yield* serviceResult(result)
+        }
         if (path === '/api/scm/pulls/comment') {
           const result = yield* serviceResult(s.pulls.comment(cwd, input))
           s.pullCache.invalidate(
@@ -1137,9 +1158,10 @@ export function scmRoute(request: IncomingMessage, path: string) {
             maxValue(minValue(Schema.String.pipe(Schema.decodeTo(Schema.Trim)), 1), 4000),
             input.message,
           )
+          const amend = Boolean(input.amend)
           const commit = yield* s.tasks.withCheckoutEditEffect(
             cwd,
-            runtimeOperation(() => s.git.commit(cwd, message)),
+            runtimeOperation(() => s.git.commit(cwd, message, { amend })),
           )
           return { commit }
         }

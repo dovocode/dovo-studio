@@ -3,7 +3,9 @@ import { runtimeRecoveryScope, type Task } from '@dovo/protocol'
 import type { TaskEntry, TaskSource } from '../list/task-collection'
 import {
   collectLocalStartupDraftEntries,
+  matchesSearchEntryFilters,
   mergeSwitcherEntries,
+  splitSearchHighlight,
   switcherEntryDetail,
   switcherEntryStatus,
 } from './task-search-dialog'
@@ -114,5 +116,55 @@ describe('TaskSearchDialog local drafts and sidebar labels (#27)', () => {
     // Deduplicates once the draft is committed/present in entries
     const merged = mergeSwitcherEntries([discovered[0]], discovered)
     expect(merged.entries).toHaveLength(1)
+  })
+
+  it('filters entries by project, computer, status, role, and date range and highlights query matches', () => {
+    const now = Date.parse('2026-12-30T12:00:00Z')
+    const entry = makeEntry({
+      status: 'review',
+      waitingForFeedback: true,
+      updatedAt: '2026-12-29T18:00:00.000Z',
+    })
+    expect(
+      matchesSearchEntryFilters(
+        entry,
+        {
+          projectKey: entry.projectKey,
+          computerId: 'mac-mini',
+          status: 'waiting',
+          role: 'assistant',
+          dateRange: '24h',
+        },
+        { role: 'assistant', now },
+      ),
+    ).toBe(true)
+    expect(
+      matchesSearchEntryFilters(
+        entry,
+        {
+          projectKey: '',
+          computerId: 'mac-mini',
+          status: 'waiting',
+          role: 'user',
+          dateRange: '24h',
+        },
+        { role: 'assistant', now },
+      ),
+    ).toBe(false)
+    expect(
+      matchesSearchEntryFilters(
+        makeEntry({ updatedAt: '2026-12-01T00:00:00.000Z' }),
+        { projectKey: '', computerId: '', status: 'all', role: 'all', dateRange: '7d' },
+        { now },
+      ),
+    ).toBe(false)
+
+    const parts = splitSearchHighlight('Investigate websocket retry delay', 'websocket delay')
+    expect(parts).toEqual([
+      { text: 'Investigate ', match: false },
+      { text: 'websocket', match: true },
+      { text: ' retry ', match: false },
+      { text: 'delay', match: true },
+    ])
   })
 })

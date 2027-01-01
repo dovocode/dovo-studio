@@ -31,7 +31,14 @@ import { useCallback, useMemo, useRef, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useLiveRefresh } from '../detail/live-refresh'
 import { DiskActions } from './disk-actions'
-import { FileDiff, FlaskConical, PanelRightClose } from 'lucide-react'
+import {
+  CheckCheck,
+  CircleHelp,
+  FileDiff,
+  FlaskConical,
+  PanelRightClose,
+  RotateCcw,
+} from 'lucide-react'
 import { pendingReviewComments, reviewFindings } from '@dovo/protocol'
 import { ReviewFindings } from '../chat/thread/review-findings'
 import { CommitBar } from './commit-bar'
@@ -48,6 +55,8 @@ import {
   EmptyState,
   IconButton,
   Input,
+  Kbd,
+  Popover,
   ErrorBoundary,
   Dialog,
   DialogContent,
@@ -98,6 +107,11 @@ function PrimaryReviewPane({
   const [byPurpose, setByPurpose] = useApplicationState(false)
   const [split, setSplit] = useApplicationState(useDiffOptions().defaultSplit)
   const [commitsOpen, setCommitsOpen] = useState(false)
+  const [shortcutsOpen, setShortcutsOpen] = useState(false)
+  const [viewedUndo, setViewedUndo] = useState<{
+    label: string
+    snapshot: Map<string, { fingerprint: string; viewed: boolean }>
+  } | null>(null)
   const {
     setWorkspace,
     request,
@@ -331,6 +345,40 @@ function PrimaryReviewPane({
     [visibleFiles, fingerprints, review.progress, related, source.kind, fileState],
   )
   const file = files.find((item) => item.path === selected) ?? files[0]
+  const viewedCount = useMemo(
+    () => files.reduce((total, entry) => total + (entry.viewed ? 1 : 0), 0),
+    [files],
+  )
+  const applyBulkViewed = useCallback(
+    (nextViewed: boolean) => {
+      if (!review.ready || editing || task.example || !files.length) return
+      const snapshot = new Map<string, { fingerprint: string; viewed: boolean }>()
+      let changed = 0
+      for (const entry of files) {
+        const mark = fileState(entry)
+        if (!mark) continue
+        snapshot.set(entry.path, { fingerprint: mark.fingerprint, viewed: mark.viewed })
+        if (mark.viewed !== nextViewed) {
+          review.setViewed(entry.path, mark.fingerprint, nextViewed)
+          changed += 1
+        }
+      }
+      if (changed > 0) {
+        setViewedUndo({
+          label: nextViewed ? 'Marked all viewed' : 'Reset viewed files',
+          snapshot,
+        })
+      }
+    },
+    [editing, fileState, files, review, task.example],
+  )
+  const undoBulkViewed = useCallback(() => {
+    if (!viewedUndo || !review.ready || editing || task.example) return
+    for (const [path, entry] of viewedUndo.snapshot) {
+      review.setViewed(path, entry.fingerprint, entry.viewed)
+    }
+    setViewedUndo(null)
+  }, [editing, review, task.example, viewedUndo])
   const workingPreview = useWorkingChangePreview(
     connected && selectedWorkingChangeSupported && source.kind === 'working',
     task,
@@ -663,6 +711,11 @@ function PrimaryReviewPane({
           }
           return
         }
+        if (event.key === '?') {
+          event.preventDefault()
+          setShortcutsOpen((open) => !open)
+          return
+        }
         if (event.key === 'v' && review.ready && file && !task.example) {
           const mark = fileState(file)
           if (mark) {
@@ -732,6 +785,43 @@ function PrimaryReviewPane({
           >
             {uiText('Files')}
           </button>
+          <Popover.Root open={shortcutsOpen} onOpenChange={setShortcutsOpen}>
+            <Popover.Trigger asChild>
+              <IconButton
+                label="Review keyboard shortcuts"
+                aria-pressed={shortcutsOpen}
+                className="size-7 text-ink-secondary hover:text-ink-primary"
+                title="Review keyboard shortcuts (?)"
+              >
+                <CircleHelp size={14} />
+              </IconButton>
+            </Popover.Trigger>
+            <Popover.Content
+              align="end"
+              sideOffset={6}
+              className="z-50 w-64 rounded-lg border border-border-default bg-surface-l1 p-3 text-xs shadow-lg"
+            >
+              <p className="mb-2 font-medium text-ink-primary">Diff review shortcuts</p>
+              <dl className="space-y-1.5 text-ink-secondary">
+                {[
+                  ['j / k', 'Next / previous file'],
+                  ['n / p', 'Next / previous unviewed file'],
+                  ['] / [', 'Next / previous hunk'],
+                  ['v', 'Toggle current file viewed'],
+                  ['s', 'Stage or unstage file'],
+                  ['c', 'Focus commit message'],
+                  ['?', 'Toggle this cheat sheet'],
+                ].map(([keys, description]) => (
+                  <div key={keys} className="flex items-center justify-between gap-2">
+                    <dt>{description}</dt>
+                    <dd className="shrink-0">
+                      <Kbd>{keys}</Kbd>
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </Popover.Content>
+          </Popover.Root>
           <ViewMenu
             options={[
               { label: uiText('Split diff'), checked: split, onChange: setSplit },
@@ -817,6 +907,71 @@ function PrimaryReviewPane({
               onOrganized={() => setRelated(true)}
             />
           )}
+          {files.length > 0 && !task.example && review.ready && (
+            <div
+              className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border-hairline bg-surface-l2/40 px-3 py-1.5 text-micro text-ink-secondary"
+              aria-label="Review progress"
+            >
+              <div className="flex items-center gap-2">
+                <div
+                  className="h-1.5 w-20 overflow-hidden rounded-full bg-surface-l3"
+                  role="progressbar"
+                  aria-label="Viewed files progress"
+                  aria-valuenow={viewedCount}
+                  aria-valuemin={0}
+                  aria-valuemax={files.length}
+                >
+                  <div
+                    className={`h-full transition-all ${viewedCount === files.length ? 'bg-status-success' : 'bg-primary'}`}
+                    style={{ width: `${Math.round((viewedCount / files.length) * 100)}%` }}
+                  />
+                </div>
+                <span className="tabular-nums font-medium text-ink-primary">
+                  {viewedCount} / {files.length} viewed
+                </span>
+              </div>
+              <div className="ml-auto flex flex-wrap items-center gap-1">
+                {viewedUndo && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    className="h-6 gap-1 px-2 text-micro"
+                    disabled={review.busy || editing}
+                    onClick={undoBulkViewed}
+                  >
+                    <RotateCcw className="size-3" aria-hidden="true" />
+                    Undo ({viewedUndo.label})
+                  </Button>
+                )}
+                {viewedCount < files.length && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-6 gap-1 px-2 text-micro text-ink-secondary hover:text-ink-primary"
+                    disabled={review.busy || editing}
+                    onClick={() => applyBulkViewed(true)}
+                  >
+                    <CheckCheck className="size-3" aria-hidden="true" />
+                    Mark all viewed
+                  </Button>
+                )}
+                {viewedCount > 0 && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-6 px-2 text-micro text-ink-secondary hover:text-ink-primary"
+                    disabled={review.busy || editing}
+                    onClick={() => applyBulkViewed(false)}
+                  >
+                    Reset viewed
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
           <FileReviewControls
             files={files}
             selected={file?.path ?? ''}
@@ -866,6 +1021,10 @@ function PrimaryReviewPane({
               path={file.path}
               revision={codeReviewVersion}
               inWorktree={task.execution === 'worktree'}
+              onOpenCommit={(commit) => {
+                if (editing) return
+                chooseCommit(commit)
+              }}
             />
           )}
           {scopedMode !== 'all' && file && (

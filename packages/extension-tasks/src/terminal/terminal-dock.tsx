@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ComponentProps } from 'react'
 import { createPortal } from 'react-dom'
+import { ErrorBoundary } from '@dovo/studio-ui'
 import { TerminalPane } from './terminal-pane'
 
 type TerminalDockProps = ComponentProps<typeof TerminalPane> & {
@@ -33,20 +34,22 @@ export function TerminalDock({ target, visible = true, dock, ...pane }: Terminal
   return (
     host &&
     createPortal(
-      <TerminalPane
-        {...pane}
-        visible={visible && !!target}
-        dock={
-          dock && {
-            side: dock.side,
-            onMove: () => {
-              const active = host.ownerDocument.activeElement
-              if (active instanceof HTMLElement && host.contains(active)) focus.current = active
-              dock.onMove()
-            },
+      <ErrorBoundary scope="pane" label="Terminal" diagnosticContext={{ surface: 'terminal dock' }}>
+        <TerminalPane
+          {...pane}
+          visible={visible && !!target}
+          dock={
+            dock && {
+              side: dock.side,
+              onMove: () => {
+                const active = host.ownerDocument.activeElement
+                if (active instanceof HTMLElement && host.contains(active)) focus.current = active
+                dock.onMove()
+              },
+            }
           }
-        }
-      />,
+        />
+      </ErrorBoundary>,
       host,
     )
   )

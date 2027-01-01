@@ -1,10 +1,30 @@
+import { useEffect, useRef } from 'react'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { RoutineOptions } from './routine-options'
-import { responses, automationBotJobSummary, githubEventChoices } from '@dovo/protocol'
+import {
+  responses,
+  automationBotJobSummary,
+  githubEventChoices,
+  type AutomationDryRunFields,
+} from '@dovo/protocol'
 import { PageHeader } from '@dovo/studio-ui'
 import { useApplicationState } from '@dovo/studio-core/state'
-import { ArrowLeft, Ellipsis, Monitor, Plus, Settings2, Workflow, X } from 'lucide-react'
-import { useAutomationRun, useWorkspace } from '@dovo/studio-core'
+import {
+  ArrowLeft,
+  Copy,
+  Download,
+  Ellipsis,
+  LayoutGrid,
+  Monitor,
+  Plus,
+  Redo2,
+  Settings2,
+  Undo2,
+  Upload,
+  Workflow,
+  X,
+} from 'lucide-react'
+import { useAutomationRun, type Automation } from '@dovo/studio-core'
 import {
   Button,
   cn,
@@ -18,6 +38,13 @@ import {
   Input,
   useCompactLayout,
 } from '@dovo/studio-ui'
+import {
+  autoLayoutAutomation,
+  parseAutomationImport,
+  serializeAutomationJson,
+  serializeAutomationYaml,
+} from './automation-helpers'
+import { seedDryRunFieldsFromRun } from './automation-refinements'
 import { JobControls } from './job-controls'
 import { AutomationCanvas } from './automation-canvas'
 import { NodeInspector } from './node-inspector'
@@ -26,6 +53,21 @@ import { useAutomation } from './use-automation'
 import { useJobActions } from './use-job-actions'
 import { RunDetails } from './run-details'
 import { AutomaticPauseSource, RoutineHistory, useRoutineProvenance } from './routine-provenance'
+import { useSelectedWorkspace } from './workspace-selector'
+
+type GraphSnapshot = {
+  nodes: Automation['nodes']
+  edges: Automation['edges']
+}
+
+function downloadTextFile(filename: string, content: string, mime: string) {
+  const url = URL.createObjectURL(new Blob([content], { type: mime }))
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = filename
+  anchor.click()
+  setTimeout(() => URL.revokeObjectURL(url), 10_000)
+}
 export function AutomationDetail({
   automationId,
   onBack,
@@ -39,9 +81,82 @@ export function AutomationDetail({
 }) {
   const uiText = useInterfaceText()
 
-  const { workspace, flow, selectedNode, selectNode, messages, setMessages, update, drafts } =
-    useAutomation(automationId)
-  const { snapshot, connected, connection, request } = useWorkspace()
+  const {
+    workspace,
+    flow,
+    selectedNode,
+    selectNode,
+    messages,
+    setMessages,
+    update: rawUpdate,
+    duplicate,
+    drafts,
+  } = useAutomation(automationId)
+  const { snapshot, connected, connection, request } = useSelectedWorkspace((store) => ({
+    snapshot: store.snapshot,
+    connected: store.connected,
+    connection: store.connection,
+    request: store.request,
+  }))
+  const [history, setHistory] = useApplicationState<{
+    past: GraphSnapshot[]
+    future: GraphSnapshot[]
+  }>({ past: [], future: [] })
+  const importInputRef = useRef<HTMLInputElement>(null)
+  const update = (transform: (current: Automation) => Automation) => {
+    if (!flow) return
+    const previous: GraphSnapshot = {
+      nodes: flow.nodes,
+      edges: flow.edges,
+    }
+    let graphChanged = false
+    rawUpdate((current) => {
+      const next = transform(current)
+      if (next.nodes !== current.nodes || next.edges !== current.edges) {
+        graphChanged = true
+      }
+      return next
+    })
+    if (graphChanged) {
+      setHistory((current) => ({
+        past: [...current.past.slice(-39), previous],
+        future: [],
+      }))
+    }
+  }
+  const undo = () => {
+    if (!flow || !history.past.length) return
+    const previous = history.past[history.past.length - 1]!
+    const currentSnapshot: GraphSnapshot = { nodes: flow.nodes, edges: flow.edges }
+    setHistory((current) => ({
+      past: current.past.slice(0, -1),
+      future: [currentSnapshot, ...current.future.slice(0, 39)],
+    }))
+    rawUpdate((current) => ({
+      ...current,
+      nodes: previous.nodes,
+      edges: previous.edges,
+    }))
+  }
+  const redo = () => {
+    if (!flow || !history.future.length) return
+    const next = history.future[0]!
+    const currentSnapshot: GraphSnapshot = { nodes: flow.nodes, edges: flow.edges }
+    setHistory((current) => ({
+      past: [...current.past.slice(-39), currentSnapshot],
+      future: current.future.slice(1),
+    }))
+    rawUpdate((current) => ({
+      ...current,
+      nodes: next.nodes,
+      edges: next.edges,
+    }))
+  }
+  const flowFileBase =
+    (flow?.name || 'automation')
+      .toLowerCase()
+      .replace(/[^a-z0-9-_]+/g, '-')
+      .replace(/^-|-$/g, '') || 'automation'
   const botJob = flow && automationBotJobSummary(flow, workspace.tasks)
   const provenance = useRoutineProvenance(flow?.id)
   const compact = useCompactLayout()
@@ -55,6 +170,10 @@ export function AutomationDetail({
   const [deleting, setDeleting] = useApplicationState(false)
   const [renaming, setRenaming] = useApplicationState(false)
   const [nameDraft, setNameDraft] = useApplicationState('')
+  const [dryRunSeed, setDryRunSeed] = useApplicationState<{
+    key: string
+    fields: AutomationDryRunFields
+  } | null>(null)
   const active = snapshot?.runs.some(
     (run) => run.automationId === automationId && ['running', 'waiting'].includes(run.status),
   )
@@ -94,6 +213,32 @@ export function AutomationDetail({
     configure(next.id)
   }
   const triggers = flow?.nodes.filter((item) => item.data.kind === 'trigger') ?? []
+  useEffect(() => {
+    if (surface !== 'canvas') return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey) return
+      const target = event.target
+      if (
+        target instanceof HTMLElement &&
+        (target.isContentEditable ||
+          target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT')
+      ) {
+        return
+      }
+      const key = event.key.toLowerCase()
+      if (key === 'z' && !event.shiftKey) {
+        event.preventDefault()
+        undo()
+      } else if ((key === 'z' && event.shiftKey) || key === 'y') {
+        event.preventDefault()
+        redo()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  })
   const menuItem =
     'flex cursor-default items-center gap-2 rounded-md px-3 py-2 text-xs outline-none data-[highlighted]:bg-accent'
   const inspector = node && flow && (
@@ -178,6 +323,45 @@ export function AutomationDetail({
               <DropdownMenu.Item className={menuItem} onSelect={drafts}>
                 Create thread drafts
               </DropdownMenu.Item>
+              <DropdownMenu.Item className={menuItem} onSelect={() => void duplicate()}>
+                <Copy className="size-3.5" />
+                Duplicate automation
+              </DropdownMenu.Item>
+              <DropdownMenu.Separator className="my-1 h-px bg-border-hairline" />
+              <DropdownMenu.Item
+                className={menuItem}
+                onSelect={() => {
+                  downloadTextFile(
+                    `${flowFileBase}.json`,
+                    serializeAutomationJson(flow),
+                    'application/json',
+                  )
+                }}
+              >
+                <Download className="size-3.5" />
+                Export JSON
+              </DropdownMenu.Item>
+              <DropdownMenu.Item
+                className={menuItem}
+                onSelect={() => {
+                  downloadTextFile(
+                    `${flowFileBase}.yaml`,
+                    serializeAutomationYaml(flow),
+                    'application/yaml',
+                  )
+                }}
+              >
+                <Download className="size-3.5" />
+                Export YAML
+              </DropdownMenu.Item>
+              <DropdownMenu.Item
+                className={menuItem}
+                onSelect={() => importInputRef.current?.click()}
+              >
+                <Upload className="size-3.5" />
+                Import JSON…
+              </DropdownMenu.Item>
+              <DropdownMenu.Separator className="my-1 h-px bg-border-hairline" />
               <DropdownMenu.Item
                 className={cn(menuItem, 'text-destructive data-[disabled]:opacity-50')}
                 disabled={!connected || actions.busy || active}
@@ -188,6 +372,35 @@ export function AutomationDetail({
             </DropdownMenu.Content>
           </DropdownMenu.Root>
         )}
+        <input
+          ref={importInputRef}
+          type="file"
+          accept="application/json,.json"
+          className="hidden"
+          aria-label="Import automation JSON"
+          onChange={(event) => {
+            const file = event.target.files?.[0]
+            event.target.value = ''
+            if (!file) return
+            void file
+              .text()
+              .then((text) => {
+                const imported = parseAutomationImport(text)
+                update((current) => ({
+                  ...current,
+                  ...(imported.name ? { name: imported.name } : {}),
+                  nodes: imported.nodes,
+                  edges: imported.edges,
+                }))
+                setMessages([
+                  `Imported ${imported.nodes.length} steps and ${imported.edges.length} connections.`,
+                ])
+              })
+              .catch((cause: unknown) => {
+                setMessages([cause instanceof Error ? cause.message : String(cause)])
+              })
+          }}
+        />
       </PageHeader>
       {flow && (
         <Dialog open={renaming} onOpenChange={setRenaming}>
@@ -261,6 +474,8 @@ export function AutomationDetail({
             actions={actions}
             onRun={selectRun}
             configuringTriggers={surface === 'triggers'}
+            dryRunSeed={dryRunSeed}
+            onClearDryRunSeed={() => setDryRunSeed(null)}
             onEnabled={(enabled) =>
               update((current) => ({
                 ...current,
@@ -290,41 +505,71 @@ export function AutomationDetail({
               ))}
             </div>
             {surface === 'canvas' && (
-              <DropdownMenu.Root>
-                <DropdownMenu.Trigger asChild>
-                  <Button size="sm" variant="outline" className="h-7.5 px-2.5 text-xs">
-                    <Plus className="size-3.5" />
-                    Add step
+              <>
+                <DropdownMenu.Root>
+                  <DropdownMenu.Trigger asChild>
+                    <Button size="sm" variant="outline" className="h-7.5 px-2.5 text-xs">
+                      <Plus className="size-3.5" />
+                      Add step
+                    </Button>
+                  </DropdownMenu.Trigger>
+                  <DropdownMenu.Content
+                    align="start"
+                    sideOffset={6}
+                    className="studio-menu-surface z-50 max-h-[var(--available-height)] min-w-44 overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1"
+                  >
+                    {(['trigger', 'task', 'review'] as const).map((kind) => (
+                      <DropdownMenu.Item
+                        className={menuItem}
+                        key={kind}
+                        onSelect={() => addStep(kind)}
+                      >
+                        {kind === 'trigger'
+                          ? 'Trigger'
+                          : kind === 'task'
+                            ? 'Agent thread'
+                            : 'Review gate'}
+                      </DropdownMenu.Item>
+                    ))}
+                    {snapshot?.automationPipelineWaitSupported && (
+                      <DropdownMenu.Item
+                        className={menuItem}
+                        onSelect={() => addStep('pipeline-wait')}
+                      >
+                        Wait for CI
+                      </DropdownMenu.Item>
+                    )}
+                  </DropdownMenu.Content>
+                </DropdownMenu.Root>
+                <div className="inline-flex items-center gap-0.5">
+                  <IconButton
+                    label="Undo graph edit"
+                    className="size-7.5"
+                    disabled={!history.past.length}
+                    onClick={undo}
+                  >
+                    <Undo2 className="size-3.5" />
+                  </IconButton>
+                  <IconButton
+                    label="Redo graph edit"
+                    className="size-7.5"
+                    disabled={!history.future.length}
+                    onClick={redo}
+                  >
+                    <Redo2 className="size-3.5" />
+                  </IconButton>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-7.5 gap-1.5 px-2 text-xs"
+                    disabled={!flow.nodes.length}
+                    onClick={() => update((current) => autoLayoutAutomation(current))}
+                  >
+                    <LayoutGrid className="size-3.5" />
+                    Auto-layout
                   </Button>
-                </DropdownMenu.Trigger>
-                <DropdownMenu.Content
-                  align="start"
-                  sideOffset={6}
-                  className="studio-menu-surface z-50 max-h-[var(--available-height)] min-w-44 overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1"
-                >
-                  {(['trigger', 'task', 'review'] as const).map((kind) => (
-                    <DropdownMenu.Item
-                      className={menuItem}
-                      key={kind}
-                      onSelect={() => addStep(kind)}
-                    >
-                      {kind === 'trigger'
-                        ? 'Trigger'
-                        : kind === 'task'
-                          ? 'Agent thread'
-                          : 'Review gate'}
-                    </DropdownMenu.Item>
-                  ))}
-                  {snapshot?.automationPipelineWaitSupported && (
-                    <DropdownMenu.Item
-                      className={menuItem}
-                      onSelect={() => addStep('pipeline-wait')}
-                    >
-                      Wait for CI
-                    </DropdownMenu.Item>
-                  )}
-                </DropdownMenu.Content>
-              </DropdownMenu.Root>
+                </div>
+              </>
             )}
           </JobControls>
           {snapshot?.webhookHistorySupported &&
@@ -438,6 +683,12 @@ export function AutomationDetail({
                       setSurface('canvas')
                       configure(id)
                     }}
+                    onDryRunFromRun={(sourceRun) =>
+                      setDryRunSeed({
+                        key: sourceRun.id,
+                        fields: seedDryRunFieldsFromRun(flow, sourceRun),
+                      })
+                    }
                   />
                 )}
               </div>

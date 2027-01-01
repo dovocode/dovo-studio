@@ -70,6 +70,7 @@ export {useSettingsDraft,useConfirmSettingsNavigation,useOptionalSettingsTarget}
 let preferences={browserAutoSettleMinutes:0,browserCloseSettledMinutes:0,browserViewport:'fill',browserProfiles:[{id:'default',name:'Local Default'}]};const listeners=new Set();
 export const useAppPreferences=()=>useSyncExternalStore(fn=>{listeners.add(fn);return()=>listeners.delete(fn)},()=>preferences);
 export const updateAppPreferences=changes=>{preferences={...preferences,...changes};window.preferences=preferences;for(const notify of listeners)notify();return true};window.injectPreferences=updateAppPreferences;
+export const resetPreferenceSection=keys=>{const previous={};for(const key of keys)previous[key]=preferences[key];return previous};
 window.defaultStatus={supported:true,isDefault:false};window.defaultRequests=0;window.openedTabs=[];
 const defaultBrowser={status:async()=>window.defaultStatus,request:async()=>{window.defaultRequests++;if(window.defaultFailure)throw Error('System settings unavailable')}};
 const nativeBrowser=async(command)=>{if(window.browserFailure)throw Error('Could not open tab');window.openedTabs.push(command)};

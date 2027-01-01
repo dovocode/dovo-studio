@@ -1,7 +1,19 @@
-import { resolveBrowserAddressEdit } from '@dovo/protocol'
+import {
+  matchBrowserSearchBangs,
+  parseBrowserSearchBang,
+  resolveBrowserAddressEdit,
+  type CustomBrowserSearchBang,
+} from '@dovo/protocol'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { useState, type ComponentRef, type Ref } from 'react'
-import { Pressable, TextInput, useWindowDimensions, View } from 'react-native'
+import { useRef, useState, type ComponentRef, type Ref } from 'react'
+import {
+  type GestureResponderEvent,
+  Pressable,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from 'react-native'
+import { AppScrollView } from '../ui/layout/scroll'
 import { BrowserBarSurface } from './browser-bar-surface'
 import { browserHostLabel } from './browser-liveliness'
 import { BrowserLoadProgress } from './browser-load-progress'
@@ -87,6 +99,8 @@ export function BrowserNavigation({
   onOptions,
   onThreads,
   onNewTab,
+  onSwipeTab,
+  customBangs,
 }: {
   address: string
   addressRef?: Ref<ComponentRef<typeof TextInput>>
@@ -112,13 +126,49 @@ export function BrowserNavigation({
   onOptions: () => void
   onThreads?: () => void
   onNewTab?: () => void
+  onSwipeTab?: (direction: 'prev' | 'next') => void
+  customBangs?: readonly CustomBrowserSearchBang[]
 }) {
   const uiText = useInterfaceText()
 
   const { colors, reduceMotion } = useTheme()
   const { width } = useWindowDimensions()
   const [focused, setFocused] = useState(false)
+  const swipeStart = useRef<{ x: number; y: number } | null>(null)
+  const handleTouchStart = (event: GestureResponderEvent) => {
+    if (focused || !onSwipeTab) return
+    const { pageX, pageY } = event.nativeEvent
+    swipeStart.current = { x: pageX, y: pageY }
+  }
+  const handleTouchEnd = (event: GestureResponderEvent) => {
+    const start = swipeStart.current
+    swipeStart.current = null
+    if (!start || focused || !onSwipeTab) return
+    const dx = event.nativeEvent.pageX - start.x
+    const dy = event.nativeEvent.pageY - start.y
+    if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      onSwipeTab(dx < 0 ? 'next' : 'prev')
+    }
+  }
   const domain = browserHostLabel(address)
+  const leadingBang = focused ? /^\s*!([a-z0-9_-]*)$/i.exec(address) : null
+  const trailingBang =
+    focused && !leadingBang ? /^([\s\S]*\S)\s+!([a-z0-9_-]*)$/i.exec(address) : null
+  const trailingBefore = trailingBang?.[1]?.trim() ?? ''
+  const bangPicker = leadingBang
+    ? { mode: 'leading' as const, prefix: leadingBang[1]!.toLowerCase(), beforeQuery: '' }
+    : trailingBang && !parseBrowserSearchBang(trailingBefore, customBangs)
+      ? {
+          mode: 'trailing' as const,
+          prefix: trailingBang[2]!.toLowerCase(),
+          beforeQuery: trailingBefore,
+        }
+      : undefined
+  const bangSuggestions = bangPicker
+    ? matchBrowserSearchBangs(bangPicker.prefix, customBangs, 8)
+    : []
+  const activeBang =
+    focused && !bangSuggestions.length ? parseBrowserSearchBang(address, customBangs) : undefined
   const stop = !changed && loading ? onStop : undefined
   const clear = focused && address.length > 0
   const pillHeight = tabBarStyle ? TAB_BAR_PILL_HEIGHT : 44
@@ -140,7 +190,11 @@ export function BrowserNavigation({
         accessibilityLabel={uiText('Browser navigation')}
         style={{ alignItems: 'center', paddingHorizontal: 16, paddingVertical: 5 }}
       >
-        <BrowserBarSurface style={{ maxWidth: '100%', minWidth: 88, height: 34 }}>
+        <BrowserBarSurface
+          style={{ maxWidth: '100%', minWidth: 88, height: 34 }}
+          onTouchStart={handleTouchStart}
+          onTouchEnd={handleTouchEnd}
+        >
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={uiText('Show browser controls')}
@@ -168,188 +222,233 @@ export function BrowserNavigation({
       </View>
     )
   return (
-    <View
-      accessibilityLabel={uiText('Browser navigation')}
-      style={{
-        paddingHorizontal: 8,
-        paddingTop: tabBarStyle ? 0 : 2,
-        paddingBottom: tabBarStyle ? 0 : 6,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: TAB_BAR_GAP,
-      }}
-    >
-      {!focused && (
-        <BrowserBarSurface
-          style={{
-            borderRadius: 999,
-            height: pillHeight,
-            paddingHorizontal: compact ? 0 : 2,
-            flexDirection: 'row',
+    <View style={{ gap: 6 }}>
+      {focused && (bangSuggestions.length > 0 || activeBang) && (
+        <AppScrollView
+          horizontal
+          keyboardShouldPersistTaps="always"
+          contentContainerStyle={{
+            paddingHorizontal: 10,
+            gap: 6,
             alignItems: 'center',
-            flexShrink: 0,
           }}
         >
-          {onThreads && (
-            <IconButton
-              label={uiText('Threads')}
-              icon="tasks"
-              color={colors.text}
-              onPress={onThreads}
-            />
-          )}
-          <IconButton
-            label={uiText('Back')}
-            icon="back"
-            color={back ? colors.text : colors.muted}
-            disabled={disabled || !back}
-            onPress={onBack}
-          />
-          {showForwardInline && (
-            <IconButton
-              label={uiText('Forward')}
-              icon="next"
-              color={forward ? colors.text : colors.muted}
-              disabled={disabled || !forward}
-              onPress={onForward}
-            />
-          )}
-        </BrowserBarSurface>
+          {bangSuggestions.length > 0 ? (
+            bangSuggestions.map((option) => (
+              <Pressable
+                key={`${option.custom ? 'custom' : 'builtin'}:${option.bang.trigger}`}
+                accessibilityRole="button"
+                accessibilityLabel={uiText('Search {value0}', { value0: option.bang.name })}
+                onPress={() => {
+                  const next =
+                    bangPicker?.mode === 'trailing'
+                      ? `${bangPicker.beforeQuery} !${option.bang.trigger}`
+                      : `!${option.bang.trigger} `
+                  onAddress(next)
+                }}
+                style={({ pressed }) => ({
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 6,
+                  paddingHorizontal: 10,
+                  paddingVertical: 6,
+                  borderRadius: 999,
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                  backgroundColor: pressed ? colors.selection : colors.surface,
+                })}
+              >
+                <Text style={{ color: colors.accent, fontSize: 12, fontWeight: '700' }}>
+                  {`!${option.bang.trigger}`}
+                </Text>
+                <Text style={{ color: colors.text, fontSize: 12, fontWeight: '500' }}>
+                  {option.bang.name}
+                </Text>
+              </Pressable>
+            ))
+          ) : activeBang ? (
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 6,
+                paddingHorizontal: 10,
+                paddingVertical: 5,
+                borderRadius: 999,
+                borderWidth: 1,
+                borderColor: colors.border,
+                backgroundColor: colors.surface,
+              }}
+            >
+              <Text style={{ color: colors.accent, fontSize: 12, fontWeight: '700' }}>
+                {`!${activeBang.trigger}`}
+              </Text>
+              <Text style={{ color: colors.muted, fontSize: 12, fontWeight: '500' }}>
+                {activeBang.query
+                  ? uiText('Search {value0}', { value0: activeBang.bang.name })
+                  : uiText('Open {value0}', { value0: activeBang.bang.name })}
+              </Text>
+            </View>
+          ) : null}
+        </AppScrollView>
       )}
-      <BrowserBarSurface
-        testID="Browser navigation surface"
+      <View
+        accessibilityLabel={uiText('Browser navigation')}
         style={{
-          flex: 1,
-          minWidth: 0,
-          borderRadius: 999,
-          paddingHorizontal: 0,
+          paddingHorizontal: 8,
+          paddingTop: tabBarStyle ? 0 : 2,
+          paddingBottom: tabBarStyle ? 0 : 6,
           flexDirection: 'row',
           alignItems: 'center',
-          minHeight: pillHeight,
-          height: pillHeight,
+          gap: TAB_BAR_GAP,
         }}
       >
-        <View onPointerDown={clear ? (event) => event.preventDefault() : undefined}>
-          <IconButton
-            label={clear ? uiText('Clear address') : uiText('Browser options')}
-            icon={clear ? 'close' : 'filters'}
-            color={clear ? colors.muted : colors.text}
-            onPress={clear ? () => onAddress('') : onOptions}
-          />
-        </View>
-        <View
+        {!focused && (
+          <BrowserBarSurface
+            style={{
+              borderRadius: 999,
+              height: pillHeight,
+              paddingHorizontal: compact ? 0 : 2,
+              flexDirection: 'row',
+              alignItems: 'center',
+              flexShrink: 0,
+            }}
+          >
+            {onThreads && (
+              <IconButton
+                label={uiText('Threads')}
+                icon="tasks"
+                color={colors.text}
+                onPress={onThreads}
+              />
+            )}
+            <IconButton
+              label={uiText('Back')}
+              icon="back"
+              color={back ? colors.text : colors.muted}
+              disabled={disabled || !back}
+              onPress={onBack}
+            />
+            {showForwardInline && (
+              <IconButton
+                label={uiText('Forward')}
+                icon="next"
+                color={forward ? colors.text : colors.muted}
+                disabled={disabled || !forward}
+                onPress={onForward}
+              />
+            )}
+          </BrowserBarSurface>
+        )}
+        <BrowserBarSurface
+          testID="Browser navigation surface"
+          onTouchStart={handleTouchStart}
+          onTouchEnd={handleTouchEnd}
           style={{
             flex: 1,
             minWidth: 0,
-            height: pillHeight - 4,
-            justifyContent: 'center',
+            borderRadius: 999,
+            paddingHorizontal: 0,
+            flexDirection: 'row',
+            alignItems: 'center',
+            minHeight: pillHeight,
+            height: pillHeight,
           }}
         >
-          <TextInput
-            ref={addressRef}
-            accessibilityLabel={uiText('Search or enter address')}
-            testID="Search or enter address"
-            placeholder={uiText('Search or enter address')}
-            placeholderTextColor={colors.muted}
-            selectionColor={colors.accent}
-            value={address}
-            onChangeText={(text) => {
-              const edit = resolveBrowserAddressEdit(address, text)
-              if (edit.shouldSubmit) onNavigate()
-              else onAddress(edit.value)
-            }}
-            autoCapitalize="none"
-            autoCorrect={false}
-            spellCheck={false}
-            selectTextOnFocus
-            keyboardType="web-search"
-            returnKeyType="go"
-            onSubmitEditing={onNavigate}
-            onFocus={() => {
-              setFocused(true)
-              onEditing(true)
-            }}
-            onBlur={() => {
-              setFocused(false)
-              onEditing(false)
-            }}
+          <View onPointerDown={clear ? (event) => event.preventDefault() : undefined}>
+            <IconButton
+              label={clear ? uiText('Clear address') : uiText('Browser options')}
+              icon={clear ? 'close' : 'filters'}
+              color={clear ? colors.muted : colors.text}
+              onPress={clear ? () => onAddress('') : onOptions}
+            />
+          </View>
+          <View
             style={{
-              height: pillHeight - 4,
+              flex: 1,
               minWidth: 0,
-              fontSize: 15,
-              textAlign: focused ? 'left' : 'center',
-              color: focused ? colors.text : 'transparent',
-              paddingHorizontal: 4,
-              paddingVertical: 6,
+              height: pillHeight - 4,
+              justifyContent: 'center',
             }}
-            caretHidden={!focused}
-          />
-          {!focused && !!domain && (
-            <View
-              pointerEvents="none"
-              style={{
-                position: 'absolute',
-                left: 4,
-                right: 4,
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 5,
+          >
+            <TextInput
+              ref={addressRef}
+              accessibilityLabel={uiText('Search or enter address')}
+              testID="Search or enter address"
+              placeholder={uiText('Search or enter address')}
+              placeholderTextColor={colors.muted}
+              selectionColor={colors.accent}
+              value={address}
+              onChangeText={(text) => {
+                const edit = resolveBrowserAddressEdit(address, text)
+                if (edit.shouldSubmit) onNavigate()
+                else onAddress(edit.value)
               }}
-            >
-              <Text
-                numberOfLines={1}
-                ellipsizeMode="middle"
+              autoCapitalize="none"
+              autoCorrect={false}
+              spellCheck={false}
+              selectTextOnFocus
+              keyboardType="web-search"
+              returnKeyType="go"
+              onSubmitEditing={onNavigate}
+              onFocus={() => {
+                setFocused(true)
+                onEditing(true)
+              }}
+              onBlur={() => {
+                setFocused(false)
+                onEditing(false)
+              }}
+              style={{
+                height: pillHeight - 4,
+                minWidth: 0,
+                fontSize: 15,
+                textAlign: focused ? 'left' : 'center',
+                color: focused ? colors.text : 'transparent',
+                paddingHorizontal: 4,
+                paddingVertical: 6,
+              }}
+              caretHidden={!focused}
+            />
+            {!focused && !!domain && (
+              <View
+                pointerEvents="none"
                 style={{
-                  color: colors.text,
-                  fontSize: 15,
-                  fontWeight: '500',
-                  letterSpacing: -0.2,
-                  textAlign: 'center',
-                  flexShrink: 1,
+                  position: 'absolute',
+                  left: 4,
+                  right: 4,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 5,
                 }}
               >
-                {domain}
-              </Text>
-            </View>
-          )}
-        </View>
-        <IconButton
-          label={changed ? uiText('Go') : stop ? uiText('Stop loading') : uiText('Reload')}
-          icon={changed ? 'next' : stop ? 'close' : 'refresh'}
-          color={changed ? colors.accent : colors.muted}
-          disabled={disabled || (!stop && !address.trim())}
-          onPress={stop ?? onNavigate}
-        />
-        {progress}
-      </BrowserBarSurface>
-      <BrowserBarSurface
-        style={{
-          borderRadius: 999,
-          width: pillHeight,
-          height: pillHeight,
-          flexShrink: 0,
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={uiText('Tabs ({value0})', { value0: tabs })}
-          onPress={onTabs}
-          style={({ pressed }) => ({
-            width: pillHeight,
-            height: pillHeight,
-            alignItems: 'center',
-            justifyContent: 'center',
-            borderRadius: pillHeight / 2,
-            backgroundColor: pressed ? colors.selection : 'transparent',
-          })}
-        >
-          <BrowserTabsGlyph count={tabs} color={colors.text} />
-        </Pressable>
-      </BrowserBarSurface>
-      {onNewTab && (!onThreads || width >= 375) && (
+                <Text
+                  numberOfLines={1}
+                  ellipsizeMode="middle"
+                  style={{
+                    color: colors.text,
+                    fontSize: 15,
+                    fontWeight: '500',
+                    letterSpacing: -0.2,
+                    textAlign: 'center',
+                    flexShrink: 1,
+                  }}
+                >
+                  {domain}
+                </Text>
+              </View>
+            )}
+          </View>
+          <IconButton
+            label={changed ? uiText('Go') : stop ? uiText('Stop loading') : uiText('Reload')}
+            icon={changed ? 'next' : stop ? 'close' : 'refresh'}
+            color={changed ? colors.accent : colors.muted}
+            disabled={disabled || (!stop && !address.trim())}
+            onPress={stop ?? onNavigate}
+          />
+          {progress}
+        </BrowserBarSurface>
         <BrowserBarSurface
           style={{
             borderRadius: 999,
@@ -360,16 +459,44 @@ export function BrowserNavigation({
             justifyContent: 'center',
           }}
         >
-          <IconButton
-            label={uiText('New tab')}
-            icon="add"
-            size={tabBarStyle ? 48 : 44}
-            color={colors.text}
-            disabled={disabled}
-            onPress={onNewTab}
-          />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={uiText('Tabs ({value0})', { value0: tabs })}
+            onPress={onTabs}
+            style={({ pressed }) => ({
+              width: pillHeight,
+              height: pillHeight,
+              alignItems: 'center',
+              justifyContent: 'center',
+              borderRadius: pillHeight / 2,
+              backgroundColor: pressed ? colors.selection : 'transparent',
+            })}
+          >
+            <BrowserTabsGlyph count={tabs} color={colors.text} />
+          </Pressable>
         </BrowserBarSurface>
-      )}
+        {onNewTab && (!onThreads || width >= 375) && (
+          <BrowserBarSurface
+            style={{
+              borderRadius: 999,
+              width: pillHeight,
+              height: pillHeight,
+              flexShrink: 0,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <IconButton
+              label={uiText('New tab')}
+              icon="add"
+              size={tabBarStyle ? 48 : 44}
+              color={colors.text}
+              disabled={disabled}
+              onPress={onNewTab}
+            />
+          </BrowserBarSurface>
+        )}
+      </View>
     </View>
   )
 }

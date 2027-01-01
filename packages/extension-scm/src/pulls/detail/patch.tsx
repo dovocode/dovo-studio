@@ -1,6 +1,7 @@
 import { useApplicationState } from '@dovo/studio-core/state'
 import {
   Button,
+  Checkbox,
   ChoicePicker,
   Input,
   LineCommentForm,
@@ -11,6 +12,7 @@ import {
   SelectValue,
 } from '@dovo/studio-ui'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
+import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 import { preloadStudioHighlighter, useDiffOptions } from '@dovo/studio-ui/code-themes'
 import { selectedPatchCode } from './selected-code'
 import { reviewPatch } from './review-patch'
@@ -60,6 +62,8 @@ export function PullPatch({
   onDraft,
   commentDisabled = false,
   readSubmission,
+  batchReviewEnabled = false,
+  onAddPendingReview,
 }: {
   file: PullDetail['files'][number]
   split: boolean
@@ -99,6 +103,23 @@ export function PullPatch({
   onDraft?: (update: (draft: PullLineDraft) => PullLineDraft) => void
   commentDisabled?: boolean
   readSubmission?: (id: string) => Promise<PullCommentStatus>
+  batchReviewEnabled?: boolean
+  onAddPendingReview?: (
+    body: string,
+    range: {
+      start: number
+      end: number
+      side: 'additions' | 'deletions'
+    },
+    baseline: {
+      headSha: string
+      baseSha: string
+      path: string
+      patch: string
+      expectedDestination?: string
+      code?: string
+    },
+  ) => void
 }) {
   const uiText = useInterfaceText()
   const parentVirtualizer = useVirtualizer()
@@ -111,6 +132,8 @@ export function PullPatch({
     return () => cancelAnimationFrame(frame)
   }, [])
   const [lineError, setLineError] = useApplicationState(false)
+  const [queueInReview, setQueueInReview] = useState(batchReviewEnabled)
+  const [copiedRange, setCopiedRange] = useState(false)
   const { selection } = draft
   const selectionStale =
     !!selection &&
@@ -490,7 +513,9 @@ export function PullPatch({
                       submitDisabled={confirmPending}
                       submitLabel={
                         destination === 'github'
-                          ? `Post to ${forgeLabels[provider]}`
+                          ? batchReviewEnabled && queueInReview && onAddPendingReview
+                            ? 'Add to pending review'
+                            : `Post to ${forgeLabels[provider]}`
                           : (agentAction?.submit ?? 'Start agent thread')
                       }
                       onCancel={closeComment}
@@ -504,23 +529,42 @@ export function PullPatch({
                           throw new Error(
                             'This provider accepts one line per comment. Select a single line or send the range to an agent thread.',
                           )
+                        const baseline = {
+                          headSha: selection.headSha,
+                          baseSha: selection.baseSha,
+                          expectedDestination: selection.expectedDestination,
+                          path: selection.file.path,
+                          patch: selection.file.patch ?? '',
+                          code:
+                            selection.side === 'additions'
+                              ? selectedPatchCode(parsed.diff, selection.start, selection.end)
+                              : undefined,
+                        }
+                        if (
+                          destination === 'github' &&
+                          batchReviewEnabled &&
+                          queueInReview &&
+                          onAddPendingReview
+                        ) {
+                          if (baseline.headSha !== headSha || baseline.baseSha !== baseSha)
+                            throw new Error(
+                              'The PR changed while you were writing. Choose new lines before queuing.',
+                            )
+                          onAddPendingReview(
+                            body,
+                            { start: selection.start, end: selection.end, side: selection.side },
+                            baseline,
+                          )
+                          closeComment()
+                          return
+                        }
                         posting.current = true
                         try {
                           await onComment(
                             body,
                             { start: selection.start, end: selection.end, side: selection.side },
                             destination,
-                            {
-                              headSha: selection.headSha,
-                              baseSha: selection.baseSha,
-                              expectedDestination: selection.expectedDestination,
-                              path: selection.file.path,
-                              patch: selection.file.patch ?? '',
-                              code:
-                                selection.side === 'additions'
-                                  ? selectedPatchCode(parsed.diff, selection.start, selection.end)
-                                  : undefined,
-                            },
+                            baseline,
                           )
                         } finally {
                           posting.current = false
@@ -533,21 +577,57 @@ export function PullPatch({
                           closeComment()
                       }}
                     >
-                      <ChoicePicker
-                        aria-label="Comment destination"
-                        className="w-auto"
-                        value={destination}
-                        onValueChange={(selection) =>
-                          setDestination(selection === 'github' ? 'github' : 'agent')
-                        }
-                      >
-                        {allowAgent && (
-                          <option value="agent">{agentAction?.option ?? 'Agent thread'}</option>
-                        )}
-                        {allowInlineComment && (
-                          <option value="github">{forgeLabels[provider]} PR</option>
-                        )}
-                      </ChoicePicker>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <ChoicePicker
+                          aria-label="Comment destination"
+                          className="w-auto"
+                          value={destination}
+                          onValueChange={(selection) =>
+                            setDestination(selection === 'github' ? 'github' : 'agent')
+                          }
+                        >
+                          {allowAgent && (
+                            <option value="agent">{agentAction?.option ?? 'Agent thread'}</option>
+                          )}
+                          {allowInlineComment && (
+                            <option value="github">{forgeLabels[provider]} PR</option>
+                          )}
+                        </ChoicePicker>
+                        {destination === 'github' &&
+                          batchReviewEnabled &&
+                          allowInlineComment &&
+                          onAddPendingReview && (
+                            <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
+                              <Checkbox
+                                checked={queueInReview}
+                                onCheckedChange={(value) => setQueueInReview(value === true)}
+                              />
+                              <span>Queue in pending review</span>
+                            </label>
+                          )}
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
+                          onClick={() => {
+                            const refText =
+                              selection.start === selection.end
+                                ? `${file.path}:${selection.start}`
+                                : `${file.path}:${selection.start}-${selection.end}`
+                            void copyTextToClipboard(refText)
+                              .then(() => {
+                                setCopiedRange(true)
+                                setTimeout(() => setCopiedRange(false), 1800)
+                              })
+                              .catch(() => {})
+                          }}
+                        >
+                          {copiedRange
+                            ? 'Copied'
+                            : `Copy ${file.path.split('/').at(-1)}:${selection.start}`}
+                        </Button>
+                      </div>
                     </LineCommentForm>
                   )
                 )

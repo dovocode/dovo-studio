@@ -71,17 +71,22 @@ function record(key: string): {
   }
 }
 
-function pruneEmptyRetiredRecords(keepKey?: string, now = Date.now()) {
+function pruneEmptyRetiredRecords(keepKey?: string, now = Date.now(), aggressive = false) {
   if (typeof localStorage === 'undefined' || typeof localStorage.length !== 'number') return
   const removable: Array<{ key: string; retiredAt: number }> = []
   for (let index = 0; index < localStorage.length; index++) {
-    const key = localStorage.key(index)
+    let key: string | null = null
+    try {
+      key = localStorage.key(index)
+    } catch {
+      return
+    }
     if (!key?.startsWith(COMPOSER_RECOVERY_PREFIX) || key === keepKey) continue
     try {
       const item = record(key)
       if (!item || item.text !== null || item.backup) continue
       const retiredAt = item.retiredAt ?? item.startup?.editedAt ?? 0
-      if (retiredAt > 0 && now - retiredAt >= EMPTY_RETIRED_TTL_MS) {
+      if (aggressive || (retiredAt > 0 && now - retiredAt >= EMPTY_RETIRED_TTL_MS)) {
         localStorage.removeItem(key)
         index--
         continue
@@ -94,8 +99,31 @@ function pruneEmptyRetiredRecords(keepKey?: string, now = Date.now()) {
   const keepBudget = keepKey ? MAX_EMPTY_RETIRED_RECORDS - 1 : MAX_EMPTY_RETIRED_RECORDS
   if (removable.length <= keepBudget) return
   removable.sort((a, b) => a.retiredAt - b.retiredAt)
-  for (const entry of removable.slice(0, removable.length - keepBudget))
-    localStorage.removeItem(entry.key)
+  for (const entry of removable.slice(0, removable.length - keepBudget)) {
+    try {
+      localStorage.removeItem(entry.key)
+    } catch {
+      return
+    }
+  }
+}
+
+/** Write a recovery record, reclaiming empty retired tombstones once if quota is full. */
+function writeRecoveryItem(key: string, value: string, keepKey?: string) {
+  try {
+    localStorage.setItem(key, value)
+  } catch (firstError) {
+    try {
+      pruneEmptyRetiredRecords(keepKey, Date.now(), true)
+    } catch {
+      // Fall through to retry or rethrow the original write failure.
+    }
+    try {
+      localStorage.setItem(key, value)
+    } catch {
+      throw firstError
+    }
+  }
 }
 
 /** An unsaved startup task has no workspace row by which to find its recovery record. */
@@ -143,7 +171,7 @@ export function createComposerRecovery(key: string, startupRepositoryId?: string
       const id = randomUUID()
       const startup =
         repositoryId === undefined ? undefined : { repositoryId, editedAt: Date.now() }
-      localStorage.setItem(key, JSON.stringify({ text, id, startup }))
+      writeRecoveryItem(key, JSON.stringify({ text, id, startup }), key)
       owned = id
       return true
     },
@@ -151,9 +179,10 @@ export function createComposerRecovery(key: string, startupRepositoryId?: string
       const current = record(key)
       if (current?.id === owned && current.text === null) {
         const now = Date.now()
-        localStorage.setItem(
+        writeRecoveryItem(
           key,
           JSON.stringify({ text: null, id: owned, backup: '', retiredAt: now, sent: current.sent }),
+          key,
         )
         pruneEmptyRetiredRecords(key, now)
       }
@@ -174,7 +203,7 @@ export function createComposerRecovery(key: string, startupRepositoryId?: string
       if (submitted !== undefined && text.trim() !== submitted.trim()) return false
       const backup = submitted === undefined ? text : ''
       const now = Date.now()
-      localStorage.setItem(
+      writeRecoveryItem(
         key,
         JSON.stringify({
           text: null,
@@ -184,6 +213,7 @@ export function createComposerRecovery(key: string, startupRepositoryId?: string
           ...(backup === '' ? { retiredAt: now } : {}),
           startup: current.startup,
         }),
+        key,
       )
       if (backup === '') pruneEmptyRetiredRecords(key, now)
       return true

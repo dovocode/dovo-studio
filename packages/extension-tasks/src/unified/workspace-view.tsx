@@ -58,6 +58,7 @@ import {
   useAppPreferences,
   useStudioHost,
   useWorkspace,
+  workspaceTabShortcutIndex,
   WorkspaceScope,
   type StudioHostApi,
   type StudioNavigation,
@@ -68,6 +69,7 @@ import {
   Button,
   ChoicePicker,
   DropdownMenu,
+  ErrorBoundary,
   HeaderContent,
   IconButton,
   Popover,
@@ -148,6 +150,7 @@ import { ThreadRenameHost } from '../detail/rename-thread'
 import { MiniPlayerHost } from '../detail/mini-player'
 import {
   closeWorkspaceTab,
+  cycleWorkspaceTabMru,
   mountedPanes,
   openWorkspaceTab,
   reconcileWorkspaceTabs,
@@ -204,6 +207,17 @@ const typeFilters = [
   { id: 'terminal', name: 'Terminals' },
 ] as const
 type TypeFilter = (typeof typeFilters)[number]['id']
+const WORKSPACE_TYPE_FILTER_KEY = 'dovo.workspace.typeFilter.v1'
+
+function readStoredWorkspaceTypeFilter(): TypeFilter {
+  try {
+    const raw = window.sessionStorage.getItem(WORKSPACE_TYPE_FILTER_KEY)
+    if (raw === 'all' || raw === 'thread' || raw === 'browser' || raw === 'terminal') return raw
+  } catch {
+    // Ignore storage unavailability.
+  }
+  return 'all'
+}
 type SectionId = MainSectionId | LaterSectionId | 'later'
 /** Bots have their own strip above the sections. */
 const isBot = (resource: WorkspaceResource) =>
@@ -271,49 +285,79 @@ function LiveFocusFilters({
   const [open, setOpen] = useState(false)
   const badge = focus === 'all' ? (counts['needs-you'] ? 'needs-you' : 'working') : focus
   const description = `${uiText(focusLabels[badge])} · ${counts[badge]}`
+  const toneClass =
+    badge === 'needs-you'
+      ? 'bg-status-warning/15 text-status-warning'
+      : 'bg-primary/10 text-primary'
   return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger asChild>
-        <IconButton
-          label={description}
-          size="sm"
+    <div className="inline-flex shrink-0 items-center">
+      <Popover.Root open={open} onOpenChange={setOpen}>
+        <Popover.Trigger asChild>
+          {focus !== 'all' ? (
+            <button
+              type="button"
+              aria-label={uiText('Live focus filters')}
+              aria-description={description}
+              className={cn(
+                'inline-flex h-5.5 items-center gap-1 rounded-l-full pl-2 pr-1 text-micro font-medium tabular-nums transition-colors hover:opacity-90',
+                toneClass,
+              )}
+            >
+              <span className="truncate">{uiText(focusLabels[focus])}</span>
+              <span>· {counts[focus]}</span>
+            </button>
+          ) : (
+            <IconButton
+              label={description}
+              size="sm"
+              aria-label={uiText('Live focus filters')}
+              aria-description={description}
+              className={cn('h-5 min-w-5 rounded-full px-1 text-micro tabular-nums', toneClass)}
+            >
+              {counts[badge]}
+            </IconButton>
+          )}
+        </Popover.Trigger>
+        <Popover.Content
           aria-label={uiText('Live focus filters')}
-          aria-description={description}
+          align="start"
+          sideOffset={4}
+          className={workspaceMenuClass}
+        >
+          {(['needs-you', 'working'] as const).map((id) => (
+            <Button
+              key={id}
+              variant="ghost"
+              size="sm"
+              className="flex h-8 w-full justify-between px-2 text-xs aria-pressed:bg-accent"
+              disabled={!counts[id]}
+              aria-pressed={focus === id}
+              onClick={() => {
+                onChange(focus === id ? 'all' : id)
+                setOpen(false)
+              }}
+            >
+              {uiText(focusLabels[id])}
+              <span className="tabular-nums text-muted-foreground">{counts[id]}</span>
+            </Button>
+          ))}
+        </Popover.Content>
+      </Popover.Root>
+      {focus !== 'all' && (
+        <button
+          type="button"
+          aria-label={uiText('Clear live focus filter')}
+          title={uiText('Clear live focus filter')}
+          onClick={() => onChange('all')}
           className={cn(
-            'h-5 min-w-5 rounded-full px-1 text-micro tabular-nums',
-            badge === 'needs-you'
-              ? 'bg-status-warning/15 text-status-warning'
-              : 'bg-primary/10 text-primary',
+            'inline-flex h-5.5 items-center rounded-r-full pr-1.5 pl-0.5 text-micro hover:opacity-80',
+            toneClass,
           )}
         >
-          {counts[badge]}
-        </IconButton>
-      </Popover.Trigger>
-      <Popover.Content
-        aria-label={uiText('Live focus filters')}
-        align="start"
-        sideOffset={4}
-        className={workspaceMenuClass}
-      >
-        {(['needs-you', 'working'] as const).map((id) => (
-          <Button
-            key={id}
-            variant="ghost"
-            size="sm"
-            className="flex h-8 w-full justify-between px-2 text-xs aria-pressed:bg-accent"
-            disabled={!counts[id]}
-            aria-pressed={focus === id}
-            onClick={() => {
-              onChange(focus === id ? 'all' : id)
-              setOpen(false)
-            }}
-          >
-            {uiText(focusLabels[id])}
-            <span className="tabular-nums text-muted-foreground">{counts[id]}</span>
-          </Button>
-        ))}
-      </Popover.Content>
-    </Popover.Root>
+          <X className="size-3" aria-hidden="true" />
+        </button>
+      )}
+    </div>
   )
 }
 
@@ -545,9 +589,20 @@ function WorkspaceContent({
   const [search, setSearch] = useState('')
   const [emptyBotMount, setEmptyBotMount] = useState<HTMLDivElement | null>(null)
   const clearSearch = useCallback(() => setSearch(''), [])
-  const { sidebarRef, searchRef } = useWorkspaceNavigation(clearSearch)
+  const [filter, setFilter] = useState<TypeFilter>(readStoredWorkspaceTypeFilter)
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(WORKSPACE_TYPE_FILTER_KEY, filter)
+    } catch {
+      // Ignore storage unavailability.
+    }
+  }, [filter])
+  const handleTypeShortcut = useCallback((index: number) => {
+    const target = typeFilters[index]
+    if (target) setFilter(target.id)
+  }, [])
+  const { sidebarRef, searchRef } = useWorkspaceNavigation(clearSearch, handleTypeShortcut)
   const searching = !!search.trim()
-  const [filter, setFilter] = useState<TypeFilter>('all')
   const [focus, setFocus] = useState<WorkspaceFocus>('all')
   const [chosenComputer, setChosenComputer] = useState('')
   // A removed computer must not keep filtering the list after its switcher is gone.
@@ -667,6 +722,48 @@ function WorkspaceContent({
   const active = state.tabs.find((tab) => workspaceTabKey(tab) === state.active)
   const surface = creatingTerminal ? 'new-terminal' : active ? 'item' : 'home'
   const current = useRef(state)
+  const tabMruRef = useRef<string[]>([])
+  useEffect(() => {
+    if (!state.active) return
+    tabMruRef.current = [
+      state.active,
+      ...tabMruRef.current.filter((key) => key !== state.active),
+    ].slice(0, 24)
+  }, [state.active])
+  useEffect(() => {
+    const onTabKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing) return
+      const target = event.target instanceof Element ? event.target : null
+      if (
+        target?.closest(
+          '[role="dialog"], [role="alertdialog"], [role="menu"], .xterm, [data-terminal]',
+        )
+      )
+        return
+      if (event.ctrlKey && !event.metaKey && !event.altKey && event.key === 'Tab') {
+        const nextTab = cycleWorkspaceTabMru(
+          current.current,
+          tabMruRef.current,
+          event.shiftKey ? -1 : 1,
+        )
+        if (!nextTab) return
+        event.preventDefault()
+        setCreatingTerminal(false)
+        setState((prev) => ({ ...prev, active: workspaceTabKey(nextTab) }))
+        return
+      }
+      const slot = workspaceTabShortcutIndex(event)
+      if (slot !== null) {
+        const targetTab = current.current.tabs[slot]
+        if (!targetTab) return
+        event.preventDefault()
+        setCreatingTerminal(false)
+        setState((prev) => ({ ...prev, active: workspaceTabKey(targetTab) }))
+      }
+    }
+    window.addEventListener('keydown', onTabKeyDown)
+    return () => window.removeEventListener('keydown', onTabKeyDown)
+  }, [])
   useEffect(() => {
     if (terminalCommand && (state.active !== terminalCommand.key || creatingTerminal))
       setTerminalCommand(undefined)
@@ -1731,7 +1828,7 @@ function WorkspaceContent({
                   aria-label="Workspace type filter"
                   className="flex h-6 flex-nowrap gap-0.5"
                 >
-                  {typeFilters.map(({ id, name }) => {
+                  {typeFilters.map(({ id, name }, index) => {
                     const count = currentResources.filter(
                       (resource) => id === 'all' || resource.tab.kind === id,
                     ).length
@@ -1740,9 +1837,10 @@ function WorkspaceContent({
                         key={id}
                         size="sm"
                         variant="ghost"
+                        title={`${uiText(name)} (${index + 1})`}
                         className={cn(
                           'h-6 min-w-0 flex-auto gap-1 rounded-full px-0.5 text-micro text-muted-foreground',
-                          filter === id && 'bg-accent text-foreground',
+                          filter === id && 'bg-accent font-medium text-foreground',
                         )}
                         aria-label={`${uiText(name)} ${count}`}
                         aria-pressed={filter === id}
@@ -1756,8 +1854,22 @@ function WorkspaceContent({
                     )
                   })}
                 </div>
-                {(computers.length > 1 || project || focus !== 'all') && (
+                {(computers.length > 1 || project || focus !== 'all' || filter !== 'all') && (
                   <div className="flex flex-wrap items-center gap-1">
+                    {filter !== 'all' && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-6 max-w-full gap-1 rounded-full bg-accent px-2 text-micro"
+                        aria-label={uiText('Reset workspace type filter')}
+                        onClick={() => setFilter('all')}
+                      >
+                        <span className="truncate">
+                          {uiText(typeFilters.find((item) => item.id === filter)?.name ?? filter)}
+                        </span>
+                        <X className="size-3" />
+                      </Button>
+                    )}
                     {computers.length > 1 && (
                       <ChoicePicker
                         aria-label="Workspace computer filter"
@@ -2059,27 +2171,33 @@ function WorkspaceContent({
                 active?.kind !== 'browser' && 'hidden',
               )}
             >
-              <BrowserPane
-                taskId={STUDIO_BROWSER_SCOPE}
-                shared
-                openLink={browserLink}
-                workspaceControl={{
-                  tabTargets: browserTabTargets,
-                  visible: surface === 'item' && active?.kind === 'browser',
-                  lifecycleRequest: browserLifecycleRequest,
-                  onLifecycleHandled: (requestId) =>
-                    setBrowserLifecycleRequest((previous) =>
-                      previous?.requestId === requestId ? undefined : previous,
-                    ),
-                  onError: setLifecycleError,
-                  focusTabId: active?.kind === 'browser' ? active.id : undefined,
-                  onSelect: pageSelected,
-                  onTabsChange: browserTabsChanged,
-                  newTabRequest: browserRequest,
-                  tabs: browserTabs,
-                  onSetTabs: setControlledBrowserTabs,
-                }}
-              />
+              <ErrorBoundary
+                scope="pane"
+                label="Browser"
+                diagnosticContext={{ surface: 'unified browser pane' }}
+              >
+                <BrowserPane
+                  taskId={STUDIO_BROWSER_SCOPE}
+                  shared
+                  openLink={browserLink}
+                  workspaceControl={{
+                    tabTargets: browserTabTargets,
+                    visible: surface === 'item' && active?.kind === 'browser',
+                    lifecycleRequest: browserLifecycleRequest,
+                    onLifecycleHandled: (requestId) =>
+                      setBrowserLifecycleRequest((previous) =>
+                        previous?.requestId === requestId ? undefined : previous,
+                      ),
+                    onError: setLifecycleError,
+                    focusTabId: active?.kind === 'browser' ? active.id : undefined,
+                    onSelect: pageSelected,
+                    onTabsChange: browserTabsChanged,
+                    newTabRequest: browserRequest,
+                    tabs: browserTabs,
+                    onSetTabs: setControlledBrowserTabs,
+                  }}
+                />
+              </ErrorBoundary>
             </div>
           </div>
         </div>

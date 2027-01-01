@@ -17,6 +17,7 @@ import * as runtimeProvider from '../../runtime/connection/provider'
 import type { Runtime } from '../../runtime/connection/provider'
 import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { useMobilePreferences } from '../../runtime/preferences/app-preferences'
+import { triggerImpactHaptic, triggerSelectionHaptic } from '../../ui/haptics'
 import { drafts } from '../draft/runtime-drafts'
 import { DictationDraftEdit, type DraftSelection } from './dictation-draft'
 const selectDictationRuntime = (runtime: Runtime) => ({
@@ -269,15 +270,22 @@ export function useComposerDictation({
     isStarting: owns && speech.isStarting,
     isStopping: owns && speech.isStopping,
     stop: () => {
-      if (owns) void speech.stop()
+      if (owns) {
+        triggerSelectionHaptic()
+        void speech.stop()
+      }
     },
     cancel: () => {
-      if (owns) void speech.cancel()
+      if (owns) {
+        triggerSelectionHaptic()
+        void speech.cancel()
+      }
     },
     state,
     active: owns && service.busy,
     start: async (selection?: DraftSelection) => {
       if (service.busy) return
+      triggerImpactHaptic('light')
       reset()
       const initial = currentText.current
       const transaction = new DictationDraftEdit(initial, selection)

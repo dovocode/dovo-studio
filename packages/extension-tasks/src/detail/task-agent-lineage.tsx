@@ -7,7 +7,8 @@ import {
   watchRuntimeSettled,
   type Task,
 } from '@dovo/protocol'
-import { useWorkspace } from '@dovo/studio-core'
+import type { WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Button, cn } from '@dovo/studio-ui'
 import { NestedThreads } from '../list/nested-threads'
@@ -23,7 +24,15 @@ export function TaskAgentLineage({
   onManageAgents: () => void
 }) {
   const uiText = useInterfaceText()
-  const { workspace, snapshot, connected, activeRuntimeId, connection, runtimes } = useWorkspace()
+  const { workspace, snapshot, connected, activeRuntimeId, connection, runtimes } =
+    useSelectedWorkspace((store: WorkspaceContextValue) => ({
+      workspace: store.workspace,
+      snapshot: store.snapshot,
+      connected: store.connected,
+      activeRuntimeId: store.activeRuntimeId,
+      connection: store.connection,
+      runtimes: store.runtimes,
+    }))
   const connections = JSON.stringify([
     ...new Map(
       [

@@ -19,6 +19,7 @@ import {
   artifactPreviewHtml,
   artifactResponseSchema,
   artifactVersionsSchema,
+  artifactWriteResponseSchema,
   buildQuoteAnchorFromRange,
   diffArtifactRevisions,
   extractArtifactCanonicalText,
@@ -46,6 +47,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  Textarea,
   cn,
 } from '@dovo/studio-ui'
 
@@ -63,7 +65,9 @@ import {
   LoaderCircle,
   Maximize2,
   MessageSquare,
+  Pencil,
   RotateCw,
+  Save,
   X,
 } from 'lucide-react'
 import { ArtifactCommentsPanel, type ArtifactCommentsSummary } from './artifact-comments'
@@ -196,7 +200,12 @@ export function ArtifactBrowser({
   const [refreshing, setRefreshing] = useState(false)
   const error = listError || previewError || actionError
   const unavailable = !!(artifactId && items && !metadata && !listError)
-  const [source, setSource] = useState(false)
+  const [viewMode, setViewMode] = useState<'preview' | 'source' | 'edit'>('preview')
+  const source = viewMode === 'source'
+  const editingDirect = viewMode === 'edit'
+  const [directEditDraft, setDirectEditDraft] = useState('')
+  const [directEditSaving, setDirectEditSaving] = useState(false)
+  const [directEditSavedNote, setDirectEditSavedNote] = useState('')
   const [expanded, setExpanded] = useState(false)
   const [copied, setCopied] = useState(false)
   const [exporting, setExporting] = useState<'pdf' | 'png' | 'html' | 'mhtml'>()
@@ -478,6 +487,47 @@ export function ArtifactBrowser({
       setActionError(String(cause))
     }
   }
+  const canDirectEdit = Boolean(artifact && connected && !artifact.files)
+  const originalDirectSource = artifact
+    ? artifact.format === 'mdx'
+      ? (artifact.source ?? artifact.content)
+      : artifact.content
+    : ''
+  const openDirectEditor = () => {
+    if (!artifact || artifact.files) return
+    setDirectEditDraft(originalDirectSource)
+    setDirectEditSavedNote('')
+    setActionError('')
+    setViewMode('edit')
+  }
+  const saveDirectEdit = async () => {
+    if (!artifact || !connected || directEditSaving || artifact.files) return
+    setDirectEditSaving(true)
+    setActionError('')
+    setDirectEditSavedNote('')
+    try {
+      const result = await request(
+        '/api/artifacts/update',
+        {
+          taskId: artifact.taskId,
+          id: artifact.id,
+          title: artifact.title,
+          format: artifact.format,
+          content: directEditDraft,
+          ...(artifact.language ? { language: artifact.language } : {}),
+          expectedRevision: artifact.revision,
+        },
+        artifactWriteResponseSchema,
+      )
+      setRevision(undefined)
+      setReload((value) => value + 1)
+      setDirectEditSavedNote(`Saved v${result.artifact.revision}`)
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setDirectEditSaving(false)
+    }
+  }
   const title = link?.title ?? artifact?.title ?? metadata?.title ?? 'Artifacts'
   const previewControls = (
     <>
@@ -540,7 +590,7 @@ export function ArtifactBrowser({
               onValueChange={(value) => {
                 setId(value)
                 setRevision(undefined)
-                setSource(false)
+                setViewMode('preview')
               }}
             >
               <SelectTrigger
@@ -595,23 +645,27 @@ export function ArtifactBrowser({
           >
             {(
               [
-                { value: false, label: 'Preview', icon: Eye },
-                { value: true, label: 'Source', icon: CodeXml },
+                { value: 'preview', label: 'Preview', icon: Eye, disabled: !artifact },
+                { value: 'source', label: 'Source', icon: CodeXml, disabled: !artifact },
+                { value: 'edit', label: 'Split edit', icon: Pencil, disabled: !canDirectEdit },
               ] as const
-            ).map(({ value, label, icon: Icon }) => (
+            ).map(({ value, label, icon: Icon, disabled }) => (
               <Button
                 key={label}
                 variant="ghost"
                 size="sm"
-                aria-pressed={source === value}
-                disabled={!artifact}
+                aria-pressed={viewMode === value}
+                disabled={disabled}
                 className={cn(
                   'h-[26px] gap-1.5 rounded-[calc(var(--radius-control)-2px)] border border-transparent px-2.5 text-xs font-medium motion-safe:transition-colors',
-                  source === value
+                  viewMode === value
                     ? 'border-border-hairline/70 bg-surface-l3 text-ink-primary shadow-2xs hover:bg-surface-l3'
                     : 'text-ink-tertiary hover:bg-transparent hover:text-ink-primary',
                 )}
-                onClick={() => setSource(value)}
+                onClick={() => {
+                  if (value === 'edit') openDirectEditor()
+                  else setViewMode(value)
+                }}
               >
                 <Icon className="size-3.5" />
                 {label}
@@ -811,7 +865,7 @@ export function ArtifactBrowser({
             value={selectedFile?.path ?? ''}
             onValueChange={(value) => {
               setFileSelection({ id, path: value })
-              setSource(true)
+              setViewMode('source')
               setCopied(false)
             }}
           >
@@ -1051,7 +1105,107 @@ export function ArtifactBrowser({
               </div>
             </div>
           )}
-          {artifact && (
+          {artifact && editingDirect && !artifact.files && (
+            <div className="flex h-full min-h-0 flex-col">
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs">
+                <div className="flex items-center gap-2 text-ink-secondary">
+                  <span className="font-medium text-ink-primary">
+                    Direct source edit · v{artifact.revision}
+                  </span>
+                  {directEditDraft !== originalDirectSource && (
+                    <span className="rounded-full border border-status-warning/30 bg-status-warning/10 px-2 py-0.5 text-micro font-medium text-status-warning">
+                      Unsaved changes
+                    </span>
+                  )}
+                  {directEditSavedNote && (
+                    <span className="rounded-full border border-status-success/30 bg-status-success/10 px-2 py-0.5 text-micro font-medium text-status-success">
+                      {directEditSavedNote}
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 px-2 text-xs"
+                    disabled={directEditSaving}
+                    onClick={() => {
+                      setDirectEditDraft(originalDirectSource)
+                      setViewMode('preview')
+                    }}
+                  >
+                    Discard
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="h-7 gap-1.5 px-2.5 text-xs"
+                    disabled={
+                      !connected || directEditSaving || directEditDraft === originalDirectSource
+                    }
+                    onClick={() => void saveDirectEdit()}
+                  >
+                    {directEditSaving ? (
+                      <LoaderCircle className="size-3.5 animate-spin" />
+                    ) : (
+                      <Save className="size-3.5" />
+                    )}
+                    Save new version
+                  </Button>
+                </div>
+              </div>
+              <div className="grid min-h-0 flex-1 grid-cols-1 divide-y divide-border-hairline lg:grid-cols-2 lg:divide-x lg:divide-y-0">
+                <div className="flex min-h-0 flex-col bg-surface-l1 p-3">
+                  <label
+                    htmlFor="artifact-direct-source-editor"
+                    className="mb-1.5 text-micro font-medium text-ink-tertiary"
+                  >
+                    Source ({artifact.format})
+                  </label>
+                  <Textarea
+                    id="artifact-direct-source-editor"
+                    aria-label="Edit artifact source"
+                    value={directEditDraft}
+                    onChange={(event) => {
+                      setDirectEditDraft(event.target.value)
+                      setDirectEditSavedNote('')
+                    }}
+                    className="min-h-64 flex-1 resize-none font-mono text-xs leading-6"
+                    spellCheck={false}
+                  />
+                </div>
+                <div className="min-h-0 overflow-auto bg-surface-l1/60">
+                  {artifact.format === 'markdown' ? (
+                    <div className="p-4 sm:p-6">
+                      <article className="mx-auto max-w-3xl rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 px-5 py-6 shadow-xs">
+                        <MessageResponse>{directEditDraft}</MessageResponse>
+                      </article>
+                    </div>
+                  ) : artifact.format === 'html' || artifact.format === 'svg' ? (
+                    <iframe
+                      title={`${artifact.title} live preview`}
+                      className="h-full min-h-80 w-full border-0 bg-background"
+                      sandbox="allow-scripts allow-downloads"
+                      referrerPolicy="no-referrer"
+                      srcDoc={artifactPreviewHtml(directEditDraft, previewTheme)}
+                    />
+                  ) : (
+                    <div className="p-4 font-mono text-xs leading-6">
+                      <MessageResponse>
+                        {artifactSourceMarkdown({
+                          content: directEditDraft,
+                          format: artifact.format,
+                          language: artifact.language,
+                        })}
+                      </MessageResponse>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+          {artifact && !editingDirect && (
             <>
               <div hidden={source || artifact.format === 'code'} className="h-full">
                 {artifact.format === 'markdown' ? (

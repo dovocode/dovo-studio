@@ -18,7 +18,15 @@ import {
   useStudioHost,
   type ApplicationShortcut,
 } from '@dovo/studio-core'
-import { Button, Input } from '@dovo/studio-ui'
+import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  Input,
+} from '@dovo/studio-ui'
 import { AlertTriangle, Search } from 'lucide-react'
 import { SettingRow, SettingsGroup, SettingsPage } from './layout'
 import { SettingsSelect } from './settings-select'
@@ -42,6 +50,218 @@ function Keys({ keys }: { keys: string }) {
         </kbd>
       ))}
     </span>
+  )
+}
+
+export function buildStudioShortcutReferenceGroups({
+  mod: modKey,
+  mac: isMac,
+  sendWith,
+  taskLauncherShortcut,
+}: {
+  mod: string
+  mac: boolean
+  sendWith: 'enter' | 'mod-enter'
+  taskLauncherShortcut: string
+}): Array<[string, Array<[string, string]>]> {
+  return [
+    [
+      'Everywhere',
+      [
+        ['Open command palette', `${modKey}+K`],
+        ['Show keyboard shortcuts cheat sheet', `${modKey}+/`],
+        ['Open Settings', `${modKey}+,`],
+        ...(taskLauncherShortcut
+          ? ([
+              [
+                'Open thread launcher (desktop)',
+                taskLauncherShortcut.replace('CommandOrControl', modKey),
+              ],
+            ] as [string, string][])
+          : []),
+      ],
+    ],
+    [
+      'Composer',
+      [
+        ['Send message', sendWith === 'enter' ? 'Enter' : `${modKey}+Enter`],
+        ['New line', sendWith === 'enter' ? 'Shift+Enter' : 'Enter'],
+        ['Switch rich text and Markdown source', `${modKey}+Shift+M`],
+        ['Bold (rich text)', `${modKey}+B`],
+        ['Italic (rich text)', `${modKey}+I`],
+        ['Inline code (rich text)', `${modKey}+E`],
+      ],
+    ],
+    [
+      'Threads',
+      [
+        ['Next thread', 'Ctrl+Tab'],
+        ['Previous thread', 'Ctrl+Shift+Tab'],
+        ...(isMac
+          ? ([
+              ['Next thread', `${modKey}+Shift+]`],
+              ['Previous thread', `${modKey}+Shift+[`],
+            ] as [string, string][])
+          : []),
+        ['Find in thread', `${modKey}+F`],
+        ['Cycle tool activity view', 'Ctrl+O'],
+        ['Stop the running agent', 'Esc'],
+      ],
+    ],
+    [
+      'Unified & Activity Inbox',
+      [
+        ['Filter sidebar by type (All, Threads, Terminals, Browser)', '1 / 2 / 3 / 4'],
+        ['Move between inbox items', 'j / k'],
+        ['Open focused inbox item', 'o'],
+        ['Focus inline reply or toggle read', 'r'],
+        ['Toggle read / unread', 'u'],
+      ],
+    ],
+    [
+      'Browser mode',
+      [
+        ['Focus address bar & search bangs', `${modKey}+L`],
+        ['New tab', `${modKey}+T`],
+        ['Close active tab', `${modKey}+W`],
+        ['Find in page', `${modKey}+F`],
+        ['Next / previous page match', `${modKey}+G / ${modKey}+Shift+G`],
+        ['Back / forward', `${modKey}+[ / ${modKey}+]`],
+        ['Reload page', `${modKey}+R`],
+        ['Zoom in / out / reset', `${modKey}+= / ${modKey}+- / ${modKey}+0`],
+      ],
+    ],
+    [
+      'Terminal mode',
+      [
+        ['Find in terminal buffer', `${modKey}+F`],
+        ['Previous / next find query', 'ArrowUp / ArrowDown'],
+        ['Zoom terminal font in / out / reset', `${modKey}+= / ${modKey}+- / ${modKey}+0`],
+      ],
+    ],
+    [
+      'Diff Review & Files',
+      [
+        ['Next / previous changed file', 'j / k'],
+        ['Next / previous unviewed file', 'n / p'],
+        ['Next / previous diff hunk', '] / ['],
+        ['Toggle current file viewed', 'v'],
+        ['Stage or unstage current file', 's'],
+        ['Focus commit message', 'c'],
+        ['Toggle review shortcuts popover', '?'],
+        ['Find in file viewer', `${modKey}+F`],
+        ['Go to line in file viewer', `${modKey}+G`],
+      ],
+    ],
+    [
+      'Folder picker',
+      [
+        ['Choose the selected folder', `${modKey}+Enter`],
+        ['Edit the folder path', `${modKey}+L`],
+      ],
+    ],
+  ]
+}
+
+export function ShortcutsCheatsheetDialog({
+  open,
+  onOpenChange,
+  onOpenSettings,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onOpenSettings: () => void
+}) {
+  const uiText = useInterfaceText()
+  const { sendWith, taskLauncherShortcut } = useAppPreferences()
+  const [query, setQuery] = useState('')
+  const groups = useMemo(
+    () =>
+      buildStudioShortcutReferenceGroups({
+        mod,
+        mac,
+        sendWith,
+        taskLauncherShortcut,
+      }),
+    [sendWith, taskLauncherShortcut],
+  )
+  const needle = query.trim().toLowerCase()
+  const filteredGroups = useMemo(() => {
+    if (!needle) return groups
+    return groups
+      .map(
+        ([title, rows]) =>
+          [
+            title,
+            rows.filter(
+              ([label, keys]) =>
+                title.toLowerCase().includes(needle) ||
+                label.toLowerCase().includes(needle) ||
+                keys.toLowerCase().includes(needle),
+            ),
+          ] as [string, [string, string][]],
+      )
+      .filter(([, rows]) => rows.length > 0)
+  }, [groups, needle])
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="flex max-h-[82dvh] max-w-2xl flex-col gap-3 overflow-hidden p-4">
+        <DialogHeader>
+          <div className="flex items-center justify-between gap-2">
+            <DialogTitle className="text-sm">{uiText('Keyboard shortcuts')}</DialogTitle>
+            <Button size="sm" variant="outline" className="h-7 text-xs" onClick={onOpenSettings}>
+              Customize in Settings
+            </Button>
+          </div>
+          <DialogDescription className="text-xs text-muted-foreground">
+            Quick reference across Workspace, Browser, Terminal, and Diff Review.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="relative">
+          <Search
+            size={13}
+            aria-hidden="true"
+            className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+          />
+          <Input
+            aria-label="Filter shortcut cheat sheet"
+            placeholder="Filter shortcuts…"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            className="h-8 pl-8 text-xs"
+          />
+        </div>
+        <div className="grid min-h-0 flex-1 gap-3 overflow-y-auto pr-1 sm:grid-cols-2">
+          {filteredGroups.map(([title, rows]) => (
+            <section
+              key={title}
+              className="space-y-1.5 rounded-lg border border-border-hairline bg-surface-l2/50 p-3"
+            >
+              <h3 className="text-xs font-semibold text-ink-primary">{title}</h3>
+              <dl className="space-y-1.5 text-xs">
+                {rows.map(([label, keys]) => (
+                  <div
+                    key={`${title}:${label}:${keys}`}
+                    className="flex items-center justify-between gap-2"
+                  >
+                    <dt className="min-w-0 text-ink-secondary">{label}</dt>
+                    <dd className="shrink-0">
+                      <Keys keys={keys} />
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          ))}
+          {filteredGroups.length === 0 && (
+            <p className="col-span-full p-4 text-center text-xs text-muted-foreground">
+              No shortcuts match &ldquo;{query}&rdquo;.
+            </p>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
   )
 }
 
@@ -103,53 +323,16 @@ export default function KeyboardShortcuts() {
     }
   }
 
-  const groups: [string, [string, string][]][] = [
-    [
-      'Everywhere',
-      [
-        ...(taskLauncherShortcut
-          ? ([
-              [
-                'Open thread launcher (desktop)',
-                taskLauncherShortcut.replace('CommandOrControl', mod),
-              ],
-            ] as [string, string][])
-          : []),
-      ],
-    ],
-    [
-      'Composer',
-      [
-        ['Send message', sendWith === 'enter' ? 'Enter' : `${mod}+Enter`],
-        ['New line', sendWith === 'enter' ? 'Shift+Enter' : 'Enter'],
-        ['Switch rich text and Markdown source', `${mod}+Shift+M`],
-        ['Bold (rich text)', `${mod}+B`],
-        ['Italic (rich text)', `${mod}+I`],
-        ['Inline code (rich text)', `${mod}+E`],
-      ],
-    ],
-    [
-      'Threads',
-      [
-        ['Next thread', 'Ctrl+Tab'],
-        ['Previous thread', 'Ctrl+Shift+Tab'],
-        ...(mac
-          ? ([
-              ['Next thread', '⌘+Shift+]'],
-              ['Previous thread', '⌘+Shift+['],
-            ] as [string, string][])
-          : []),
-        ['Stop the running agent', 'Esc'],
-      ],
-    ],
-    [
-      'Folder picker',
-      [
-        ['Choose the selected folder', `${mod}+Enter`],
-        ['Edit the folder path', `${mod}+L`],
-      ],
-    ],
-  ]
+  const groups = useMemo(
+    () =>
+      buildStudioShortcutReferenceGroups({
+        mod,
+        mac,
+        sendWith,
+        taskLauncherShortcut,
+      }),
+    [sendWith, taskLauncherShortcut],
+  )
 
   const globalConflicts = useMemo(
     () =>

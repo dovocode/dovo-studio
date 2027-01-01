@@ -51,6 +51,7 @@ import {
 } from '@dovo/studio-ui'
 import { ModelSettings } from './model-settings'
 import { AcpRegistry } from './acp-registry'
+import { analyzeAgentEnvConflicts } from './agents-refinements'
 
 export function AgentEditor({
   initial,
@@ -58,6 +59,7 @@ export function AgentEditor({
   computerName,
   onClose,
   onSave,
+  onDuplicate,
   inline = false,
   onDirtyChange,
   fixedProvider = false,
@@ -71,6 +73,7 @@ export function AgentEditor({
   computerName: string
   onClose: () => void
   onSave: (agent: Agent) => Promise<void>
+  onDuplicate?: (agent: Agent) => void
   inline?: boolean
   onDirtyChange?: (dirty: boolean) => void
   fixedProvider?: boolean
@@ -97,6 +100,7 @@ export function AgentEditor({
   const [error, setError] = useApplicationState('')
   const [step, setStep] = useApplicationState(creating ? 0 : 2)
   const [environment, setEnvironment] = useApplicationState(formatAgentEnvironment(initial.env))
+  const envConflicts = analyzeAgentEnvConflicts(environment, agent.envSecrets)
   const dirty =
     JSON.stringify(agent) !== JSON.stringify(initial) ||
     environment !== formatAgentEnvironment(initial.env)
@@ -598,6 +602,22 @@ export function AgentEditor({
                             One NAME=value per line. Stored as readable settings, so keep secrets in
                             the computer’s own environment.
                           </p>
+                          {envConflicts.duplicateKeys.length > 0 && (
+                            <p role="status" className="text-xs text-status-warning">
+                              Duplicate keys in environment variables (last line wins):{' '}
+                              <code className="font-mono">
+                                {envConflicts.duplicateKeys.join(', ')}
+                              </code>
+                            </p>
+                          )}
+                          {envConflicts.shadowedBySecrets.length > 0 && (
+                            <p role="status" className="text-xs text-status-warning">
+                              Overridden by secret references below:{' '}
+                              <code className="font-mono">
+                                {envConflicts.shadowedBySecrets.join(', ')}
+                              </code>
+                            </p>
+                          )}
                         </FormField>
                         {secretReferencesSupported && (
                           <SecretEnvironmentEditor
@@ -656,6 +676,19 @@ export function AgentEditor({
                   onDiscard={discard}
                   onSave={() => form.current?.requestSubmit()}
                 />
+                {onDuplicate && (
+                  <div className="flex justify-end">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      disabled={busy || !connected}
+                      onClick={() => onDuplicate(agent)}
+                    >
+                      Duplicate profile
+                    </Button>
+                  </div>
+                )}
                 {notice && !dirty && !busy && (
                   <p role="status" className="text-xs text-muted-foreground">
                     {notice}

@@ -47,7 +47,7 @@ export class UsageHistory {
   private lastCleanupAt = 0
   constructor(private readonly db: Database.Database) {
     db.exec(
-      "CREATE TABLE IF NOT EXISTS usage_records (id TEXT PRIMARY KEY, started_at TEXT NOT NULL, value TEXT NOT NULL); CREATE INDEX IF NOT EXISTS usage_records_started_id ON usage_records(started_at,id); CREATE INDEX IF NOT EXISTS usage_records_task_id ON usage_records(json_extract(value, '$.taskId')); CREATE INDEX IF NOT EXISTS usage_records_account_id ON usage_records(json_extract(value, '$.turn.usageAccount.id'));",
+      "CREATE TABLE IF NOT EXISTS usage_records (id TEXT PRIMARY KEY, started_at TEXT NOT NULL, value TEXT NOT NULL); CREATE INDEX IF NOT EXISTS usage_records_started_id ON usage_records(started_at,id); CREATE INDEX IF NOT EXISTS usage_records_task_id ON usage_records(json_extract(value, '$.taskId')); CREATE INDEX IF NOT EXISTS usage_records_account_id ON usage_records(json_extract(value, '$.turn.usageAccount.id')); CREATE INDEX IF NOT EXISTS usage_records_task_started ON usage_records(json_extract(value, '$.taskId'), started_at, id) WHERE id NOT LIKE 'external:%'; CREATE INDEX IF NOT EXISTS usage_records_account_task ON usage_records(json_extract(value, '$.turn.usageAccount.id'), json_extract(value, '$.taskId')) WHERE id NOT LIKE 'external:%';",
     )
     const row = db.prepare('SELECT value FROM documents WHERE id = ?').get('usage-source-id')
     this.sourceId = row ? decode(rowSchema, row).value : randomUUID()

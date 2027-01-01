@@ -1,5 +1,15 @@
 import { Effect, Fiber } from 'effect'
 
+export type ReconnectStatus = 'connecting' | 'connected' | 'waiting' | 'parked' | 'stopped'
+
+export type ReconnectState = {
+  status: ReconnectStatus
+  attempt: number
+  nextRetryAt: number | null
+  parked: boolean
+  lastError?: string
+}
+
 export type ReconnectingOptions = {
   /** Sustained connected duration required before clearing backoff history (default 20s). */
   healthyAfterMs?: number
@@ -8,6 +18,8 @@ export type ReconnectingOptions = {
   isPermanentError?: (error: Error) => boolean
   /** Invoked once when reconnection parks on a permanent failure. */
   onParked?: (error: Error) => void
+  /** Invoked whenever connection attempt, connected status, retry schedule, or parked state changes. */
+  onStateChange?: (state: ReconnectState) => void
 }
 
 /** Identifies terminal/session errors that waiting and retrying cannot recover from. */
@@ -40,16 +52,45 @@ export function startReconnecting(
   let stopped = false
   let parked = false
   let delay = 1000
+  let attempt = 0
   const healthyAfterMs = options?.healthyAfterMs ?? 20_000
   const now = options?.now ?? Date.now
+  let currentState: ReconnectState = {
+    status: 'connecting',
+    attempt: 0,
+    nextRetryAt: null,
+    parked: false,
+  }
+  const emitState = (next: ReconnectState) => {
+    currentState = next
+    try {
+      options?.onStateChange?.(next)
+    } catch {
+      /* Listener errors must not halt reconnection. */
+    }
+  }
   const work = Effect.gen(function* () {
     while (!stopped && !parked) {
       let healthySince: number | undefined
       let attemptError: Error | undefined
+      attempt++
+      emitState({
+        status: 'connecting',
+        attempt,
+        nextRetryAt: null,
+        parked: false,
+        lastError: currentState.lastError,
+      })
       yield* Effect.tryPromise({
         try: (signal) =>
           connect(signal, () => {
             healthySince ??= now()
+            emitState({
+              status: 'connected',
+              attempt,
+              nextRetryAt: null,
+              parked: false,
+            })
           }),
         catch: (cause) => (cause instanceof Error ? cause : new Error(String(cause))),
       }).pipe(
@@ -61,16 +102,33 @@ export function startReconnecting(
       )
       if (attemptError && options?.isPermanentError?.(attemptError)) {
         parked = true
+        emitState({
+          status: 'parked',
+          attempt,
+          nextRetryAt: null,
+          parked: true,
+          lastError: attemptError.message,
+        })
         yield* Effect.sync(() => options.onParked?.(attemptError!)).pipe(
           Effect.catchCause(Effect.logError),
         )
         return
       }
       if (stopped) return
-      if (healthySince !== undefined && now() - healthySince >= healthyAfterMs) delay = 1000
+      if (healthySince !== undefined && now() - healthySince >= healthyAfterMs) {
+        delay = 1000
+        attempt = 0
+      }
       // Jitter keeps clients of a restarted host from reconnecting in lockstep.
       const wait = Math.round(delay * (1 + Math.random() * 0.2))
       delay = Math.min(delay * 2, 30000)
+      emitState({
+        status: 'waiting',
+        attempt,
+        nextRetryAt: now() + wait,
+        parked: false,
+        lastError: attemptError?.message,
+      })
       yield* Effect.sleep(wait)
     }
   })
@@ -89,10 +147,12 @@ export function startReconnecting(
   }
   return {
     isParked: () => parked,
+    state: (): ReconnectState => currentState,
     restart() {
       if (stopped) return
       parked = false
       delay = 1000
+      attempt = 0
       const waitPrevious = interruptCurrent()
       fiber = Effect.runFork(
         Effect.promise(() => waitPrevious).pipe(
@@ -102,6 +162,13 @@ export function startReconnecting(
     },
     stop() {
       stopped = true
+      emitState({
+        status: 'stopped',
+        attempt,
+        nextRetryAt: null,
+        parked,
+        lastError: currentState.lastError,
+      })
       return interruptCurrent()
     },
   }

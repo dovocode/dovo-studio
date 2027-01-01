@@ -10,6 +10,7 @@ import {
   localProfileCopy,
   type LocalBrowserProfileCapability,
 } from './browser-profiles-support'
+import { openAndroidWebViewUpgrade } from './browser-webview-upgrade'
 
 export function BrowserLocalProfileSection({
   activeProfileId,
@@ -107,6 +108,17 @@ export function BrowserLocalProfileSection({
         <Text style={styles.muted}>{capability.blockedProfileMessage(activeProfileId)}</Text>
       )}
       <Text style={styles.muted}>{capability.fallbackSummary}</Text>
+      {capability.upgradeWebViewGuidance ? (
+        <Text style={styles.muted}>{capability.upgradeWebViewGuidance}</Text>
+      ) : null}
+      {capability.upgradeWebViewUrl ? (
+        <Action
+          secondary
+          label={localProfileCopy.upgradeAndroidWebViewAction}
+          disabled={disabled}
+          onPress={() => void openAndroidWebViewUpgrade()}
+        />
+      ) : null}
     </>
   )
 }

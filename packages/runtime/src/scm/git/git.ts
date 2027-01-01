@@ -2874,6 +2874,17 @@ export class GitService {
         (
           await this.command(cwd, ['rev-parse', '--path-format=absolute', '--git-path', 'index'])
         ).trim()
+      // Capture pre-staging stat signatures so we only cache `tree` if no dirty file or index
+      // mutated concurrently between staging and `write-tree`.
+      const preStats =
+        dirty.exact && statusZ && headSha && source
+          ? await Promise.all([
+              statSignature(source).catch(() => null),
+              Promise.all(
+                dirty.paths.map((rel) => statSignature(join(cwd, rel)).catch(() => null)),
+              ),
+            ])
+          : undefined
       try {
         const sourceStat = await stat(source)
         await copyFileWithReflink(source, index, false)
@@ -2906,12 +2917,21 @@ export class GitService {
       }
       const tree = (await run(['write-tree'])).trim()
       signal?.throwIfAborted()
-      if (dirty.exact && statusZ && headSha && source) {
-        const [indexInfo, fileInfos] = await Promise.all([
+      if (dirty.exact && statusZ && headSha && source && preStats) {
+        const [preIndexInfo, preFileInfos] = preStats
+        const [postIndexInfo, postFileInfos] = await Promise.all([
           statSignature(source).catch(() => null),
           Promise.all(dirty.paths.map((rel) => statSignature(join(cwd, rel)).catch(() => null))),
         ])
-        if (indexInfo && fileInfos.every((info) => info !== null)) {
+        const unchangedDuringCapture =
+          !!preIndexInfo &&
+          !!postIndexInfo &&
+          preIndexInfo.sig === postIndexInfo.sig &&
+          preFileInfos.length === postFileInfos.length &&
+          preFileInfos.every(
+            (pre, idx) => !!pre && !!postFileInfos[idx] && pre.sig === postFileInfos[idx]!.sig,
+          )
+        if (unchangedDuringCapture) {
           if (this.lastDirtySnapshots.size >= 64) {
             const oldest = this.lastDirtySnapshots.keys().next().value
             if (oldest) this.lastDirtySnapshots.delete(oldest)
@@ -2920,10 +2940,12 @@ export class GitService {
             tree,
             head: headSha,
             statusZ,
-            indexSig: indexInfo.sig,
-            fileSigs: dirty.paths.map((path, idx) => ({ path, sig: fileInfos[idx]!.sig })),
+            indexSig: postIndexInfo.sig,
+            fileSigs: dirty.paths.map((path, idx) => ({ path, sig: postFileInfos[idx]!.sig })),
             recordedAtMs: Date.now(),
           })
+        } else {
+          this.lastDirtySnapshots.delete(cacheKey)
         }
       }
       return tree
@@ -3643,11 +3665,52 @@ export class GitService {
       await replaceFileContents(target, contents)
     })
   }
+  private indexQueues = new Map<string, Promise<void>>()
+  private async withIndexLock<T>(root: string, operation: () => Promise<T>): Promise<T> {
+    const gitDir =
+      (
+        await this.readCommand(root, ['rev-parse', '--path-format=absolute', '--git-dir']).catch(
+          () => '',
+        )
+      ).trim() || root
+    const previous = this.indexQueues.get(gitDir) ?? Promise.resolve()
+    let release!: () => void
+    const next = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const tail = previous.then(() => next)
+    this.indexQueues.set(gitDir, tail)
+    await previous
+    try {
+      const delays = [75, 150, 300]
+      for (let attempt = 0; ; attempt++) {
+        try {
+          return await operation()
+        } catch (error) {
+          const msg =
+            error instanceof ProcessError
+              ? `${error.stderr || ''} ${error.message}`
+              : error instanceof Error
+                ? error.message
+                : String(error)
+          const isIndexLock = /index\.lock/i.test(msg)
+          if (!isIndexLock || attempt >= delays.length) throw error
+          await new Promise((resolve) => setTimeout(resolve, delays[attempt]))
+        }
+      }
+    } finally {
+      release()
+      if (this.indexQueues.get(gitDir) === tail) this.indexQueues.delete(gitDir)
+    }
+  }
   async stage(path: string, names: string[]) {
     const { path: root } = await this.inspect(path)
     for (const name of names) await safeFile(root, name)
     // Literal names: a path such as a[1].txt must not stage every glob match.
-    if (names.length) await this.command(root, ['--literal-pathspecs', 'add', '--', ...names])
+    if (names.length)
+      await this.withIndexLock(root, () =>
+        this.command(root, ['--literal-pathspecs', 'add', '--', ...names]),
+      )
   }
   async unstage(path: string, names: string[]) {
     const { path: root } = await this.inspect(path)
@@ -3655,7 +3718,9 @@ export class GitService {
     // A path-scoped reset changes only the index. Git also uses the empty tree for
     // an unborn HEAD, so newly added files remain on disk as untracked files.
     if (names.length)
-      await this.command(root, ['--literal-pathspecs', 'reset', '-q', '--', ...names])
+      await this.withIndexLock(root, () =>
+        this.command(root, ['--literal-pathspecs', 'reset', '-q', '--', ...names]),
+      )
   }
   /** Stage or unstage a single unified diff hunk directly against the Git index. */
   async applyIndexHunk(
@@ -3671,21 +3736,23 @@ export class GitService {
         ? ['apply', '--cached', '--unidiff-zero', '--recount', '-']
         : ['apply', '--cached', '--reverse', '--unidiff-zero', '--recount', '-']
     const executable = this.settings().git
-    const call = await this.hardenedCall(root, args, processEnvironment())
-    try {
-      await this.readWithInput(root, executable, args, call, {
-        input: patch.endsWith('\n') ? patch : `${patch}\n`,
-        timeout: 15_000,
-      })
-    } catch (error) {
-      const detail =
-        error instanceof ProcessError ? String(error.stderr || error.message) : String(error)
-      throw new HttpError(
-        409,
-        `Could not ${mode} hunk for ${fileName}: ${detail.trim() || 'patch did not apply cleanly.'}`,
-      )
-    }
-    return this.stagedStatusCounts(root)
+    return this.withIndexLock(root, async () => {
+      const call = await this.hardenedCall(root, args, processEnvironment())
+      try {
+        await this.readWithInput(root, executable, args, call, {
+          input: patch.endsWith('\n') ? patch : `${patch}\n`,
+          timeout: 15_000,
+        })
+      } catch (error) {
+        const detail =
+          error instanceof ProcessError ? String(error.stderr || error.message) : String(error)
+        throw new HttpError(
+          409,
+          `Could not ${mode} hunk for ${fileName}: ${detail.trim() || 'patch did not apply cleanly.'}`,
+        )
+      }
+      return this.stagedStatusCounts(root)
+    })
   }
   /** Apply a unified diff patch to a working tree after checking cleanly with `--check`. */
   async applyWorkingPatch(path: string, patch: string): Promise<{ ok: boolean; error?: string }> {
@@ -3749,10 +3816,25 @@ export class GitService {
     }
     return removed
   }
-  async commit(path: string, message: string) {
+  async commit(path: string, message: string, options?: { amend?: boolean }) {
     const { path: root } = await this.inspect(path)
-    await this.command(root, ['commit', '-m', message])
-    return (await this.command(root, ['rev-parse', 'HEAD'])).trim()
+    return this.withIndexLock(root, async () => {
+      if (options?.amend) {
+        const ahead = await this.readCommand(root, ['rev-list', '--count', '@{u}..HEAD']).catch(
+          () => undefined,
+        )
+        if (ahead !== undefined && Number.parseInt(ahead.trim(), 10) === 0) {
+          throw new HttpError(
+            409,
+            'HEAD is already pushed to upstream. Create a new commit instead of amending a published commit.',
+          )
+        }
+        await this.command(root, ['commit', '--amend', '-m', message])
+      } else {
+        await this.command(root, ['commit', '-m', message])
+      }
+      return (await this.command(root, ['rev-parse', 'HEAD'])).trim()
+    })
   }
   async checkoutChangesRevision(cwd: string) {
     const output = await this.readCommand(

@@ -151,6 +151,8 @@ export type DovoWebKitBrowserModule = {
   ): Promise<BrowserPageCertificate>
   /** Exact `getSelection().toString()` from an isolated world, clamped to 32000 UTF-16 units, 3 s timeout. */
   getSelection(tabId: BrowserId): Promise<BrowserSelection>
+  /** Captures a scaled JPEG thumbnail (`data:image/jpeg;base64,...`) of the tab when supported natively. */
+  captureThumbnail?(tabId: BrowserId, maxWidth?: number, quality?: number): Promise<string | null>
 
   addListener<K extends keyof DovoWebKitBrowserEvents>(
     name: K,

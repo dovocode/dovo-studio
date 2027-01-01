@@ -41,10 +41,14 @@ const mocks = {
     export const useResolvedTheme=()=> 'dark';
     export {studioSyntaxTheme} from '../studio-core/src/themes';
 
+    export {imageEditorDocument,parseImageEditorResult} from '../client-runtime/src/images/image-editor';
+    export {startPolling} from '../client-runtime/src/effects/polling';
+    export const useRemoteBrowserProfiles=()=>({profiles:[],busy:false,error:'',save:async()=>{},apply:async()=>{},refresh:async()=>{}});
+    export const defaultAppPreferences={};
     export const formatDateTime=value=>value;
   `,
   '../../dialogs/harness-dialog': 'export const HarnessDialog=()=>null;',
-  '@dovo/studio-ui': `export {BotAvatar} from '../studio-ui/src/bot-avatar';
+  '@dovo/studio-ui': `export const ErrorBoundary=({children})=>children;export {BotAvatar} from '../studio-ui/src/bot-avatar';
 export {EmptyState} from '../studio-ui/src/components/empty-state';
 export {Card} from '@dovo/web-ui/card';
 export {ConversationHistory,useConversationHistory,Conversation,ConversationContent,ConversationScrollButton} from '../studio-ui/src/components/ai-elements/conversation';
@@ -62,7 +66,8 @@ import {useState as useSidebarState} from 'react';export const useLeftSidebar=in
     const Box=({children})=><div>{children}</div>;
     export const ResizablePanel=Box,ResizablePanelGroup=Box,ResizableHandle=()=>null;
     export const Dialog=({open,children})=>open?<div>{children}</div>:null;
-    export const DialogContent=Box,DialogTitle=Box,DialogDescription=Box,DialogHeader=Box,DialogFooter=Box,ComposerWorkspaceBar=Box;
+    export {WorkspaceRowContent} from './src/workspace-row-content';
+    export const DialogContent=Box,DialogTitle=Box,DialogDescription=Box,DialogHeader=Box,DialogFooter=Box,ComposerWorkspaceBar=Box,MessageResponse=Box;
     export const ModelSettings=()=>null;
     export const ProjectIcon=()=>null;
     export const Badge=({children,...props})=><span {...props}>{children}</span>;
@@ -76,6 +81,7 @@ import {useState as useSidebarState} from 'react';export const useLeftSidebar=in
     export const Input=props=><input {...props}/>;
     export {FormField} from '../studio-ui/src/components/form-field';
     export const Textarea=props=><textarea {...props}/>;
+    export const Tooltip=({children})=><>{children}</>;export const TooltipTrigger=({children})=>children;export const TooltipContent=()=>null;
     export const ChoicePicker=({children,onValueChange,...props})=><select {...props} onChange={event=>onValueChange(event.target.value)}>{children}</select>;
     export {ComposerSurface,ComposerSubmit,ComposerTextarea} from '../studio-ui/src/composer-surface';
     export const ContextMenu={Root:Box,Trigger:Box,Content:Box,Label:Box,Sub:Box,SubTrigger:Box,Portal:Box,SubContent:Box,Item:Box};
@@ -129,8 +135,25 @@ for (const [path, names] of [
   ['../thread/context-meter', ['ContextMeter']],
   ['@dovo/extension-scm/project-transfer', ['ProjectTransferDialog']],
   ['@dovo/extension-scm/repository-dialog', ['RepositoryDialog']],
+  ['../bots/bot-settings', ['BotSettings']],
+  ['../race/model-race-dialog', ['ModelRaceDialog']],
+  ['./task-agents', ['TaskAgents']],
+  ['./native-agent-thread', ['NativeAgentThread']],
+  ['./linked-projects', ['LinkedProjects']],
+  ['../chat/artifacts', ['ThreadArtifacts']],
+  ['../browser/browser-pane', ['BrowserPane', 'DevicesPane']],
+  ['../review/review-pane', ['ReviewPane']],
+  ['./task-files', ['TaskFiles']],
+  ['../terminal/terminal-dock', ['TerminalDock']],
+  ['../dialogs/task-search-dialog', ['TaskSearchDialog', 'collectLocalStartupDraftEntries']],
+  ['../task-creation/project-selection-dialog', ['ProjectSelectionDialog']],
+  ['./task-project-panel', ['TaskProjectPanel']],
+  ['../chat/thread/side-question', ['SideQuestion']],
+  ['./side-thread-changes', ['ReviewSideThreadChangesButton']],
 ])
   mocks[path] = names.map((name) => `export const ${name}=()=>null;`).join('\n')
+mocks['../../dialogs/saved-prompts-dialog'] =
+  'export const SavedPromptsDialog=()=>null;export const expandSavedPromptTemplate=text=>text;export const suggestSavedPromptName=text=>text.trim().slice(0,32);'
 for (const path of ['./composer-workspace', '../chat/composer/composer-workspace'])
   mocks[path] =
     `import {ComposerProject} from '../extension-tasks/src/chat/composer/composer-project';export const ComposerWorkspace=props=>props.layout==='details-card'||props.layout==='runtime'?null:<ComposerProject {...props} onMoving={props.onMachineMoving}/>;`

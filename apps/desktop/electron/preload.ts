@@ -34,6 +34,14 @@ let paused = false
 ipcRenderer.on('os:notifications-paused', (_event, value: unknown) => {
   paused = value === true
 })
+ipcRenderer.on('os:power-resume', () => {
+  window.dispatchEvent(new CustomEvent('dovo:power-resume'))
+  window.dispatchEvent(new Event('online'))
+})
+let appSettingsCache: { loaded: boolean; value: unknown } = { loaded: false, value: null }
+ipcRenderer.on('app:settings-changed', () => {
+  appSettingsCache = { loaded: false, value: null }
+})
 contextBridge.exposeInMainWorld('dovo', {
   shadowPairOcr: (capture: boolean): Promise<string | undefined> =>
     ipcRenderer.invoke('shadow-pair:ocr', capture),
@@ -49,8 +57,34 @@ contextBridge.exposeInMainWorld('dovo', {
     return () => ipcRenderer.removeListener('os:studio-shortcut', handler)
   },
   shouldNotify: (kind: string, skipFinished: boolean) => shouldNotify(kind, skipFinished, paused),
-  updateTray: (enabled: boolean, running: number, waiting: number) =>
-    ipcRenderer.invoke('os:update-tray', enabled, running, waiting),
+  updateTray: (
+    enabled: boolean,
+    running: number,
+    waiting: number,
+    waitingThreads?: ReadonlyArray<{ id: string; title: string; runtimeId: string }>,
+  ) => ipcRenderer.invoke('os:update-tray', enabled, running, waiting, waitingThreads),
+  onTrayAction: (listener: (action: 'new-thread') => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, action: unknown) => {
+      if (action === 'new-thread') listener(action)
+    }
+    ipcRenderer.on('os:tray-action', handler)
+    return () => ipcRenderer.removeListener('os:tray-action', handler)
+  },
+  onPowerResume: (listener: () => void) => {
+    const handler = () => listener()
+    ipcRenderer.on('os:power-resume', handler)
+    return () => ipcRenderer.removeListener('os:power-resume', handler)
+  },
+  keyring: {
+    status: (): Promise<import('./linux-keyring-fallback.js').DesktopKeyringStatus> =>
+      ipcRenderer.invoke('keyring:status'),
+    unlockPassphrase: (
+      passphrase: string,
+    ): Promise<import('./linux-keyring-fallback.js').DesktopKeyringStatus> =>
+      ipcRenderer.invoke('keyring:unlock-passphrase', passphrase),
+    lock: (): Promise<import('./linux-keyring-fallback.js').DesktopKeyringStatus> =>
+      ipcRenderer.invoke('keyring:lock'),
+  },
   fileMenu: (address: string, path: string) => ipcRenderer.invoke('files:menu', address, path),
   terminalPorts: true,
   onNativeTooltipDismiss: (listener: () => void) => {
@@ -444,13 +478,19 @@ contextBridge.exposeInMainWorld('dovo', {
     return () => ipcRenderer.removeListener('app:settings-changed', handler)
   },
   readAppSettings: () => {
+    if (appSettingsCache.loaded) return appSettingsCache.value
     const result: { value?: unknown; error?: string } = ipcRenderer.sendSync('app:settings-read')
     if (result.error) throw new Error(result.error)
-    return result.value ?? null
+    appSettingsCache = { loaded: true, value: result.value ?? null }
+    return appSettingsCache.value
   },
   writeAppSettings: (value: string) => {
-    const result: { error?: string } = ipcRenderer.sendSync('app:settings-write', value)
-    if (result.error) throw new Error(result.error)
+    const parsed: unknown = JSON.parse(value)
+    appSettingsCache = { loaded: true, value: parsed }
+    void ipcRenderer.invoke('app:settings-write-async', value).catch((error: unknown) => {
+      appSettingsCache = { loaded: false, value: null }
+      console.error('Could not save app settings:', error)
+    })
   },
   extensions: () => ipcRenderer.invoke('runtime:list-extensions'),
   activateExtension: (id: string) => ipcRenderer.invoke('runtime:activate', id),

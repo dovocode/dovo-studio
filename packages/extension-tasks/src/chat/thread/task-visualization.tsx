@@ -25,6 +25,7 @@ export function TaskVisualization({
   const [reload, setReload] = useState(0)
   const [source, setSource] = useState(false)
   const [placement, setPlacement] = useState<PreviewPlacement>('inline')
+  const [wideConstrained, setWideConstrained] = useState(false)
   const key = JSON.stringify([taskId, path, connection?.address, connection?.token, reload])
   const content = loaded?.key === key ? loaded.contents : undefined
   useEffect(() => {
@@ -47,6 +48,8 @@ export function TaskVisualization({
     <div
       className="my-3 min-w-0 overflow-visible rounded-xl border bg-card"
       data-visualization={path}
+      data-chat-wide-surface={placement === 'inline' ? 'html' : undefined}
+      data-wide-constrained={wideConstrained ? 'true' : undefined}
     >
       <FloatingPreview
         title={label}
@@ -55,6 +58,17 @@ export function TaskVisualization({
         onClose={placement === 'inline' ? undefined : () => setPlacement('inline')}
         actions={
           <>
+            {placement === 'inline' && (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="studio-chat-wide-toggle"
+                aria-pressed={!wideConstrained}
+                onClick={() => setWideConstrained((value) => !value)}
+              >
+                {wideConstrained ? 'Wide view' : 'Fit thread'}
+              </Button>
+            )}
             <Button
               size="sm"
               variant="ghost"

@@ -7,7 +7,7 @@ import {
 import { desktopRuntimeDirectory } from './runtime-data-directory.js'
 import { readFile, writeFile, rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { ipcMain, safeStorage, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
+import { ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
 import { randomUUID } from 'node:crypto'
 import {
   decodeRuntimeRegistry,
@@ -15,6 +15,17 @@ import {
 } from '../../../packages/studio-core/src/workspace/runtime-registry.js'
 import { pathToFileURL } from 'node:url'
 import { readLocalSettingsSection, writeLocalSettingsSection } from '@dovo/protocol/local-settings'
+import {
+  decryptDesktopSecret,
+  desktopKeyringStatus,
+  encryptDesktopSecret,
+  lockPassphraseKeystore,
+  requireDesktopSecretStore,
+  unlockPassphraseKeystore,
+} from './linux-keyring-fallback.js'
+
+const APP_SETTINGS_COALESCE_MS = 120
+
 export function registerConnectionStorage(
   rendererPath: string,
   onAppSettingsSaved: (settings: unknown) => void = () => {},
@@ -22,6 +33,32 @@ export function registerConnectionStorage(
   let writes: Promise<unknown> = Promise.resolve()
   const readers = new Set<Electron.WebContents>()
   const appReaders = new Set<Electron.WebContents>()
+  let cachedAppSettings: unknown = undefined
+  let appSettingsLoaded = false
+  let pendingAppSettings: unknown = undefined
+  let hasPendingAppSettings = false
+  let appSettingsFlushTimer: ReturnType<typeof setTimeout> | undefined
+
+  const readCachedAppSettings = () => {
+    if (!appSettingsLoaded) {
+      cachedAppSettings = readLocalSettingsSection('app') ?? null
+      appSettingsLoaded = true
+    }
+    return cachedAppSettings
+  }
+
+  const flushPendingAppSettings = () => {
+    if (appSettingsFlushTimer) {
+      clearTimeout(appSettingsFlushTimer)
+      appSettingsFlushTimer = undefined
+    }
+    if (!hasPendingAppSettings) return
+    const next = pendingAppSettings
+    hasPendingAppSettings = false
+    pendingAppSettings = undefined
+    writeLocalSettingsSection('app', () => next)
+  }
+
   const notifyReaders = (
     subscribers: Set<Electron.WebContents>,
     sender: Electron.WebContents,
@@ -41,7 +78,7 @@ export function registerConnectionStorage(
   }
   const read = async () => {
     try {
-      return safeStorage.decryptString(await readFile(path()))
+      return decryptDesktopSecret(await readFile(path()), 'connections')
     } catch (error) {
       if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return null
       throw error
@@ -87,11 +124,7 @@ export function registerConnectionStorage(
   }
   const trusted = (event: IpcMainInvokeEvent) => {
     trustedFrame(event)
-    if (
-      !safeStorage.isEncryptionAvailable() ||
-      (process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text')
-    )
-      throw new Error('Unlock your system keychain to save runtime connections securely')
+    requireDesktopSecretStore('connections')
   }
   const path = () => join(desktopRuntimeDirectory(), 'runtime-connections.enc')
   const lockedUseKeyPath = () => join(desktopRuntimeDirectory(), 'locked-use-keys.enc')
@@ -99,7 +132,7 @@ export function registerConnectionStorage(
   const readLockedUseKeyMap = async (): Promise<Record<string, string>> => {
     try {
       const parsed: unknown = JSON.parse(
-        safeStorage.decryptString(await readFile(lockedUseKeyPath())),
+        decryptDesktopSecret(await readFile(lockedUseKeyPath()), 'connections'),
       )
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
       const result: Record<string, string> = Object.create(null) as Record<string, string>
@@ -118,7 +151,7 @@ export function registerConnectionStorage(
     const target = lockedUseKeyPath()
     const temporary = `${target}.${randomUUID()}.tmp`
     try {
-      await writeFile(temporary, safeStorage.encryptString(JSON.stringify(map)), {
+      await writeFile(temporary, encryptDesktopSecret(JSON.stringify(map), 'connections'), {
         mode: 0o600,
         flag: 'wx',
       })
@@ -132,30 +165,71 @@ export function registerConnectionStorage(
       throw new Error('Invalid runtime ID')
     return value
   }
+  const applyAppSettings = (sender: Electron.WebContents, encoded: unknown, immediate: boolean) => {
+    if (typeof encoded !== 'string' || encoded.length > 1024 * 1024)
+      throw new Error('Invalid app settings')
+    const value: unknown = JSON.parse(encoded)
+    if (!value || typeof value !== 'object' || Array.isArray(value))
+      throw new Error('Invalid app settings')
+    cachedAppSettings = value
+    appSettingsLoaded = true
+    if (immediate) {
+      pendingAppSettings = value
+      hasPendingAppSettings = true
+      flushPendingAppSettings()
+    } else {
+      pendingAppSettings = value
+      hasPendingAppSettings = true
+      if (appSettingsFlushTimer) clearTimeout(appSettingsFlushTimer)
+      appSettingsFlushTimer = setTimeout(() => {
+        try {
+          flushPendingAppSettings()
+        } catch (error) {
+          console.error('Could not flush app settings:', error)
+        }
+      }, APP_SETTINGS_COALESCE_MS)
+      appSettingsFlushTimer.unref?.()
+    }
+    onAppSettingsSaved(value)
+    notifyReaders(appReaders, sender, 'app:settings-changed')
+  }
   ipcMain.on('app:settings-read', (event) => {
     try {
       trustedFrame(event, true)
       appReaders.add(event.sender)
-      event.returnValue = { value: readLocalSettingsSection('app') ?? null }
+      event.returnValue = { value: readCachedAppSettings() }
     } catch (error) {
       event.returnValue = { error: String(error) }
     }
   })
+  ipcMain.handle('app:settings-write-async', (event, encoded: unknown) => {
+    trustedFrame(event)
+    applyAppSettings(event.sender, encoded, false)
+    return { ok: true }
+  })
   ipcMain.on('app:settings-write', (event, encoded: unknown) => {
     try {
       trustedFrame(event)
-      if (typeof encoded !== 'string' || encoded.length > 1024 * 1024)
-        throw new Error('Invalid app settings')
-      const value: unknown = JSON.parse(encoded)
-      if (!value || typeof value !== 'object' || Array.isArray(value))
-        throw new Error('Invalid app settings')
-      writeLocalSettingsSection('app', () => value)
-      onAppSettingsSaved(value)
-      notifyReaders(appReaders, event.sender, 'app:settings-changed')
+      applyAppSettings(event.sender, encoded, true)
       event.returnValue = { ok: true }
     } catch (error) {
       event.returnValue = { error: String(error) }
     }
+  })
+  ipcMain.handle('keyring:status', (event) => {
+    trustedFrame(event)
+    return desktopKeyringStatus()
+  })
+  ipcMain.handle('keyring:unlock-passphrase', (event, passphrase: unknown) => {
+    trustedFrame(event)
+    if (typeof passphrase !== 'string') throw new Error('Expected a keystore passphrase.')
+    unlockPassphraseKeystore(passphrase)
+    return desktopKeyringStatus()
+  })
+  ipcMain.handle('keyring:lock', (event) => {
+    trustedFrame(event)
+    lockPassphraseKeystore()
+    return desktopKeyringStatus()
   })
   ipcMain.handle('runtime:registry-read', async (event) => {
     trusted(event)
@@ -178,7 +252,7 @@ export function registerConnectionStorage(
       const target = path()
       const temporary = `${target}.${randomUUID()}.tmp`
       try {
-        await writeFile(temporary, safeStorage.encryptString(committed), {
+        await writeFile(temporary, encryptDesktopSecret(committed, 'connections'), {
           mode: 0o600,
           flag: 'wx',
         })
@@ -228,4 +302,5 @@ export function registerConnectionStorage(
     lockedUseKeyWrites = save.catch(() => {})
     return save
   })
+  return { flushAppSettings: flushPendingAppSettings }
 }

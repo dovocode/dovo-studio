@@ -151,7 +151,7 @@ const built = await bundleBrowser(
     export {Button} from './src/components/ui/button';
     export const IconButton=({children,label,onClick})=><button aria-label={label} onClick={onClick}>{children}</button>;
     const Wrapper=({children})=><div>{children}</div>;
-    export const Dialog=Wrapper,DialogContent=Wrapper,DialogTitle=Wrapper,DialogDescription=Wrapper,Input=()=>null,Textarea=({value,onChange,...props})=><textarea value={value} onChange={onChange} {...props}/>,Checkbox=({checked,onCheckedChange,...props})=><input type="checkbox" checked={Boolean(checked)} onChange={e=>onCheckedChange?.(e.target.checked)} {...props}/>;
+    export const Dialog=Wrapper,DialogContent=Wrapper,DialogTitle=Wrapper,DialogDescription=Wrapper,Input=()=>null,SearchField=({value,onChange,...props})=><input value={value} onChange={e=>onChange?.(e.target.value)} {...props}/>,Textarea=({value,onChange,...props})=><textarea value={value} onChange={onChange} {...props}/>,Checkbox=({checked,onCheckedChange,...props})=><input type="checkbox" checked={Boolean(checked)} onChange={e=>onCheckedChange?.(e.target.checked)} {...props}/>;
     export const SettingRow=({children,description})=><div><p>{description}</p>{children}</div>;export const SettingsGroup=Wrapper,Select=Wrapper,SelectContent=Wrapper,SelectItem=Wrapper,SelectTrigger=Wrapper,SelectValue=()=>null;
     export const Toggle=({label,checked,onChange,disabled})=><button role="switch" aria-label={label} aria-checked={checked} disabled={disabled} onClick={()=>onChange(!checked)}>{label}</button>;
     export const DropdownMenu={Root:Wrapper,Group:Wrapper,Label:Wrapper,Trigger:Wrapper,Portal:Wrapper,Content:Wrapper,Separator:()=>null,Item:({children,onSelect})=><button onClick={onSelect}>{children}</button>};
@@ -260,6 +260,8 @@ try {
   })
   await desktop.getByText('Second permission', { exact: true }).waitFor()
   await desktop.getByText('2 requests waiting', { exact: true }).waitFor()
+  await page.locator('#mobile').getByText('1 of 2', { exact: true }).waitFor()
+  await page.locator('#mobile').getByRole('button', { name: 'Show all 2', exact: true }).click()
   await page.locator('#mobile').getByText('2 requests waiting', { exact: true }).waitFor()
   const scroll = desktop.getByRole('region', { name: 'Pending requests', exact: true })
   assert.ok(

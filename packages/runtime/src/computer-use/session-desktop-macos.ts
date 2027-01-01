@@ -497,6 +497,41 @@ export class MacOsDesktopCoordinator {
   }
 
   /**
+   * Acquire the serialized macOS host HID lock and verify focus, Space, permissions,
+   * and user activity inside the critical section. Callers executing out-of-process driver
+   * input must call the returned `release()` once the driver finishes executing.
+   */
+  async acquireSerializedInputLock(
+    state: MacOsSessionState,
+    expectedTarget?: { pid?: number; windowId?: number; app?: string },
+  ): Promise<{ ok: true; release: () => void } | { ok: false; guard: MacOsInputGuardResult }> {
+    const previous = this.inputChain
+    let releaseChain!: () => void
+    this.inputChain = new Promise<void>((resolve) => {
+      releaseChain = resolve
+    })
+    await previous
+    try {
+      const guard = await this.verifyInputTarget(state, expectedTarget)
+      if (!guard.allowed) {
+        releaseChain()
+        return { ok: false, guard }
+      }
+      let released = false
+      const release = () => {
+        if (released) return
+        released = true
+        state.lastAgentInputAt = this.now()
+        releaseChain()
+      }
+      return { ok: true, release }
+    } catch (error) {
+      releaseChain()
+      throw error
+    }
+  }
+
+  /**
    * Serialize macOS input across all sessions sharing the host HID stream, verifying focus,
    * Space, permissions, and user activity inside the critical section right before dispatch.
    */
@@ -505,20 +540,13 @@ export class MacOsDesktopCoordinator {
     action: () => Promise<T>,
     expectedTarget?: { pid?: number; windowId?: number; app?: string },
   ): Promise<{ ok: true; value: T } | { ok: false; guard: MacOsInputGuardResult }> {
-    const previous = this.inputChain
-    let release!: () => void
-    this.inputChain = new Promise<void>((resolve) => {
-      release = resolve
-    })
-    await previous
+    const acquired = await this.acquireSerializedInputLock(state, expectedTarget)
+    if (!acquired.ok) return acquired
     try {
-      const guard = await this.verifyInputTarget(state, expectedTarget)
-      if (!guard.allowed) return { ok: false, guard }
       const value = await action()
-      state.lastAgentInputAt = this.now()
       return { ok: true, value }
     } finally {
-      release()
+      acquired.release()
     }
   }
 }

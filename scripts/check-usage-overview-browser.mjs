@@ -34,12 +34,13 @@ createRoot(document.getElementById('app')).render(<Usage/>);`,
         builder.onLoad({ filter: /.*/, namespace: 'fixture' }, ({ path }) => ({
           contents:
             path === 'usage-ui'
-              ? `export {Badge} from '${root}packages/studio-ui/src/components/ui/badge.tsx';export {Disclosure} from '${root}packages/studio-ui/src/disclosure.tsx';export {Button} from '${root}packages/studio-ui/src/components/ui/button.tsx';export {Checkbox} from '${root}packages/studio-ui/src/components/ui/checkbox.tsx';export {Input} from '${root}packages/studio-ui/src/components/ui/input.tsx';export * from '${root}packages/studio-ui/src/components/ui/select.tsx';export {ChoicePicker} from '${root}packages/studio-ui/src/choice-picker.tsx';`
+              ? `export {Badge} from '${root}packages/studio-ui/src/components/ui/badge.tsx';export {Disclosure} from '${root}packages/studio-ui/src/disclosure.tsx';export {Button} from '${root}packages/studio-ui/src/components/ui/button.tsx';export {Checkbox} from '${root}packages/studio-ui/src/components/ui/checkbox.tsx';export {Input} from '${root}packages/studio-ui/src/components/ui/input.tsx';export * from '${root}packages/studio-ui/src/components/ui/select.tsx';export {ChoicePicker} from '${root}packages/studio-ui/src/choice-picker.tsx';export const Tooltip=({children})=><>{children}</>;export const TooltipTrigger=({children})=>children;export const TooltipContent=()=>null;`
               : path === './reset-credits'
                 ? 'export const ResetCredits=()=>null;'
                 : `
 import {useSyncExternalStore} from 'react';
 export * from '@dovo/protocol';
+export {formatUsageHistoryCsv,formatUsageHistoryJson} from '${root}packages/studio-core/src/usage-export-format.ts';
 const now=Date.now();
 const turn=(id,age)=>({id,assistantId:id,agentId:'agent',provider:'codex',model:'gpt-6.1-sol',status:'completed',startedAt:new Date(now-age*86400000).toISOString(),finishedAt:new Date(now-age*86400000+60000).toISOString(),usageAccount:{id:'account',label:'Personal',subscription:'Pro'}});
 const tasks=[{id:'task',title:'Improve composer',example:false,turns:[{...turn('recent',1),tokens:12000,estimatedCostUsd:.035},turn('partial',2),turn('older',20)]}];
@@ -67,7 +68,7 @@ window.changeUsageScenario=scenario=>{runtimes=scenario==='unpaired'?[]:initialR
 window.reportSpendLimit=value=>{runtimes=runtimes.map(entry=>({...entry,snapshot:{...entry.snapshot,unattendedSpendLimitUsd:value}}));listeners.forEach(callback=>callback())};
 export const useWorkspace=()=>{useSyncExternalStore(subscribe,()=>runtimes);return {runtimes,readRuntime,refreshRuntime:async()=>{},runtimeReadCache:()=>cache}};export const useWorkspaceSelector=(select)=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));`,
           resolveDir: root + 'packages/studio-shell',
-          loader: 'js',
+          loader: 'tsx',
         }))
       },
     },
@@ -120,7 +121,7 @@ try {
     '8% left. Even pace: 80% of window elapsed',
   )
   await page.getByText(/· Even pace: 80% of window elapsed/).waitFor()
-  const mark = await page.locator('[title="Even pace: 80% of window elapsed"]').boundingBox()
+  const mark = await page.locator('[data-pace-mark]').boundingBox()
   const track = await page.getByRole('progressbar').boundingBox()
   assert.ok(
     mark && track && Math.abs(mark.x + mark.width / 2 - (track.x + track.width * 0.2)) < 2,

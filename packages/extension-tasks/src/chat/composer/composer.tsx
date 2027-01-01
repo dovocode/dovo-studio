@@ -12,7 +12,7 @@ import {
 } from '@dovo/studio-core/side-thread-creation'
 import { createPortal } from 'react-dom'
 import { ThreadContextPicker } from './thread-context-picker'
-import { DraftStash } from './draft-stash'
+import { DraftStash, stashDraftText } from './draft-stash'
 import {
   DOVO_THREAD_DRAG_MIME,
   canChangeTaskCheckout,
@@ -71,7 +71,7 @@ import {
   type PendingMessage,
 } from '@dovo/protocol'
 import { useApplicationState } from '@dovo/studio-core/state'
-import { playSkinSound, resolveSkinSoundPack } from '@dovo/studio-core/skin-audio'
+import { playSkinSoundLazy } from '@dovo/studio-core/skin-audio-defaults'
 import {
   consumeQueuedAgentPrompt,
   useConfirmation,
@@ -242,11 +242,16 @@ const generatedInserts = new Map<string, string>()
 const COMPOSER_FOCUS_HANDOFF_MS = 60
 
 /**
- * Whether focus, or a menu opened from the composer, is in use. Changes wait for a pressed
- * pointer to lift, so a control never moves between pointer-down and click.
+ * Whether focus, or a menu opened from the composer, is in use. Collapsing changes wait for a
+ * pressed pointer to lift, so controls above or inside the composer never move between
+ * pointer-down and click.
  */
-function useComposerInUse(root: RefObject<HTMLElement | null>) {
+function useComposerInUse(
+  root: RefObject<HTMLElement | null>,
+  input: RefObject<HTMLElement | null>,
+) {
   const [inUse, setInUse] = useState(false)
+  const [editorFocused, setEditorFocused] = useState(false)
   // React focus events also arrive from portaled menus, which are outside the composer element.
   const focused = useRef<EventTarget | null>(null)
   const pressed = useRef(false)
@@ -262,6 +267,7 @@ function useComposerInUse(root: RefObject<HTMLElement | null>) {
       (document.activeElement === focused.current ||
         !!element.querySelector('[aria-haspopup][aria-expanded="true"]'))
     setInUse(inside || menuOpen)
+    if (!inside) setEditorFocused(false)
     // A menu can close without returning focus, and removal sends no blur event.
     if (menuOpen) timer.current = setTimeout(read, 4 * COMPOSER_FOCUS_HANDOFF_MS)
   }, [root])
@@ -296,14 +302,37 @@ function useComposerInUse(root: RefObject<HTMLElement | null>) {
   useEffect(() => {
     if (inUse && !root.current?.contains(document.activeElement)) settle()
   })
+  useLayoutEffect(() => {
+    if (editorFocused && !pressed.current && !root.current?.contains(document.activeElement))
+      setEditorFocused(false)
+  })
+  const syncEditorFocus = useCallback(() => {
+    const focusedNow = document.activeElement === input.current
+    setEditorFocused(focusedNow)
+    if (focusedNow) read()
+  }, [input, read])
   const onFocus = useCallback(
     (target: EventTarget) => {
       focused.current = target
+      if (document.activeElement === input.current) setEditorFocused(true)
       read()
     },
-    [read],
+    [input, read],
   )
-  return { inUse, onFocus, onBlur: settle }
+  const onBlur = useCallback(
+    (relatedTarget: EventTarget | null) => {
+      settle()
+      // Moving from the editor to a toolbar button or pressing a control above the composer
+      // must not move that control between pointer-down and click by collapsing the composer.
+      if (
+        !pressed.current &&
+        !(relatedTarget instanceof Node && root.current?.contains(relatedTarget))
+      )
+        setEditorFocused(false)
+    },
+    [root, settle],
+  )
+  return { inUse, editorFocused, syncEditorFocus, onFocus, onBlur }
 }
 
 export function Composer({
@@ -433,11 +462,28 @@ export function Composer({
   const [asideCreating, setAsideCreating] = useState(false)
   const [asideBusy, setAsideBusy] = useState(false)
   const composerRoot = useRef<HTMLDivElement>(null)
-  const [editorFocused, setEditorFocused] = useState(false)
-  const syncEditorFocus = useCallback(
-    () => setEditorFocused(document.activeElement === input.current),
-    [],
-  )
+  useEffect(() => {
+    const onFocusComposer = (event: Event) => {
+      const targetId = event instanceof CustomEvent ? String(event.detail ?? '') : ''
+      if (targetId && targetId !== task.id) return
+      input.current?.focus()
+    }
+    const onToggleDictation = (event: Event) => {
+      const targetId = event instanceof CustomEvent ? String(event.detail ?? '') : ''
+      if (targetId && targetId !== task.id) return
+      composerRoot.current
+        ?.querySelector<HTMLButtonElement>(
+          'button[aria-label*="Dictat" i], button[aria-label*="Voice" i]',
+        )
+        ?.click()
+    }
+    window.addEventListener('dovo:focus-composer', onFocusComposer)
+    window.addEventListener('dovo:toggle-dictation', onToggleDictation)
+    return () => {
+      window.removeEventListener('dovo:focus-composer', onFocusComposer)
+      window.removeEventListener('dovo:toggle-dictation', onToggleDictation)
+    }
+  }, [task.id])
   const asideRequest = useRef<'saving' | null>(null)
   const asideAttempt = useRef<{ text: string; childId: string } | null>(null)
   const [dictating, setDictating] = useState(false)
@@ -710,10 +756,6 @@ export function Composer({
   useLayoutEffect(() => {
     if (composingDuringSend) input.current?.focus()
   }, [composingDuringSend])
-  useLayoutEffect(() => {
-    if (editorFocused && !composerRoot.current?.contains(document.activeElement))
-      setEditorFocused(false)
-  })
   const appliedInsert = useRef<string | null>(null)
   useEffect(() => {
     if (!composerInsert || appliedInsert.current === composerInsert.id) return
@@ -1389,8 +1431,9 @@ export function Composer({
     setSubmittedText(text)
     const soundPrefs = readAppPreferences()
     if (soundPrefs.skinAudio && (soundPrefs.skinAudioVolume ?? 0.5) > 0) {
-      playSkinSound('send', {
-        pack: resolveSkinSoundPack(soundPrefs.skin ?? 'none', soundPrefs.customSkins ?? []),
+      playSkinSoundLazy('send', {
+        skin: soundPrefs.skin ?? 'none',
+        customSkins: soundPrefs.customSkins ?? [],
         volume: soundPrefs.skinAudioVolume ?? 0.5,
       })
     }
@@ -1785,7 +1828,7 @@ export function Composer({
   const [infoOpen, setInfoOpen] = useState(false)
   const [infoContainer, setInfoContainer] = useState<HTMLDivElement | null>(null)
   const [handoffNoticeContainer, setHandoffNoticeContainer] = useState<HTMLDivElement | null>(null)
-  const composerInUse = useComposerInUse(composerRoot)
+  const composerInUse = useComposerInUse(composerRoot, input)
   const startingThread = task.messages.length === 0 && task.status === 'draft'
   const showAgentControls =
     startingThread ||
@@ -1993,20 +2036,7 @@ export function Composer({
     />
   )
   const composerShell = (
-    <div
-      className="task-composer shrink-0"
-      ref={composerRoot}
-      onFocusCapture={(event) => {
-        composerInUse.onFocus(event.target)
-        if (document.activeElement === input.current) setEditorFocused(true)
-      }}
-      onBlurCapture={(event) => {
-        composerInUse.onBlur()
-        // Moving from the editor to a toolbar button must not move that button
-        // between pointer-down and click by collapsing the composer.
-        if (!event.currentTarget.contains(event.relatedTarget)) setEditorFocused(false)
-      }}
-    >
+    <div className="task-composer shrink-0">
       {meter && meter.level !== 'ok' && !pendingQuestion && (
         <div className="mx-auto mb-1 flex max-w-[var(--chat-max)] justify-end">
           <Button
@@ -2035,914 +2065,968 @@ export function Composer({
       >
         {queuedMessages}
       </QueueEditContext.Provider>
-      {editing && (
-        <div
-          className="mx-auto flex w-full max-w-[var(--chat-max)] items-center gap-2 px-3 py-2 text-xs"
-          aria-label="Editing queued message"
-        >
-          <span className="flex-1">
-            {task.queue?.some((message) => message.id === editing.message.id)
-              ? 'Edit queued message'
-              : 'This message already started or was removed. Your edit is kept in the composer.'}
-          </span>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            disabled={sending || attachments.busy}
-            onClick={() => {
-              setEditing(null)
-              setError('')
-            }}
-          >
-            Cancel edit
-          </Button>
-        </div>
-      )}
       <div
-        ref={setHandoffNoticeContainer}
-        data-composer-handoff-notice=""
-        className="mx-auto mb-1.5 flex w-full max-w-[var(--chat-max)] flex-col gap-1.5 empty:hidden"
+        ref={composerRoot}
+        onFocusCapture={(event) => composerInUse.onFocus(event.target)}
+        onBlurCapture={(event) => composerInUse.onBlur(event.relatedTarget)}
       >
-        <ComposerWaitForChip
-          condition={waitCondition}
-          onEdit={() => setWaitDialogOpen(true)}
-          onClear={() => setWaitCondition(null)}
-        />
-        {needsOwnTurn && (
-          <p
-            role="status"
-            data-composer-delivery-order=""
-            className="px-3 text-xs text-muted-foreground"
+        {editing && (
+          <div
+            className="mx-auto flex w-full max-w-[var(--chat-max)] items-center gap-2 px-3 py-2 text-xs"
+            aria-label="Editing queued message"
           >
-            {orderOf(primaryAction)}
-          </p>
+            <span className="flex-1">
+              {task.queue?.some((message) => message.id === editing.message.id)
+                ? 'Edit queued message'
+                : 'This message already started or was removed. Your edit is kept in the composer.'}
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={sending || attachments.busy}
+              onClick={() => {
+                setEditing(null)
+                setError('')
+              }}
+            >
+              Cancel edit
+            </Button>
+          </div>
         )}
-      </div>
-      {showStartupR4 && (
         <div
-          data-composer-above=""
-          className="studio-composer-above mx-auto w-full max-w-[var(--chat-max)]"
-          inert={machineMoving || undefined}
+          ref={setHandoffNoticeContainer}
+          data-composer-handoff-notice=""
+          className="mx-auto mb-1.5 flex w-full max-w-[var(--chat-max)] flex-col gap-1.5 empty:hidden"
         >
-          <ComposerWorkspace
-            task={task}
-            layout="picker"
-            disabled={startupTargetLocked}
-            serverUploadLocked={serverUploads.busy}
-            onMachineMoving={setMachineMoving}
-            onSelectRemote={onSelectRemote}
+          <ComposerWaitForChip
+            condition={waitCondition}
+            onEdit={() => setWaitDialogOpen(true)}
+            onClear={() => setWaitCondition(null)}
           />
+          {needsOwnTurn && (
+            <p
+              role="status"
+              data-composer-delivery-order=""
+              className="px-3 text-xs text-muted-foreground"
+            >
+              {orderOf(primaryAction)}
+            </p>
+          )}
         </div>
-      )}
-      <ComposerSurface
-        aria-busy={submitBusy}
-        collapsed={collapsed}
-        compact={
-          preferences.minimalComposer &&
-          (task.status === 'running' ? !preferences.showMarkdownSourceToggle : !editorFocused) &&
-          !composerDraft.hasText &&
-          !pendingQuestion
-        }
-        leadingActions={
-          !pendingQuestion && (
-            <>
-              <div className="composer-add-actions">
-                {attachmentControl}
-                <input
-                  ref={serverUploadInput}
-                  type="file"
-                  multiple
-                  hidden
-                  aria-label="Choose files to upload to server"
-                  disabled={
-                    !connected ||
-                    sending ||
-                    !!awaitingQueuedSubmission ||
-                    !!task.archivedAt ||
-                    !snapshot?.serverFileUploadsSupported
-                  }
-                  onChange={(event) => {
-                    const selected = Array.from(event.target.files ?? [])
-                    event.target.value = ''
-                    void serverUploads.upload(selected)
-                  }}
-                />
-                <QueueTemplates
-                  key={`${task.repositoryId}:${task.id}`}
-                  task={task}
-                  finalFocus={() => addMenuButton.current}
-                >
-                  {(action) =>
-                    (!task.bot ||
-                      action ||
-                      snapshot?.threadBarriersSupported ||
-                      snapshot?.serverFileUploadsSupported) && (
-                      <Popover.Root open={addOpen} onOpenChange={setAddOpen}>
-                        <Popover.Trigger asChild>
-                          <IconButton
-                            type="button"
-                            ref={addMenuButton}
-                            label={uiText('More composer actions')}
-                            aria-pressed={!preferences.showPlanButton && plan}
-                            className={cn(
-                              'composer-add-menu',
-                              !preferences.showPlanButton && plan && 'text-primary bg-primary/15',
-                            )}
-                            disabled={sending || !!task.archivedAt}
+        {showStartupR4 && (
+          <div
+            data-composer-above=""
+            className="studio-composer-above mx-auto w-full max-w-[var(--chat-max)]"
+            inert={machineMoving || undefined}
+          >
+            <ComposerWorkspace
+              task={task}
+              layout="picker"
+              disabled={startupTargetLocked}
+              serverUploadLocked={serverUploads.busy}
+              onMachineMoving={setMachineMoving}
+              onSelectRemote={onSelectRemote}
+            />
+          </div>
+        )}
+        <ComposerSurface
+          aria-busy={submitBusy}
+          collapsed={collapsed}
+          compact={
+            preferences.minimalComposer &&
+            (task.status === 'running'
+              ? !preferences.showMarkdownSourceToggle
+              : !composerInUse.editorFocused) &&
+            !composerDraft.hasText &&
+            !pendingQuestion
+          }
+          leadingActions={
+            !pendingQuestion && (
+              <>
+                <div className="composer-add-actions">
+                  {attachmentControl}
+                  <input
+                    ref={serverUploadInput}
+                    type="file"
+                    multiple
+                    hidden
+                    aria-label="Choose files to upload to server"
+                    disabled={
+                      !connected ||
+                      sending ||
+                      !!awaitingQueuedSubmission ||
+                      !!task.archivedAt ||
+                      !snapshot?.serverFileUploadsSupported
+                    }
+                    onChange={(event) => {
+                      const selected = Array.from(event.target.files ?? [])
+                      event.target.value = ''
+                      void serverUploads.upload(selected)
+                    }}
+                  />
+                  <QueueTemplates
+                    key={`${task.repositoryId}:${task.id}`}
+                    task={task}
+                    finalFocus={() => addMenuButton.current}
+                  >
+                    {(action) =>
+                      (!task.bot ||
+                        action ||
+                        snapshot?.threadBarriersSupported ||
+                        snapshot?.serverFileUploadsSupported) && (
+                        <Popover.Root open={addOpen} onOpenChange={setAddOpen}>
+                          <Popover.Trigger asChild>
+                            <IconButton
+                              type="button"
+                              ref={addMenuButton}
+                              label={uiText('More composer actions')}
+                              aria-pressed={!preferences.showPlanButton && plan}
+                              className={cn(
+                                'composer-add-menu',
+                                !preferences.showPlanButton && plan && 'text-primary bg-primary/15',
+                              )}
+                              disabled={sending || !!task.archivedAt}
+                            >
+                              <ChevronDown className="size-4" />
+                            </IconButton>
+                          </Popover.Trigger>
+                          <Popover.Content
+                            keepMounted
+                            side="top"
+                            align="start"
+                            sideOffset={12}
+                            finalFocus={action?.open ? 'none' : 'trigger'}
+                            className="studio-menu-surface z-50 max-h-[var(--available-height)] w-72 overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-2"
                           >
-                            <ChevronDown className="size-4" />
-                          </IconButton>
-                        </Popover.Trigger>
-                        <Popover.Content
-                          keepMounted
-                          side="top"
-                          align="start"
-                          sideOffset={12}
-                          finalFocus={action?.open ? 'none' : 'trigger'}
-                          className="studio-menu-surface z-50 max-h-[var(--available-height)] w-72 overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-2"
+                            {!task.bot && extraActions}
+                            {!task.archivedAt && (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                className="h-auto min-h-10 w-full flex-col items-start justify-center gap-0.5 rounded-md px-3 py-2 text-left text-sm font-normal"
+                                disabled={
+                                  !connected ||
+                                  sending ||
+                                  !!awaitingQueuedSubmission ||
+                                  !snapshot?.serverFileUploadsSupported
+                                }
+                                title={
+                                  snapshot?.serverFileUploadsSupported
+                                    ? 'Upload files to the server and insert their local @file: path'
+                                    : 'Update this computer’s runtime to upload files to the server'
+                                }
+                                onClick={() => {
+                                  setAddOpen(false)
+                                  serverUploadInput.current?.click()
+                                }}
+                              >
+                                <span className="inline-flex items-center gap-2">
+                                  <Upload className="size-3.5 shrink-0" />
+                                  {uiText('Upload file to server')}
+                                </span>
+                                <span className="pl-5 text-micro text-muted-foreground">
+                                  {snapshot?.serverFileUploadsSupported
+                                    ? uiText('Up to 1 GB · inserts local path')
+                                    : uiText('Update this computer’s runtime to enable')}
+                                </span>
+                              </Button>
+                            )}
+                            {!task.archivedAt && (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                className="h-auto min-h-10 w-full flex-col items-start justify-center gap-0.5 rounded-md px-3 py-2 text-left text-sm font-normal"
+                                disabled={sending || !snapshot?.threadBarriersSupported}
+                                title={
+                                  snapshot?.threadBarriersSupported
+                                    ? undefined
+                                    : 'Update this computer’s runtime to wait for threads'
+                                }
+                                onClick={() => {
+                                  setAddOpen(false)
+                                  setWaitDialogOpen(true)
+                                }}
+                              >
+                                <span className="inline-flex items-center gap-2">
+                                  <Clock className="size-3.5 shrink-0" />
+                                  {waitCondition ? 'Edit wait for threads…' : 'Wait for threads…'}
+                                </span>
+                                {!snapshot?.threadBarriersSupported && (
+                                  <span className="pl-5 text-micro text-muted-foreground">
+                                    Update this computer’s runtime to enable
+                                  </span>
+                                )}
+                              </Button>
+                            )}
+                            {action && (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                className="h-10 w-full justify-start gap-2 rounded-md px-3 text-sm font-normal"
+                                disabled={action.disabled}
+                                onClick={() => {
+                                  setAddOpen(false)
+                                  action.show()
+                                }}
+                              >
+                                <ListPlus className="size-3.5" />
+                                {uiText('Queue templates')}
+                              </Button>
+                            )}
+                          </Popover.Content>
+                        </Popover.Root>
+                      )
+                    }
+                  </QueueTemplates>
+                </div>
+                {preferences.showMarkdownSourceToggle && (
+                  <ComposerModeToggle input={input} disabled={!!task.archivedAt} />
+                )}
+                {preferences.showPlanButton && planControl}
+                {!task.bot && !startup && !projectSettings && (
+                  <Popover.Root open={infoOpen} onOpenChange={setInfoOpen}>
+                    <Popover.Trigger asChild>
+                      <IconButton label="Thread info" className="size-8" type="button">
+                        <Info className="size-4" />
+                      </IconButton>
+                    </Popover.Trigger>
+                    <Popover.Content
+                      keepMounted
+                      side="top"
+                      align="start"
+                      sideOffset={8}
+                      aria-label="Thread info"
+                      className="studio-menu-surface z-40 max-h-[var(--available-height)] w-72 max-w-[calc(100vw-24px)] overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)]"
+                    >
+                      <div ref={setInfoContainer} />
+                    </Popover.Content>
+                  </Popover.Root>
+                )}
+              </>
+            )
+          }
+          controls={
+            pendingQuestion ? (
+              <span className="text-xs text-muted-foreground">
+                Answer the question above to continue.
+              </span>
+            ) : null
+          }
+          actions={
+            <>
+              <ContextMeter task={task} />
+              <ComposerDictation
+                taskId={task.id}
+                controller={composerDraft.controller}
+                input={input}
+                disabled={submitBusy || machineMoving || asideCreating || !!task.archivedAt}
+                hideTrigger={!!pendingQuestion}
+                onActive={setDictating}
+                onAttachRawAudio={(file) => void attachments.upload([file])}
+                feedbackTarget={dictationFeedback}
+              />
+              {!pendingQuestion &&
+                (editing || task.status !== 'running' || hasInput) &&
+                (() => {
+                  const submitModeLabel = editing
+                    ? 'Save'
+                    : childStop !== undefined && snapshot?.stoppedChildResumeSupported
+                      ? 'Resume'
+                      : backgroundPreview
+                        ? 'Background'
+                        : stageFirst
+                          ? 'Queue'
+                          : steerFirst
+                            ? effectiveQueue.length
+                              ? `Steer ahead of ${effectiveQueue.length}`
+                              : 'Steer'
+                            : effectiveRunning
+                              ? effectiveQueue.length
+                                ? `Queue after ${effectiveQueue.length}`
+                                : 'Queue'
+                              : !connected
+                                ? 'Save offline'
+                                : null
+                  return (
+                    <div
+                      className="composer-send-group flex shrink-0 items-center gap-1"
+                      role="group"
+                      aria-label="Send message"
+                    >
+                      {submitModeLabel && (
+                        <span
+                          data-composer-submit-mode=""
+                          aria-hidden="true"
+                          className="select-none rounded-full bg-control-bg/80 px-2 py-0.5 text-micro font-medium text-muted-foreground"
                         >
-                          {!task.bot && extraActions}
-                          {!task.archivedAt && (
+                          {submitModeLabel}
+                        </span>
+                      )}
+                      <ComposerSubmit
+                        busy={sending}
+                        title={
+                          editing
+                            ? 'Save changes (Enter)'
+                            : childStop !== undefined && snapshot?.stoppedChildResumeSupported
+                              ? 'Resume child with message (Enter)'
+                              : backgroundPreview
+                                ? 'Start in background (Alt+Enter)'
+                                : stageFirst
+                                  ? 'Add to queue (Enter)'
+                                  : steerFirst
+                                    ? `${steerLabel} (${submitShortcut})`
+                                    : effectiveRunning
+                                      ? `Queue follow-up (${submitShortcut})${effectiveQueue.length ? `. ${orderOf('queue')}` : ''}`
+                                      : directFirst
+                                        ? 'Send now (Enter)'
+                                        : 'Send message (Enter)'
+                        }
+                        aria-label={
+                          editing
+                            ? uiText('Save changes')
+                            : childStop !== undefined && snapshot?.stoppedChildResumeSupported
+                              ? 'Resume child with message'
+                              : backgroundPreview
+                                ? 'Start in background'
+                                : stageFirst
+                                  ? 'Add to queue'
+                                  : steerFirst
+                                    ? steerLabel
+                                    : effectiveRunning
+                                      ? 'Queue follow-up'
+                                      : connected
+                                        ? 'Send to agent'
+                                        : 'Save message to thread'
+                        }
+                        disabled={submitDisabled}
+                      >
+                        {sending ? (
+                          <LoaderCircle className="size-4 animate-spin" />
+                        ) : steerFirst ? (
+                          <CornerUpRight className="size-4" />
+                        ) : effectiveRunning || stageFirst ? (
+                          <ListPlus className="size-4" />
+                        ) : (
+                          <ArrowUp className={cn('size-4', backgroundPreview && 'rotate-45')} />
+                        )}
+                      </ComposerSubmit>
+                      {showSendOptions && (
+                        <DropdownMenu.Root>
+                          <DropdownMenu.Trigger asChild>
                             <Button
                               type="button"
                               variant="ghost"
-                              className="h-auto min-h-10 w-full flex-col items-start justify-center gap-0.5 rounded-md px-3 py-2 text-left text-sm font-normal"
+                              aria-label="More message actions"
+                              title="Other ways to send this message"
+                              className="composer-send-options h-8 w-5 rounded-full p-0 text-muted-foreground hover:bg-accent hover:text-foreground"
                               disabled={
                                 !connected ||
                                 sending ||
                                 !!awaitingQueuedSubmission ||
-                                !snapshot?.serverFileUploadsSupported
+                                stopping ||
+                                attachments.busy ||
+                                !!task.archivedAt
                               }
-                              title={
-                                snapshot?.serverFileUploadsSupported
-                                  ? 'Upload files to the server and insert their local @file: path'
-                                  : 'Update this computer’s runtime to upload files to the server'
-                              }
-                              onClick={() => {
-                                setAddOpen(false)
-                                serverUploadInput.current?.click()
-                              }}
                             >
-                              <span className="inline-flex items-center gap-2">
-                                <Upload className="size-3.5 shrink-0" />
-                                {uiText('Upload file to server')}
-                              </span>
-                              <span className="pl-5 text-micro text-muted-foreground">
-                                {snapshot?.serverFileUploadsSupported
-                                  ? uiText('Up to 1 GB · inserts local path')
-                                  : uiText('Update this computer’s runtime to enable')}
-                              </span>
+                              <ChevronDown className="size-3" />
                             </Button>
-                          )}
-                          {!task.archivedAt && (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              className="h-auto min-h-10 w-full flex-col items-start justify-center gap-0.5 rounded-md px-3 py-2 text-left text-sm font-normal"
-                              disabled={sending || !snapshot?.threadBarriersSupported}
-                              title={
-                                snapshot?.threadBarriersSupported
-                                  ? undefined
-                                  : 'Update this computer’s runtime to wait for threads'
-                              }
-                              onClick={() => {
-                                setAddOpen(false)
-                                setWaitDialogOpen(true)
-                              }}
-                            >
-                              <span className="inline-flex items-center gap-2">
-                                <Clock className="size-3.5 shrink-0" />
-                                {waitCondition ? 'Edit wait for threads…' : 'Wait for threads…'}
-                              </span>
-                              {!snapshot?.threadBarriersSupported && (
-                                <span className="pl-5 text-micro text-muted-foreground">
-                                  Update this computer’s runtime to enable
-                                </span>
-                              )}
-                            </Button>
-                          )}
-                          {action && (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              className="h-10 w-full justify-start gap-2 rounded-md px-3 text-sm font-normal"
-                              disabled={action.disabled}
-                              onClick={() => {
-                                setAddOpen(false)
-                                action.show()
-                              }}
-                            >
-                              <ListPlus className="size-3.5" />
-                              {uiText('Queue templates')}
-                            </Button>
-                          )}
-                        </Popover.Content>
-                      </Popover.Root>
-                    )
-                  }
-                </QueueTemplates>
-              </div>
-              {preferences.showMarkdownSourceToggle && (
-                <ComposerModeToggle input={input} disabled={!!task.archivedAt} />
-              )}
-              {preferences.showPlanButton && planControl}
-              {!task.bot && !startup && !projectSettings && (
-                <Popover.Root open={infoOpen} onOpenChange={setInfoOpen}>
-                  <Popover.Trigger asChild>
-                    <IconButton label="Thread info" className="size-8" type="button">
-                      <Info className="size-4" />
-                    </IconButton>
-                  </Popover.Trigger>
-                  <Popover.Content
-                    keepMounted
-                    side="top"
-                    align="start"
-                    sideOffset={8}
-                    aria-label="Thread info"
-                    className="studio-menu-surface z-40 max-h-[var(--available-height)] w-72 max-w-[calc(100vw-24px)] overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)]"
-                  >
-                    <div ref={setInfoContainer} />
-                  </Popover.Content>
-                </Popover.Root>
-              )}
-            </>
-          )
-        }
-        controls={
-          pendingQuestion ? (
-            <span className="text-xs text-muted-foreground">
-              Answer the question above to continue.
-            </span>
-          ) : null
-        }
-        actions={
-          <>
-            <ContextMeter task={task} />
-            <ComposerDictation
-              taskId={task.id}
-              controller={composerDraft.controller}
-              input={input}
-              disabled={submitBusy || machineMoving || asideCreating || !!task.archivedAt}
-              hideTrigger={!!pendingQuestion}
-              onActive={setDictating}
-              onAttachRawAudio={(file) => void attachments.upload([file])}
-              feedbackTarget={dictationFeedback}
-            />
-            {!pendingQuestion &&
-              (editing || task.status !== 'running' || hasInput) &&
-              (() => {
-                const submitModeLabel = editing
-                  ? 'Save'
-                  : childStop !== undefined && snapshot?.stoppedChildResumeSupported
-                    ? 'Resume'
-                    : backgroundPreview
-                      ? 'Background'
-                      : stageFirst
-                        ? 'Queue'
-                        : steerFirst
-                          ? effectiveQueue.length
-                            ? `Steer ahead of ${effectiveQueue.length}`
-                            : 'Steer'
-                          : effectiveRunning
-                            ? effectiveQueue.length
-                              ? `Queue after ${effectiveQueue.length}`
-                              : 'Queue'
-                            : !connected
-                              ? 'Save offline'
-                              : null
-                return (
-                  <div
-                    className="composer-send-group flex shrink-0 items-center gap-1"
-                    role="group"
-                    aria-label="Send message"
-                  >
-                    {submitModeLabel && (
-                      <span
-                        data-composer-submit-mode=""
-                        aria-hidden="true"
-                        className="select-none rounded-full bg-control-bg/80 px-2 py-0.5 text-micro font-medium text-muted-foreground"
-                      >
-                        {submitModeLabel}
-                      </span>
-                    )}
-                    <ComposerSubmit
-                      busy={sending}
-                      title={
-                        editing
-                          ? 'Save changes (Enter)'
-                          : childStop !== undefined && snapshot?.stoppedChildResumeSupported
-                            ? 'Resume child with message (Enter)'
-                            : backgroundPreview
-                              ? 'Start in background (Alt+Enter)'
-                              : stageFirst
-                                ? 'Add to queue (Enter)'
-                                : steerFirst
-                                  ? `${steerLabel} (${submitShortcut})`
-                                  : effectiveRunning
-                                    ? `Queue follow-up (${submitShortcut})${effectiveQueue.length ? `. ${orderOf('queue')}` : ''}`
-                                    : directFirst
-                                      ? 'Send now (Enter)'
-                                      : 'Send message (Enter)'
-                      }
-                      aria-label={
-                        editing
-                          ? uiText('Save changes')
-                          : childStop !== undefined && snapshot?.stoppedChildResumeSupported
-                            ? 'Resume child with message'
-                            : backgroundPreview
-                              ? 'Start in background'
-                              : stageFirst
-                                ? 'Add to queue'
-                                : steerFirst
-                                  ? steerLabel
-                                  : effectiveRunning
-                                    ? 'Queue follow-up'
-                                    : connected
-                                      ? 'Send to agent'
-                                      : 'Save message to thread'
-                      }
-                      disabled={submitDisabled}
-                    >
-                      {sending ? (
-                        <LoaderCircle className="size-4 animate-spin" />
-                      ) : steerFirst ? (
-                        <CornerUpRight className="size-4" />
-                      ) : effectiveRunning || stageFirst ? (
-                        <ListPlus className="size-4" />
-                      ) : (
-                        <ArrowUp className={cn('size-4', backgroundPreview && 'rotate-45')} />
-                      )}
-                    </ComposerSubmit>
-                    {showSendOptions && (
-                      <DropdownMenu.Root>
-                        <DropdownMenu.Trigger asChild>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            aria-label="More message actions"
-                            title="Other ways to send this message"
-                            className="composer-send-options h-8 w-5 rounded-full p-0 text-muted-foreground hover:bg-accent hover:text-foreground"
-                            disabled={
-                              !connected ||
-                              sending ||
-                              !!awaitingQueuedSubmission ||
-                              stopping ||
-                              attachments.busy ||
-                              !!task.archivedAt
-                            }
+                          </DropdownMenu.Trigger>
+                          <DropdownMenu.Content
+                            side="top"
+                            align="end"
+                            sideOffset={6}
+                            className="studio-menu-surface z-50 max-h-[var(--available-height)] min-w-48 overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1"
                           >
-                            <ChevronDown className="size-3" />
-                          </Button>
-                        </DropdownMenu.Trigger>
-                        <DropdownMenu.Content
-                          side="top"
-                          align="end"
-                          sideOffset={6}
-                          className="studio-menu-surface z-50 max-h-[var(--available-height)] min-w-48 overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1"
-                        >
-                          {hasBackgroundAction && (
-                            <DropdownMenu.Item
-                              className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-xs outline-none focus:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
-                              disabled={
-                                !!policyIssue ||
-                                !!planIssue ||
-                                !hasInput ||
-                                !connected ||
-                                !task.repositoryId ||
-                                !agent ||
-                                hasFailedSubmissionAttachments
-                              }
-                              onSelect={() => void send('queue', true)}
-                            >
-                              <ArrowUp className="size-4 rotate-45" />
-                              Start in background
-                              <span className="ml-auto text-micro text-muted-foreground">
-                                Alt+Enter
-                              </span>
-                            </DropdownMenu.Item>
-                          )}
-                          {actionPolicy.bucket === 'running' && !stopping && (
-                            <DropdownMenu.Item
-                              className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-xs outline-none focus:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
-                              disabled={
-                                !!policyIssue ||
-                                !!planIssue ||
-                                !!task.archived ||
-                                (other === 'steer' && !actionPolicy.canSteer)
-                              }
-                              onSelect={() => void send(other)}
-                            >
-                              {other === 'steer' ? (
-                                <CornerUpRight className="size-3.5" />
-                              ) : (
-                                <ListPlus className="size-3.5" />
-                              )}
-                              {other === 'steer' ? steerLabel : 'Queue follow-up'}
-                              <span className="ml-auto text-micro text-muted-foreground">
-                                Alt+Enter
-                              </span>
-                            </DropdownMenu.Item>
-                          )}
-                          {actionPolicy.bucket === 'idle_paused_queue' &&
-                            actionPolicy.allowedActions.includes('sendNow') &&
-                            !directFirst && (
-                              <DropdownMenu.Item
-                                className="flex cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-2 text-xs outline-none focus:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
-                                disabled={
-                                  !!policyIssue || !!planIssue || !!task.archived || !hasInput
-                                }
-                                onSelect={() => void send('direct')}
-                              >
-                                <span className="flex items-center gap-2">
-                                  <ArrowUp className="size-3.5" />
-                                  Send now
-                                </span>
-                                <kbd
-                                  aria-hidden="true"
-                                  className="rounded border border-border/60 bg-muted/40 px-1 py-0.5 font-mono text-micro text-muted-foreground"
-                                >
-                                  ⌃↵
-                                </kbd>
-                              </DropdownMenu.Item>
-                            )}
-                          {actionPolicy.bucket === 'idle_paused_queue' &&
-                            actionPolicy.allowedActions.includes('queue') &&
-                            !stageFirst && (
+                            {hasBackgroundAction && (
                               <DropdownMenu.Item
                                 className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-xs outline-none focus:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
                                 disabled={
-                                  !!policyIssue || !!planIssue || !!task.archived || !hasInput
+                                  !!policyIssue ||
+                                  !!planIssue ||
+                                  !hasInput ||
+                                  !connected ||
+                                  !task.repositoryId ||
+                                  !agent ||
+                                  hasFailedSubmissionAttachments
                                 }
-                                onSelect={() => void send('stage')}
+                                onSelect={() => void send('queue', true)}
                               >
-                                <ListPlus className="size-3.5" />
-                                Add to queue
+                                <ArrowUp className="size-4 rotate-45" />
+                                Start in background
+                                <span className="ml-auto text-micro text-muted-foreground">
+                                  Alt+Enter
+                                </span>
                               </DropdownMenu.Item>
                             )}
-                          {hasForkAction && (
-                            <DropdownMenu.Item
-                              className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-xs outline-none focus:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
-                              disabled={!!task.archived || !!turnSettings || plan}
-                              title={
-                                turnSettings || plan
-                                  ? 'Clear next-message settings to fork with this thread’s configuration'
-                                  : undefined
-                              }
-                              onSelect={() => void startFork()}
-                            >
-                              <GitBranchPlus className="size-3.5" /> Fork
-                            </DropdownMenu.Item>
-                          )}
-                        </DropdownMenu.Content>
-                      </DropdownMenu.Root>
-                    )}
-                  </div>
-                )
-              })()}
-            {effectiveRunning && (
-              <ComposerSubmit
-                type="button"
-                variant="outline"
-                data-composer-stop=""
-                data-labeled=""
-                className="studio-destructive-accent h-8 w-8 rounded-full border border-border bg-transparent p-0 text-xs text-foreground hover:bg-muted"
-                aria-label={uiText('Stop')}
-                aria-busy={stopping}
-                title="Stop the agent and pause queued messages"
-                disabled={!connected || stopping || task.archived}
-                onClick={() => void stop()}
-              >
-                <Square className="size-3.5 fill-current text-destructive" />
-              </ComposerSubmit>
-            )}
-          </>
-        }
-        error={
-          stopError ||
-          error ||
-          policyIssue ||
-          planIssue ||
-          composerDraft.error ||
-          attachments.error ||
-          serverUploads.error
-        }
-        onDragOver={(event) => {
-          const types = event.dataTransfer.types
-          const isThreadOrUrl =
-            types.includes(DOVO_THREAD_DRAG_MIME) || types.includes('text/uri-list')
-          if (!types.includes('Files') && !isThreadOrUrl) return
-          event.preventDefault()
-          const allowed =
-            connected &&
-            !sending &&
-            !awaitingQueuedSubmission &&
-            !attachments.busy &&
-            !task.archivedAt &&
-            (!editing || !!snapshot?.fullTurnSettingsSupported)
-          event.dataTransfer.dropEffect = allowed ? 'copy' : 'none'
-          setFileDrag(allowed)
-        }}
-        onDragLeave={(event) => {
-          if (
-            event.relatedTarget instanceof Node &&
-            event.currentTarget.contains(event.relatedTarget)
-          )
-            return
-          setFileDrag(false)
-        }}
-        onDrop={(event) => {
-          setFileDrag(false)
-          const threadRaw = event.dataTransfer.getData(DOVO_THREAD_DRAG_MIME)
-          if (threadRaw) {
-            event.preventDefault()
-            try {
-              const payload = decode(threadDragPayloadSchema, JSON.parse(threadRaw))
-              composerDraft.appendOnce(formatDraggedThreadMention(payload))
-            } catch {
-              // ignore malformed drag payload
-            }
-            return
+                            {actionPolicy.bucket === 'running' && !stopping && (
+                              <DropdownMenu.Item
+                                className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-xs outline-none focus:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
+                                disabled={
+                                  !!policyIssue ||
+                                  !!planIssue ||
+                                  !!task.archived ||
+                                  (other === 'steer' && !actionPolicy.canSteer)
+                                }
+                                onSelect={() => void send(other)}
+                              >
+                                {other === 'steer' ? (
+                                  <CornerUpRight className="size-3.5" />
+                                ) : (
+                                  <ListPlus className="size-3.5" />
+                                )}
+                                {other === 'steer' ? steerLabel : 'Queue follow-up'}
+                                <span className="ml-auto text-micro text-muted-foreground">
+                                  Alt+Enter
+                                </span>
+                              </DropdownMenu.Item>
+                            )}
+                            {actionPolicy.bucket === 'idle_paused_queue' &&
+                              actionPolicy.allowedActions.includes('sendNow') &&
+                              !directFirst && (
+                                <DropdownMenu.Item
+                                  className="flex cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-2 text-xs outline-none focus:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
+                                  disabled={
+                                    !!policyIssue || !!planIssue || !!task.archived || !hasInput
+                                  }
+                                  onSelect={() => void send('direct')}
+                                >
+                                  <span className="flex items-center gap-2">
+                                    <ArrowUp className="size-3.5" />
+                                    Send now
+                                  </span>
+                                  <kbd
+                                    aria-hidden="true"
+                                    className="rounded border border-border/60 bg-muted/40 px-1 py-0.5 font-mono text-micro text-muted-foreground"
+                                  >
+                                    ⌃↵
+                                  </kbd>
+                                </DropdownMenu.Item>
+                              )}
+                            {actionPolicy.bucket === 'idle_paused_queue' &&
+                              actionPolicy.allowedActions.includes('queue') &&
+                              !stageFirst && (
+                                <DropdownMenu.Item
+                                  className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-xs outline-none focus:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
+                                  disabled={
+                                    !!policyIssue || !!planIssue || !!task.archived || !hasInput
+                                  }
+                                  onSelect={() => void send('stage')}
+                                >
+                                  <ListPlus className="size-3.5" />
+                                  Add to queue
+                                </DropdownMenu.Item>
+                              )}
+                            {hasForkAction && (
+                              <DropdownMenu.Item
+                                className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-xs outline-none focus:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
+                                disabled={!!task.archived || !!turnSettings || plan}
+                                title={
+                                  turnSettings || plan
+                                    ? 'Clear next-message settings to fork with this thread’s configuration'
+                                    : undefined
+                                }
+                                onSelect={() => void startFork()}
+                              >
+                                <GitBranchPlus className="size-3.5" /> Fork
+                              </DropdownMenu.Item>
+                            )}
+                          </DropdownMenu.Content>
+                        </DropdownMenu.Root>
+                      )}
+                    </div>
+                  )
+                })()}
+              {effectiveRunning && (
+                <ComposerSubmit
+                  type="button"
+                  variant="outline"
+                  data-composer-stop=""
+                  data-labeled=""
+                  className="studio-destructive-accent h-8 w-8 rounded-full border border-border bg-transparent p-0 text-xs text-foreground hover:bg-muted"
+                  aria-label={uiText('Stop')}
+                  aria-busy={stopping}
+                  title="Stop the agent and pause queued messages"
+                  disabled={!connected || stopping || task.archived}
+                  onClick={() => void stop()}
+                >
+                  <Square className="size-3.5 fill-current text-destructive" />
+                </ComposerSubmit>
+              )}
+            </>
           }
-          const uriList = event.dataTransfer.getData('text/uri-list')
-          if (!event.dataTransfer.files.length && uriList) {
-            const firstUrl = uriList
-              .split(/\r?\n/)
-              .map((l) => l.trim())
-              .find((l) => l && !l.startsWith('#'))
-            const formatted = firstUrl ? formatDraggedLinkMention(firstUrl) : null
-            if (formatted) {
+          error={
+            stopError ||
+            error ||
+            policyIssue ||
+            planIssue ||
+            composerDraft.error ||
+            attachments.error ||
+            serverUploads.error
+          }
+          onDragOver={(event) => {
+            const types = event.dataTransfer.types
+            const isThreadOrUrl =
+              types.includes(DOVO_THREAD_DRAG_MIME) || types.includes('text/uri-list')
+            if (!types.includes('Files') && !isThreadOrUrl) return
+            event.preventDefault()
+            const allowed =
+              connected &&
+              !sending &&
+              !awaitingQueuedSubmission &&
+              !attachments.busy &&
+              !task.archivedAt &&
+              (!editing || !!snapshot?.fullTurnSettingsSupported)
+            event.dataTransfer.dropEffect = allowed ? 'copy' : 'none'
+            setFileDrag(allowed)
+          }}
+          onDragLeave={(event) => {
+            if (
+              event.relatedTarget instanceof Node &&
+              event.currentTarget.contains(event.relatedTarget)
+            )
+              return
+            setFileDrag(false)
+          }}
+          onDrop={(event) => {
+            setFileDrag(false)
+            const threadRaw = event.dataTransfer.getData(DOVO_THREAD_DRAG_MIME)
+            if (threadRaw) {
               event.preventDefault()
-              composerDraft.appendOnce(formatted)
+              try {
+                const payload = decode(threadDragPayloadSchema, JSON.parse(threadRaw))
+                composerDraft.appendOnce(formatDraggedThreadMention(payload))
+              } catch {
+                // ignore malformed drag payload
+              }
               return
             }
-          }
-          if (!event.dataTransfer.files.length) return
-          event.preventDefault()
-          if (
-            connected &&
-            !sending &&
-            !awaitingQueuedSubmission &&
-            !task.archivedAt &&
-            (!editing || snapshot?.fullTurnSettingsSupported)
-          )
-            void attachments.upload(Array.from(event.dataTransfer.files))
-        }}
-        data-composer-form=""
-        onPasteCapture={(event) => {
-          const files = Array.from(event.clipboardData.files)
-          const text = event.clipboardData.getData('text/plain')
-          const browserSnapshot = browserSnapshotPaste(files, text)
-          if (browserSnapshot) {
-            event.preventDefault()
-            event.stopPropagation()
-          } else if (pasteAttachmentFiles(event.clipboardData, files)) {
-            if (canUploadAttachments) {
-              event.preventDefault()
-              void attachments.upload(files)
-            }
-            return
-          } else {
-            if (!pendingQuestion && text) {
-              const detected = detectPastedSecrets(text)
-              if (detected.secrets.length) {
+            const uriList = event.dataTransfer.getData('text/uri-list')
+            if (!event.dataTransfer.files.length && uriList) {
+              const firstUrl = uriList
+                .split(/\r?\n/)
+                .map((l) => l.trim())
+                .find((l) => l && !l.startsWith('#'))
+              const formatted = firstUrl ? formatDraggedLinkMention(firstUrl) : null
+              if (formatted) {
                 event.preventDefault()
-                event.stopPropagation()
-                setSecretsError('')
-                setPendingSecrets((current) => [...current, ...detected.secrets])
-                if (detected.remainingText) composerDraft.appendOnce(detected.remainingText)
+                composerDraft.appendOnce(formatted)
+                return
               }
             }
-            return
-          }
-          if (canUploadAttachments) {
+            if (!event.dataTransfer.files.length) return
             event.preventDefault()
-            void attachments.upload(browserSnapshot)
-          }
-        }}
-        onKeyDown={(e) => {
-          if (
-            e.key === 'Enter' &&
-            e.ctrlKey &&
-            !e.metaKey &&
-            !e.altKey &&
-            !e.shiftKey &&
-            !e.nativeEvent.isComposing &&
-            hasInput &&
-            !policyIssue &&
-            !planIssue &&
-            !task.archived
-          ) {
-            if (actionPolicy.allowedActions.includes('sendNow')) {
-              e.preventDefault()
-              void send('direct', backgroundPreview)
-            } else if (steerFirst) {
-              e.preventDefault()
-              void send('steer', backgroundPreview)
+            if (
+              connected &&
+              !sending &&
+              !awaitingQueuedSubmission &&
+              !task.archivedAt &&
+              (!editing || snapshot?.fullTurnSettingsSupported)
+            )
+              void attachments.upload(Array.from(event.dataTransfer.files))
+          }}
+          data-composer-form=""
+          onPasteCapture={(event) => {
+            const files = Array.from(event.clipboardData.files)
+            const text = event.clipboardData.getData('text/plain')
+            const browserSnapshot = browserSnapshotPaste(files, text)
+            if (browserSnapshot) {
+              event.preventDefault()
+              event.stopPropagation()
+            } else if (pasteAttachmentFiles(event.clipboardData, files)) {
+              if (canUploadAttachments) {
+                event.preventDefault()
+                void attachments.upload(files)
+              }
+              return
+            } else {
+              if (!pendingQuestion && text) {
+                const detected = detectPastedSecrets(text)
+                if (detected.secrets.length) {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  setSecretsError('')
+                  setPendingSecrets((current) => [...current, ...detected.secrets])
+                  if (detected.remainingText) composerDraft.appendOnce(detected.remainingText)
+                }
+              }
+              return
             }
-          }
-        }}
-        onSubmit={(e) => {
-          e.preventDefault()
-          void send(
-            threadActionToComposerMode(primaryAction, actionPolicy.bucket, {
-              retryPreserveQueuePause: retryAutomaticAddition,
-            }),
-            backgroundPreview,
-          )
-        }}
-      >
-        {fileDrag && (
-          <div
-            role="status"
-            className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center rounded-[var(--radius-card)] border border-border-focus bg-surface-l3/95 text-sm"
-          >
-            Drop files to attach
-          </div>
-        )}
-        {!pendingQuestion && pendingSecrets.length > 0 && (
-          <PastedSecretsBar
-            secrets={pendingSecrets}
-            supported={snapshot?.pastedSecretsSupported === true && connected}
-            busy={securingSecrets}
-            error={secretsError}
-            onRename={(id, name) =>
-              setPendingSecrets((current) =>
-                current.map((item) => (item.id === id ? { ...item, name } : item)),
-              )
+            if (canUploadAttachments) {
+              event.preventDefault()
+              void attachments.upload(browserSnapshot)
             }
-            onRemove={(id) =>
-              setPendingSecrets((current) => current.filter((item) => item.id !== id))
+          }}
+          onKeyDown={(e) => {
+            if (
+              e.key === 'Enter' &&
+              e.ctrlKey &&
+              !e.metaKey &&
+              !e.altKey &&
+              !e.shiftKey &&
+              !e.nativeEvent.isComposing &&
+              hasInput &&
+              !policyIssue &&
+              !planIssue &&
+              !task.archived
+            ) {
+              if (actionPolicy.allowedActions.includes('sendNow')) {
+                e.preventDefault()
+                void send('direct', backgroundPreview)
+              } else if (steerFirst) {
+                e.preventDefault()
+                void send('steer', backgroundPreview)
+              }
             }
-            onPasteAsText={(secret) => {
-              setPendingSecrets((current) => current.filter((item) => item.id !== secret.id))
-              composerDraft.appendOnce(secret.sourceLine || secret.value)
-            }}
-            onSecureAll={() => void secureAllPastedSecrets()}
-          />
-        )}
-        <div
-          data-composer-attachments
-          className={cn(
-            'flex flex-wrap items-center gap-2 empty:hidden',
-            pendingQuestion && 'hidden',
-          )}
+          }}
+          onSubmit={(e) => {
+            e.preventDefault()
+            void send(
+              threadActionToComposerMode(primaryAction, actionPolicy.bucket, {
+                retryPreserveQueuePause: retryAutomaticAddition,
+              }),
+              backgroundPreview,
+            )
+          }}
         >
-          <MessageAttachments
-            compact
-            taskId={task.id}
-            files={
-              submitBusy
-                ? []
-                : editing && !snapshot?.fullTurnSettingsSupported
-                  ? editing.files
-                  : attachments.files
-            }
-            previews={attachments.previews}
-            remove={attachments.remove}
-            edit={attachments.edit}
-            attachText={(text, name) =>
-              attachments.upload([new File([text], name, { type: 'text/plain' })])
-            }
-            disabled={
-              (!!editing && !snapshot?.fullTurnSettingsSupported) ||
-              sending ||
-              !!awaitingQueuedSubmission ||
-              attachments.busy
-            }
-          />
-          {!!attachments.uploading.length && (
+          {fileDrag && (
             <div
-              className="flex flex-wrap items-center gap-2 py-0.5"
               role="status"
-              aria-label="Uploading attachments"
+              className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center rounded-[var(--radius-card)] border border-border-focus bg-surface-l3/95 text-sm"
             >
-              {attachments.uploading.map(({ attachment, url }) =>
-                url ? (
-                  <div
-                    key={attachment.id}
-                    className="relative size-16 shrink-0 overflow-hidden rounded-[var(--radius-control)]"
-                    title={`${attachment.name} · Uploading…`}
-                  >
-                    <img
-                      src={url}
-                      alt={attachment.name}
-                      className="size-full object-cover opacity-55"
-                    />
-                    <span className="absolute inset-0 flex items-center justify-center p-1">
-                      <span className="bg-background/90 px-1 py-0.5 text-micro font-medium text-foreground">
-                        Uploading…
-                      </span>
-                    </span>
-                  </div>
-                ) : (
-                  <div
-                    key={attachment.id}
-                    className="flex h-10 max-w-52 items-center px-2"
-                    title={attachment.name}
-                  >
-                    <span className="flex min-w-0 flex-1 flex-col">
-                      <span className="truncate text-xs font-medium text-foreground">
-                        {attachment.name}
-                      </span>
-                      <span className="text-micro text-muted-foreground">Uploading…</span>
-                    </span>
-                  </div>
-                ),
-              )}
+              Drop files to attach
             </div>
           )}
-          {!!serverUploads.uploads.length && (
-            <div
-              className="flex flex-wrap items-center gap-2 py-0.5"
-              role="status"
-              aria-label="Uploading files to server"
-            >
-              {serverUploads.uploads.map((item) => {
-                const percent =
-                  item.total > 0 ? Math.min(100, Math.round((item.loaded / item.total) * 100)) : 0
-                return (
-                  <div
-                    key={item.id}
-                    className="flex min-h-11 w-60 max-w-full items-center gap-2 px-2"
-                    title={`${item.name} · ${fileSizeLabel(item.loaded)} / ${fileSizeLabel(item.total)}`}
-                  >
-                    <Upload className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                    <span className="flex min-w-0 flex-1 flex-col gap-1">
-                      <span className="truncate text-xs font-medium text-foreground">
-                        {item.name}
-                      </span>
-                      <span className="text-micro tabular-nums text-muted-foreground">
-                        {fileSizeLabel(item.loaded)} / {fileSizeLabel(item.total)} · {percent}%
-                      </span>
-                      <span className="h-1 w-full overflow-hidden rounded-full bg-muted">
-                        <span
-                          className="block h-full bg-primary transition-[width] duration-150"
-                          style={{ width: `${percent}%` }}
-                        />
-                      </span>
-                    </span>
-                    <IconButton
-                      type="button"
-                      label={uiText('Cancel upload')}
-                      className="size-6 shrink-0"
-                      onClick={() => serverUploads.cancel(item.id)}
-                    >
-                      <X className="size-3.5" />
-                    </IconButton>
-                  </div>
+          {!pendingQuestion && pendingSecrets.length > 0 && (
+            <PastedSecretsBar
+              secrets={pendingSecrets}
+              supported={snapshot?.pastedSecretsSupported === true && connected}
+              busy={securingSecrets}
+              error={secretsError}
+              onRename={(id, name) =>
+                setPendingSecrets((current) =>
+                  current.map((item) => (item.id === id ? { ...item, name } : item)),
                 )
-              })}
+              }
+              onRemove={(id) =>
+                setPendingSecrets((current) => current.filter((item) => item.id !== id))
+              }
+              onPasteAsText={(secret) => {
+                setPendingSecrets((current) => current.filter((item) => item.id !== secret.id))
+                composerDraft.appendOnce(secret.sourceLine || secret.value)
+              }}
+              onSecureAll={() => void secureAllPastedSecrets()}
+            />
+          )}
+          <div
+            data-composer-attachments
+            className={cn(
+              'flex flex-wrap items-center gap-2 empty:hidden',
+              pendingQuestion && 'hidden',
+            )}
+          >
+            <MessageAttachments
+              compact
+              taskId={task.id}
+              files={
+                submitBusy
+                  ? []
+                  : editing && !snapshot?.fullTurnSettingsSupported
+                    ? editing.files
+                    : attachments.files
+              }
+              previews={attachments.previews}
+              remove={attachments.remove}
+              edit={attachments.edit}
+              attachText={(text, name) =>
+                attachments.upload([new File([text], name, { type: 'text/plain' })])
+              }
+              disabled={
+                (!!editing && !snapshot?.fullTurnSettingsSupported) ||
+                sending ||
+                !!awaitingQueuedSubmission ||
+                attachments.busy
+              }
+            />
+            {!!attachments.uploading.length && (
+              <div
+                className="flex flex-wrap items-center gap-2 py-0.5"
+                role="status"
+                aria-label="Uploading attachments"
+              >
+                {attachments.uploading.map(({ attachment, url }) =>
+                  url ? (
+                    <div
+                      key={attachment.id}
+                      className="relative size-16 shrink-0 overflow-hidden rounded-[var(--radius-control)]"
+                      title={`${attachment.name} · Uploading…`}
+                    >
+                      <img
+                        src={url}
+                        alt={attachment.name}
+                        className="size-full object-cover opacity-55"
+                      />
+                      <span className="absolute inset-0 flex items-center justify-center p-1">
+                        <span className="bg-background/90 px-1 py-0.5 text-micro font-medium text-foreground">
+                          Uploading…
+                        </span>
+                      </span>
+                    </div>
+                  ) : (
+                    <div
+                      key={attachment.id}
+                      className="flex h-10 max-w-52 items-center px-2"
+                      title={attachment.name}
+                    >
+                      <span className="flex min-w-0 flex-1 flex-col">
+                        <span className="truncate text-xs font-medium text-foreground">
+                          {attachment.name}
+                        </span>
+                        <span className="text-micro text-muted-foreground">Uploading…</span>
+                      </span>
+                    </div>
+                  ),
+                )}
+              </div>
+            )}
+            {!!serverUploads.uploads.length && (
+              <div
+                className="flex flex-wrap items-center gap-2 py-0.5"
+                role="status"
+                aria-label="Uploading files to server"
+              >
+                {serverUploads.uploads.map((item) => {
+                  const percent =
+                    item.total > 0 ? Math.min(100, Math.round((item.loaded / item.total) * 100)) : 0
+                  return (
+                    <div
+                      key={item.id}
+                      className="flex min-h-11 w-60 max-w-full items-center gap-2 px-2"
+                      title={`${item.name} · ${fileSizeLabel(item.loaded)} / ${fileSizeLabel(item.total)}`}
+                    >
+                      <Upload
+                        className="size-4 shrink-0 text-muted-foreground"
+                        aria-hidden="true"
+                      />
+                      <span className="flex min-w-0 flex-1 flex-col gap-1">
+                        <span className="truncate text-xs font-medium text-foreground">
+                          {item.name}
+                        </span>
+                        <span className="text-micro tabular-nums text-muted-foreground">
+                          {fileSizeLabel(item.loaded)} / {fileSizeLabel(item.total)} · {percent}%
+                        </span>
+                        <span className="h-1 w-full overflow-hidden rounded-full bg-muted">
+                          <span
+                            className="block h-full bg-primary transition-[width] duration-150"
+                            style={{ width: `${percent}%` }}
+                          />
+                        </span>
+                      </span>
+                      <IconButton
+                        type="button"
+                        label={uiText('Cancel upload')}
+                        className="size-6 shrink-0"
+                        onClick={() => serverUploads.cancel(item.id)}
+                      >
+                        <X className="size-3.5" />
+                      </IconButton>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+          {attachments.failedUploads.map((file) => (
+            <div key={file.id} role="alert" className="flex items-center gap-2 px-3 py-1 text-xs">
+              <span>{file.name}: upload failed</span>
+              <button
+                type="button"
+                disabled={sending || attachments.busy}
+                onClick={() => attachments.retryUpload(file.id)}
+              >
+                Retry upload
+              </button>
+              <button
+                type="button"
+                disabled={sending || attachments.busy}
+                onClick={() => attachments.discardFailedUpload(file.id)}
+              >
+                {uiText('Remove')}
+              </button>
+            </div>
+          ))}
+          {awaitingQueuedSubmission && !sending && (
+            <span role="status" className="px-3 text-xs text-muted-foreground">
+              Waiting for the queued prompt to appear before sending the next draft.
+            </span>
+          )}
+          {nextPrompt.text && (
+            <div
+              className="flex gap-2 px-3 py-2 text-xs text-muted-foreground"
+              aria-label="Suggested next prompt"
+            >
+              <button
+                type="button"
+                className="min-w-0 flex-1 text-left"
+                onClick={() => {
+                  setDraft(nextPrompt.text)
+                  nextPrompt.dismiss()
+                  input.current?.focus()
+                }}
+              >
+                {nextPrompt.text} <kbd>Tab</kbd>
+              </button>
+              <button type="button" onClick={nextPrompt.dismiss}>
+                {uiText('Dismiss')}
+              </button>
             </div>
           )}
-        </div>
-        {attachments.failedUploads.map((file) => (
-          <div key={file.id} role="alert" className="flex items-center gap-2 px-3 py-1 text-xs">
-            <span>{file.name}: upload failed</span>
-            <button
-              type="button"
-              disabled={sending || attachments.busy}
-              onClick={() => attachments.retryUpload(file.id)}
-            >
-              Retry upload
-            </button>
-            <button
-              type="button"
-              disabled={sending || attachments.busy}
-              onClick={() => attachments.discardFailedUpload(file.id)}
-            >
-              {uiText('Remove')}
-            </button>
-          </div>
-        ))}
-        {awaitingQueuedSubmission && !sending && (
-          <span role="status" className="px-3 text-xs text-muted-foreground">
-            Waiting for the queued prompt to appear before sending the next draft.
-          </span>
-        )}
-        {nextPrompt.text && (
-          <div
-            className="flex gap-2 px-3 py-2 text-xs text-muted-foreground"
-            aria-label="Suggested next prompt"
-          >
-            <button
-              type="button"
-              className="min-w-0 flex-1 text-left"
-              onClick={() => {
-                setDraft(nextPrompt.text)
-                nextPrompt.dismiss()
+          {nextPrompt.error && (
+            <p role="status" className="px-3 text-xs text-muted-foreground">
+              Prompt suggestion unavailable. {nextPrompt.error}
+            </p>
+          )}
+          {!editing && (
+            <ComposerDraftRecovery
+              text={composerDraft.recoveryText}
+              hasCurrentDraft={Boolean(composerDraft.controller.text.trim())}
+              onRestore={(recovered) => {
+                const currentText = composerDraft.controller.text
+                const scope = stashRuntimeId ? draftStashScope(stashRuntimeId, task.id) : ''
+                void (
+                  currentText.trim() && scope
+                    ? stashDraftText(scope, currentText).catch(() => {})
+                    : Promise.resolve()
+                ).then(() => {
+                  setDraft(recovered)
+                  composerDraft.discardRecovery()
+                  input.current?.focus()
+                })
+              }}
+              onAppend={(recovered) => {
+                const currentText = composerDraft.controller.text
+                const next = currentText.trim()
+                  ? `${currentText.trimEnd()}\n\n${recovered}`
+                  : recovered
+                setDraft(next)
+                composerDraft.discardRecovery()
                 input.current?.focus()
               }}
-            >
-              {nextPrompt.text} <kbd>Tab</kbd>
-            </button>
-            <button type="button" onClick={nextPrompt.dismiss}>
-              {uiText('Dismiss')}
-            </button>
-          </div>
-        )}
-        {nextPrompt.error && (
-          <p role="status" className="px-3 text-xs text-muted-foreground">
-            Prompt suggestion unavailable. {nextPrompt.error}
-          </p>
-        )}
-        {!editing && (
-          <ComposerDraftRecovery
-            text={composerDraft.recoveryText}
-            onDiscard={composerDraft.discardRecovery}
-          />
-        )}
-        <div ref={setDictationFeedback} />
-        <ComposerEditor
-          onAlternativeSubmit={
-            hasBackgroundAction
-              ? sendInBackground
-              : !editing && effectiveRunning && !turnSettings && !plan
-                ? sendAlternative
-                : undefined
-          }
-          controller={editorController}
-          messages={historyMessages}
-          historyRevision={task.historyRevision}
-          historyScope={JSON.stringify([activeRuntimeId, connection?.address, connection?.token])}
-          loadHistory={loadComposerHistory}
-          onInputElement={syncEditorFocus}
-          taskId={task.id}
-          input={input}
-          resources={resources}
-          provider={agent?.provider}
-          antigravity={isAntigravityHarness(agent)}
-          prompts={prompts}
-          onCommand={
-            !editing && (task.messages.length || task.queue?.length || task.turns?.length)
-              ? runEditorCommand
-              : undefined
-          }
-          onSideChat={
-            onAside &&
-            !firstMessage &&
-            !editing &&
-            connected &&
-            !sending &&
-            !asideBusy &&
-            !task.archived &&
-            !task.archivedAt
-              ? askAside
-              : undefined
-          }
-          onManagePrompts={task.repositoryId ? managePrompts : undefined}
-          autoFocus={firstMessage}
-          hidden={pendingQuestion}
-          disabled={machineMoving || !!task.archivedAt || pendingQuestion}
-          submitBusy={submitBusy && !composingDuringSend}
-          submittedText={submittedText}
-          suggestion={nextPrompt.text}
-          onDismissSuggestion={nextPrompt.dismiss}
-          placeholder={
-            editing
-              ? 'Edit queued message…'
-              : task.archivedAt
-                ? 'Restore this archived thread to continue'
-                : effectiveRunning
-                  ? steerFirst
-                    ? 'Steer the agent while it works…'
-                    : 'Queue a follow-up while the agent works…'
-                  : firstMessage
-                    ? startup
-                      ? 'Ask anything, build or fix...'
-                      : 'What would you like to build or fix?'
-                    : 'Ask a follow-up or describe a change…'
-          }
-        />
-      </ComposerSurface>
-      {!pendingQuestion && (
-        // The controls stay mounted while hidden: they own reasoning shortcuts and open dialogs.
-        <div
-          data-composer-agent-controls={showAgentControls ? 'shown' : 'hidden'}
-          inert={!showAgentControls}
-          className={cn(
-            'grid transition-[grid-template-rows,opacity,visibility] duration-200 ease-out motion-reduce:transition-none',
-            showAgentControls
-              ? 'grid-rows-[1fr] opacity-100'
-              : 'invisible grid-rows-[0fr] opacity-0',
+              onDiscard={composerDraft.discardRecovery}
+            />
           )}
-        >
-          <div className={cn('min-h-0 min-w-0', !showAgentControls && 'overflow-hidden')}>
-            <div
-              data-composer-below=""
-              className="studio-composer-below mx-auto w-full max-w-[var(--chat-max)]"
-            >
-              {modelAndAccessControls}
+          <div ref={setDictationFeedback} />
+          <ComposerEditor
+            onAlternativeSubmit={
+              hasBackgroundAction
+                ? sendInBackground
+                : !editing && effectiveRunning && !turnSettings && !plan
+                  ? sendAlternative
+                  : undefined
+            }
+            controller={editorController}
+            messages={historyMessages}
+            historyRevision={task.historyRevision}
+            historyScope={JSON.stringify([activeRuntimeId, connection?.address, connection?.token])}
+            loadHistory={loadComposerHistory}
+            onInputElement={composerInUse.syncEditorFocus}
+            taskId={task.id}
+            input={input}
+            resources={resources}
+            provider={agent?.provider}
+            antigravity={isAntigravityHarness(agent)}
+            prompts={prompts}
+            onCommand={
+              !editing && (task.messages.length || task.queue?.length || task.turns?.length)
+                ? runEditorCommand
+                : undefined
+            }
+            onSideChat={
+              onAside &&
+              !firstMessage &&
+              !editing &&
+              connected &&
+              !sending &&
+              !asideBusy &&
+              !task.archived &&
+              !task.archivedAt
+                ? askAside
+                : undefined
+            }
+            onManagePrompts={task.repositoryId ? managePrompts : undefined}
+            autoFocus={firstMessage}
+            hidden={pendingQuestion}
+            disabled={machineMoving || !!task.archivedAt || pendingQuestion}
+            submitBusy={submitBusy && !composingDuringSend}
+            submittedText={submittedText}
+            suggestion={nextPrompt.text}
+            onDismissSuggestion={nextPrompt.dismiss}
+            placeholder={
+              editing
+                ? 'Edit queued message…'
+                : task.archivedAt
+                  ? 'Restore this archived thread to continue'
+                  : effectiveRunning
+                    ? steerFirst
+                      ? 'Steer the agent while it works…'
+                      : 'Queue a follow-up while the agent works…'
+                    : firstMessage
+                      ? startup
+                        ? 'Ask anything, build or fix...'
+                        : 'What would you like to build or fix?'
+                      : 'Ask a follow-up or describe a change…'
+            }
+          />
+        </ComposerSurface>
+        {!pendingQuestion && (
+          // The controls stay mounted while hidden: they own reasoning shortcuts and open dialogs.
+          <div
+            data-composer-agent-controls={showAgentControls ? 'shown' : 'hidden'}
+            inert={!showAgentControls}
+            className={cn(
+              'grid transition-[grid-template-rows,opacity,visibility] duration-200 ease-out motion-reduce:transition-none',
+              showAgentControls
+                ? 'grid-rows-[1fr] opacity-100'
+                : 'invisible grid-rows-[0fr] opacity-0',
+            )}
+          >
+            <div className={cn('min-h-0 min-w-0', !showAgentControls && 'overflow-hidden')}>
+              <div
+                data-composer-below=""
+                className="studio-composer-below mx-auto w-full max-w-[var(--chat-max)]"
+              >
+                {modelAndAccessControls}
+              </div>
             </div>
           </div>
-        </div>
-      )}
-      {managingPrompts && task.repositoryId && (
-        <SavedPromptsDialog
-          repositoryId={task.repositoryId}
-          onClose={() => setManagingPrompts(false)}
+        )}
+        {managingPrompts && task.repositoryId && (
+          <SavedPromptsDialog
+            repositoryId={task.repositoryId}
+            onClose={() => setManagingPrompts(false)}
+          />
+        )}
+        <ComposerCommandDialog
+          command={command}
+          commandBusy={commandBusy}
+          connected={connected}
+          running={effectiveRunning}
+          error={commandError}
+          onClose={closeCommand}
+          onConfirm={confirmCommand}
         />
-      )}
+        {waitDialogOpen && (
+          <WaitForThreadsDialog
+            open={waitDialogOpen}
+            onOpenChange={setWaitDialogOpen}
+            candidates={waitCandidates}
+            initialTargets={waitCondition?.targets}
+            initialMode={waitCondition?.mode ?? 'all'}
+            showPromptInput={false}
+            onConfirmCondition={(next) => setWaitCondition(next)}
+          />
+        )}
+      </div>
       {snapshot && !snapshot.retryUsesCurrentFiles && backupTurnId && (
         <p className="text-sm text-muted-foreground">
           Update the runtime to review the saved Undo backup.
@@ -2959,27 +3043,7 @@ export function Composer({
           Review saved Undo backup
         </Button>
       )}
-      <ComposerCommandDialog
-        command={command}
-        commandBusy={commandBusy}
-        connected={connected}
-        running={effectiveRunning}
-        error={commandError}
-        onClose={closeCommand}
-        onConfirm={confirmCommand}
-      />
       {!startup && settingsContainer ? createPortal(settings, settingsContainer) : null}
-      {waitDialogOpen && (
-        <WaitForThreadsDialog
-          open={waitDialogOpen}
-          onOpenChange={setWaitDialogOpen}
-          candidates={waitCandidates}
-          initialTargets={waitCondition?.targets}
-          initialMode={waitCondition?.mode ?? 'all'}
-          showPromptInput={false}
-          onConfirmCondition={(next) => setWaitCondition(next)}
-        />
-      )}
     </div>
   )
   return (

@@ -44,7 +44,7 @@ export function createSpeechPlayer(synth: SpeechSynthesis, onState: (state: Spee
     onState('idle')
   }
   return {
-    async play(text: string, voiceId: string) {
+    async play(text: string, voiceId: string, options?: { rate?: number; pitch?: number }) {
       const utterance = new SpeechSynthesisUtterance(text)
       current = utterance
       onState('playing')
@@ -53,6 +53,12 @@ export function createSpeechPlayer(synth: SpeechSynthesis, onState: (state: Spee
       if (voice) {
         utterance.voice = voice
         utterance.lang = voice.lang
+      }
+      if (options?.rate !== undefined && Number.isFinite(options.rate)) {
+        utterance.rate = Math.min(2.5, Math.max(0.5, options.rate))
+      }
+      if (options?.pitch !== undefined && Number.isFinite(options.pitch)) {
+        utterance.pitch = Math.min(2, Math.max(0.5, options.pitch))
       }
       utterance.onend = () => finish(utterance)
       utterance.onerror = () => finish(utterance)

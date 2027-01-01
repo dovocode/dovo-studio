@@ -55,11 +55,14 @@ export type KeyboardClipboardEntry = {
   readonly updatedAt: string
 }
 
+export type KeyboardSnippetCategory = 'prompt' | 'code' | 'review' | 'reply' | 'general'
+
 export type KeyboardSnippet = {
   readonly id: string
   readonly title: string
   readonly text: string
   readonly shortcut?: string
+  readonly category?: KeyboardSnippetCategory
   readonly createdAt: string
   readonly updatedAt: string
 }
@@ -386,6 +389,14 @@ export function parseSnippets(raw: string | null | undefined): readonly Keyboard
       const text =
         typeof row.text === 'string' ? normalizeText(row.text, KEYBOARD_CLIPBOARD_MAX_CHARS) : ''
       if (!id || !title || !text) continue
+      const category =
+        row.category === 'prompt' ||
+        row.category === 'code' ||
+        row.category === 'review' ||
+        row.category === 'reply' ||
+        row.category === 'general'
+          ? row.category
+          : undefined
       items.push({
         id,
         title,
@@ -393,6 +404,7 @@ export function parseSnippets(raw: string | null | undefined): readonly Keyboard
         ...(typeof row.shortcut === 'string' && row.shortcut.trim()
           ? { shortcut: row.shortcut.trim().slice(0, 32) }
           : {}),
+        ...(category ? { category } : {}),
         createdAt: typeof row.createdAt === 'string' ? row.createdAt : new Date(0).toISOString(),
         updatedAt: typeof row.updatedAt === 'string' ? row.updatedAt : new Date(0).toISOString(),
       })
@@ -492,6 +504,7 @@ export function upsertSnippet(
     readonly title: string
     readonly text: string
     readonly shortcut?: string
+    readonly category?: KeyboardSnippetCategory
     readonly now?: string
   },
 ): KeyboardSnippet[] {
@@ -500,6 +513,7 @@ export function upsertSnippet(
   if (!title || !text) return [...snippets]
   const now = input.now ?? new Date().toISOString()
   const shortcut = input.shortcut?.trim().slice(0, 32) || undefined
+  const category = input.category
   const existingIndex = snippets.findIndex((item) => item.id === input.id)
   if (existingIndex >= 0) {
     const current = snippets[existingIndex]
@@ -508,6 +522,7 @@ export function upsertSnippet(
       title,
       text,
       ...(shortcut ? { shortcut } : {}),
+      ...(category ? { category } : {}),
       updatedAt: now,
     }
     return [...snippets.slice(0, existingIndex), updated, ...snippets.slice(existingIndex + 1)]
@@ -517,6 +532,7 @@ export function upsertSnippet(
     title,
     text,
     ...(shortcut ? { shortcut } : {}),
+    ...(category ? { category } : {}),
     createdAt: now,
     updatedAt: now,
   }

@@ -12,7 +12,8 @@ import { chromium } from './browser/harness.mjs'
 const root = fileURLToPath(new URL('../', import.meta.url)).replace(/\/$/, '')
 const core = `export * from '${root}/packages/studio-core/src/shortcuts.ts';import {createContext,useContext} from 'react';
 export {ConfirmationContext,useConfirmation} from '${root}/packages/studio-core/src/confirmation.tsx';
-export {useAppPreferences,updateAppPreferences,readAppPreferences,useStudioTheme,useResolvedTheme,useDiffOptions} from '${root}/packages/studio-core/src/preferences.ts';
+export * from '${root}/packages/studio-core/src/preferences.ts';
+export {formatUsageHistoryCsv,formatUsageHistoryJson} from '${root}/packages/studio-core/src/usage-export-format.ts';
 export {importCodeTheme,maxCodeThemeBytes} from '${root}/packages/studio-core/src/code-themes.ts';
 export {browserModelCatalogCache} from '${root}/packages/studio-core/src/workspace/model-catalog-cache.ts';
 export {SettingsTargetProvider,useSettingsTarget,useOptionalSettingsTarget,useSettingsDraft,useConfirmSettingsNavigation} from '${root}/packages/studio-core/src/settings-target.tsx';
@@ -59,7 +60,9 @@ export {SettingsScopePage} from '${root}/packages/studio-ui/src/settings-scope-p
 export {TaskDefaultSettings} from '${root}/packages/studio-ui/src/task-default-settings.tsx';
 export {TaskBehaviorSettings} from '${root}/packages/studio-ui/src/task-behavior-settings.tsx';
 export {useSidebarKeyboard} from '${root}/packages/studio-ui/src/use-sidebar-keyboard.ts';
-export * from '${root}/packages/studio-ui/src/settings-layout.tsx';`
+export * from '${root}/packages/studio-ui/src/settings-layout.tsx';
+export const Kbd=({children,...props})=><kbd {...props}>{children}</kbd>;
+export const MessageResponse=({children})=><div>{children}</div>;`
 const mocks = {
   '@dovo/studio-core':
     core +
@@ -1244,7 +1247,7 @@ try {
   await inputNotice.click()
   assert.equal(await preference('notifyInput'), true)
   await openLocal('Keyboard shortcuts')
-  assert.equal(await page.getByRole('table').count(), 4)
+  assert.equal(await page.getByRole('table').count(), 8)
   assert.equal(
     await page.getByRole('textbox', { name: 'Cycle tool activity views', exact: true }).count(),
     1,

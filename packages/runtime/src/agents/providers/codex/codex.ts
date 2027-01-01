@@ -49,6 +49,7 @@ import {
   releaseIdleProvider,
   stripVolatilePrewarmEnv,
 } from '../../execution/warm-processes.js'
+import { serializeWarmConfigKey } from '../../execution/secret-scrubber.js'
 import type { ChildProcess } from 'node:child_process'
 import { spawnHarness } from '../../../sandbox/launcher.js'
 import { createMessageConnection, ErrorCodes, ResponseError } from 'vscode-jsonrpc/node'
@@ -198,7 +199,7 @@ export function createCodexAdapter(
       ])
       // A loaded Codex thread retains its MCP connections. Dovo supplies a session
       // binding; an external configuration change still requires a fresh process.
-      const launchConfig = JSON.stringify([
+      const launchConfig = serializeWarmConfigKey([
         run.agent.args,
         run.agent.env,
         mcpServers,

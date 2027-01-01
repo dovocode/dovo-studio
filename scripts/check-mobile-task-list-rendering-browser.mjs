@@ -671,7 +671,7 @@ try {
             url: 'https://github.com/o/r/pull/42',
             state: 'open',
             draft: false,
-            checkedAt: new Date().toISOString(),
+            checkedAt: '2026-11-12T00:00:00Z',
           },
         },
       })
@@ -808,6 +808,110 @@ try {
       'rgb(40, 46, 68)',
       'The current thread keeps its selection tint',
     )
+    await page.setViewportSize({ width: 320, height: 844 })
+    await page.evaluate(() => {
+      window.showDevices(true)
+      window.setListPreferences({
+        workspaceRowLayouts: {
+          thread: {
+            lines: {
+              top: ['icon', 'title', 'status'],
+              middle: [],
+              bottom: [
+                'project',
+                'branch',
+                'spacer-1',
+                'pulls',
+                'subthreads',
+                'terminals',
+                'provider',
+                'computer',
+              ],
+              hidden: ['model', 'issues', 'time', 'subagents'],
+            },
+            iconOnly: ['provider', 'computer'],
+            statusFormat: 'icon-time',
+            titleLines: 1,
+            height: 'fit',
+          },
+        },
+      })
+      window.snapshot = {
+        ...window.snapshot,
+        revision: window.snapshot.revision + 1,
+        workspace: {
+          ...window.snapshot.workspace,
+          repositories: window.snapshot.workspace.repositories.map((repo) =>
+            repo.id === 'repo' ? { ...repo, name: 'milence-it-eng/milence-platform' } : repo,
+          ),
+        },
+      }
+      window.pushSnapshot(window.snapshot)
+      window.publish({
+        'task-0': {
+          title: 'Propose user-friendly permissions for runtime tools',
+          repositoryId: 'repo',
+          agentId: 'agent',
+          checkoutBranch: 'dovo/docs-permissions-overhaul',
+          linkedPullRequests: [
+            {
+              number: 1146,
+              url: 'https://github.com/milence-it-eng/milence-platform/pull/1146',
+              repositoryUrl: 'https://github.com/milence-it-eng/milence-platform',
+              title: 'PR #1146',
+            },
+          ],
+          pullStatus: {
+            number: 1146,
+            url: 'https://github.com/milence-it-eng/milence-platform/pull/1146',
+            state: 'open',
+            draft: false,
+            checkedAt: '2026-11-12T00:00:00Z',
+          },
+        },
+      })
+    })
+    const customRow = page.getByRole('button', {
+      name: /Propose user-friendly permissions for runtime tools/,
+    })
+    await customRow.getByTestId('Workspace row line bottom').waitFor()
+    await customRow.getByTestId('Workspace row field pulls').waitFor({ state: 'attached' })
+    const customMetrics = await customRow.evaluate((row) => {
+      const topLine = row.querySelector('[data-testid="Workspace row line top"]')
+      const botLine = row.querySelector('[data-testid="Workspace row line bottom"]')
+      const status = topLine?.querySelector('[data-testid="Workspace row field status"]')
+      const pulls = botLine?.querySelector('[data-testid="Workspace row field pulls"]')
+      const provider = botLine?.querySelector('[data-testid="Workspace row field provider"]')
+      const computer = botLine?.querySelector('[data-testid="Workspace row field computer"]')
+      return {
+        botScrollOverflow: botLine ? botLine.scrollWidth - botLine.clientWidth : -1,
+        botRight: botLine?.getBoundingClientRect().right ?? -1,
+        statusRight: status?.getBoundingClientRect().right ?? -1,
+        pullsRight: pulls?.getBoundingClientRect().right ?? -1,
+        providerLeft: provider?.getBoundingClientRect().left ?? -1,
+        providerRight: provider?.getBoundingClientRect().right ?? -1,
+        computerLeft: computer?.getBoundingClientRect().left ?? -1,
+        computerRight: computer?.getBoundingClientRect().right ?? -1,
+      }
+    })
+    assert.ok(
+      customMetrics.botScrollOverflow <= 1,
+      `Custom mobile row bottom line must not overflow: ${JSON.stringify(customMetrics)}`,
+    )
+    assert.ok(
+      customMetrics.computerRight <= customMetrics.botRight + 1,
+      `Computer icon must stay inside row right edge: ${JSON.stringify(customMetrics)}`,
+    )
+    assert.ok(
+      Math.abs(customMetrics.computerRight - customMetrics.statusRight) <= 1.5,
+      `Bottom trailing icon must align with top status right edge: ${JSON.stringify(customMetrics)}`,
+    )
+    assert.ok(
+      customMetrics.pullsRight <= customMetrics.providerLeft + 1 &&
+        customMetrics.providerRight <= customMetrics.computerLeft + 1,
+      `Trailing indicators must stay ordered without overlap: ${JSON.stringify(customMetrics)}`,
+    )
+    await page.evaluate(() => window.setListPreferences({ workspaceRowLayouts: {} }))
     assert.deepEqual(errors, [])
     console.log(
       'Single-line settled rows and uniform open rows verified across phone and iPad widths and 1/1.5/2x text sizes.',

@@ -68,6 +68,7 @@ import { SourcePicker } from '../connections/source-picker'
 import { useWorkSources } from './use-work-sources'
 import { JiraIssueList, jiraIssueRowKey } from './jira-issue-list'
 import { issuePriorityPillClass, issueTypePillClass } from './issue-badges'
+import { readPersistedWorkPreferences, writePersistedWorkPreferences } from './work-refinements'
 type WorkPreferences = {
   project: string
   search: string
@@ -152,18 +153,30 @@ function WorkView({
   const isJira = mode === 'issues' && sourceKind === 'jira'
   const compact = useCompactLayout()
   const preferenceKey = JSON.stringify([mode, sourceKind, profilesKey])
-  const [preferences, setPreferences] = useApplicationState<WorkPreferences>(
-    () =>
-      retained.get(preferenceKey) ?? {
-        project: '',
-        search: '',
-        state: isJira ? 'open' : 'all',
-        jiraFilters: {},
-        jiraLayout: 'list',
-        sort: 'updated',
-        linked: 'all',
-      },
-  )
+  function safeLocalStorage(): Storage | null {
+    try {
+      return typeof window !== 'undefined' ? window.localStorage : null
+    } catch {
+      return null
+    }
+  }
+
+  const [preferences, setPreferences] = useApplicationState<WorkPreferences>(() => {
+    const inMemory = retained.get(preferenceKey)
+    if (inMemory) return inMemory
+    const persisted = readPersistedWorkPreferences(safeLocalStorage(), preferenceKey, {
+      project: '',
+      state: isJira ? 'open' : 'all',
+      jiraLayout: 'list',
+      sort: 'updated',
+      linked: 'all',
+    })
+    return {
+      ...persisted,
+      search: '',
+      jiraFilters: {},
+    }
+  })
   const { project, search, state, jiraFilters, jiraLayout, sort, linked } = preferences
   const setProject = (project: string) =>
     setPreferences((value) => ({
@@ -235,6 +248,13 @@ function WorkView({
             url: selected.url,
           }
         : undefined,
+    })
+    writePersistedWorkPreferences(safeLocalStorage(), preferenceKey, {
+      project: preferences.project,
+      state: preferences.state,
+      jiraLayout: preferences.jiraLayout,
+      sort: preferences.sort,
+      linked: preferences.linked,
     })
     while (retained.size > 16) {
       const oldest = retained.keys().next().value

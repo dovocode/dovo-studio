@@ -516,9 +516,11 @@ try {
       )
       if (width > 1023)
         assert.equal(
-          await page
-            .locator('.studio-window-header-slot .studio-titlebar-task:visible')
-            .getAttribute('title'),
+          (
+            await page
+              .locator('.studio-window-header-slot .studio-titlebar-task:visible')
+              .innerText()
+          ).trim(),
           title,
           'The retained thread header portals into the actual TitleBar',
         )

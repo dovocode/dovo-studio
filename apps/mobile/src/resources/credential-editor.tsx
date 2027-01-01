@@ -12,6 +12,10 @@ import { MobileExternalSecretPicker } from './external-secret-picker'
 function formatSecretRefValue(ref: ExternalSecretReference): string {
   if (ref.provider === '1password') return ref.reference
   if (ref.provider === 'keychain') return `keychain://${ref.service}/${ref.account}`
+  if (ref.provider === 'pass') return `pass://${ref.entry}`
+  if (ref.provider === 'vault') {
+    return `vault://${ref.namespace ? `${ref.namespace}/` : ''}${ref.path}#${ref.field}`
+  }
   return `aws-sm://${ref.region}/${ref.secretId}${ref.jsonKey ? `#${ref.jsonKey}` : ''}`
 }
 export function CredentialEditor({

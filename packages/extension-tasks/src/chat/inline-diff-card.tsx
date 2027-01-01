@@ -93,7 +93,7 @@ export function RetryCountdownBanner({
     >
       <span>
         <strong>{view.label}</strong>
-        {view.detail ? ` — ${view.detail}` : ''}
+        {view.detail ? `: ${view.detail}` : ''}
       </span>
       {onCancelRetry && (
         <Button type="button" size="sm" variant="ghost" onClick={onCancelRetry}>

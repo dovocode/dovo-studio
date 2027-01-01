@@ -289,7 +289,7 @@ export class BotItemStore {
     const parts: string[] = []
     if (input.selectedValues?.length) parts.push(`Selected: ${input.selectedValues.join(', ')}`)
     if (input.comment?.trim()) parts.push(input.comment.trim())
-    const resolutionSummary = parts.join(' — ') || `Resolved and moved to ${nextStatus}`
+    const resolutionSummary = parts.join('. ') || `Resolved and moved to ${nextStatus}`
     const result = applyBotItemUpdate(
       current,
       expectedRevision,

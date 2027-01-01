@@ -16,7 +16,7 @@ const mocks = {
   '../actions/suggest-routine': `export const SuggestRoutine=()=>null;`,
   '@dovo/studio-core': `export {useTurnAnnouncements} from '${studioUi}../studio-core/src/use-turn-announcements';export {createTask} from '${studioUi}../studio-core/src/workspace/actions';export {composerRecoveryKey} from '${studioUi}../studio-core/src/workspace/composer-recovery';export {clientScopeKey} from '${studioUi}../client-runtime/src/effects/request-scope';export const reducedMotion=()=>window.matchMedia("(prefers-reduced-motion: reduce)").matches;export * from '@dovo/protocol';export const responses={ok:{},terminal:{}};const store={workspace:{tasks:[],repositories:[]},connected:true,connection:{address:'http://lan-host:4317',token:'paired'},request:async()=>({ok:true})};window.threadStore=store;export const useWorkspaceSelector=select=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(b).every(key=>Object.is(a[key],b[key]));export const useWorkspace=()=>store;export const useStudioHost=()=>({});export const useToast=()=>({notify:()=>''});export const useConfirmation=()=>async()=>true;export const formatDateTime=()=>'';export const useAppPreferences=()=>({responseStreaming:'tokens',themePalette:'dovo',turnAnnouncements:'off',shortcutOverrides:{}});export const matchesApplicationShortcut=()=>false;export const useResolvedTheme=()=> 'dark';export const completedStreamingText=text=>text;`,
   '@dovo/studio-core/state': `export {useState as useApplicationState} from 'react';`,
-  '@dovo/studio-ui': `export {Tooltip,TooltipContent,TooltipTrigger} from '${studioUi}src/components/ui/tooltip';export * from '${studioUi}src/components/ui/select';export {Checkbox} from '${studioUi}src/components/ui/checkbox';export * from '${studioUi}src/components/ai-elements/conversation.tsx';export {cn} from '${studioUi}src/lib/utils';export * as ContextMenu from '${studioUi}src/components/ui/context-menu';export * as DropdownMenu from '${studioUi}src/components/ui/dropdown-menu';export {MenuContent,MenuItem,MenuLabel,MenuSeparator} from '${studioUi}src/components/ui/menu';export {Dialog,DialogContent,DialogTitle,DialogHeader,DialogDescription} from '${studioUi}src/components/ui/dialog';export {FormField} from '${studioUi}src/components/form-field';export {Textarea} from '${studioUi}src/components/ui/textarea';export {Input} from '${studioUi}src/components/ui/input';export {permissionPolicyUIIssue} from '${studioUi}src/permission-policy-fields';export const HarnessFields=({value,onChange})=><label>Harness model<input value={value.model} onChange={event=>onChange({...value,model:event.target.value})}/></label>;export {FileTypeIcon} from '${studioUi}src/file-tree';export {RepositoryOpenItems} from '${studioUi}src/repository-open-items';const Plain=({children,...props})=><div {...props}>{children}</div>;export const Message=({children,id})=><div id={id}>{children}</div>;export const MessageContent=Plain;export const MessageAction=({label,tooltip,children,ref,...props})=><button ref={ref} aria-label={label??tooltip} {...props}>{children}</button>;export const MessageResponse=({children})=>{window.markdownRenders++;return <p style={{whiteSpace:'pre-wrap',margin:0}}>{children}</p>};export const Button=({children,size,variant,...props})=><button {...props}>{children}</button>;export const IconButton=({label,children,...props})=><button aria-label={label} {...props}>{children}</button>;`,
+  '@dovo/studio-ui': `export const ErrorBoundary=({children})=>children;export {Tooltip,TooltipContent,TooltipTrigger} from '${studioUi}src/components/ui/tooltip';export * from '${studioUi}src/components/ui/select';export * as Popover from '${studioUi}src/components/ui/popover';export {SearchField} from '${studioUi}src/search-field';export {Checkbox} from '${studioUi}src/components/ui/checkbox';export * from '${studioUi}src/components/ai-elements/conversation.tsx';export {cn} from '${studioUi}src/lib/utils';export * as ContextMenu from '${studioUi}src/components/ui/context-menu';export * as DropdownMenu from '${studioUi}src/components/ui/dropdown-menu';export {MenuContent,MenuItem,MenuLabel,MenuSeparator} from '${studioUi}src/components/ui/menu';export {Dialog,DialogContent,DialogTitle,DialogHeader,DialogDescription,DialogFooter} from '${studioUi}src/components/ui/dialog';export {FormField} from '${studioUi}src/components/form-field';export {Textarea} from '${studioUi}src/components/ui/textarea';export {Input} from '${studioUi}src/components/ui/input';export {permissionPolicyUIIssue} from '${studioUi}src/permission-policy-fields';export const HarnessFields=({value,onChange})=><label>Harness model<input value={value.model} onChange={event=>onChange({...value,model:event.target.value})}/></label>;export {FileTypeIcon} from '${studioUi}src/file-tree';export {RepositoryOpenItems} from '${studioUi}src/repository-open-items';const Plain=({children,...props})=><div {...props}>{children}</div>;export const Message=({children,id})=><div id={id}>{children}</div>;export const MessageContent=Plain;export const MessageAction=({label,tooltip,children,ref,...props})=><button ref={ref} aria-label={label??tooltip} {...props}>{children}</button>;export const MessageResponse=({children})=>{window.markdownRenders++;return <p style={{whiteSpace:'pre-wrap',margin:0}}>{children}</p>};export const Button=({children,size,variant,...props})=><button {...props}>{children}</button>;export const IconButton=({label,children,...props})=><button aria-label={label} {...props}>{children}</button>;`,
   './task-activity': `const tools=[];export const useTaskActivity=()=>({tools,error:''});export const TaskActivity=()=>null;`,
 }
 for (const [path, name] of [
@@ -271,7 +271,9 @@ try {
     document.getElementById('turn-thread-u80').scrollIntoView({ block: 'center' }),
   )
   await settle()
-  const disclosure = page.locator('#turn-thread-u80 button[aria-expanded]').first()
+  const disclosure = page
+    .locator('#turn-thread-u80 button[aria-expanded]:not([aria-haspopup="menu"])')
+    .first()
   assert.equal(await disclosure.getAttribute('aria-expanded'), 'false')
   await disclosure.click()
   assert.equal(await disclosure.getAttribute('aria-expanded'), 'true')
@@ -285,7 +287,7 @@ try {
   await page.locator('#message-thread-a80').waitFor()
   assert.equal(
     await page
-      .locator('#turn-thread-u80 button[aria-expanded]')
+      .locator('#turn-thread-u80 button[aria-expanded]:not([aria-haspopup="menu"])')
       .first()
       .getAttribute('aria-expanded'),
     'true',
@@ -305,7 +307,8 @@ try {
   }
   await leaveLiveEnd()
   await page.waitForFunction(() => !document.getElementById('message-thread-a12'))
-  await page.getByRole('navigation', { name: 'Bookmarked replies' }).getByRole('button').click()
+  await page.getByRole('button', { name: 'Bookmarked replies (1)', exact: true }).click()
+  await page.locator('[aria-label="Bookmarked replies"]').getByRole('button').first().click()
   await page.waitForFunction((selector) => {
     const element = document.getElementById('message-thread-a12')
     const view = document.querySelector(selector).getBoundingClientRect()

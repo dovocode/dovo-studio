@@ -7,7 +7,17 @@ import {
   rmSync,
   type WriteStream,
 } from 'node:fs'
-import { copyFile, lstat, mkdir, readFile, readdir, realpath, rm } from 'node:fs/promises'
+import {
+  copyFile,
+  lstat,
+  mkdir,
+  readFile,
+  readdir,
+  realpath,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises'
 import { connect, createServer, type Server } from 'node:net'
 import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
@@ -15,10 +25,14 @@ import {
   defaultContainerSandboxMemoryMb,
   type AgentDiscovery,
   type ContainerSandbox,
+  type ContainerSandboxBuildLog,
+  type ContainerSandboxRebuildResult,
+  type ContainerSandboxStats,
   type ContainerSandboxStatus,
   type ContainerSandboxThreadStatus,
   type McpServer,
 } from '@dovo/protocol'
+import { HttpError } from '../errors.js'
 import { exec, processEnvironment } from '../process.js'
 import type { AcpLaunch } from '../agents/execution/types.js'
 import {
@@ -69,10 +83,20 @@ export type AcpSandboxDistribution = {
     | { kind: 'npx' | 'uvx'; value: { package: string } }
   package?: { name: string; spec: string }
 }
+export type SandboxEgressProxyConfig = {
+  /** Linux/macOS host Unix socket mounted into a `--network none` sandbox for filtered egress. */
+  socketPath?: string
+  /** Explicit host egress forwarder HTTP proxy URL (never silently downgraded to full network). */
+  proxyUrl?: string
+}
 export type SandboxRequest = {
   taskId: string
   sandbox: ContainerSandbox
   cwd: string
+  /** Optional repository or client vault scope isolating writable project mise state. */
+  repositoryId?: string
+  vaultId?: string
+  egressProxy?: SandboxEgressProxyConfig
   linked?: ReadonlyArray<{ path: string; access: 'read-only' | 'edit' }>
   /** The resolved harness. Terminals before the first turn pass the thread's configured one. */
   agent?: AgentDiscovery
@@ -85,6 +109,8 @@ export type SandboxesOptions = {
   /** `<runtime data>/sandboxes`: per-thread state directories and build logs. */
   root: string
   taskTools: () => { host: string; port: number } | undefined
+  /** Resolve an active egress proxy forwarder for `network: 'filtered'` sandboxes. */
+  resolveEgressProxy?: (request: SandboxRequest) => SandboxEgressProxyConfig | undefined
   /** Thread exists and is not archived. Others lose their container on reconcile. */
   keepThread: (taskId: string) => boolean
   /** Thread exists, also when archived. Others lose their recorded Git layout on reconcile. */
@@ -208,6 +234,8 @@ export class Sandboxes {
   private versions = new Map<string, { value?: string; expires: number }>()
   private leases = new Map<string, number>()
   private idle = new Map<string, ReturnType<typeof setTimeout>>()
+  private idleMsByTask = new Map<string, number>()
+  private logPaths = new Map<string, string>()
   private sockets = new Map<string, Server>()
   private sessions = new Map<string, SandboxSession>()
   private readonly runner: CliRunner
@@ -568,11 +596,16 @@ export class Sandboxes {
       ]
       await this.recordWritable(taskId, mounts)
       const container = await this.container(cli, image, request, mounts, progress)
+      if (request.sandbox.idleStopMinutes !== undefined) {
+        this.idleMsByTask.set(taskId, request.sandbox.idleStopMinutes * 60_000)
+      } else {
+        this.idleMsByTask.delete(taskId)
+      }
       // No socket or session after shutdown starts. The next startup stops this container.
       this.checkOpen(request)
       if (this.socketTransport) await this.socket(taskId, state)
       await this.setup(cli, container, request, installed, progress)
-      this.setThread(taskId, 'running', container.projectWarning)
+      this.setThread(taskId, 'running', container.projectWarning, this.logPaths.get(taskId))
       const session = this.session(cli, container, request, {
         commands,
         mounts: container.mounts.map((mount) => mount.path),
@@ -634,6 +667,8 @@ export class Sandboxes {
       const count = (this.leases.get(taskId) ?? 1) - 1
       if (count > 0) return void this.leases.set(taskId, count)
       this.leases.delete(taskId)
+      const idleMs =
+        this.idleMsByTask.get(taskId) ?? this.options.idleStopMs ?? SANDBOX_IDLE_STOP_MS
       const timer = setTimeout(() => {
         this.idle.delete(taskId)
         const stop = this.stopIdle(taskId).catch((error: unknown) =>
@@ -641,7 +676,7 @@ export class Sandboxes {
         )
         this.background.add(stop)
         void stop.then(() => this.background.delete(stop))
-      }, this.options.idleStopMs ?? SANDBOX_IDLE_STOP_MS)
+      }, idleMs)
       timer.unref()
       this.idle.set(taskId, timer)
     }
@@ -715,6 +750,7 @@ export class Sandboxes {
     const logs = join(this.options.root, 'logs')
     mkdirSync(logs, { recursive: true, mode: 0o700 })
     const logPath = join(logs, `image-${source.hash.slice(0, 16)}.log`)
+    this.logPaths.set(taskId, logPath)
     this.setThread(taskId, 'preparing', 'Building the sandbox image', logPath)
     const log: WriteStream = createWriteStream(logPath, { mode: 0o600 })
     const context = await writeBuildContext(source)
@@ -907,9 +943,25 @@ export class Sandboxes {
   ): Promise<Container> {
     const name = this.containerName(request.taskId)
     const network = request.sandbox.network ?? 'full'
+    const egressProxy =
+      network === 'filtered'
+        ? (request.egressProxy ?? this.options.resolveEgressProxy?.(request))
+        : undefined
+    if (network === 'filtered' && !egressProxy?.socketPath && !egressProxy?.proxyUrl) {
+      throw new HttpError(
+        409,
+        'Filtered sandbox network requires an active egress proxy forwarder; refusing to downgrade to full network.',
+      )
+    }
+    const miseScope = request.vaultId ?? request.repositoryId ?? request.cwd
+    const miseProjectVolume = `dovo-sandbox-mise-proj-${hash({ scope: miseScope }).slice(0, 12)}`
     const spec = hash({
       image,
       network,
+      egressProxy: egressProxy
+        ? { socketPath: egressProxy.socketPath, proxyUrl: egressProxy.proxyUrl }
+        : undefined,
+      miseProjectVolume,
       cpus: request.sandbox.cpus,
       memory: request.sandbox.memoryMb,
       user: this.user,
@@ -982,11 +1034,46 @@ export class Sandboxes {
       ...(cli.kind === 'podman' ? ['--userns=keep-id'] : []),
       ...(network === 'none'
         ? ['--network', 'none']
-        : this.socketTransport
-          ? []
-          : ['--add-host', 'host.docker.internal:host-gateway']),
+        : network === 'filtered'
+          ? egressProxy?.socketPath
+            ? [
+                '--network',
+                'none',
+                '--volume',
+                `${egressProxy.socketPath}:/run/dovo-egress.sock`,
+                '--env',
+                'DOVO_EGRESS_SOCKET=/run/dovo-egress.sock',
+                '--env',
+                'HTTP_PROXY=http://dovo-egress',
+                '--env',
+                'HTTPS_PROXY=http://dovo-egress',
+                '--env',
+                'ALL_PROXY=http://dovo-egress',
+                '--env',
+                'NO_PROXY=localhost,127.0.0.1',
+              ]
+            : [
+                ...(this.socketTransport
+                  ? []
+                  : ['--add-host', 'host.docker.internal:host-gateway']),
+                '--env',
+                `HTTP_PROXY=${egressProxy!.proxyUrl!}`,
+                '--env',
+                `HTTPS_PROXY=${egressProxy!.proxyUrl!}`,
+                '--env',
+                `ALL_PROXY=${egressProxy!.proxyUrl!}`,
+                '--env',
+                'NO_PROXY=localhost,127.0.0.1',
+              ]
+          : this.socketTransport
+            ? []
+            : ['--add-host', 'host.docker.internal:host-gateway']),
       '--env',
       `HOME=${this.home}`,
+      '--env',
+      'MISE_CACHE_DIR=/mise-local/cache',
+      '--env',
+      'MISE_STATE_DIR=/mise-local/state',
       '--workdir',
       request.cwd,
       ...mounts.flatMap((mount) => [
@@ -994,7 +1081,9 @@ export class Sandboxes {
         `${mount.source ?? mount.path}:${mount.path}${mount.readOnly ? ':ro' : ''}`,
       ]),
       '--volume',
-      `${MISE_VOLUME}:/mise`,
+      `${MISE_VOLUME}:/mise:ro`,
+      '--volume',
+      `${miseProjectVolume}:/mise-local`,
       image,
     ])
     await runChecked(this.runner, cli.command, ['start', name])
@@ -1080,11 +1169,144 @@ export class Sandboxes {
           },
         },
       )
+      const logsDir = join(this.options.root, 'logs')
+      mkdirSync(logsDir, { recursive: true, mode: 0o700 })
+      const setupLogPath = join(logsDir, `setup-${hash(request.taskId).slice(0, 16)}.log`)
+      const fullOutput = lines.join('\n') || result.stderr || result.stdout
+      await writeFile(setupLogPath, fullOutput, { mode: 0o600 }).catch(() => undefined)
+      this.logPaths.set(request.taskId, setupLogPath)
       container.projectWarning =
         result.code === 0
           ? undefined
           : `mise could not install this project's tools${request.sandbox.network === 'none' ? ' (the sandbox has no network)' : ''}:\n${tail(lines.join('\n'), 15)}`
       container.prepared = true
+    }
+  }
+
+  /** Sample live CPU, memory, PIDs and I/O stats for a thread's sandbox container. */
+  async stats(taskId: string, nowIso = new Date().toISOString()): Promise<ContainerSandboxStats> {
+    await this.detect()
+    const cli = this.cli
+    if (!cli) {
+      return {
+        taskId,
+        available: false,
+        running: false,
+        sampledAt: nowIso,
+        error: this.unavailable ?? 'No container CLI available.',
+      }
+    }
+    const name = this.containerName(taskId)
+    const result = await this.runner(
+      cli.command,
+      [
+        'stats',
+        '--no-stream',
+        '--format',
+        '{{.CPUPerc}}\t{{.MemUsage}}\t{{.MemPerc}}\t{{.PIDs}}\t{{.BlockIO}}\t{{.NetIO}}',
+        name,
+      ],
+      { timeout: 10_000 },
+    )
+    if (result.code !== 0) {
+      const stderr = tail(result.stderr || result.stdout, 3)
+      const notRunning = /No such container|no container with name|is not running/i.test(stderr)
+      return {
+        taskId,
+        available: true,
+        running: false,
+        containerName: name,
+        sampledAt: nowIso,
+        ...(notRunning ? {} : { error: stderr || 'Could not read container stats.' }),
+      }
+    }
+    const line = result.stdout.trim().split('\n')[0] ?? ''
+    const [cpuRaw, memUsage, memPercRaw, pidsRaw, blockIo, netIo] = line.split('\t')
+    const parsePercent = (raw: string | undefined) => {
+      if (!raw) return undefined
+      const parsed = Number.parseFloat(raw.replace('%', '').trim())
+      return Number.isFinite(parsed) ? parsed : undefined
+    }
+    const pids = pidsRaw ? Number.parseInt(pidsRaw.trim(), 10) : Number.NaN
+    return {
+      taskId,
+      available: true,
+      running: true,
+      containerName: name,
+      ...(parsePercent(cpuRaw) !== undefined ? { cpuPercent: parsePercent(cpuRaw) } : {}),
+      ...(memUsage?.trim() ? { memoryUsage: memUsage.trim() } : {}),
+      ...(parsePercent(memPercRaw) !== undefined
+        ? { memoryPercent: parsePercent(memPercRaw) }
+        : {}),
+      ...(Number.isFinite(pids) ? { pids } : {}),
+      ...(blockIo?.trim() ? { blockIo: blockIo.trim() } : {}),
+      ...(netIo?.trim() ? { netIo: netIo.trim() } : {}),
+      sampledAt: nowIso,
+    }
+  }
+
+  /** Read the bounded full build or mise setup log for a sandboxed thread. */
+  async buildLog(taskId: string, maxBytes = 256 * 1024): Promise<ContainerSandboxBuildLog> {
+    const logsDir = resolve(join(this.options.root, 'logs'))
+    const candidate =
+      this.threads.get(taskId)?.logPath ??
+      this.logPaths.get(taskId) ??
+      join(logsDir, `setup-${hash(taskId).slice(0, 16)}.log`)
+    const resolvedPath = resolve(candidate)
+    if (!resolvedPath.startsWith(`${logsDir}/`) && resolvedPath !== logsDir) {
+      return { taskId, available: false, content: '', truncated: false, totalBytes: 0 }
+    }
+    const info = await stat(resolvedPath).catch(() => undefined)
+    if (!info || !info.isFile()) {
+      return { taskId, available: false, content: '', truncated: false, totalBytes: 0 }
+    }
+    const limit = Math.max(1024, Math.min(2 * 1024 * 1024, Math.floor(maxBytes)))
+    const raw = await readFile(resolvedPath)
+    const truncated = raw.byteLength > limit
+    const slice = truncated ? raw.subarray(raw.byteLength - limit) : raw
+    return {
+      taskId,
+      available: true,
+      logPath: resolvedPath,
+      content: slice.toString('utf8'),
+      truncated,
+      totalBytes: raw.byteLength,
+    }
+  }
+
+  /** Tear down the thread's container and cached setup state so the next turn builds fresh. */
+  async rebuild(taskId: string): Promise<ContainerSandboxRebuildResult> {
+    if (this.leases.get(taskId)) {
+      return {
+        taskId,
+        rebuilt: false,
+        detail: 'Stop active turns and terminals in this thread before rebuilding its sandbox.',
+      }
+    }
+    await this.detect()
+    clearTimeout(this.idle.get(taskId))
+    this.idle.delete(taskId)
+    this.containers.delete(taskId)
+    this.sessions.delete(taskId)
+    this.builds.clear()
+    const name = this.containerName(taskId)
+    if (this.cli) {
+      const result = await this.runner(this.cli.command, ['rm', '--force', name], {
+        timeout: CLEANUP_TIMEOUT_MS,
+      })
+      if (result.code !== 0 && !/No such container|no container with name/i.test(result.stderr)) {
+        return {
+          taskId,
+          rebuilt: false,
+          detail: `Could not remove the sandbox container: ${tail(result.stderr, 3)}`,
+        }
+      }
+    }
+    this.setThread(taskId, 'stopped', 'Sandbox container reset. It will rebuild on the next run.')
+    return {
+      taskId,
+      rebuilt: true,
+      detail: 'Sandbox container removed. The next turn or terminal will recreate it cleanly.',
     }
   }
 

@@ -346,10 +346,11 @@ export class ProjectTransfers {
     const saved = this.jobs.get(job.id)
     if (!saved) throw new HttpError(404, 'Project copy not found')
     job = { ...job, updatedAt: Math.max(job.updatedAt, saved.job.updatedAt + 1) }
-    saved.job = job
+    const nextSaved = { ...saved, job }
     this.services()
       .db.prepare('INSERT OR REPLACE INTO project_transfers VALUES (?,?)')
-      .run(job.id, JSON.stringify(saved))
+      .run(job.id, JSON.stringify(nextSaved))
+    saved.job = job
     this.revision++
   }
   private update(id: string, changes: Partial<ProjectTransfer>) {

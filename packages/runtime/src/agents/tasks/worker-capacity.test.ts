@@ -109,3 +109,46 @@ it('drops failed position updates without leaking a retry or granting a rejected
     vi.useRealTimers()
   }
 })
+
+it('admits interactive work ahead of queued background work and wakes via subscribe callback', async () => {
+  let available = false
+  let triggerRelease: (() => void) | undefined
+  const queue = new WorkerCapacity(() => available, {
+    subscribe: (onChange) => {
+      triggerRelease = onChange
+      return () => {
+        triggerRelease = undefined
+      }
+    },
+  })
+  const order: string[] = []
+  const bg = queue.acquire(
+    new AbortController().signal,
+    () => {
+      available = false
+      order.push('background')
+    },
+    () => {},
+    'background',
+  )
+  const interactive = queue.acquire(
+    new AbortController().signal,
+    () => {
+      available = false
+      order.push('interactive')
+    },
+    () => {},
+    'interactive',
+  )
+
+  available = true
+  triggerRelease?.()
+  await interactive
+  expect(order).toEqual(['interactive'])
+
+  available = true
+  queue.notifyAvailable()
+  await bg
+  expect(order).toEqual(['interactive', 'background'])
+  queue.dispose()
+})

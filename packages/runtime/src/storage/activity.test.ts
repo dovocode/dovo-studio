@@ -6,6 +6,9 @@ import { openDatabase } from './database'
 import { WorkspaceStore } from './workspace'
 import { recentTools, type Task } from '@dovo/protocol'
 
+const FIXED_ISO = '2026-10-01T12:00:00.000Z'
+const FUTURE_PRUNE_ISO = '2099-01-01T00:00:00.000Z'
+
 it('indexes tool pages and lookups by saved call identity without indexing unrelated activity', () => {
   const db = openDatabase(':memory:')
   try {
@@ -256,7 +259,7 @@ it('notifies only affected activity owners and detaches stopped listeners', () =
     expect(notify).toHaveBeenCalledTimes(3)
     second.stop()
     log.add('tool', 'task', 'Later')
-    log.pruneBefore(new Date(Date.now() + 60000).toISOString())
+    log.pruneBefore(FUTURE_PRUNE_ISO)
     expect(notify).toHaveBeenCalledTimes(3)
   } finally {
     db.close()
@@ -278,7 +281,7 @@ it.each(['preparing', 'finalizing', 'provider'] as const)(
             repositoryId: '',
             agentId: '',
             status: 'review',
-            createdAt: new Date().toISOString(),
+            createdAt: FIXED_ISO,
             messages: [{ id: 'finished-answer', role: 'assistant', text: 'Pruned answer' }],
             turns: [
               {
@@ -288,8 +291,8 @@ it.each(['preparing', 'finalizing', 'provider'] as const)(
                 agentId: '',
                 provider: 'codex',
                 model: '',
-                startedAt: new Date().toISOString(),
-                finishedAt: new Date().toISOString(),
+                startedAt: FIXED_ISO,
+                finishedAt: FIXED_ISO,
               },
             ],
             files: [],
@@ -298,7 +301,7 @@ it.each(['preparing', 'finalizing', 'provider'] as const)(
           },
         ],
       }))
-      activity.pruneBefore(new Date(Date.now() + 60_000).toISOString())
+      activity.pruneBefore(FUTURE_PRUNE_ISO)
       store.updateTaskHistory('task', (task) => ({
         ...task,
         status: 'running',
@@ -329,7 +332,7 @@ it('retains message history after tasks are removed and keeps the streamed messa
           repositoryId: 'repo',
           agentId: 'agent',
           status: 'running',
-          createdAt: new Date().toISOString(),
+          createdAt: FIXED_ISO,
           messages: [{ id: 'm', role: 'assistant', text: 'Hi' }],
           files: [],
           draft: '',
@@ -401,7 +404,7 @@ it('remembers exact command approvals per project and allows them after restart'
           repositoryId: 'repo',
           agentId: 'agent',
           status: 'running',
-          createdAt: new Date().toISOString(),
+          createdAt: FIXED_ISO,
           messages: [],
           files: [],
           draft: '',
@@ -472,7 +475,7 @@ it('redacts historical literal credentials when upgrading the activity database'
     db.prepare('DELETE FROM documents WHERE id=?').run('activity-redaction-v4')
     db.prepare('INSERT INTO activity VALUES (?, ?, ?, ?, ?, ?)').run(
       'old',
-      new Date().toISOString(),
+      FIXED_ISO,
       'request',
       'mcp',
       'Old request',
@@ -484,7 +487,7 @@ it('redacts historical literal credentials when upgrading the activity database'
     )
     db.prepare('INSERT INTO activity VALUES (?, ?, ?, ?, ?, ?)').run(
       'corrupt',
-      new Date().toISOString(),
+      FIXED_ISO,
       'request',
       'mcp',
       'historical-unknown-secret',
@@ -594,7 +597,7 @@ it('audits streaming content only at boundaries, completion and removal while hi
           title: 'Stream',
           repositoryId: '',
           agentId: '',
-          createdAt: new Date().toISOString(),
+          createdAt: FIXED_ISO,
           status: 'running',
           messages: [{ id: 'answer', role: 'assistant', text: '' }],
           files: [],
@@ -604,7 +607,6 @@ it('audits streaming content only at boundaries, completion and removal while hi
       ],
     }))
     const add = vi.spyOn(log, 'add')
-    const begin = performance.now()
     for (let index = 1; index <= 100; index++) {
       store.updateTaskHistory('stream', (task) => ({
         ...task,
@@ -628,7 +630,6 @@ it('audits streaming content only at boundaries, completion and removal while hi
         updates: 100,
         messageWrites: calls.length,
         payloadCharacters,
-        ms: performance.now() - begin,
       }),
     )
     expect(log.list('', 'message', 0).events[0].payload).toContain('x'.repeat(100000))
@@ -711,7 +712,7 @@ it('tracks only watched thread activity and invalidates pruning without retainin
     const resumed = log.watchScope('task')
     expect(resumed.revision()).toBeGreaterThan(released)
     const beforePrune = resumed.revision()
-    log.pruneBefore(new Date(Date.now() + 60000).toISOString())
+    log.pruneBefore(FUTURE_PRUNE_ISO)
     expect(resumed.revision()).toBeGreaterThan(beforePrune)
     resumed.stop()
   } finally {

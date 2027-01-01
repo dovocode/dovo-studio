@@ -11,6 +11,7 @@ import Animated, {
 } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
 import { Icon, type IconName } from '../../ui/controls/icon'
+import { triggerImpactHaptic } from '../../ui/haptics'
 import { Text } from '../../ui/content/text'
 import { useTheme } from '../../ui/theme'
 import { fullSwipe, swipeTarget, swipeTranslation } from './task-swipe-motion'
@@ -58,7 +59,10 @@ export function TaskSwipeActions({
   }, [close])
   const commit = useCallback(() => {
     close()
-    if (latest.current.enabled && !latest.current.primary.disabled) latest.current.primary.run()
+    if (latest.current.enabled && !latest.current.primary.disabled) {
+      triggerImpactHaptic('light')
+      latest.current.primary.run()
+    }
   }, [close])
   useEffect(() => {
     close()
@@ -164,6 +168,7 @@ export function TaskSwipeActions({
               disabled={action.disabled || !enabled}
               onPress={() => {
                 close()
+                triggerImpactHaptic('light')
                 action.run()
               }}
               style={({ pressed }) => ({

@@ -4,6 +4,7 @@ import type { DecisionDeckItem } from '@dovo/protocol'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Badge, Button, Input } from '@dovo/studio-ui'
 import { ExtensionPlacement } from '../studio-extensions/placement'
+import { DECISION_QUICK_NOTES } from '../workspace-surfaces-refinements'
 import type { DeckAttempt, DeckDecision, DeckEntry } from './deck-model'
 
 export const kindLabels = {
@@ -16,6 +17,7 @@ export const kindLabels = {
   budget_pause: 'Budget pause',
   egress_prompt: 'Network request',
   lesson_proposal: 'Proposed lesson',
+  operation_approval: 'Operation approval',
 } as const satisfies Record<DecisionDeckItem['kind'], string>
 
 export const decisionLabels = {
@@ -33,6 +35,7 @@ const approveLabels: Partial<Record<DecisionDeckItem['kind'], string>> = {
   budget_pause: 'Continue work',
   egress_prompt: 'Allow host',
   lesson_proposal: 'Save lesson',
+  operation_approval: 'Approve action',
 }
 
 export function DecisionCard({
@@ -119,28 +122,49 @@ export function DecisionCard({
         </div>
       )}
       {decisions.includes('answer') && question?.mode === 'text' && (
-        <form
-          className="flex flex-wrap gap-2"
-          onSubmit={(event) => {
-            event.preventDefault()
-            if (!locked && answer.trim()) onDecide('answer', answer.trim())
-          }}
-        >
-          <Input
-            ref={answerField}
-            value={answer}
-            onChange={(event) => onAnswerChange(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') event.currentTarget.blur()
+        <div className="grid gap-1.5">
+          <form
+            className="flex flex-wrap gap-2"
+            onSubmit={(event) => {
+              event.preventDefault()
+              if (!locked && answer.trim()) onDecide('answer', answer.trim())
             }}
-            aria-label={uiText('Your answer')}
-            placeholder={uiText('Your answer')}
-            className="min-w-48 flex-1"
-          />
-          <Button type="submit" size="sm" disabled={locked || !answer.trim()}>
-            {label('answer')}
-          </Button>
-        </form>
+          >
+            <Input
+              ref={answerField}
+              value={answer}
+              onChange={(event) => onAnswerChange(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') event.currentTarget.blur()
+              }}
+              aria-label={uiText('Your answer')}
+              placeholder={uiText('Your answer')}
+              className="min-w-48 flex-1"
+            />
+            <Button type="submit" size="sm" disabled={locked || !answer.trim()}>
+              {label('answer')}
+            </Button>
+          </form>
+          <div
+            className="flex flex-wrap items-center gap-1"
+            role="group"
+            aria-label={uiText('Quick notes')}
+          >
+            {DECISION_QUICK_NOTES.map((chip) => (
+              <Button
+                key={chip}
+                type="button"
+                size="xs"
+                variant="ghost"
+                disabled={locked}
+                className="rounded-full border border-border-hairline text-micro text-muted-foreground hover:text-foreground"
+                onClick={() => onAnswerChange(answer.trim() ? `${answer.trim()}. ${chip}` : chip)}
+              >
+                + {uiText(chip)}
+              </Button>
+            ))}
+          </div>
+        </div>
       )}
       <ExtensionPlacement placement="decision-card" runtimeId={entry.runtimeId} />
       {error && (

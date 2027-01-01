@@ -1,5 +1,5 @@
 import { useId, useState } from 'react'
-import { X } from 'lucide-react'
+import { Copy, X } from 'lucide-react'
 import type { EgressPolicy } from '@dovo/protocol'
 import { fleetFeatureAccess } from '@dovo/studio-core/fleet-capabilities'
 import {
@@ -10,18 +10,26 @@ import {
 } from '@dovo/studio-core/fleet-client'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useFleetClient, useFleetRead } from '@dovo/studio-core/use-fleet'
-import { Badge, Button, Input, SegmentedControl, Toggle } from '@dovo/studio-ui'
+import { Badge, Button, Input, SegmentedControl, Textarea, Toggle } from '@dovo/studio-ui'
+import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 import { ReadStatus } from '../review/tools/read-status'
 import { useSelectedWorkspace } from '../workspace-selector'
 import {
   allowDomain,
   domainLimit,
   domainRule,
+  evaluateEgressDryRun,
   latestByHost,
   mayBeUnsaved,
   savedRules,
   type SavedRules,
 } from './bot-egress-model'
+import {
+  EGRESS_DOMAIN_PRESETS,
+  mergeDomainListWithLimit,
+  parseBulkDomainRules,
+  wildcardParentDomain,
+} from './bot-refinements'
 
 type Rules = Pick<EgressPolicy, 'mode' | 'allowedDomains' | 'blockedDomains' | 'allowLocalNetwork'>
 type ChangeRules = (update: (policy: EgressPolicy) => Partial<Rules>) => void
@@ -108,7 +116,21 @@ export function BotEgressRules({
   onChange: ChangeRules
 }) {
   const uiText = useInterfaceText()
-  const requests = latestByHost(audit).slice(0, 8)
+  const [dryRunInput, setDryRunInput] = useState('')
+  const [auditQuery, setAuditQuery] = useState('')
+  const [auditDecisionFilter, setAuditDecisionFilter] = useState<'all' | 'allowed' | 'blocked'>(
+    'all',
+  )
+  const [showAllAudit, setShowAllAudit] = useState(false)
+  const dryRun = dryRunInput.trim() ? evaluateEgressDryRun(policy, dryRunInput) : undefined
+  const uniqueAudit = latestByHost(audit)
+  const filteredAudit = uniqueAudit.filter((entry) => {
+    if (auditDecisionFilter !== 'all' && entry.decision !== auditDecisionFilter) return false
+    const needle = auditQuery.trim().toLowerCase()
+    if (!needle) return true
+    return entry.host.toLowerCase().includes(needle)
+  })
+  const requests = showAllAudit ? filteredAudit.slice(0, 50) : filteredAudit.slice(0, 8)
   const modeText = {
     off: uiText('Every site connects, except blocked domains.'),
     allowlisted: uiText(
@@ -169,6 +191,31 @@ export function BotEgressRules({
           onChange={(allowLocalNetwork) => onChange(() => ({ allowLocalNetwork }))}
         />
       </div>
+      <div className="grid gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-micro text-muted-foreground">{uiText('Add preset')}:</span>
+          {EGRESS_DOMAIN_PRESETS.map((preset) => (
+            <Button
+              key={preset.id}
+              type="button"
+              size="xs"
+              variant="outline"
+              disabled={disabled || policy.allowedDomains.length >= domainLimit}
+              onClick={() =>
+                onChange((current) => ({
+                  allowedDomains: mergeDomainListWithLimit(
+                    current.allowedDomains,
+                    preset.domains,
+                    domainLimit,
+                  ),
+                }))
+              }
+            >
+              + {preset.label}
+            </Button>
+          ))}
+        </div>
+      </div>
       <DomainList
         title={uiText('Allowed domains')}
         domains={policy.allowedDomains}
@@ -185,44 +232,147 @@ export function BotEgressRules({
           onChange((current) => ({ blockedDomains: update(current.blockedDomains) }))
         }
       />
-      {requests.length > 0 && (
-        <div className="grid gap-1.5">
-          <h3 className="font-medium">{uiText('Recent requests')}</h3>
-          <ul className="grid gap-1.5">
-            {requests.map((entry) => {
-              const next = allowDomain(policy, entry.host)
-              return (
-                <li key={entry.id} className="flex flex-wrap items-center gap-2">
-                  <span className="min-w-0 flex-1 break-all font-mono">{entry.host}</span>
-                  <Badge variant={entry.decision === 'allowed' ? 'success' : 'danger'}>
-                    {entry.decision === 'allowed' ? uiText('Allowed') : uiText('Blocked')}
-                  </Badge>
-                  {next.kind === 'blocked-by' && (
-                    <span className="text-muted-foreground">
-                      {uiText('Blocked by {rule}. Remove that rule first.', { rule: next.rule })}
-                    </span>
-                  )}
-                  {next.kind === 'change' && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={disabled || next.allowedDomains.length > domainLimit}
-                      onClick={() =>
-                        onChange((current) => {
-                          const change = allowDomain(current, entry.host)
-                          if (change.kind !== 'change') return {}
-                          const { allowedDomains, blockedDomains } = change
-                          return { allowedDomains, blockedDomains }
-                        })
-                      }
-                    >
-                      {uiText('Allow domain')}
-                    </Button>
-                  )}
-                </li>
-              )
-            })}
-          </ul>
+      <div className="grid gap-1.5 border-t border-border/60 pt-2.5">
+        <label htmlFor="egress-dry-run" className="font-medium">
+          {uiText('Test URL or host against current rules')}
+        </label>
+        <Input
+          id="egress-dry-run"
+          className="h-8 text-xs font-mono"
+          placeholder="https://api.github.com/repos"
+          autoCapitalize="none"
+          spellCheck={false}
+          value={dryRunInput}
+          onChange={(event) => setDryRunInput(event.target.value)}
+        />
+        {dryRun && (
+          <div role="status" className="flex flex-wrap items-center gap-2 text-xs">
+            {dryRun.valid ? (
+              <>
+                <Badge variant={dryRun.decision === 'allowed' ? 'success' : 'danger'}>
+                  {dryRun.decision === 'allowed' ? uiText('Allowed') : uiText('Blocked')}
+                </Badge>
+                <span className="font-mono text-foreground">{dryRun.host}</span>
+                {dryRun.matchedRule && (
+                  <span className="text-muted-foreground">
+                    rule: <code>{dryRun.matchedRule}</code>
+                  </span>
+                )}
+                <span className="text-muted-foreground">{dryRun.reason}</span>
+              </>
+            ) : (
+              <span className="text-muted-foreground">{dryRun.reason}</span>
+            )}
+          </div>
+        )}
+      </div>
+      {uniqueAudit.length > 0 && (
+        <div className="grid gap-2 border-t border-border/60 pt-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-medium">
+              {uiText('Recent requests')} ({filteredAudit.length}/{uniqueAudit.length})
+            </h3>
+            <div className="flex items-center gap-1">
+              {(['all', 'allowed', 'blocked'] as const).map((filter) => (
+                <button
+                  key={filter}
+                  type="button"
+                  aria-pressed={auditDecisionFilter === filter}
+                  onClick={() => setAuditDecisionFilter(filter)}
+                  className={`rounded-full border px-2 py-0.5 text-micro ${
+                    auditDecisionFilter === filter
+                      ? 'border-primary/50 bg-primary/10 font-medium text-foreground'
+                      : 'border-border text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  {filter === 'all'
+                    ? uiText('All')
+                    : filter === 'allowed'
+                      ? uiText('Allowed')
+                      : uiText('Blocked')}
+                </button>
+              ))}
+            </div>
+          </div>
+          <Input
+            type="search"
+            aria-label={uiText('Search recent requests')}
+            placeholder={uiText('Filter hosts…')}
+            className="h-7.5 text-xs"
+            value={auditQuery}
+            onChange={(event) => setAuditQuery(event.target.value)}
+          />
+          {requests.length === 0 ? (
+            <p className="text-muted-foreground">{uiText('No requests match this filter.')}</p>
+          ) : (
+            <ul className="grid gap-1.5">
+              {requests.map((entry) => {
+                const next = allowDomain(policy, entry.host)
+                const wildcard = wildcardParentDomain(entry.host)
+                const nextWildcard = wildcard ? allowDomain(policy, wildcard) : null
+                return (
+                  <li key={entry.id} className="flex flex-wrap items-center gap-2">
+                    <span className="min-w-0 flex-1 break-all font-mono">{entry.host}</span>
+                    <Badge variant={entry.decision === 'allowed' ? 'success' : 'danger'}>
+                      {entry.decision === 'allowed' ? uiText('Allowed') : uiText('Blocked')}
+                    </Badge>
+                    {next.kind === 'blocked-by' && (
+                      <span className="text-muted-foreground">
+                        {uiText('Blocked by {rule}. Remove that rule first.', { rule: next.rule })}
+                      </span>
+                    )}
+                    {next.kind === 'change' && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={disabled || next.allowedDomains.length > domainLimit}
+                        onClick={() =>
+                          onChange((current) => {
+                            const change = allowDomain(current, entry.host)
+                            if (change.kind !== 'change') return {}
+                            const { allowedDomains, blockedDomains } = change
+                            return { allowedDomains, blockedDomains }
+                          })
+                        }
+                      >
+                        {uiText('Allow domain')}
+                      </Button>
+                    )}
+                    {wildcard && nextWildcard?.kind === 'change' && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={disabled || nextWildcard.allowedDomains.length > domainLimit}
+                        onClick={() =>
+                          onChange((current) => {
+                            const change = allowDomain(current, wildcard)
+                            if (change.kind !== 'change') return {}
+                            const { allowedDomains, blockedDomains } = change
+                            return { allowedDomains, blockedDomains }
+                          })
+                        }
+                      >
+                        Allow {wildcard}
+                      </Button>
+                    )}
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+          {filteredAudit.length > 8 && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="justify-self-start px-2 text-xs"
+              onClick={() => setShowAllAudit((prev) => !prev)}
+            >
+              {showAllAudit
+                ? uiText('Show fewer')
+                : uiText('Show more ({count})', { count: Math.min(filteredAudit.length, 50) })}
+            </Button>
+          )}
         </div>
       )}
     </>
@@ -243,6 +393,10 @@ function DomainList({
   const uiText = useInterfaceText()
   const id = useId()
   const [draft, setDraft] = useState('')
+  const [bulkOpen, setBulkOpen] = useState(false)
+  const [bulkText, setBulkText] = useState('')
+  const [bulkNotice, setBulkNotice] = useState('')
+  const [copied, setCopied] = useState(false)
   const rule = domainRule(draft)
   const full = domains.length >= domainLimit
   return (
@@ -255,9 +409,78 @@ function DomainList({
         setDraft('')
       }}
     >
-      <label htmlFor={id} className="font-medium">
-        {title}
-      </label>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <label htmlFor={id} className="font-medium">
+          {title}
+        </label>
+        <div className="flex items-center gap-1">
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost"
+            disabled={disabled || full}
+            onClick={() => setBulkOpen((prev) => !prev)}
+          >
+            {bulkOpen ? uiText('Close bulk paste') : uiText('Bulk paste')}
+          </Button>
+          {domains.length > 0 && (
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost"
+              onClick={() => {
+                void copyTextToClipboard(domains.join('\n'))
+                  .then(() => {
+                    setCopied(true)
+                    setTimeout(() => setCopied(false), 1600)
+                  })
+                  .catch(() => {})
+              }}
+            >
+              <Copy aria-hidden="true" className="mr-1 size-3" />
+              {copied ? uiText('Copied') : uiText('Copy list')}
+            </Button>
+          )}
+        </div>
+      </div>
+      {bulkOpen && (
+        <div className="grid gap-1.5 rounded-md border border-border-hairline bg-background/60 p-2">
+          <Textarea
+            rows={3}
+            aria-label={`${title} bulk paste`}
+            placeholder="Paste domains or URLs, one per line or comma-separated"
+            className="font-mono text-xs"
+            value={bulkText}
+            onChange={(event) => {
+              setBulkText(event.target.value)
+              setBulkNotice('')
+            }}
+          />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-micro text-muted-foreground">{bulkNotice}</span>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              disabled={disabled || !bulkText.trim()}
+              onClick={() => {
+                const { valid, invalid } = parseBulkDomainRules(bulkText)
+                if (valid.length > 0) {
+                  onChange((current) => mergeDomainListWithLimit(current, valid, domainLimit))
+                }
+                setBulkNotice(
+                  invalid.length > 0
+                    ? `Added ${valid.length}; skipped ${invalid.length} invalid.`
+                    : `Added ${valid.length} domain${valid.length === 1 ? '' : 's'}.`,
+                )
+                if (invalid.length === 0) setBulkText('')
+              }}
+            >
+              {uiText('Add all')}
+            </Button>
+          </div>
+        </div>
+      )}
       {domains.length > 0 && (
         <ul className="flex flex-wrap gap-1.5">
           {domains.map((domain) => (

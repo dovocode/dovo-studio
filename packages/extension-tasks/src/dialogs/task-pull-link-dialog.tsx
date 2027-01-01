@@ -6,9 +6,10 @@ import {
   responses,
   threadPullLink,
   updateTask,
-  useWorkspace,
   type Task,
+  type WorkspaceContextValue,
 } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import {
   Button,
   Dialog,
@@ -22,7 +23,14 @@ import { pullReference, taskPullLinks } from '../detail/task-pull-links'
 export function TaskPullLinkDialog({ task, onClose }: { task: Task; onClose: () => void }) {
   const uiText = useInterfaceText()
 
-  const { request, connected, setWorkspace, flush } = useWorkspace()
+  const { request, connected, setWorkspace, flush } = useSelectedWorkspace(
+    (store: WorkspaceContextValue) => ({
+      request: store.request,
+      connected: store.connected,
+      setWorkspace: store.setWorkspace,
+      flush: store.flush,
+    }),
+  )
   const [reference, setReference] = useApplicationState('')
   const [busy, setBusy] = useApplicationState(false)
   const [error, setError] = useApplicationState('')

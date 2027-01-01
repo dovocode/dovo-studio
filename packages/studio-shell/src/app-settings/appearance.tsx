@@ -124,6 +124,7 @@ export default function AppearanceSettings() {
     codeFontFamily,
     terminalFontFamily,
     terminalFontSize,
+    terminalCopyOnSelect,
   } = useAppPreferences()
   const terminalSizeId = useId()
   const [terminalSizeInput, setTerminalSizeInput] = useState<string | null>(null)
@@ -687,6 +688,16 @@ export default function AppearanceSettings() {
                 </p>
               )}
             </div>
+          </SettingRow>
+          <SettingRow
+            label={uiText('Copy terminal selection automatically')}
+            description="Copy selected text in the terminal straight to your clipboard without pressing Cmd/Ctrl+C."
+          >
+            <Toggle
+              label={uiText('Copy terminal selection automatically')}
+              checked={terminalCopyOnSelect}
+              onChange={(checked) => updateAppPreferences({ terminalCopyOnSelect: checked })}
+            />
           </SettingRow>
           <div
             className="overflow-x-auto bg-surface-inset px-4 py-2.5 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"

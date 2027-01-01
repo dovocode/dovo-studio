@@ -1,14 +1,19 @@
+import { execFile } from 'node:child_process'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { Effect, Schema } from 'effect'
 import {
   decode,
   maxValue,
   mcpGatewayUpsertSchema,
+  mcpServerProbeRequestSchema,
+  mcpServerProbeResultSchema,
   minValue,
   mutableArray,
   mutableStruct,
   type McpGatewayServer,
 } from '@dovo/protocol'
+
+type McpServerProbeRequest = typeof mcpServerProbeRequestSchema.Type
 import { RuntimeServices } from '../../runtime-services.js'
 import { HttpError } from '../../errors.js'
 import { body } from '../support/body.js'
@@ -27,6 +32,163 @@ const discoverReq = mutableStruct({
 const importApplyReq = mutableStruct({
   servers: maxValue(mutableArray(mcpGatewayUpsertSchema), 32),
 })
+
+const reconnectReq = mutableStruct({
+  name: Schema.optional(maxValue(minValue(Schema.String, 1), 160)),
+})
+
+async function probeMcpServer(input: McpServerProbeRequest) {
+  const started = Date.now()
+  const checkedAt = new Date(started).toISOString()
+  if (input.transport === 'stdio') {
+    const cmd = input.command?.trim() ?? ''
+    if (!cmd) {
+      return decode(mcpServerProbeResultSchema, {
+        name: input.name,
+        ok: false,
+        status: 'error',
+        latencyMs: Date.now() - started,
+        error: 'Missing command for stdio MCP server.',
+        checkedAt,
+      })
+    }
+    const probeOk = await new Promise<{ ok: boolean; error?: string }>((resolve) => {
+      const checker = process.platform === 'win32' ? 'where' : 'which'
+      execFile(checker, [cmd], { timeout: 3000 }, (err) => {
+        if (err) resolve({ ok: false, error: `Command "${cmd}" not found on PATH.` })
+        else resolve({ ok: true })
+      })
+    })
+    return decode(mcpServerProbeResultSchema, {
+      name: input.name,
+      ok: probeOk.ok,
+      status: probeOk.ok ? 'healthy' : 'unreachable',
+      latencyMs: Date.now() - started,
+      ...(probeOk.error ? { error: probeOk.error } : {}),
+      checkedAt,
+    })
+  }
+  const url = input.url?.trim() ?? ''
+  if (!/^https?:\/\//i.test(url)) {
+    return decode(mcpServerProbeResultSchema, {
+      name: input.name,
+      ok: false,
+      status: 'error',
+      latencyMs: Date.now() - started,
+      error: 'HTTP MCP server URL must start with http:// or https://.',
+      checkedAt,
+    })
+  }
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 6000)
+  try {
+    const initRes = await fetch(url, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+        ...(input.headers ?? {}),
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 'dovo-probe-init',
+        method: 'initialize',
+        params: {
+          protocolVersion: '2025-03-26',
+          capabilities: {},
+          clientInfo: { name: 'dovo-studio-probe', version: '1.0.0' },
+        },
+      }),
+    })
+    const latencyMs = Date.now() - started
+    if (initRes.status === 401 || initRes.status === 403) {
+      return decode(mcpServerProbeResultSchema, {
+        name: input.name,
+        ok: false,
+        status: 'auth-required',
+        latencyMs,
+        error: `Server responded with HTTP ${initRes.status} (authentication required).`,
+        checkedAt,
+      })
+    }
+    if (!initRes.ok) {
+      return decode(mcpServerProbeResultSchema, {
+        name: input.name,
+        ok: false,
+        status: 'error',
+        latencyMs,
+        error: `Server responded with HTTP ${initRes.status}.`,
+        checkedAt,
+      })
+    }
+    const sessionId = initRes.headers.get('mcp-session-id')
+    const tools: Array<{ name: string; description?: string }> = []
+    try {
+      const listRes = await fetch(url, {
+        method: 'POST',
+        signal: controller.signal,
+        headers: {
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+          ...(sessionId ? { 'mcp-session-id': sessionId } : {}),
+          ...(input.headers ?? {}),
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 'dovo-probe-tools',
+          method: 'tools/list',
+          params: {},
+        }),
+      })
+      if (listRes.ok) {
+        const text = await listRes.text()
+        const jsonText = text.startsWith('data:')
+          ? text
+              .split('\n')
+              .filter((l) => l.startsWith('data:'))
+              .map((l) => l.slice(5).trim())
+              .join('')
+          : text
+        const parsed = JSON.parse(jsonText) as {
+          result?: { tools?: Array<{ name?: unknown; description?: unknown }> }
+        }
+        for (const tool of parsed?.result?.tools ?? []) {
+          if (typeof tool?.name === 'string' && tool.name) {
+            tools.push({
+              name: tool.name,
+              ...(typeof tool.description === 'string' && tool.description
+                ? { description: tool.description.slice(0, 200) }
+                : {}),
+            })
+          }
+        }
+      }
+    } catch {
+      // Reachable even if tools/list requires an extra handshake.
+    }
+    return decode(mcpServerProbeResultSchema, {
+      name: input.name,
+      ok: true,
+      status: 'healthy',
+      latencyMs,
+      toolCount: tools.length,
+      tools: tools.slice(0, 100),
+      checkedAt,
+    })
+  } catch (cause) {
+    return decode(mcpServerProbeResultSchema, {
+      name: input.name,
+      ok: false,
+      status: 'unreachable',
+      latencyMs: Date.now() - started,
+      error: cause instanceof Error ? cause.message : String(cause),
+      checkedAt,
+    })
+  } finally {
+    clearTimeout(timer)
+  }
+}
 
 export function mcpGatewayRoute(request: IncomingMessage, path: string, agentAccess: boolean) {
   return routeProgram(
@@ -83,6 +245,17 @@ export function mcpGatewayRoute(request: IncomingMessage, path: string, agentAcc
         }
         s.store.bumpRevision()
         return { imported }
+      }
+      if (path === '/api/mcp-gateway/probe') {
+        const input = decode(mcpServerProbeRequestSchema, raw)
+        return yield* serviceResult(probeMcpServer(input))
+      }
+      if (path === '/api/mcp-gateway/reconnect') {
+        const input = decode(reconnectReq, raw && typeof raw === 'object' ? raw : {})
+        s.mcpGateway.resetPinnedToolDefinitions(input.name)
+        yield* serviceResult(s.mcpApps.reconnectServer(input.name))
+        s.store.bumpRevision()
+        return { ok: true, reconnectedAt: new Date().toISOString() }
       }
       if (path === '/api/mcp-gateway/pruning') {
         const payload = raw as {

@@ -1,11 +1,10 @@
 import { useEffect, useRef } from 'react'
 import { readAppPreferences, useAppPreferences } from '@dovo/studio-core'
 import {
-  playSkinSound,
-  resolveSkinSoundPack,
+  playSkinSoundLazy,
   type SkinSoundEvent,
   type SkinSoundPack,
-} from '@dovo/studio-core/skin-audio'
+} from '@dovo/studio-core/skin-audio-defaults'
 
 const audioPrefKeys = ['skin', 'skinAudio', 'skinAudioVolume', 'customSkins'] as const
 
@@ -20,7 +19,8 @@ const clickSelector = [
   '.studio-filter-chip',
 ].join(', ')
 
-/** Play a skin audio cue using the active device preferences (or explicit preview overrides). */
+/** Play a skin audio cue using the active device preferences (or explicit preview overrides).
+ * Loads the synthesis engine on demand only when audio is actually enabled or previewed. */
 export function playActiveSkinSound(
   event: SkinSoundEvent,
   overrides?: {
@@ -32,15 +32,20 @@ export function playActiveSkinSound(
   const prefs = readAppPreferences()
   const enabled = overrides?.forcePreview ? true : Boolean(prefs.skinAudio)
   if (!enabled) return false
-  const pack =
-    overrides?.pack ?? resolveSkinSoundPack(prefs.skin ?? 'none', prefs.customSkins ?? [])
   const volume = overrides?.volume ?? prefs.skinAudioVolume ?? 0.5
-  return playSkinSound(event, { pack, volume })
+  if (volume <= 0) return false
+  playSkinSoundLazy(event, {
+    skin: prefs.skin ?? 'none',
+    customSkins: prefs.customSkins ?? [],
+    pack: overrides?.pack,
+    volume,
+  })
+  return true
 }
 
 /**
  * Listens for live skin switches and subtle Studio navigation clicks while
- * Settings → Appearance → Skin → Sound effects is enabled.
+ * Settings -> Appearance -> Skin -> Sound effects is enabled.
  */
 export function useSkinAudioRuntime() {
   const {
@@ -59,8 +64,9 @@ export function useSkinAudioRuntime() {
     if (previousSkin.current === skin) return
     previousSkin.current = skin
     if (!skinAudio || skinAudioVolume <= 0) return
-    playSkinSound('activate', {
-      pack: resolveSkinSoundPack(skin, customSkins),
+    playSkinSoundLazy('activate', {
+      skin,
+      customSkins,
       volume: skinAudioVolume,
     })
   }, [skin, skinAudio, skinAudioVolume, customSkins])
@@ -72,8 +78,9 @@ export function useSkinAudioRuntime() {
       const target = event.target instanceof Element ? event.target : null
       if (!target || target.closest('[data-skin-audio-preview], [data-skin-audio-audition]')) return
       if (!target.closest(clickSelector)) return
-      playSkinSound('click', {
-        pack: resolveSkinSoundPack(skin, customSkins),
+      playSkinSoundLazy('click', {
+        skin,
+        customSkins,
         volume: skinAudioVolume,
       })
     }

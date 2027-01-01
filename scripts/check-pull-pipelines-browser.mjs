@@ -67,7 +67,7 @@ const app=createRoot(document.getElementById('app'));window.active=true;window.m
   [
     {
       path: '@dovo/studio-core',
-      contents: `export * from '@dovo/protocol';export {startPolling} from '${root}/packages/client-runtime/src/effects/polling.ts';export {appendUniqueRows,RequestScope} from '${root}/packages/client-runtime/src/effects/request-scope.ts';export {useRepositorySources} from '${root}/packages/studio-core/src/workspace/repository-sources.ts';export const useWorkspace=()=>window.store;export const formatDateTime=(x,options)=>new Intl.DateTimeFormat('en',{...options}).format(new Date(x));`,
+      contents: `export * from '@dovo/protocol';export {startPolling} from '${root}/packages/client-runtime/src/effects/polling.ts';export {appendUniqueRows,RequestScope} from '${root}/packages/client-runtime/src/effects/request-scope.ts';export {useRepositorySources} from '${root}/packages/studio-core/src/workspace/repository-sources.ts';export const useWorkspace=()=>window.store;export const useStudioHost=()=>({});export const formatDateTime=(x,options)=>new Intl.DateTimeFormat('en',{...options}).format(new Date(x));`,
     },
     {
       path: './provider',
@@ -120,7 +120,7 @@ const app=createRoot(document.getElementById('app'));window.active=true;window.m
         ['button', 'input', 'dialog']
           .map((name) => `export * from '${ui}/components/ui/${name}.tsx';`)
           .join('') +
-        `export {ErrorBoundary} from '${ui}/components/error-boundary.tsx';export {PageHeader} from '${ui}/page-header.tsx';export {ChoicePicker} from '${ui}/choice-picker.tsx';export * as DropdownMenu from '${ui}/components/ui/dropdown-menu';`,
+        `export {ErrorBoundary} from '${ui}/components/error-boundary.tsx';export {PageHeader} from '${ui}/page-header.tsx';export {ChoicePicker} from '${ui}/choice-picker.tsx';export {SearchField} from '${ui}/search-field.tsx';export * as DropdownMenu from '${ui}/components/ui/dropdown-menu';`,
     },
     {
       path: './work-form',

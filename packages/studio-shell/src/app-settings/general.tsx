@@ -5,16 +5,21 @@ import {
   decode,
   interfaceLanguageSchema,
 } from '@dovo/protocol'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { taskLauncherShortcuts } from '@dovo/protocol'
 import {
+  exportAppPreferencesJson,
   formatDateTime,
+  importAppPreferencesJson,
+  modifiedPreferenceKeys,
+  resetPreferenceSection,
   updateAppPreferences,
   useAppPreferences,
   useStudioHost,
+  type AppPreferences,
 } from '@dovo/studio-core'
 import { SettingRow, SettingsGroup, SettingsPage, Toggle } from './layout'
-import { Button } from '@dovo/studio-ui'
+import { Badge, Button } from '@dovo/studio-ui'
 import { SettingsSelect } from './settings-select'
 
 const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
@@ -27,6 +32,23 @@ export default function GeneralSettings() {
   const { taskLauncher } = host
   const preferences = useAppPreferences()
   const [shortcutError, setShortcutError] = useState('')
+  const [settingsNotice, setSettingsNotice] = useState('')
+  const [undoSnapshot, setUndoSnapshot] = useState<Partial<AppPreferences> | null>(null)
+  const importInputRef = useRef<HTMLInputElement>(null)
+  const modifiedKeys = useMemo(() => modifiedPreferenceKeys(preferences), [preferences])
+  const generalResetKeys: readonly (keyof AppPreferences)[] = [
+    'interfaceLanguage',
+    'turnAnnouncements',
+    'unifiedWorkspaceEnabled',
+    'browserWorkspaceEnabled',
+    'showIssues',
+    'showJira',
+    'timeFormat',
+    'backgroundActivity',
+    'foldSupersededBackgroundUpdates',
+    'closeToTray',
+    'quitShortcut',
+  ]
   useEffect(() => {
     if (!taskLauncher) return
     let current = true
@@ -255,6 +277,105 @@ export default function GeneralSettings() {
               onChange={(quitShortcut) => updateAppPreferences({ quitShortcut })}
             />
           </SettingRow>
+        )}
+      </SettingsGroup>
+      <SettingsGroup
+        title="Settings backup & reset"
+        description="Export or import local device preferences as JSON, or reset this section to defaults."
+      >
+        <SettingRow
+          label="Export & import settings"
+          description={
+            <span className="inline-flex flex-wrap items-center gap-1.5">
+              <span>Local preferences only (never includes pairing tokens or secrets).</span>
+              {modifiedKeys.length > 0 && (
+                <Badge variant="secondary" className="text-micro">
+                  {modifiedKeys.length} modified from default
+                </Badge>
+              )}
+            </span>
+          }
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                const json = exportAppPreferencesJson(preferences)
+                const url = URL.createObjectURL(
+                  new Blob([json + '\n'], { type: 'application/json' }),
+                )
+                const link = document.createElement('a')
+                link.href = url
+                link.download = `dovo-studio-settings-${new Date().toISOString().slice(0, 10)}.json`
+                link.click()
+                setTimeout(() => URL.revokeObjectURL(url), 1000)
+                setSettingsNotice('Settings exported as JSON.')
+              }}
+            >
+              Export JSON
+            </Button>
+            <input
+              ref={importInputRef}
+              type="file"
+              accept="application/json,.json"
+              className="hidden"
+              onChange={(event) => {
+                const file = event.target.files?.[0]
+                event.target.value = ''
+                if (!file) return
+                void file.text().then((raw) => {
+                  const result = importAppPreferencesJson(raw)
+                  if (!result.ok) {
+                    setSettingsNotice(result.error ?? 'Could not import settings file.')
+                  } else {
+                    setSettingsNotice(
+                      `Imported ${result.appliedKeys.length} setting${result.appliedKeys.length === 1 ? '' : 's'}${result.ignoredKeys.length ? ` (${result.ignoredKeys.length} ignored)` : ''}.`,
+                    )
+                  }
+                })
+              }}
+            />
+            <Button variant="outline" size="sm" onClick={() => importInputRef.current?.click()}>
+              Import JSON
+            </Button>
+          </div>
+        </SettingRow>
+        <SettingRow
+          label="Reset General settings"
+          description="Restore General preferences on this device back to factory defaults."
+        >
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                const previous = resetPreferenceSection(generalResetKeys)
+                setUndoSnapshot(previous)
+                setSettingsNotice('General settings restored to defaults.')
+              }}
+            >
+              Reset section
+            </Button>
+            {undoSnapshot && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  updateAppPreferences(undoSnapshot)
+                  setUndoSnapshot(null)
+                  setSettingsNotice('Previous General settings restored.')
+                }}
+              >
+                Undo reset
+              </Button>
+            )}
+          </div>
+        </SettingRow>
+        {settingsNotice && (
+          <p role="status" className="text-xs text-muted-foreground">
+            {settingsNotice}
+          </p>
         )}
       </SettingsGroup>
     </SettingsPage>

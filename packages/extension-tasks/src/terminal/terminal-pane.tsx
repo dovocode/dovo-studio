@@ -2,6 +2,7 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
   readTerminalLayout,
   saveTerminalLayout,
+  swapTerminalGroupPanes,
   MAX_TERMINAL_PANES,
   nextTerminalPane,
 } from './terminal-layout-state'
@@ -11,6 +12,7 @@ import type { TerminalFileLink } from './terminal-file-links'
 import {
   STUDIO_TERMINAL_SCOPE,
   classifyTerminalPasteRisk,
+  formatTerminalErrorForAgent,
   runtimeComputerName,
   terminalGroups,
   terminalScreenSchema,
@@ -29,9 +31,27 @@ import {
   Pencil,
   PanelBottom,
   PanelRight,
+  Radio,
+  Download,
+  Copy,
+  RotateCw,
+  ArrowLeftRight,
+  Play,
+  Check,
+  Sparkles,
 } from 'lucide-react'
-import { canChangeTaskCheckout, responses, useWorkspace } from '@dovo/studio-core'
-import { Button, IconButton, Input, cn, ChoicePicker } from '@dovo/studio-ui'
+import { canChangeTaskCheckout, responses, type WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
+import {
+  Button,
+  Checkbox,
+  IconButton,
+  Input,
+  cn,
+  ChoicePicker,
+  DropdownMenu,
+} from '@dovo/studio-ui'
+import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 import { TerminalCloseDialog } from './terminal-close-dialog'
 import { isTerminalFindShortcut } from './terminal-find-bar'
 import { TerminalLabel, useUnheardBells } from './terminal-indicators'
@@ -50,12 +70,13 @@ function scopedTerminalLayout(scope: string, previousScope: string, anchor?: str
     ? {
         selected: group.sessions.includes(previous.selected) ? previous.selected : anchor,
         groups: [group],
+        splitWeights: previous.splitWeights,
       }
     : saved
 }
 export type TerminalPaneCommand = {
   requestId: string
-  action: 'split-columns' | 'split-rows' | 'close'
+  action: 'split-columns' | 'split-rows' | 'duplicate-cwd' | 'close'
 }
 
 const TERMINAL_QUOTE_MAX_CHARS = 8000
@@ -96,12 +117,14 @@ export function TerminalPane({
   onSessionsClosed,
   command,
   onCommandHandled,
+  onBell,
   dock,
   inset = !!dock,
 }: {
   taskId: string
   command?: TerminalPaneCommand
   onCommandHandled?: (id: string) => void
+  onBell?: (terminalId: string) => void
   /** Hide the pane. Omit it when the pane fills a workspace item and cannot be hidden. */
   onClose?: () => void
   dock?: { side: 'bottom' | 'right'; onMove: () => void }
@@ -126,7 +149,15 @@ export function TerminalPane({
   const DockIcon = dock?.side === 'right' ? PanelBottom : PanelRight
 
   const { snapshot, workspace, connected, request, connection, runtimes, activeRuntimeId } =
-    useWorkspace()
+    useSelectedWorkspace((store: WorkspaceContextValue) => ({
+      snapshot: store.snapshot,
+      workspace: store.workspace,
+      connected: store.connected,
+      request: store.request,
+      connection: store.connection,
+      runtimes: store.runtimes,
+      activeRuntimeId: store.activeRuntimeId,
+    }))
   const computer = runtimeComputerName({
     profile: runtimes?.find((entry) => entry.profile.id === activeRuntimeId)?.profile,
     snapshot,
@@ -168,6 +199,17 @@ export function TerminalPane({
   )
   const [closedSessions, setClosedSessions] = useApplicationState<string[]>([])
   const [zoomedPaneId, setZoomedPaneId] = useApplicationState<string | null>(null)
+  const [broadcastEnabled, setBroadcastEnabled] = useApplicationState(false)
+  const [broadcastTargets, setBroadcastTargets] = useApplicationState<string[]>([])
+  const [splitWeights, setSplitWeights] = useApplicationState<Record<string, number[]>>(
+    () => initialLayout.current.splitWeights,
+  )
+  const [commandBlocksFailedOnly, setCommandBlocksFailedOnly] = useApplicationState(false)
+  const [commandBlocksExpanded, setCommandBlocksExpanded] = useApplicationState(false)
+  const [copiedExitError, setCopiedExitError] = useApplicationState(false)
+  const [copiedBlockId, setCopiedBlockId] = useApplicationState('')
+  const inputSendersRef = useRef(new Map<string, (text: string, paste?: boolean) => void>())
+  const splitContainerRef = useRef<HTMLDivElement>(null)
   const [find, setFind] = useApplicationState<{ id: string; request: number } | null>(null)
   const [commandBlocksOpen, setCommandBlocksOpen] = useApplicationState(false)
   const [commandBlocksState, setCommandBlocksState] = useApplicationState<{
@@ -185,6 +227,7 @@ export function TerminalPane({
     previousScope.current = scope
     const saved = scopedTerminalLayout(scope, sharedScope, scopedSession)
     setGroups(saved.groups)
+    setSplitWeights(saved.splitWeights)
     setLayoutOwner(scope)
     setSelected(scopedSession ? saved.selected || focusId : focusId || saved.selected)
     setClosedSessions([])
@@ -300,6 +343,16 @@ export function TerminalPane({
     onSelectSession?.(id)
   }
   useEffect(() => {
+    if (!copiedExitError) return
+    const timer = setTimeout(() => setCopiedExitError(false), 1500)
+    return () => clearTimeout(timer)
+  }, [copiedExitError])
+  useEffect(() => {
+    if (!copiedBlockId) return
+    const timer = setTimeout(() => setCopiedBlockId(''), 1500)
+    return () => clearTimeout(timer)
+  }, [copiedBlockId])
+  useEffect(() => {
     if (connected && (scopedSession || sessions.length) && layoutOwner === scope)
       saveTerminalLayout(
         scope,
@@ -310,6 +363,7 @@ export function TerminalPane({
               [...scopedIds].filter((id) => !closedSessions.includes(id)),
             )
           : groups,
+        splitWeights,
       )
   }, [
     scope,
@@ -318,6 +372,7 @@ export function TerminalPane({
     selected,
     savedGroups,
     closedSessions,
+    splitWeights,
     sessions.map((session) => session.id).join(','),
   ])
   useEffect(() => {
@@ -452,8 +507,8 @@ export function TerminalPane({
       }
     })
   }
-  const create = (split?: TerminalGroup['layout']) => {
-    if (scopedSession && !split) {
+  const create = (split?: TerminalGroup['layout'], workingDirectory?: string) => {
+    if (scopedSession && !split && !workingDirectory) {
       onNewSession?.()
       return
     }
@@ -462,16 +517,21 @@ export function TerminalPane({
       return
     }
     const generation = currentScope.current.generation
+    const canUseCwd = Boolean(
+      workingDirectory && snapshot?.owner && taskId === STUDIO_TERMINAL_SCOPE,
+    )
     act(() =>
       request(
         taskId === STUDIO_TERMINAL_SCOPE ? '/api/terminals/workspace' : '/api/terminals',
         taskId === STUDIO_TERMINAL_SCOPE
-          ? active
-            ? { sourceTerminalId: active.id }
-            : { repositoryId }
+          ? canUseCwd
+            ? { workingDirectory }
+            : active
+              ? { sourceTerminalId: active.id }
+              : { repositoryId }
           : {
               taskId,
-              checkoutId: split ? active?.checkoutId : checkoutId || undefined,
+              checkoutId: split || workingDirectory ? active?.checkoutId : checkoutId || undefined,
             },
         responses.terminal,
       ).then((session) => {
@@ -512,6 +572,7 @@ export function TerminalPane({
       return
     handledCommand.current = command.requestId
     if (command.action === 'close') askClose(group?.sessions ?? [active.id])
+    else if (command.action === 'duplicate-cwd') create(undefined, active.cwd || active.directory)
     else create(command.action === 'split-columns' ? 'columns' : 'rows')
     onCommandHandled?.(command.requestId)
   }, [command?.requestId, visible, connected, shellReady, busy, closing, active?.id])
@@ -545,10 +606,34 @@ export function TerminalPane({
       )}
       aria-label={uiText('Terminal')}
       onKeyDownCapture={(event) => {
+        if (event.nativeEvent.isComposing || event.keyCode === 229 || !visible) return
+        const mod = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey
+        if (mod && event.altKey && group && group.sessions.length > 1 && active) {
+          if (['ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown'].includes(event.key)) {
+            event.preventDefault()
+            event.stopPropagation()
+            const delta = event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1
+            const next = nextTerminalPane(group.sessions, active.id, delta)
+            if (next) focusPane(next)
+            return
+          }
+        }
         if (
-          event.nativeEvent.isComposing ||
-          event.keyCode === 229 ||
-          !visible ||
+          mod &&
+          !event.altKey &&
+          !event.shiftKey &&
+          (event.key === '[' || event.key === ']') &&
+          group &&
+          group.sessions.length > 1 &&
+          active
+        ) {
+          event.preventDefault()
+          event.stopPropagation()
+          const next = nextTerminalPane(group.sessions, active.id, event.key === '[' ? -1 : 1)
+          if (next) focusPane(next)
+          return
+        }
+        if (
           event.altKey ||
           (mac
             ? !event.metaKey || event.ctrlKey
@@ -712,6 +797,23 @@ export function TerminalPane({
               </Button>
               <Button
                 size="sm"
+                variant={broadcastEnabled ? 'secondary' : 'ghost'}
+                aria-pressed={broadcastEnabled}
+                className={cn(
+                  'h-6 gap-1 px-2 text-micro',
+                  broadcastEnabled && 'text-status-warning',
+                )}
+                onClick={() => {
+                  const next = !broadcastEnabled
+                  setBroadcastEnabled(next)
+                  if (next) setBroadcastTargets([...group.sessions])
+                }}
+              >
+                <Radio size={11} />
+                Broadcast
+              </Button>
+              <Button
+                size="sm"
                 variant="ghost"
                 className="h-6 px-2 text-micro"
                 onClick={() =>
@@ -781,13 +883,42 @@ export function TerminalPane({
               {computer} · {checkoutLabel(active)}
             </span>
           )}
-          {active?.cwd && (
-            <span
-              className="studio-terminal-location max-w-56 truncate pr-1 text-xs text-muted-foreground"
-              title={active.cwd}
-            >
-              {shortDirectory(active.cwd)}
-            </span>
+          {(active?.cwd || active?.directory) && (
+            <DropdownMenu.Root>
+              <DropdownMenu.Trigger asChild>
+                <button
+                  type="button"
+                  aria-label="Working directory actions"
+                  className="studio-terminal-location max-w-56 truncate rounded px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-control-hover hover:text-foreground"
+                >
+                  {shortDirectory(active.cwd || active.directory || '')}
+                </button>
+              </DropdownMenu.Trigger>
+              <DropdownMenu.Content
+                align="end"
+                sideOffset={6}
+                className="studio-menu-surface z-50 min-w-48 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1 text-xs shadow-lg"
+              >
+                <DropdownMenu.Item
+                  className="flex cursor-default items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs outline-none data-[highlighted]:bg-accent/65"
+                  onSelect={() => {
+                    const dir = active.cwd || active.directory || ''
+                    if (dir) void copyTextToClipboard(dir).catch(() => {})
+                  }}
+                >
+                  <Copy className="size-3.5 shrink-0" />
+                  Copy working directory
+                </DropdownMenu.Item>
+                <DropdownMenu.Item
+                  className="flex cursor-default items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs outline-none data-[highlighted]:bg-accent/65 data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
+                  disabled={!connected || busy || !shellReady}
+                  onSelect={() => create(undefined, active.cwd || active.directory)}
+                >
+                  <Plus className="size-3.5 shrink-0" />
+                  Duplicate terminal here
+                </DropdownMenu.Item>
+              </DropdownMenu.Content>
+            </DropdownMenu.Root>
           )}
         </div>
         {active && (active.exited || !connected) && (
@@ -799,6 +930,19 @@ export function TerminalPane({
                     ? uiText('Process exited')
                     : uiText('Process exited ({value0})', { value0: active.exitCode })}
                 </span>
+                {connected && shellReady && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-6 gap-1 px-2 text-xs"
+                    disabled={busy}
+                    onClick={() => create(undefined, active.cwd || active.directory)}
+                  >
+                    <RotateCw size={11} aria-hidden="true" />
+                    {uiText('Restart in same directory')}
+                  </Button>
+                )}
                 {active &&
                   connected &&
                   (snapshot?.terminalScrollbackExportSupported ||
@@ -895,6 +1039,56 @@ export function TerminalPane({
                       {uiText('Send error to thread')}
                     </Button>
                   )}
+                {active.exitCode != null &&
+                  active.exitCode !== 0 &&
+                  (taskId === STUDIO_TERMINAL_SCOPE || !onAddSelection) && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-6 gap-1 px-2 text-xs"
+                      disabled={busy}
+                      onClick={() => {
+                        const session = active
+                        const header = `Terminal "${session.title}" exited with code ${session.exitCode}.`
+                        const copyFormatted = (body: string) =>
+                          void copyTextToClipboard(formatTerminalErrorForAgent(body, session.title))
+                            .then(() => setCopiedExitError(true))
+                            .catch(() => {})
+                        if (!connected || !snapshot?.terminalScreenSupported) {
+                          copyFormatted(header)
+                          return
+                        }
+                        act(() =>
+                          request(
+                            '/api/terminals/screen',
+                            { id: session.id, lines: 80 },
+                            terminalScreenSchema,
+                          )
+                            .then((screen) => {
+                              const tail = screen.text
+                                .split('\n')
+                                .map((line) => line.trimEnd())
+                                .filter(
+                                  (line, index, all) => line.length > 0 || index < all.length - 1,
+                                )
+                                .slice(-40)
+                                .join('\n')
+                                .trim()
+                              copyFormatted(tail ? `${header}\n\n${tail}` : header)
+                            })
+                            .catch(() => copyFormatted(header)),
+                        )
+                      }}
+                    >
+                      {copiedExitError ? (
+                        <Check size={11} className="text-status-success" aria-hidden="true" />
+                      ) : (
+                        <Sparkles size={11} aria-hidden="true" />
+                      )}
+                      {copiedExitError ? uiText('Copied error') : uiText('Copy error for agent')}
+                    </Button>
+                  )}
               </>
             ) : (
               <span role="status">{uiText('Computer offline · Input unavailable')}</span>
@@ -959,6 +1153,46 @@ export function TerminalPane({
             <Button
               type="button"
               size="sm"
+              variant="outline"
+              className="h-6 gap-1 px-2 text-xs"
+              onClick={() => {
+                const text = bufferViewer.text.replace(
+                  /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])/g,
+                  '',
+                )
+                const blob = new Blob([text], { type: 'text/plain;charset=utf-8' })
+                const url = URL.createObjectURL(blob)
+                const a = document.createElement('a')
+                a.href = url
+                a.download = `${bufferViewer.title.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'terminal'}.txt`
+                a.click()
+                setTimeout(() => URL.revokeObjectURL(url), 1000)
+              }}
+            >
+              <Download size={11} />
+              .txt
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-6 gap-1 px-2 text-xs"
+              onClick={() => {
+                const blob = new Blob([bufferViewer.text], { type: 'text/plain;charset=utf-8' })
+                const url = URL.createObjectURL(blob)
+                const a = document.createElement('a')
+                a.href = url
+                a.download = `${bufferViewer.title.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'terminal'}.ansi`
+                a.click()
+                setTimeout(() => URL.revokeObjectURL(url), 1000)
+              }}
+            >
+              <Download size={11} />
+              .ansi
+            </Button>
+            <Button
+              type="button"
+              size="sm"
               variant="ghost"
               className="h-6 px-2 text-xs"
               onClick={() => setBufferViewer(null)}
@@ -985,193 +1219,488 @@ export function TerminalPane({
         <div
           role="region"
           aria-label="Terminal command blocks"
-          className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border bg-muted/20 px-2 py-1.5 text-xs"
+          className="flex shrink-0 flex-col gap-1.5 border-b border-border bg-muted/20 px-2 py-1.5 text-xs"
         >
           {commandBlocks.length === 0 ? (
             <span className="text-micro text-muted-foreground">
               No OSC 133 command blocks captured yet in this shell.
             </span>
           ) : (
-            commandBlocks.slice(-6).map((block) => (
-              <span
-                key={block.id}
-                className="inline-flex items-center gap-1 rounded border border-border bg-background px-1.5 py-0.5 text-micro"
-              >
-                <span className="max-w-44 truncate font-mono">{block.command}</span>
-                {block.exitCode !== undefined && (
-                  <span
-                    className={block.exitCode === 0 ? 'text-status-success' : 'text-destructive'}
-                  >
-                    ({block.exitCode})
-                  </span>
-                )}
-                {onAddSelection && block.outputPreview && (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <div className="flex items-center gap-1.5">
                   <Button
                     type="button"
                     size="sm"
-                    variant="ghost"
-                    className="h-5 px-1 text-micro"
-                    onClick={() =>
-                      onAddSelection(
-                        taskId,
-                        `Command \`${block.command}\` (exit ${block.exitCode ?? '?'}):\n\`\`\`text\n${block.outputPreview.slice(0, 4000)}\n\`\`\``,
+                    variant={commandBlocksFailedOnly ? 'secondary' : 'ghost'}
+                    aria-pressed={commandBlocksFailedOnly}
+                    className="h-5 px-2 text-micro"
+                    onClick={() => setCommandBlocksFailedOnly((prev) => !prev)}
+                  >
+                    Failed only (
+                    {
+                      commandBlocks.filter(
+                        (block) => block.exitCode !== undefined && block.exitCode !== 0,
+                      ).length
+                    }
+                    )
+                  </Button>
+                  {commandBlocks.length > 6 && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-5 px-2 text-micro text-muted-foreground"
+                      onClick={() => setCommandBlocksExpanded((prev) => !prev)}
+                    >
+                      {commandBlocksExpanded
+                        ? 'Show recent 6'
+                        : `Show all (${commandBlocks.length})`}
+                    </Button>
+                  )}
+                </div>
+              </div>
+              <div className="flex max-h-36 flex-wrap items-center gap-1.5 overflow-y-auto">
+                {(() => {
+                  const filtered = commandBlocksFailedOnly
+                    ? commandBlocks.filter(
+                        (block) => block.exitCode !== undefined && block.exitCode !== 0,
+                      )
+                    : commandBlocks
+                  const visibleBlocks = commandBlocksExpanded ? filtered : filtered.slice(-6)
+                  if (!visibleBlocks.length) {
+                    return (
+                      <span className="text-micro text-muted-foreground">
+                        No failed commands captured.
+                      </span>
+                    )
+                  }
+                  return visibleBlocks.map((block) => (
+                    <span
+                      key={block.id}
+                      className="inline-flex items-center gap-1 rounded border border-border bg-background px-1.5 py-0.5 text-micro"
+                    >
+                      <span className="max-w-44 truncate font-mono" title={block.command}>
+                        {block.command}
+                      </span>
+                      {block.exitCode !== undefined && (
+                        <span
+                          className={
+                            block.exitCode === 0 ? 'text-status-success' : 'text-destructive'
+                          }
+                        >
+                          ({block.exitCode})
+                        </span>
+                      )}
+                      {block.outputPreview && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          aria-label={`Copy output for ${block.command}`}
+                          title="Copy output"
+                          className="h-5 gap-0.5 px-1 text-micro"
+                          onClick={() =>
+                            void copyTextToClipboard(block.outputPreview)
+                              .then(() => setCopiedBlockId(block.id))
+                              .catch(() => {})
+                          }
+                        >
+                          {copiedBlockId === block.id ? (
+                            <Check size={10} className="text-status-success" aria-hidden="true" />
+                          ) : (
+                            <Copy size={10} aria-hidden="true" />
+                          )}
+                          {copiedBlockId === block.id ? 'Copied' : 'Copy'}
+                        </Button>
+                      )}
+                      {connected && !active.exited && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          disabled={busy || active.commandRunning}
+                          title={
+                            active.commandRunning
+                              ? 'Wait for the running command to finish before re-running'
+                              : `Re-run ${block.command}`
+                          }
+                          className="h-5 gap-0.5 px-1 text-micro"
+                          onClick={() => {
+                            inputSendersRef.current.get(active.id)?.(`${block.command}\r`, false)
+                          }}
+                        >
+                          <Play size={10} aria-hidden="true" />
+                          Re-run
+                        </Button>
+                      )}
+                      {onAddSelection && block.outputPreview && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-5 px-1 text-micro"
+                          onClick={() =>
+                            onAddSelection(
+                              taskId,
+                              `Command \`${block.command}\` (exit ${block.exitCode ?? '?'}):\n\`\`\`text\n${block.outputPreview.slice(0, 4000)}\n\`\`\``,
+                            )
+                          }
+                        >
+                          Send to chat
+                        </Button>
+                      )}
+                    </span>
+                  ))
+                })()}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+      {broadcastEnabled && group && group.sessions.length > 1 && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-status-warning/40 bg-status-warning/10 px-2.5 py-1 text-xs"
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <Radio size={12} className="text-status-warning" />
+            <span className="font-medium text-status-warning">
+              Broadcasting input to{' '}
+              {broadcastTargets.filter((id) => group.sessions.includes(id)).length} panes
+            </span>
+            {group.sessions.map((paneId) => {
+              const pane = sessions.find((item) => item.id === paneId)
+              if (!pane) return null
+              const checked = broadcastTargets.includes(paneId)
+              return (
+                <label key={paneId} className="inline-flex items-center gap-1 text-micro">
+                  <Checkbox
+                    checked={checked}
+                    onCheckedChange={(value) =>
+                      setBroadcastTargets((prev) =>
+                        value === true
+                          ? [...new Set([...prev, paneId])]
+                          : prev.filter((item) => item !== paneId),
                       )
                     }
-                  >
-                    Send to chat
-                  </Button>
-                )}
-              </span>
-            ))
-          )}
+                  />
+                  <span className="max-w-28 truncate">{pane.title}</span>
+                </label>
+              )
+            })}
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-5 px-2 text-micro"
+            onClick={() => setBroadcastEnabled(false)}
+          >
+            Stop broadcasting
+          </Button>
         </div>
       )}
       {!!sessions.length && (
         <div
+          ref={splitContainerRef}
           className={cn(
             'flex min-h-0 min-w-0 flex-1',
             layout === 'columns' ? 'flex-row' : 'flex-col',
           )}
         >
           {groups
-            .flatMap((group) => group.sessions)
+            .flatMap((g) => g.sessions)
             .map((id) => sessions.find((session) => session.id === id)!)
-            .map((session) => (
-              <div
-                key={session.id}
-                data-terminal-session={session.id}
-                data-active-pane={session.id === active?.id}
-                onPointerDown={() => setSelected(session.id)}
-                onFocusCapture={() => setSelected(session.id)}
-                className={cn(
-                  'group/terminal min-h-0 min-w-0 flex-1 flex flex-col',
-                  (!group?.sessions.includes(session.id) ||
-                    (zoomedPaneId && zoomedPaneId !== session.id)) &&
-                    'hidden',
-                  group && group.sessions.length > 1 && 'border',
-                  group &&
-                    group.sessions.length > 1 &&
-                    (session.id === active?.id
-                      ? 'border-primary/50 focus-within:border-primary'
-                      : 'border-border'),
-                )}
-              >
-                {group && group.sessions.length > 1 && (
+            .map((session) => {
+              const inActiveGroup = Boolean(group?.sessions.includes(session.id))
+              const groupIndex = inActiveGroup ? group!.sessions.indexOf(session.id) : -1
+              const groupKey = group?.id ?? ''
+              const groupCount = group?.sessions.length ?? 1
+              const savedWeights =
+                groupKey && splitWeights[groupKey]?.length === groupCount
+                  ? splitWeights[groupKey]!
+                  : Array.from({ length: groupCount }, () => 1)
+              const paneWeight = groupIndex >= 0 ? (savedWeights[groupIndex] ?? 1) : 1
+              const showSplitter =
+                inActiveGroup &&
+                !zoomedPaneId &&
+                groupCount > 1 &&
+                groupIndex >= 0 &&
+                groupIndex < groupCount - 1
+              const adjustSplit = (deltaRatio: number) => {
+                if (!group || groupIndex < 0 || groupIndex >= group.sessions.length - 1) return
+                setSplitWeights((prev) => {
+                  const base =
+                    prev[group.id]?.length === group.sessions.length
+                      ? [...prev[group.id]!]
+                      : Array.from({ length: group.sessions.length }, () => 1)
+                  const totalPair = (base[groupIndex] ?? 1) + (base[groupIndex + 1] ?? 1)
+                  const minWeight = totalPair * 0.15
+                  const nextA = Math.max(
+                    minWeight,
+                    Math.min(
+                      totalPair - minWeight,
+                      (base[groupIndex] ?? 1) + deltaRatio * totalPair,
+                    ),
+                  )
+                  base[groupIndex] = nextA
+                  base[groupIndex + 1] = totalPair - nextA
+                  return { ...prev, [group.id]: base }
+                })
+              }
+              return (
+                <div key={session.id} className="contents">
                   <div
-                    className={cn(
-                      'relative flex h-7 shrink-0 items-center justify-between px-2 text-micro',
-                      session.id === active?.id ? 'text-foreground' : 'text-muted-foreground',
-                    )}
-                  >
-                    {session.id === active?.id && (
-                      <span
-                        aria-hidden
-                        className="absolute inset-x-0 top-0 h-0.5 bg-primary opacity-40 group-focus-within/terminal:opacity-100"
-                      />
-                    )}
-                    <TerminalRename session={session} onError={setError}>
-                      {(rename) => (
-                        <button
-                          type="button"
-                          aria-label={`Rename ${session.title} pane`}
-                          title={tooltip(session)}
-                          disabled={!connected || busy}
-                          onClick={rename}
-                          className="flex min-w-0 items-center gap-2 text-left"
-                        >
-                          <TerminalLabel sessions={[session]} {...labelState}>
-                            {session.title} · {checkoutLabel(session)}
-                          </TerminalLabel>
-                          <span className="truncate text-muted-foreground">
-                            {terminalSubtitle(
-                              session,
-                              terminalStatus(session, connected, sessionSnapshot),
-                            )}
-                          </span>
-                          <Pencil size={12} className="shrink-0" />
-                        </button>
-                      )}
-                    </TerminalRename>
-                    <IconButton
-                      label={`Close ${session.title} pane`}
-                      className="size-6"
-                      disabled={!connected || busy}
-                      onClick={() => closePane(session.id)}
-                    >
-                      <X size={12} />
-                    </IconButton>
-                  </div>
-                )}
-                {(session.recoveryError || session.recoverySetup) && (
-                  <p
-                    role="status"
-                    className="shrink-0 border-b px-3 py-2 text-xs text-muted-foreground"
-                  >
-                    {session.recoveryError ?? session.recoverySetup}
-                  </p>
-                )}
-                {session.dormant && !session.exited ? (
-                  <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-sm text-muted-foreground">
-                    <p>
-                      This terminal is sleeping
-                      {session.recoveryProgram ? ` · ${session.recoveryProgram}` : ''}.
-                    </p>
-                    <Button
-                      size="sm"
-                      disabled={!connected || busy}
-                      onClick={() =>
-                        act(() =>
-                          request(
-                            '/api/terminals/update',
-                            { id: session.id, settled: false },
-                            responses.terminal,
-                          ),
-                        )
-                      }
-                    >
-                      Restore session
-                    </Button>
-                  </div>
-                ) : (
-                  <TerminalSession
-                    inset={inset}
-                    id={session.id}
-                    focusRequest={focusRequest.id === session.id ? focusRequest.count : 0}
-                    findRequest={find?.id === session.id ? find.request : 0}
-                    onFindChange={(open) => (open ? openFind(session.id) : closeFind(session.id))}
-                    onOpenFile={
-                      onOpenFile
-                        ? async (file) => {
-                            const generation = currentScope.current.generation
-                            const result = await request(
-                              '/api/terminals/file',
-                              { id: session.id, path: file.path },
-                              mutableStruct({
-                                taskId: Schema.String,
-                                path: Schema.String,
-                                checkoutId: Schema.optional(Schema.String),
-                              }),
-                            )
-                            if (generation !== currentScope.current.generation) return
-                            if (result.taskId !== taskId)
-                              throw new Error('This terminal belongs to another thread')
-                            onOpenFile({
-                              ...file,
-                              path: result.path,
-                              ...(result.checkoutId ? { checkoutId: result.checkoutId } : {}),
-                            })
-                          }
+                    data-terminal-session={session.id}
+                    data-active-pane={session.id === active?.id}
+                    style={
+                      inActiveGroup && !zoomedPaneId && groupCount > 1
+                        ? { flex: `${paneWeight} 1 0%` }
                         : undefined
                     }
-                    readOnly={!!session.exited}
-                    active={visible && !!group?.sessions.includes(session.id)}
-                    onAddSelection={
-                      onAddSelection ? (text) => onAddSelection(taskId, text) : undefined
-                    }
-                  />
-                )}
-              </div>
-            ))}
+                    onPointerDown={() => setSelected(session.id)}
+                    onFocusCapture={() => setSelected(session.id)}
+                    className={cn(
+                      'group/terminal flex min-h-0 min-w-0 flex-1 flex-col',
+                      (!inActiveGroup || (zoomedPaneId && zoomedPaneId !== session.id)) && 'hidden',
+                      group && group.sessions.length > 1 && 'border',
+                      group &&
+                        group.sessions.length > 1 &&
+                        (session.id === active?.id
+                          ? 'border-primary/50 focus-within:border-primary'
+                          : 'border-border'),
+                    )}
+                  >
+                    {group && group.sessions.length > 1 && (
+                      <div
+                        className={cn(
+                          'relative flex h-7 shrink-0 items-center justify-between px-2 text-micro',
+                          session.id === active?.id ? 'text-foreground' : 'text-muted-foreground',
+                        )}
+                      >
+                        {session.id === active?.id && (
+                          <span
+                            aria-hidden
+                            className="absolute inset-x-0 top-0 h-0.5 bg-primary opacity-40 group-focus-within/terminal:opacity-100"
+                          />
+                        )}
+                        <TerminalRename session={session} onError={setError}>
+                          {(rename) => (
+                            <button
+                              type="button"
+                              aria-label={`Rename ${session.title} pane`}
+                              disabled={!connected || busy}
+                              onClick={rename}
+                              className="flex min-w-0 items-center gap-2 text-left"
+                            >
+                              <TerminalLabel sessions={[session]} {...labelState}>
+                                {session.title} · {checkoutLabel(session)}
+                              </TerminalLabel>
+                              <span className="truncate text-muted-foreground">
+                                {terminalSubtitle(
+                                  session,
+                                  terminalStatus(session, connected, sessionSnapshot),
+                                )}
+                              </span>
+                              <Pencil size={12} className="shrink-0" />
+                            </button>
+                          )}
+                        </TerminalRename>
+                        <div className="flex shrink-0 items-center gap-0.5">
+                          <IconButton
+                            label={`Swap ${session.title} pane position`}
+                            title="Swap pane position"
+                            className="size-6"
+                            disabled={!connected || busy}
+                            onClick={() =>
+                              group &&
+                              setGroups((previous) =>
+                                swapTerminalGroupPanes(
+                                  terminalGroups(
+                                    previous,
+                                    sessions.map((item) => item.id),
+                                  ),
+                                  group.id,
+                                  session.id,
+                                ),
+                              )
+                            }
+                          >
+                            <ArrowLeftRight size={11} />
+                          </IconButton>
+                          <IconButton
+                            label={`Close ${session.title} pane`}
+                            className="size-6"
+                            disabled={!connected || busy}
+                            onClick={() => closePane(session.id)}
+                          >
+                            <X size={12} />
+                          </IconButton>
+                        </div>
+                      </div>
+                    )}
+                    {(session.recoveryError || session.recoverySetup) && (
+                      <p
+                        role="status"
+                        className="shrink-0 border-b px-3 py-2 text-xs text-muted-foreground"
+                      >
+                        {session.recoveryError ?? session.recoverySetup}
+                      </p>
+                    )}
+                    {session.dormant && !session.exited ? (
+                      <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-sm text-muted-foreground">
+                        <p>
+                          This terminal is sleeping
+                          {session.recoveryProgram ? ` · ${session.recoveryProgram}` : ''}.
+                        </p>
+                        <Button
+                          size="sm"
+                          disabled={!connected || busy}
+                          onClick={() =>
+                            act(() =>
+                              request(
+                                '/api/terminals/update',
+                                { id: session.id, settled: false },
+                                responses.terminal,
+                              ),
+                            )
+                          }
+                        >
+                          Restore session
+                        </Button>
+                      </div>
+                    ) : (
+                      <TerminalSession
+                        inset={inset}
+                        id={session.id}
+                        focusRequest={focusRequest.id === session.id ? focusRequest.count : 0}
+                        findRequest={find?.id === session.id ? find.request : 0}
+                        onFindChange={(open) =>
+                          open ? openFind(session.id) : closeFind(session.id)
+                        }
+                        onBell={() => onBell?.(session.id)}
+                        registerInputSender={(sender) => {
+                          if (sender) inputSendersRef.current.set(session.id, sender)
+                          else inputSendersRef.current.delete(session.id)
+                        }}
+                        onBroadcastInput={(text, paste) => {
+                          if (!broadcastEnabled || !group || !broadcastTargets.includes(session.id))
+                            return
+                          for (const targetId of broadcastTargets) {
+                            if (targetId === session.id || !group.sessions.includes(targetId))
+                              continue
+                            inputSendersRef.current.get(targetId)?.(text, paste)
+                          }
+                        }}
+                        onOpenFile={
+                          onOpenFile
+                            ? async (file) => {
+                                const generation = currentScope.current.generation
+                                const result = await request(
+                                  '/api/terminals/file',
+                                  { id: session.id, path: file.path },
+                                  mutableStruct({
+                                    taskId: Schema.String,
+                                    path: Schema.String,
+                                    checkoutId: Schema.optional(Schema.String),
+                                  }),
+                                )
+                                if (generation !== currentScope.current.generation) return
+                                if (result.taskId !== taskId)
+                                  throw new Error('This terminal belongs to another thread')
+                                onOpenFile({
+                                  ...file,
+                                  path: result.path,
+                                  ...(result.checkoutId ? { checkoutId: result.checkoutId } : {}),
+                                })
+                              }
+                            : undefined
+                        }
+                        readOnly={!!session.exited}
+                        active={visible && !!group?.sessions.includes(session.id)}
+                        onAddSelection={
+                          onAddSelection ? (text) => onAddSelection(taskId, text) : undefined
+                        }
+                      />
+                    )}
+                  </div>
+                  {showSplitter && (
+                    <div
+                      role="separator"
+                      tabIndex={0}
+                      aria-label="Resize terminal split pane"
+                      aria-orientation={layout === 'columns' ? 'vertical' : 'horizontal'}
+                      onDoubleClick={() =>
+                        group &&
+                        setSplitWeights((prev) => ({
+                          ...prev,
+                          [group.id]: Array.from({ length: group.sessions.length }, () => 1),
+                        }))
+                      }
+                      onKeyDown={(event) => {
+                        if (
+                          layout === 'columns' &&
+                          (event.key === 'ArrowLeft' || event.key === 'ArrowRight')
+                        ) {
+                          event.preventDefault()
+                          adjustSplit(event.key === 'ArrowLeft' ? -0.05 : 0.05)
+                        } else if (
+                          layout === 'rows' &&
+                          (event.key === 'ArrowUp' || event.key === 'ArrowDown')
+                        ) {
+                          event.preventDefault()
+                          adjustSplit(event.key === 'ArrowUp' ? -0.05 : 0.05)
+                        }
+                      }}
+                      onPointerDown={(event) => {
+                        event.preventDefault()
+                        const startPos = layout === 'columns' ? event.clientX : event.clientY
+                        const containerRect = splitContainerRef.current?.getBoundingClientRect()
+                        const containerSize =
+                          layout === 'columns'
+                            ? (containerRect?.width ?? 600)
+                            : (containerRect?.height ?? 400)
+                        const initialWeights = [...savedWeights]
+                        const totalWeight = initialWeights.reduce((sum, v) => sum + v, 0) || 1
+                        const onMove = (moveEvent: PointerEvent) => {
+                          const currentPos =
+                            layout === 'columns' ? moveEvent.clientX : moveEvent.clientY
+                          const deltaWeight =
+                            ((currentPos - startPos) / Math.max(1, containerSize)) * totalWeight
+                          const pairSum =
+                            (initialWeights[groupIndex] ?? 1) +
+                            (initialWeights[groupIndex + 1] ?? 1)
+                          const minWeight = pairSum * 0.15
+                          const nextA = Math.max(
+                            minWeight,
+                            Math.min(
+                              pairSum - minWeight,
+                              (initialWeights[groupIndex] ?? 1) + deltaWeight,
+                            ),
+                          )
+                          const next = [...initialWeights]
+                          next[groupIndex] = nextA
+                          next[groupIndex + 1] = pairSum - nextA
+                          setSplitWeights((prev) => ({ ...prev, [groupKey]: next }))
+                        }
+                        const onUp = () => {
+                          window.removeEventListener('pointermove', onMove)
+                          window.removeEventListener('pointerup', onUp)
+                        }
+                        window.addEventListener('pointermove', onMove)
+                        window.addEventListener('pointerup', onUp)
+                      }}
+                      className={cn(
+                        'shrink-0 bg-border/60 transition-colors hover:bg-primary/60 focus-visible:bg-primary',
+                        layout === 'columns' ? 'w-1 cursor-col-resize' : 'h-1 cursor-row-resize',
+                      )}
+                    />
+                  )}
+                </div>
+              )
+            })}
         </div>
       )}
       {!sessions.length && (

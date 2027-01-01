@@ -52,7 +52,11 @@ const transport: RetrievalTransport = (peer, path, input, schema, timeout) =>
 /** One deterministic preferred executor per connected fleet. Remote execution is always local-only,
  * so partial peer views cannot create forwarding loops. PR delegation requires an explicit preference. */
 export class SharedRetrieval implements RetrievalHook {
-  onInvalidate?: () => void
+  onInvalidate?: (scope?: {
+    provider?: RetrievalRequest['provider']
+    instance?: string
+    reader?: string
+  }) => void
   private subscriptions = new Map<string, { request: RetrievalRequest; until: number }>()
   private timer?: ReturnType<typeof setInterval>
   private refreshing?: Promise<void>
@@ -480,7 +484,7 @@ export class SharedRetrieval implements RetrievalHook {
     this.deleteRetrievalScopeStmt.run(scope)
     // A post-write read must not join an older in-flight request.
     this.loads.clear()
-    this.onInvalidate?.()
+    this.onInvalidate?.({ provider, instance, reader })
   }
   async invalidate(provider: RetrievalRequest['provider'], instance: string, reader: string) {
     this.forget(provider, instance, reader)

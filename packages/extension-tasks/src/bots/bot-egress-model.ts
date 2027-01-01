@@ -44,6 +44,52 @@ export function allowDomain(policy: EgressPolicy, input: string): AllowDomain {
   }
 }
 
+export type EgressDryRunResult =
+  | { valid: false; reason: string }
+  | {
+      valid: true
+      host: string
+      protocol: 'http' | 'https'
+      decision: 'allowed' | 'blocked'
+      matchedRule?: string
+      reason: string
+    }
+
+/** Evaluate a candidate URL or host against the active Bot egress rules without sending traffic. */
+export function evaluateEgressDryRun(policy: EgressPolicy, rawInput: string): EgressDryRunResult {
+  const trimmed = rawInput.trim()
+  if (!trimmed) return { valid: false, reason: 'Enter a host or URL to test.' }
+  let protocol: 'http' | 'https' = 'https'
+  let host = ''
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed)
+      protocol = parsed.protocol === 'http:' ? 'http' : 'https'
+      host = parsed.hostname.toLowerCase()
+    } catch {
+      return { valid: false, reason: 'Invalid URL syntax.' }
+    }
+  } else {
+    const parsedHost = domainRule(trimmed)
+    if (!parsedHost || parsedHost.startsWith('*.')) {
+      return { valid: false, reason: 'Enter a concrete hostname or URL, such as api.github.com.' }
+    }
+    host = parsedHost
+  }
+  const evaluation = evaluateEgressRequest(policy, { host, protocol })
+  const blockedRule = policy.blockedDomains.find((rule) => matchesDomainRule(rule, host))
+  const allowedRule = policy.allowedDomains.find((rule) => matchesDomainRule(rule, host))
+  const matchedRule = blockedRule ?? allowedRule
+  return {
+    valid: true,
+    host,
+    protocol,
+    decision: evaluation.decision === 'allowed' ? 'allowed' : 'blocked',
+    ...(matchedRule ? { matchedRule } : {}),
+    reason: evaluation.reason,
+  }
+}
+
 export function latestByHost(audit: readonly EgressAuditEntry[]): EgressAuditEntry[] {
   const newest = new Map<string, EgressAuditEntry>()
   for (const entry of [...audit].sort((a, b) => b.timestamp.localeCompare(a.timestamp)))

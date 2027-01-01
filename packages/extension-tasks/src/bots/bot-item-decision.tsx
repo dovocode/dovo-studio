@@ -1,12 +1,13 @@
 import { runtimeRecoveryScope, type BotItem } from '@dovo/protocol'
 import { useWorkDraftText } from '@dovo/extension-scm/work-drafts'
-import { useWorkspace } from '@dovo/studio-core'
+import type { WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Button, Input } from '@dovo/studio-ui'
 
 /** Bot Home closes with its dialog, so unsent text is saved per computer until it is sent. */
 export function useBotHomeDraft(...field: string[]) {
-  const { connection } = useWorkspace()
+  const connection = useSelectedWorkspace((store: WorkspaceContextValue) => store.connection)
   const key = JSON.stringify(['bot-home', runtimeRecoveryScope(connection), ...field])
   const [text, setText] = useWorkDraftText(key, 'body', '', true)
   return [text, setText] as const

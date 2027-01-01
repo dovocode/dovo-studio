@@ -1,9 +1,16 @@
 import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Linking, Pressable, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { Task } from '@dovo/protocol'
 import { useTaskConversation } from '../conversation/state/provider'
+import {
+  CAR_AUTO_SEND_DELAY_SECONDS,
+  latestAssistantReplyText,
+  toSpokenReplyText,
+} from '../../screens/mobile-refinements'
+import { speakText, stopSpeaking } from '../../ui/speech'
 import { Icon } from '../../ui/controls/icon'
 import { DictationWaveform } from './dictation-waveform'
 import { Text } from '../../ui/content/text'
@@ -24,6 +31,55 @@ export function CarComposer({ task, onType }: { task: Task; onType: () => void }
   const text = draft.text.trim()
   const running = task.status === 'running'
   const canDictate = draft.ready && !busy && !task.archivedAt && !finishing
+  const latestReply = useMemo(() => latestAssistantReplyText(task.messages), [task.messages])
+  const [speakingReply, setSpeakingReply] = useState(false)
+  const [autoSendEnabled, setAutoSendEnabled] = useState(false)
+  const [autoSendCountdown, setAutoSendCountdown] = useState<number | null>(null)
+  const wasActiveDictation = useRef(false)
+  useEffect(() => () => stopSpeaking(), [])
+  useEffect(() => {
+    const active = listening || finishing
+    if (active) {
+      wasActiveDictation.current = true
+      setAutoSendCountdown(null)
+      return
+    }
+    if (wasActiveDictation.current) {
+      wasActiveDictation.current = false
+      if (autoSendEnabled && text && canSend) {
+        setAutoSendCountdown(CAR_AUTO_SEND_DELAY_SECONDS)
+      }
+    }
+  }, [listening, finishing, autoSendEnabled, text, canSend])
+  useEffect(() => {
+    if (autoSendCountdown === null) return
+    if (!text || !canSend || listening || finishing || !autoSendEnabled) {
+      setAutoSendCountdown(null)
+      return
+    }
+    if (autoSendCountdown <= 0) {
+      setAutoSendCountdown(null)
+      send()
+      return
+    }
+    const timer = setTimeout(() => {
+      setAutoSendCountdown((current) => (current === null ? null : current - 1))
+    }, 1000)
+    return () => clearTimeout(timer)
+  }, [autoSendCountdown, text, canSend, listening, finishing, autoSendEnabled, send])
+  const toggleReadLastReply = () => {
+    if (speakingReply) {
+      stopSpeaking()
+      setSpeakingReply(false)
+      return
+    }
+    const spoken = toSpokenReplyText(latestReply)
+    if (!spoken) return
+    setSpeakingReply(true)
+    speakText(spoken, {
+      onDone: () => setSpeakingReply(false),
+    })
+  }
   const label = dictation.isStarting
     ? uiText('Starting microphone…')
     : dictation.isRecording
@@ -109,9 +165,17 @@ export function CarComposer({ task, onType }: { task: Task; onType: () => void }
         <View style={{ flexDirection: 'row', gap: 10 }}>
           {!!text && (
             <CarButton
-              label={uiText('Clear')}
+              label={
+                autoSendCountdown !== null
+                  ? `${uiText('Cancel')} (${autoSendCountdown}s)`
+                  : uiText('Clear')
+              }
               secondary
               onPress={() => {
+                if (autoSendCountdown !== null) {
+                  setAutoSendCountdown(null)
+                  return
+                }
                 dictation.reset()
                 draft.update('')
               }}
@@ -121,7 +185,10 @@ export function CarComposer({ task, onType }: { task: Task; onType: () => void }
             <CarButton
               label={running ? uiText('Queue') : uiText('Send')}
               disabled={!canSend || finishing}
-              onPress={() => send()}
+              onPress={() => {
+                setAutoSendCountdown(null)
+                send()
+              }}
             />
           ) : (
             <CarButton
@@ -131,6 +198,28 @@ export function CarComposer({ task, onType }: { task: Task; onType: () => void }
               onPress={stop}
             />
           )}
+        </View>
+      )}
+      {!listening && (
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          {!!latestReply && (
+            <CarButton
+              label={speakingReply ? uiText('Stop') : uiText('Read aloud')}
+              secondary
+              onPress={toggleReadLastReply}
+            />
+          )}
+          <CarButton
+            label={`${uiText('Auto')} · ${autoSendEnabled ? uiText('On') : uiText('Off')}`}
+            secondary
+            onPress={() => {
+              setAutoSendEnabled((current) => {
+                const next = !current
+                if (!next) setAutoSendCountdown(null)
+                return next
+              })
+            }}
+          />
         </View>
       )}
       {!!problem && (

@@ -31,12 +31,14 @@ import { Effect, Schema } from 'effect'
 import {
   startPolling,
   issueLabel,
+  issueEditInput,
   matchesWorkItem,
   pipelineActionAllowed,
   type ForgeIssue,
   type ForgePipeline,
   appendUniqueRows,
   RequestScope,
+  forgeIssueActionSchema,
   forgeWorkOptionsSchema,
   forgeIssuePageSchema,
   forgeIssueDetailSchema,
@@ -48,6 +50,7 @@ import {
   type ForgePipelineSection,
   type WorkspaceContextValue,
 } from '@dovo/studio-core'
+import { decode } from '@dovo/protocol'
 import { useSelectedWorkspace } from '../workspace-selector'
 import {
   Button,
@@ -1305,6 +1308,7 @@ export function WorkContent({
               detail={issue}
               discussionState={jiraSourceId ? discussion : undefined}
               actionsReady={!!options && !workOptionsError}
+              options={options}
               preview={preview}
               provider={jiraSourceId ? 'jira' : options?.provider}
               repositoryId={repositoryId}
@@ -1314,6 +1318,31 @@ export function WorkContent({
               busy={busy}
               stale={stale}
               notice={options?.issueNotice}
+              onQuickUpdate={
+                options
+                  ? async (patch) => {
+                      const payload = issueEditInput(issue.issue, {
+                        title: issue.issue.title,
+                        body: issue.issue.body,
+                        state: patch.state ?? issue.issue.state,
+                        ...(options.assignees
+                          ? { assignees: patch.assignees ?? issue.issue.assignees }
+                          : {}),
+                        ...(options.labels ? { labels: patch.labels ?? issue.issue.labels } : {}),
+                      })
+                      const result = await request(
+                        '/api/scm/work/issues/action',
+                        {
+                          ...target,
+                          expectedDestination: issue.issue.destination ?? options.destination,
+                          ...decode(forgeIssueActionSchema, payload),
+                        },
+                        forgeWorkResultSchema,
+                      )
+                      await changed(result.message)
+                    }
+                  : undefined
+              }
               onEdit={() => setForm('edit')}
               onTransition={() => setForm('transition')}
               onComment={() => setForm('comment')}
@@ -1324,10 +1353,10 @@ export function WorkContent({
             <PipelineDetailView
               key={pipeline.run.url}
               detail={pipeline}
-              comparison={
+              renderComparison={(onInspectJobLog) =>
                 githubPipelineComparisonSupported &&
                 options?.provider === 'github' &&
-                pipelineSignal(pipeline.run.status).tone === 'danger' && (
+                pipelineSignal(pipeline.run.status).tone === 'danger' ? (
                   <PipelineComparison
                     key={JSON.stringify([
                       destination,
@@ -1335,6 +1364,7 @@ export function WorkContent({
                       pipelineRevision(pipeline.run),
                     ])}
                     connected={readConnected && !stale}
+                    onInspectJobLog={onInspectJobLog}
                     load={async () => {
                       const guard = reader
                         ? await Effect.runPromise(sourceReadGuard(reader))
@@ -1352,7 +1382,7 @@ export function WorkContent({
                       )
                     }}
                   />
-                )
+                ) : null
               }
               notice={workOptionsError || options?.pipelineNotice}
               repositoryId={repositoryId}
@@ -1373,6 +1403,15 @@ export function WorkContent({
                   state={pipelineSections.graph}
                   connected={readConnected}
                 />
+              }
+              onRerun={
+                options?.pipelineActions.includes('rerun') &&
+                pipelineActionAllowed('rerun', pipeline.run.status)
+                  ? () => {
+                      setError('')
+                      setConfirm('rerun')
+                    }
+                  : undefined
               }
               onMore={() => void moreDetail()}
             />

@@ -212,7 +212,7 @@ export function WorkspaceMigrationWizard({
               <ul className="list-disc pl-4 text-muted-foreground">
                 {plan.staysBehind.map((item, idx) => (
                   <li key={idx}>
-                    <code>{item.path}</code> — {item.reason}
+                    <code>{item.path}</code>: {item.reason}
                   </li>
                 ))}
               </ul>

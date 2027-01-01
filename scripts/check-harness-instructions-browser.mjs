@@ -159,7 +159,9 @@ try {
     await review.click()
     await page.waitForFunction(
       () =>
-        document.querySelector('pre')?.textContent?.includes('Keep my draft') ||
+        document
+          .querySelector('[aria-label="Harness instruction diff"], pre')
+          ?.textContent?.includes('Keep my draft') ||
         [...document.querySelectorAll('span')].some((e) => e.textContent.includes('--- Original')),
     )
     await save.waitFor({ state: 'visible' })

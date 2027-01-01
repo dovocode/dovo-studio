@@ -1,12 +1,30 @@
+import { useState } from 'react'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { updateAppPreferences, useAppPreferences } from '@dovo/studio-core'
+import {
+  resetPreferenceSection,
+  updateAppPreferences,
+  useAppPreferences,
+  type AppPreferences,
+} from '@dovo/studio-core'
+import { Button } from '@dovo/studio-ui'
 import { SettingRow, SettingsGroup, SettingsPage, Toggle } from './layout'
 import { SettingsSelect } from './settings-select'
+
+const diffResetKeys: readonly (keyof AppPreferences)[] = [
+  'hideWhitespaceChanges',
+  'proactivePanels',
+  'collapseChangedFiles',
+  'diffLayout',
+  'diffOverflow',
+  'diffLineNumbers',
+  'diffHighlight',
+]
 
 function DiffSettingsRows() {
   const uiText = useInterfaceText()
 
   const preferences = useAppPreferences()
+  const [undoSnapshot, setUndoSnapshot] = useState<Partial<AppPreferences> | null>(null)
   return (
     <>
       <SettingsGroup title={uiText('Changes in conversations')}>
@@ -93,6 +111,34 @@ function DiffSettingsRows() {
             ]}
             onChange={(diffHighlight) => updateAppPreferences({ diffHighlight })}
           />
+        </SettingRow>
+      </SettingsGroup>
+      <SettingsGroup title={uiText('Reset')}>
+        <SettingRow
+          label={uiText('Reset Diff settings')}
+          description="Restore diff layout, line wrapping, line numbers, and change highlighting to defaults."
+        >
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setUndoSnapshot(resetPreferenceSection(diffResetKeys))}
+            >
+              {uiText('Reset section')}
+            </Button>
+            {undoSnapshot && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  updateAppPreferences(undoSnapshot)
+                  setUndoSnapshot(null)
+                }}
+              >
+                {uiText('Undo')}
+              </Button>
+            )}
+          </div>
         </SettingRow>
       </SettingsGroup>
     </>

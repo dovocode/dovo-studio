@@ -7,8 +7,9 @@ function searchDocument({
   url,
   text,
   matchCase,
+  regex,
   index,
-}: Pick<RemoteBrowserFind, 'url' | 'text' | 'matchCase' | 'index'>) {
+}: Pick<RemoteBrowserFind, 'url' | 'text' | 'matchCase' | 'regex' | 'index'>) {
   if (location.href !== url) return null
   const name = 'dovo-remote-find'
   CSS.highlights.delete(name)
@@ -20,7 +21,20 @@ function searchDocument({
     delete state.dovoSearchStyle
   }
   if (!text || !document.body) return { active: 0, total: 0, limited: false }
-  const pattern = new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), matchCase ? 'gu' : 'giu')
+  let pattern: RegExp
+  try {
+    pattern = new RegExp(
+      regex ? text : text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+      matchCase ? 'gu' : 'giu',
+    )
+  } catch (cause) {
+    return {
+      active: 0,
+      total: 0,
+      limited: false,
+      error: cause instanceof Error ? cause.message : 'Invalid regular expression.',
+    }
+  }
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
   const ranges: Range[] = []
   let limited = false,
@@ -52,6 +66,10 @@ function searchDocument({
       continue
     pattern.lastIndex = 0
     for (let match = pattern.exec(content); match; match = pattern.exec(content)) {
+      if (match[0].length === 0) {
+        pattern.lastIndex += 1
+        continue
+      }
       if (ranges.length >= 500) {
         limited = true
         break outer
@@ -85,7 +103,7 @@ function searchDocument({
 const pending = new WeakMap<CDPSession, object>()
 export async function findRemoteText(
   cdp: CDPSession,
-  { url, text, matchCase, index }: RemoteBrowserFind,
+  { url, text, matchCase, regex, index }: RemoteBrowserFind,
 ) {
   const operation = {}
   pending.set(cdp, operation)
@@ -99,7 +117,7 @@ export async function findRemoteText(
     const { result, exceptionDetails } = await cdp.send('Runtime.callFunctionOn', {
       executionContextId,
       functionDeclaration: searchDocument.toString(),
-      arguments: [{ value: { url, text, matchCase, index } }],
+      arguments: [{ value: { url, text, matchCase, regex: Boolean(regex), index } }],
       returnByValue: true,
     })
     if (exceptionDetails || !result.value)

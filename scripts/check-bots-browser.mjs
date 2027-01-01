@@ -40,9 +40,13 @@ const mocks = {
     export const useAppPreferences=readAppPreferences;
     export const updateAppPreferences=()=>{};
     export const resolveTaskAgent=()=>({provider:'codex',model:'model',args:[],endpoint:'',skills:[],mcpServers:[]});
+    export {imageEditorDocument,parseImageEditorResult} from '../client-runtime/src/images/image-editor';
+    export {startPolling} from '../client-runtime/src/effects/polling';
+    export const useRemoteBrowserProfiles=()=>({profiles:[],busy:false,error:'',save:async()=>{},apply:async()=>{},refresh:async()=>{}});
     export const formatDateTime=value=>value;
   `,
   '@dovo/studio-ui': `
+export const ErrorBoundary=({children})=>children;
 export {BotAvatar} from '../studio-ui/src/bot-avatar';
 export {WorkspaceRowContent} from './src/workspace-row-content';
 export {Card} from '@dovo/web-ui/card';
@@ -65,7 +69,7 @@ import {useState as useSidebarState} from 'react';export const useLeftSidebar=in
     const Box=({children})=><div>{children}</div>;
     export const ResizablePanel=({children})=><div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>,ResizablePanelGroup=({children,className})=><div className={"flex min-h-0 "+(className??"")}>{children}</div>,ResizableHandle=()=>null;
     export const Dialog=({open,children})=>open?<div>{children}</div>:null;
-    export const DialogContent=Box,DialogHeader=Box,DialogTitle=Box,DialogDescription=Box,DialogFooter=Box;
+    export const DialogContent=Box,DialogHeader=Box,DialogTitle=Box,DialogDescription=Box,DialogFooter=Box,ComposerWorkspaceBar=Box;
     export const ProjectIcon=()=>null;
     export const Badge=({children,...props})=><span {...props}>{children}</span>;
     export {Button} from '@dovo/web-ui/button';
@@ -125,8 +129,23 @@ for (const [path, names] of [
   ['./turn-model-controls', ['TurnModelControls']],
   ['./composer-workspace', ['ComposerWorkspace']],
   ['../chat/composer/composer-workspace', ['ComposerWorkspace']],
+  ['../race/model-race-dialog', ['ModelRaceDialog']],
+  ['./linked-projects', ['LinkedProjects']],
+  ['../chat/artifacts', ['ThreadArtifacts']],
+  ['../browser/browser-pane', ['BrowserPane', 'DevicesPane']],
+  ['../review/review-pane', ['ReviewPane']],
+  ['./task-files', ['TaskFiles']],
+  ['../terminal/terminal-dock', ['TerminalDock']],
+  ['../dialogs/task-search-dialog', ['TaskSearchDialog', 'collectLocalStartupDraftEntries']],
+  ['../task-creation/project-selection-dialog', ['ProjectSelectionDialog']],
+  ['./task-project-panel', ['TaskProjectPanel']],
 ])
   mocks[path] = names.map((name) => `export const ${name}=()=>null;`).join('\n')
+mocks['./side-thread-changes'] = mocks['./detail/side-thread-changes']
+mocks['../chat/thread/side-question'] = mocks['./chat/thread/side-question']
+mocks['./task-agents'] = mocks['./detail/task-agents']
+mocks['../../dialogs/saved-prompts-dialog'] =
+  'export const SavedPromptsDialog=()=>null;export const expandSavedPromptTemplate=text=>text;export const suggestSavedPromptName=text=>text.trim().slice(0,32);'
 
 // The normal approval and question controls, reduced to what attention navigation focuses.
 mocks['../chat/actions/run-controls'] =
@@ -367,7 +386,7 @@ try {
   )
   assert.equal(await page.locator('[data-bot-row="child"]').count(), 0)
   await page
-    .locator('[data-bot-row="bot"] [title="Subthreads for Release Bot one, 3"]')
+    .locator('[data-bot-row="bot"] [data-subthread-label="Subthreads for Release Bot one, 3"]')
     .first()
     .waitFor()
   assert.equal(await page.getByLabel('Related threads', { exact: true }).count(), 0)
@@ -558,9 +577,9 @@ try {
   await page.getByLabel('Memory note', { exact: true }).fill('Ship after checks pass')
   await page.getByRole('button', { name: 'Save memory note', exact: true }).click()
   await page.getByRole('button', { name: 'release', exact: true }).waitFor()
-  await page.getByLabel('Search loaded notes', { exact: true }).fill('missing note')
-  await page.getByText('No matching loaded notes.', { exact: true }).waitFor()
-  await page.getByLabel('Search loaded notes', { exact: true }).fill('checks pass')
+  await page.getByLabel('Search Bot memory notes', { exact: true }).fill('missing note')
+  await page.getByText('No notes match this search.', { exact: true }).waitFor()
+  await page.getByLabel('Search Bot memory notes', { exact: true }).fill('checks pass')
   await page.getByRole('button', { name: 'release', exact: true }).click()
   assert.equal(await page.getByLabel('Memory key', { exact: true }).isDisabled(), true)
   await page.getByLabel('Memory note', { exact: true }).fill('Edited memory draft')

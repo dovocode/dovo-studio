@@ -35,8 +35,10 @@ async function buildAddressFixture() {
         function Harness() {
           const [value, setValue] = useState('')
           const [profileId, setProfileId] = useState('default')
+          const [customBangs, setCustomBangs] = useState([])
           const inputRef = useRef(null)
           window.setProfile = (next) => { setProfileId(next); setValue('') }
+          window.setCustomBangs = (next) => setCustomBangs(next)
           window.setAddress = (next) => setValue(next)
           window.getAddress = () => value
           return (
@@ -57,6 +59,7 @@ async function buildAddressFixture() {
                   bookmarks={bookmarks}
                   visits={visits}
                   profileId={profileId}
+                  customBangs={customBangs}
                   onEditing={() => {}}
                   onChoose={(tab, newTab) => {
                     window.events.push({ type: 'choose', id: tab.id, url: tab.url, newTab })
@@ -368,6 +371,110 @@ await test('a wrapped URL pastes on one line, and Escape restores the address', 
     await input.dispatchEvent('keydown', { key: 'Escape', isComposing: true })
     assert.equal(await input.inputValue(), 'zzzz')
     assert.equal(await focused(), true)
+  } finally {
+    await browser.close()
+  }
+})
+
+await test('DuckDuckGo-style search bangs autocomplete, preview, open target site, and allow literal search fallback', async () => {
+  const script = await buildAddressFixture()
+  const browser = await chromium.launch()
+  try {
+    const page = await browser.newPage()
+    await page.addScriptTag({ content: script })
+    const input = page.getByRole('combobox')
+    const listbox = page.getByRole('listbox', { name: 'Address suggestions' })
+
+    // 1. Typing "!" shows built-in search bangs; Tab inserts "!g " and keeps focus.
+    await input.click()
+    await input.type('!')
+    await listbox.waitFor()
+    assert.ok((await listbox.textContent()).includes('Search bangs'))
+    assert.ok((await listbox.textContent()).includes('!gh'))
+    await input.press('Tab')
+    assert.equal(await input.inputValue(), '!g ')
+    assert.equal(await input.evaluate((el) => el === document.activeElement), true)
+
+    // 2. Typing "!gh" previews Open GitHub and offers !gh, !ghc, !ghi, !ghp, !ghr; ArrowDown + Enter inserts !ghc.
+    await page.evaluate(() => {
+      window.events = []
+      window.setAddress('')
+    })
+    await input.click()
+    await input.type('!gh')
+    await listbox.waitFor()
+    assert.ok((await listbox.textContent()).includes('Open GitHub'))
+    await input.press('ArrowDown') // !gh
+    await input.press('ArrowDown') // !ghc
+    await input.press('Enter')
+    assert.equal(await input.inputValue(), '!ghc ')
+    assert.deepEqual(await page.evaluate(() => window.events), [])
+
+    // Typing query after !ghc previews GitHub Code and Ctrl+Enter navigates to new tab.
+    await input.type('dovo')
+    assert.ok((await listbox.textContent()).includes('Search GitHub Code'))
+    await input.press('Control+Enter')
+    let events = await page.evaluate(() => window.events)
+    assert.deepEqual(events.at(-1), {
+      type: 'navigate',
+      url: 'https://github.com/search?type=code&q=dovo',
+      newTab: true,
+    })
+
+    // 3. Alternative row allows searching the default search engine literally for "!gh react".
+    await page.evaluate(() => {
+      window.events = []
+      window.setAddress('')
+    })
+    await input.click()
+    await input.type('!gh react')
+    await listbox.waitFor()
+    assert.ok((await listbox.textContent()).includes('Search GitHub'))
+    const fallbackRow = listbox.getByRole('option', { name: /Search Google for “!gh react”/ })
+    await fallbackRow.click()
+    events = await page.evaluate(() => window.events)
+    assert.deepEqual(events.at(-1), {
+      type: 'navigate',
+      url: 'https://www.google.com/search?q=!gh%20react',
+      newTab: false,
+    })
+
+    // 4. Trailing bang completion: "react !md" + Tab -> "react !mdn" and previews MDN Web Docs.
+    await page.evaluate(() => {
+      window.events = []
+      window.setAddress('')
+    })
+    await input.click()
+    await input.type('react !md')
+    await listbox.waitFor()
+    await input.press('Tab')
+    assert.equal(await input.inputValue(), 'react !mdn')
+    assert.ok((await listbox.textContent()).includes('Search MDN Web Docs'))
+
+    // 5. Custom bangs prioritize at the top of "!" and override built-in triggers.
+    await page.evaluate(() => {
+      window.events = []
+      window.setCustomBangs([
+        { trigger: 'docs', name: 'LAN Docs', url: 'http://docs.lan/search?q=%s' },
+      ])
+      window.setAddress('')
+    })
+    await input.click()
+    await input.type('!')
+    await listbox.waitFor()
+    const firstOptionText = await listbox.getByRole('option').first().textContent()
+    assert.ok(firstOptionText.includes('!docs'))
+    assert.ok(firstOptionText.includes('LAN Docs'))
+    await input.press('Tab')
+    assert.equal(await input.inputValue(), '!docs ')
+    await input.type('sync')
+    await listbox.getByRole('option').first().click()
+    events = await page.evaluate(() => window.events)
+    assert.deepEqual(events.at(-1), {
+      type: 'navigate',
+      url: 'http://docs.lan/search?q=sync',
+      newTab: false,
+    })
   } finally {
     await browser.close()
   }

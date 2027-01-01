@@ -4,6 +4,7 @@ import { AppState, useWindowDimensions } from 'react-native'
 import { WebView } from 'react-native-webview'
 import { Action } from '../../ui/controls/action'
 import { Text } from '../../ui/content/text'
+import { useWebViewRecovery } from '../../ui/content/use-webview-recovery'
 import { Sheet } from '../../ui/layout/sheet'
 
 type PreviewTicket = () => Promise<string>
@@ -52,17 +53,34 @@ export function LocalBrowserPreview(props: Props) {
       subscription.remove()
     }
   }, [page, attempt])
-  const origin = url ? new URL(url).origin : undefined
+  const recovery = useWebViewRecovery(url, {
+    onGiveUp: () => setError(uiText('This page stopped unexpectedly. Reload to try again.')),
+  })
+  const origin = (() => {
+    if (!url) return undefined
+    try {
+      return new URL(url).origin
+    } catch {
+      return undefined
+    }
+  })()
   return (
     <Sheet title={uiText('Local preview')} onClose={onClose} scrollable={false}>
       <Text selectable>{page}</Text>
       {error ? (
         <>
           <Text accessibilityRole="alert">{error}</Text>
-          <Action label={uiText('Retry')} onPress={() => setAttempt((value) => value + 1)} />
+          <Action
+            label={uiText('Retry')}
+            onPress={() => {
+              recovery.reset()
+              setAttempt((value) => value + 1)
+            }}
+          />
         </>
       ) : url ? (
         <WebView
+          key={recovery.generation}
           source={{ uri: url }}
           style={{ height: Math.max(180, height * 0.56) }}
           incognito
@@ -77,6 +95,7 @@ export function LocalBrowserPreview(props: Props) {
             }
           }}
           onError={({ nativeEvent }) => setError(nativeEvent.description)}
+          {...recovery.webViewProps}
         />
       ) : (
         <Text>{uiText('Opening preview…')}</Text>

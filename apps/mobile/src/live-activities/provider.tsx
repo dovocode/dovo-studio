@@ -3,7 +3,13 @@ import Constants from 'expo-constants'
 import { useMobileAccount } from '../runtime/connection/account-provider'
 import type { ActivityDelivery } from './controller'
 import { createLiveActionQueue, parseLiveActionUrl, sendLiveAction } from './live-actions'
-import { liveTaskProps, runtimeComputerName, ACCOUNT_DIRECTORY_URL } from '@dovo/protocol'
+import {
+  createRuntimeClient,
+  liveTaskProps,
+  responses,
+  runtimeComputerName,
+  ACCOUNT_DIRECTORY_URL,
+} from '@dovo/protocol'
 import { useAppActive } from '../runtime/state/app-active'
 import { nativeEffect } from '../runtime/state/native-effect'
 import { Effect } from 'effect'
@@ -74,7 +80,11 @@ export function LiveActivityProvider({ children }: { children: ReactNode }) {
   const [enabled, updateEnabled, enabledRef] = useApplicationState(true),
     [error, setError] = useApplicationState('')
   const [supported] = useApplicationState(
-    () => Platform.OS === 'ios' && !!requireOptionalNativeModule('ExpoWidgets'),
+    () =>
+      (Platform.OS === 'ios' && !!requireOptionalNativeModule('ExpoWidgets')) ||
+      (Platform.OS === 'android' &&
+        (!!requireOptionalNativeModule('ExpoNotificationPresenter') ||
+          !!requireOptionalNativeModule('ExpoPushTokenManager'))),
   )
   const hasRunningTasks = useMemo(
     () =>
@@ -201,7 +211,158 @@ export function LiveActivityProvider({ children }: { children: ReactNode }) {
     }, 250)
   }, [active, activityRevision, ready, enabled, identity])
   useEffect(() => {
-    if (!supported) return
+    if (!supported || Platform.OS !== 'android') return
+    let disposed = false
+    let lastSignature = ''
+    let activeTaskTarget: { runtimeId: string; taskId: string; runId?: string } | null = null
+    let responseSub: { remove: () => void } | undefined
+    const ONGOING_ID = 'dovo-ongoing-progress'
+    const ONGOING_CHANNEL = 'dovo-ongoing-progress'
+    const ONGOING_CATEGORY = 'dovo-ongoing-task'
+
+    const init = async () => {
+      const saved = await AsyncStorage.getItem(preferenceKey).catch(() => null)
+      if (disposed) return
+      updateEnabled(saved !== 'false')
+      const Notifications = await import('expo-notifications')
+      if (disposed) return
+      await Notifications.setNotificationChannelAsync(ONGOING_CHANNEL, {
+        name: 'Ongoing task progress',
+        importance: Notifications.AndroidImportance.LOW,
+        enableVibrate: false,
+        sound: null,
+      })
+      await Notifications.setNotificationCategoryAsync(ONGOING_CATEGORY, [
+        {
+          identifier: 'dovo-ongoing-open',
+          buttonTitle: 'Open',
+          options: { opensAppToForeground: true },
+        },
+        {
+          identifier: 'dovo-ongoing-stop',
+          buttonTitle: 'Stop',
+          options: { opensAppToForeground: false, isDestructive: true },
+        },
+      ])
+      responseSub = Notifications.addNotificationResponseReceivedListener((response) => {
+        if (response.actionIdentifier !== 'dovo-ongoing-stop') return
+        const target = activeTaskTarget
+        if (!target) return
+        const entry = latest.current.overviews.find((item) => item.profile.id === target.runtimeId)
+        if (!entry) return
+        void runClientEffect(
+          createRuntimeClient(entry.profile.connection).requestEffect(
+            '/api/tasks/cancel',
+            { id: target.taskId, ...(target.runId ? { runId: target.runId } : {}) },
+            responses.ok,
+          ),
+        ).catch(() => undefined)
+      })
+      const syncAndroidProgress = async () => {
+        if (disposed) return
+        if (!enabledRef.current || !latest.current.ready) {
+          if (lastSignature) {
+            lastSignature = ''
+            activeTaskTarget = null
+            await Notifications.dismissNotificationAsync(ONGOING_ID).catch(() => undefined)
+          }
+          return
+        }
+        let primary:
+          | {
+              runtimeId: string
+              taskId: string
+              runId?: string
+              title: string
+              body: string
+              totalRunning: number
+            }
+          | undefined
+        let totalRunning = 0
+        for (const source of latest.current.overviews) {
+          const snapshot = source.snapshot
+          if (!snapshot) continue
+          const running = snapshot.workspace.tasks.filter(
+            (task) => task.status === 'running' && !task.archived,
+          )
+          totalRunning += running.length
+          if (!primary && running.length > 0) {
+            const task = running[0]!
+            const repoName =
+              snapshot.workspace.repositories.find((repo) => repo.id === task.repositoryId)?.name ??
+              ''
+            const needsInput = [...snapshot.questions, ...snapshot.approvals].some(
+              (item) => item.taskId === task.id,
+            )
+            const props = liveTaskProps(
+              task,
+              runtimeComputerName(source),
+              repoName,
+              needsInput,
+              running.length,
+            )
+            primary = {
+              runtimeId: source.profile.id,
+              taskId: task.id,
+              runId: props.runId,
+              title: props.title,
+              body: [props.activity, props.project, props.device].filter(Boolean).join(' · '),
+              totalRunning,
+            }
+          }
+        }
+        if (!primary) {
+          if (lastSignature) {
+            lastSignature = ''
+            activeTaskTarget = null
+            await Notifications.dismissNotificationAsync(ONGOING_ID).catch(() => undefined)
+          }
+          return
+        }
+        const suffix = totalRunning > 1 ? ` (+${totalRunning - 1})` : ''
+        const title = `${primary.title}${suffix}`
+        const signature = `${primary.runtimeId}|${primary.taskId}|${title}|${primary.body}`
+        if (signature === lastSignature) return
+        lastSignature = signature
+        activeTaskTarget = {
+          runtimeId: primary.runtimeId,
+          taskId: primary.taskId,
+          runId: primary.runId,
+        }
+        const permission = await Notifications.getPermissionsAsync().catch(() => undefined)
+        if (!permission?.granted || disposed) return
+        await Notifications.scheduleNotificationAsync({
+          identifier: ONGOING_ID,
+          content: {
+            title,
+            body: primary.body,
+            sticky: true,
+            autoDismiss: false,
+            categoryIdentifier: ONGOING_CATEGORY,
+            data: {
+              runtimeId: primary.runtimeId,
+              taskId: primary.taskId,
+            },
+          },
+          trigger: { channelId: ONGOING_CHANNEL },
+        }).catch(() => undefined)
+      }
+      refresh.current = () => {
+        void syncAndroidProgress()
+      }
+      await syncAndroidProgress()
+    }
+    void init().catch(() => undefined)
+    return () => {
+      disposed = true
+      responseSub?.remove()
+      clearTimeout(refreshTimer.current)
+      refreshTimer.current = undefined
+      refresh.current = () => {}
+    }
+  }, [supported])
+  useEffect(() => {
+    if (!supported || Platform.OS !== 'ios') return
     const commands = clientTaskScope()
     let disposed = false
     const native = <A,>(run: () => Promise<A>) =>

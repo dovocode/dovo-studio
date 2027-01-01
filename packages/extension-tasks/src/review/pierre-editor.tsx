@@ -18,8 +18,16 @@ import {
   type FileDiffOptions,
 } from '@pierre/diffs/react'
 import { Button, LineCommentForm, MessageResponse } from '@dovo/studio-ui'
+import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 import { decode, mutableStruct, type CodeFinding } from '@dovo/protocol'
-import type { ChangedFile, Task } from '@dovo/studio-core'
+import {
+  shortcutMac,
+  useAppPreferences,
+  useStudioHost,
+  type ChangedFile,
+  type Task,
+} from '@dovo/studio-core'
+import { useRepositoryOpen } from '@dovo/studio-core/repository-open'
 import { commentPosition } from './comment-position'
 import { formatCodeReference } from '../detail/code-reference'
 import { useReviewDraftText } from './review-drafts'
@@ -65,6 +73,12 @@ export function PierreEditor({
   onReference?: (text: string) => void
 }) {
   const uiText = useInterfaceText()
+  const host = useStudioHost()
+  const openRepository = useRepositoryOpen()
+  const { preferredRepositoryOpenTarget } = useAppPreferences()
+  const [copiedLocation, setCopiedLocation] = useApplicationState(false)
+  const [openError, setOpenError] = useApplicationState('')
+  const modKey = shortcutMac() ? '⌘' : 'Ctrl+'
 
   const taskId = task.id
   const [ready, setReady] = useApplicationState(false)
@@ -255,6 +269,30 @@ export function PierreEditor({
       anchors.push({ side: 'additions', lineNumber: finding.line })
   }
   if (loadError) throw loadError
+  const locationLabel = selection
+    ? selection.start === selection.end
+      ? `${file.path}:${selection.start}`
+      : `${file.path}:${selection.start}-${selection.end}`
+    : focusedLine
+      ? `${file.path}:${focusedLine}`
+      : file.path
+  const copyLocation = () => {
+    void copyTextToClipboard(locationLabel)
+      .then(() => {
+        setCopiedLocation(true)
+        setTimeout(() => setCopiedLocation(false), 1800)
+      })
+      .catch(() => {})
+  }
+  const openInEditor = () => {
+    setOpenError('')
+    void openRepository(
+      { taskId: task.id, path: file.path },
+      preferredRepositoryOpenTarget ?? 'vscode',
+    ).catch((cause: unknown) =>
+      setOpenError(cause instanceof Error ? cause.message : String(cause)),
+    )
+  }
   const editorActions = (
     <>
       {headerActionsTarget && dirty && (
@@ -263,6 +301,28 @@ export function PierreEditor({
           title="Unsaved draft"
           className="size-1.5 shrink-0 rounded-full bg-status-warning"
         />
+      )}
+      <Button
+        size="sm"
+        variant="ghost"
+        className="h-7 px-2 text-xs text-ink-secondary hover:text-ink-primary"
+        title={`Copy ${locationLabel}`}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={copyLocation}
+      >
+        {copiedLocation ? 'Copied' : selection ? `Copy :${selection.start}` : 'Copy path'}
+      </Button>
+      {host.repositoryOpener && !task.example && (
+        <Button
+          size="sm"
+          variant="ghost"
+          className="h-7 px-2 text-xs text-ink-secondary hover:text-ink-primary"
+          title={`Open ${file.path} in editor`}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={openInEditor}
+        >
+          Open in editor
+        </Button>
       )}
       {selection && onReference && (
         <Button
@@ -457,11 +517,16 @@ export function PierreEditor({
             · {m.diffComment?.body}
           </p>
         ))}
+      {openError && (
+        <p role="alert" className="border-t px-3 py-1 text-micro text-destructive">
+          {openError}
+        </p>
+      )}
       <div className="border-t px-3 py-1 text-micro text-muted-foreground">
         {readOnly
           ? 'Historical diff · Select lines to reference in the composer'
           : editing
-            ? 'Editing draft · ⌘Z undo · ⌘F find · Save draft or cancel to continue'
+            ? `Editing draft · ${modKey}Z undo · ${modKey}F find · Save draft or cancel to continue`
             : 'Drag line numbers or Shift-click for a range · Click + for one line · Edit changes file contents'}
       </div>
     </div>

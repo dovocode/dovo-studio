@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from 'node:crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { readFileSync } from 'node:fs'
 import { Schema } from 'effect'
@@ -27,6 +28,7 @@ import {
   SHARE_MAX_BYTES,
 } from '@dovo/protocol'
 import { clientAddress } from '@dovo/protocol/client-address'
+import { createFixedWindowRateLimiter } from '@dovo/protocol/rate-limit'
 import { marked } from 'marked'
 import { ArtifactStore, ShareError } from './store.js'
 import { artifactPage } from './pages.js'
@@ -86,11 +88,15 @@ export function createArtifactServer(options: {
     throw new Error('Configure a 32-byte base64url artifact service key')
   const script =
     options.viewerScript ?? readFileSync(new URL('./viewer.js', import.meta.url), 'utf8')
+  const scriptEtag = `"${createHash('sha256').update(script).digest('hex').slice(0, 32)}"`
   const sharingScript =
     options.sharingScript ??
     (options.viewerScript !== undefined
       ? ''
       : readFileSync(new URL('./sharing-viewer.js', import.meta.url), 'utf8'))
+  const sharingScriptEtag = `"${createHash('sha256').update(sharingScript).digest('hex').slice(0, 32)}"`
+  const serviceKeyDigest = createHash('sha256').update(`Bearer ${options.serviceKey}`).digest()
+  const startedAt = store.now()
   const cookieName = origin.startsWith('https:') ? '__Host-dovo-artifacts' : 'dovo-artifacts'
   const cookie = (res: ServerResponse, token: string, seconds = 28800) =>
     res.setHeader(
@@ -172,30 +178,11 @@ export function createArtifactServer(options: {
         }
     store.prune()
   }
-  const windows = new Map<string, { count: number; until: number }>()
-  let lastLimitAt = -Infinity
-  let windowsOrdered = true
+  const limiter = createFixedWindowRateLimiter({ now: () => store.now() })
   const limit = (key: string, max: number) => {
-    const now = store.now()
-    if (now < lastLimitAt) windowsOrdered = false
-    lastLimitAt = now
-    let previousUntil = -Infinity
-    let stillOrdered = true
-    for (const [id, value] of windows) {
-      if (value.until <= now) {
-        windows.delete(id)
-        continue
-      }
-      if (windowsOrdered) break
-      if (value.until < previousUntil) stillOrdered = false
-      previousUntil = value.until
-    }
-    if (!windowsOrdered && stillOrdered) windowsOrdered = true
-    const existing = windows.get(key)
-    if ((!existing && windows.size >= 10000) || (existing?.count ?? 0) + 1 > max)
-      throw new ShareError(429, 'Too many requests. Try again later')
-    if (existing) existing.count++
-    else windows.set(key, { count: 1, until: now + 60_000 })
+    const result = limiter.check(key, max)
+    if (!result.allowed)
+      throw new ShareError(429, 'Too many requests. Try again later', result.retryAfterSeconds)
   }
   const address = clientAddress(options.trustedProxies ?? [])
   const requestSlots = 8
@@ -206,10 +193,22 @@ export function createArtifactServer(options: {
     if (req.method === 'OPTIONS') return json(res, 204, {})
     limit('ip:' + address(req), 1200)
     if (req.method === 'GET' && path === '/viewer.js') {
+      res.setHeader('Cache-Control', 'public, max-age=300, must-revalidate')
+      res.setHeader('ETag', scriptEtag)
+      if (matchesTag(req.headers['if-none-match'], scriptEtag)) {
+        res.writeHead(304)
+        return res.end()
+      }
       res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' })
       return res.end(script)
     }
     if (req.method === 'GET' && path === '/sharing-viewer.js') {
+      res.setHeader('Cache-Control', 'public, max-age=300, must-revalidate')
+      res.setHeader('ETag', sharingScriptEtag)
+      if (matchesTag(req.headers['if-none-match'], sharingScriptEtag)) {
+        res.writeHead(304)
+        return res.end()
+      }
       res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' })
       return res.end(sharingScript)
     }
@@ -567,13 +566,40 @@ export function createArtifactServer(options: {
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS')
     }
     if (req.method === 'GET' && req.url?.split('?', 1)[0] === '/health') {
-      return json(res, 200, { ok: true, service: 'dovo-artifacts' })
+      const url = new URL(req.url ?? '/health', origin)
+      const wantsDetail = url.searchParams.get('detail') === '1'
+      const clientIp = address(req)
+      const authDigest = createHash('sha256')
+        .update(req.headers.authorization ?? '')
+        .digest()
+      const detailAuthorized =
+        wantsDetail &&
+        (clientIp === '127.0.0.1' ||
+          clientIp === '::1' ||
+          timingSafeEqual(authDigest, serviceKeyDigest))
+      return json(res, 200, {
+        ok: true,
+        service: 'dovo-artifacts',
+        ...(detailAuthorized
+          ? {
+              detail: {
+                uptimeSeconds: Math.max(0, Math.floor((store.now() - startedAt) / 1000)),
+                activeRequests: active,
+                maxRequests: requestSlots,
+                ready: active < requestSlots,
+              },
+            }
+          : {}),
+      })
     }
     if (req.method === 'GET' && req.url?.split('?', 1)[0] === '/ready') {
       const ready = active < requestSlots
       return json(res, ready ? 200 : 503, { ready })
     }
-    if (active >= requestSlots) return json(res, 503, { error: 'Artifact service is busy' })
+    if (active >= requestSlots) {
+      res.setHeader('Retry-After', '5')
+      return json(res, 503, { error: 'Artifact service is busy' })
+    }
     active++
     void handle(req, res)
       .catch((error) => {
@@ -581,6 +607,8 @@ export function createArtifactServer(options: {
           res.destroy()
           return
         }
+        if (error instanceof ShareError && error.retryAfterSeconds)
+          res.setHeader('Retry-After', String(error.retryAfterSeconds))
         json(
           res,
           error instanceof ShareError ? error.status : error instanceof ValidationError ? 400 : 500,

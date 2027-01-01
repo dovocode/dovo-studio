@@ -1,7 +1,7 @@
 import { DatabaseSpace } from '../runtime/connection/database-space'
 import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { companionCopy } from '../shell/companion-copy'
+import { useCompanionCopy } from '../shell/companion-copy'
 import { openQuickOpen } from '../shell/quick-open'
 import { AccountPanel } from '../runtime/connection/account-panel'
 import { ServiceUrlSettings } from '../runtime/connection/service-url-settings'
@@ -23,6 +23,7 @@ import { TaskDefaultSettings } from '../runtime/preferences/task-default-setting
 import { RuntimePreferences } from '../runtime/connection/runtime-preferences'
 import { useContext, useEffect, useRef, useState } from 'react'
 import { router, useLocalSearchParams } from 'expo-router'
+import { Schema } from 'effect'
 import {
   pairingInvitation,
   decode,
@@ -32,8 +33,13 @@ import {
 } from '@dovo/protocol'
 import { mobileWorkflow } from '../runtime/state/native-effect'
 import { useApplicationState } from '../runtime/state/application-state'
-import { Alert, Platform, View } from 'react-native'
+import { Alert, Platform, RefreshControl, View } from 'react-native'
 import { AppScrollView as ScrollView } from '../ui/layout/scroll'
+import {
+  countOfflineComputers,
+  formatLatencyMs,
+  measureComputerLatency,
+} from './mobile-refinements'
 import type { RuntimeProfile } from '@dovo/protocol'
 import { clientScopeKey } from '@dovo/client-runtime'
 import { ActivityLog } from '../runtime/state/activity'
@@ -58,6 +64,7 @@ import { SettingsGroup, SettingsRow, settingsInset, settingsTextInset } from './
 import { ScreenHeader } from '../ui/layout/screen-header'
 export default function DevicesScreen() {
   const uiText = useInterfaceText()
+  const copy = useCompanionCopy()
 
   const { colors, styles } = useTheme()
 
@@ -126,6 +133,50 @@ export default function DevicesScreen() {
   }, [params.address, params.code, params.expiresAt, params.peer, params.pairingError])
   const [shortcuts, setShortcuts] = useApplicationState(false)
   const [showMap, setShowMap] = useApplicationState(false)
+  const [refreshingDevices, setRefreshingDevices] = useState(false)
+  const [latencyByProfile, setLatencyByProfile] = useState<Readonly<Record<string, number>>>({})
+  const offlineCount = countOfflineComputers(overviews)
+  const measureOnlineLatencies = async () => {
+    if (typeof runtime.readRuntime !== 'function') return
+    const onlineEntries = overviews.filter((entry) => entry.connected)
+    if (!onlineEntries.length) return
+    const measured = await Promise.all(
+      onlineEntries.map(async (entry) => {
+        const ms = await measureComputerLatency(() =>
+          runtime.readRuntime(
+            entry.profile,
+            '/api/snapshot?scope=overview',
+            undefined,
+            Schema.Unknown,
+            'GET',
+          ),
+        )
+        return [entry.profile.id, ms] as const
+      }),
+    )
+    setLatencyByProfile((previous) => {
+      const next: Record<string, number> = { ...previous }
+      for (const [id, ms] of measured) {
+        if (ms !== null) next[id] = ms
+      }
+      return next
+    })
+  }
+  const handleRefreshDevices = () => {
+    if (refreshingDevices) return
+    setRefreshingDevices(true)
+    void Promise.resolve(runtime.refreshAll?.())
+      .then(() => measureOnlineLatencies())
+      .finally(() => setRefreshingDevices(false))
+  }
+  const onlineKey = overviews
+    .filter((entry) => entry.connected)
+    .map((entry) => entry.profile.id)
+    .join(',')
+  useEffect(() => {
+    if (!onlineKey || typeof runtime.readRuntime !== 'function') return
+    void measureOnlineLatencies()
+  }, [onlineKey])
   const edited = overviews.find(
     (entry) =>
       entry.profile.id === editing?.id &&
@@ -155,6 +206,11 @@ export default function DevicesScreen() {
       />
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
+        refreshControl={
+          RefreshControl ? (
+            <RefreshControl refreshing={refreshingDevices} onRefresh={handleRefreshDevices} />
+          ) : undefined
+        }
         contentContainerStyle={[
           styles.content,
           {
@@ -194,7 +250,12 @@ export default function DevicesScreen() {
                   entry.connected
                     ? [
                         uiText('Online · {value0}', {
-                          value0: connectionType(entry.profile.connection, entry.connected)?.label,
+                          value0: [
+                            connectionType(entry.profile.connection, entry.connected)?.label,
+                            formatLatencyMs(latencyByProfile[entry.profile.id]),
+                          ]
+                            .filter(Boolean)
+                            .join(' · '),
                         }),
                         entry.snapshot?.desktopLockSummary?.state === 'locked'
                           ? uiText('Locked')
@@ -228,6 +289,14 @@ export default function DevicesScreen() {
               setDiscoveredAddress(undefined)
               setAdding(true)
             }}
+          />
+        )}
+        {offlineCount > 0 && (
+          <Action
+            label={`${uiText('Reconnect')} (${offlineCount})`}
+            secondary
+            disabled={refreshingDevices}
+            onPress={handleRefreshDevices}
           />
         )}
         {!!overviews.length && (
@@ -427,15 +496,13 @@ export default function DevicesScreen() {
             <InterfaceText>{'dovo://launch'}</InterfaceText>
           </Text>
           <Text style={styles.muted}>
-            {Platform.OS === 'ios'
-              ? companionCopy.shortcutsQuickAiIos
-              : companionCopy.shortcutsQuickAiAndroid}
+            {Platform.OS === 'ios' ? copy.shortcutsQuickAiIos : copy.shortcutsQuickAiAndroid}
           </Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
             <Action
               compact
               variant="outline"
-              label={companionCopy.quickAi}
+              label={copy.quickAi}
               onPress={() => {
                 setShortcuts(false)
                 openQuickOpen('ai')
@@ -452,10 +519,10 @@ export default function DevicesScreen() {
             />
           </View>
           <Text selectable style={styles.muted}>
-            {companionCopy.shortcutsQuickAiUrl}
+            {copy.shortcutsQuickAiUrl}
           </Text>
           <Text selectable style={styles.muted}>
-            {companionCopy.shortcutsSearchUrl}
+            {copy.shortcutsSearchUrl}
           </Text>
           <Text style={styles.text}>
             <InterfaceText>

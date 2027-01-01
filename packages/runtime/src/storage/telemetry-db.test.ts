@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vite-plus/test'
@@ -91,5 +91,26 @@ describe('telemetry companion database', () => {
     // Closing coreDb automatically closes telemetryDb.
     coreDb.close()
     expect(telemetryDb.open).toBe(false)
+  })
+
+  it('disables SQLite mmap by default and quarantines a corrupt telemetry.sqlite on startup', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dovo-telemetry-corrupt-'))
+    tempDirs.push(dir)
+    const corePath = join(dir, 'runtime.sqlite')
+    const coreDb = openDatabase(corePath)
+    try {
+      expect(coreDb.pragma('mmap_size', { simple: true })).toBe(0)
+      const telemetryPath = telemetryDatabasePath(corePath)
+      writeFileSync(telemetryPath, 'not-a-valid-sqlite-database-header')
+
+      const telemetryDb = openTelemetryDatabase(coreDb)
+      expect(telemetryDb).not.toBe(coreDb)
+      expect(telemetryDb.pragma('mmap_size', { simple: true })).toBe(0)
+      expect(telemetryDb.pragma('quick_check', { simple: true })).toBe('ok')
+      const files = readdirSync(dir)
+      expect(files.some((file) => file.startsWith('telemetry.sqlite.corrupt.'))).toBe(true)
+    } finally {
+      coreDb.close()
+    }
   })
 })

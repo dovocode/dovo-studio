@@ -92,6 +92,11 @@ class AndroidBrowserEngineTest {
       events.add("clearFind:$profileName")
     }
 
+    override fun captureThumbnail(maxWidth: Int, quality: Int): String? {
+      events.add("thumb:$profileName:$maxWidth:$quality")
+      return "data:image/jpeg;base64,fake"
+    }
+
     override fun onResume() {}
     override fun onPause() {}
 

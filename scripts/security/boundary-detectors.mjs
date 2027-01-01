@@ -17,14 +17,49 @@ const CONTEXT_BRIDGE_METHODS = new Set(['exposeInMainWorld'])
 const PROTOCOL_APP_EVENTS = new Set(['open-url', 'second-instance'])
 const PROTOCOL_APP_METHODS = new Set(['setAsDefaultProtocolClient'])
 const LINKING_RECEIVERS = new Set(['Linking', 'ExpoLinking'])
+const CHILD_PROCESS_EXEC_METHODS = new Set([
+  'execFile',
+  'execFileSync',
+  'exec',
+  'execSync',
+  'spawn',
+  'spawnSync',
+])
+const MCP_TRANSPORT_CTORS = new Map([
+  ['DiagnosticStdioTransport', 'stdio'],
+  ['StdioClientTransport', 'stdio'],
+  ['StreamableHTTPClientTransport', 'streamable-http'],
+  ['SSEClientTransport', 'sse'],
+])
+const A2UI_SCHEMA_RECEIVERS = new Map([
+  ['a2uiCommandSchema', 'command'],
+  ['a2uiSubmitSchema', 'submit'],
+  ['a2uiDraftSchema', 'draft'],
+  ['a2uiStateSchema', 'state'],
+])
 
 export const DEFAULT_BOUNDARY_DIRS = [
   'apps/desktop/electron',
   'packages/runtime/src/http',
+  'packages/runtime/src/storage/external-secret-resolver.ts',
+  'packages/runtime/src/mcp-apps',
+  'packages/runtime/src/connectors/external-connectors.ts',
   'apps/mobile/src/shell',
 ]
 
 export function listTsFiles(dir, out = []) {
+  const rootStat = statSync(dir)
+  if (rootStat.isFile()) {
+    if (
+      (dir.endsWith('.ts') || dir.endsWith('.tsx')) &&
+      !dir.endsWith('.d.ts') &&
+      !dir.endsWith('.test.ts') &&
+      !dir.endsWith('.test.tsx')
+    ) {
+      out.push(dir)
+    }
+    return out
+  }
   for (const entry of readdirSync(dir)) {
     const full = join(dir, entry)
     const st = statSync(full)
@@ -241,6 +276,25 @@ export function detectTrustBoundaries({ rootDir, files, virtualFiles }) {
               kind: 'http.createServer',
               name: relFile.includes('browser-cdp') ? 'local-cdp' : 'runtime-http',
             })
+          } else if (
+            relFile.endsWith('external-secret-resolver.ts') &&
+            CHILD_PROCESS_EXEC_METHODS.has(resolved.member)
+          ) {
+            boundaries.push({
+              file: relFile,
+              kind: `child_process.${resolved.member}`,
+              name: 'external-secret-cli',
+            })
+          } else if (
+            relFile.endsWith('mcp-apps/a2ui.ts') &&
+            A2UI_SCHEMA_RECEIVERS.has(resolved.receiver) &&
+            resolved.member === 'parse'
+          ) {
+            boundaries.push({
+              file: relFile,
+              kind: 'a2ui.boundary',
+              name: A2UI_SCHEMA_RECEIVERS.get(resolved.receiver),
+            })
           }
         } else if (
           resolved?.kind === 'root' &&
@@ -251,6 +305,49 @@ export function detectTrustBoundaries({ rootDir, files, virtualFiles }) {
             file: relFile,
             kind: 'http.createServer',
             name: relFile.includes('browser-cdp') ? 'local-cdp' : 'runtime-http',
+          })
+        } else if (
+          resolved?.kind === 'root' &&
+          relFile.endsWith('external-secret-resolver.ts') &&
+          CHILD_PROCESS_EXEC_METHODS.has(resolved.name)
+        ) {
+          boundaries.push({
+            file: relFile,
+            kind: `child_process.${resolved.name}`,
+            name: 'external-secret-cli',
+          })
+        } else if (
+          resolved?.kind === 'root' &&
+          relFile.endsWith('external-secret-resolver.ts') &&
+          resolved.name === 'promisify'
+        ) {
+          const argResolved = resolveExpr(node.arguments?.[0], scope)
+          if (argResolved?.kind === 'root' && CHILD_PROCESS_EXEC_METHODS.has(argResolved.name)) {
+            boundaries.push({
+              file: relFile,
+              kind: `child_process.${argResolved.name}`,
+              name: 'external-secret-cli',
+            })
+          }
+        } else if (
+          resolved?.kind === 'root' &&
+          relFile.endsWith('external-connectors.ts') &&
+          (resolved.name === 'createHmac' || resolved.name === 'timingSafeEqual')
+        ) {
+          boundaries.push({
+            file: relFile,
+            kind: `webhook.${resolved.name}`,
+            name: 'bot_signed_webhooks',
+          })
+        } else if (
+          resolved?.kind === 'root' &&
+          relFile.endsWith('mcp-apps/a2ui.ts') &&
+          resolved.name === 'a2uiBounded'
+        ) {
+          boundaries.push({
+            file: relFile,
+            kind: 'a2ui.boundary',
+            name: 'a2uiBounded',
           })
         }
       } else if (node.type === 'NewExpression') {
@@ -264,6 +361,16 @@ export function detectTrustBoundaries({ rootDir, files, virtualFiles }) {
             file: relFile,
             kind: 'ws.WebSocketServer',
             name: relFile.includes('browser-cdp') ? 'local-cdp-ws' : 'runtime-ws',
+          })
+        } else if (
+          resolved?.kind === 'root' &&
+          relFile.startsWith('packages/runtime/src/mcp-apps/') &&
+          MCP_TRANSPORT_CTORS.has(resolved.name)
+        ) {
+          boundaries.push({
+            file: relFile,
+            kind: 'mcp.transport',
+            name: MCP_TRANSPORT_CTORS.get(resolved.name),
           })
         }
       }

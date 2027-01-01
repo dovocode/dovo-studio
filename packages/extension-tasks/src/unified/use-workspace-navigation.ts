@@ -12,7 +12,10 @@ function visibleRows(container: HTMLElement) {
   )
 }
 
-export function useWorkspaceNavigation(clearSearch: () => void) {
+export function useWorkspaceNavigation(
+  clearSearch: () => void,
+  onTypeShortcut?: (index: number) => void,
+) {
   const sidebarRef = useRef<HTMLDivElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   useEffect(() => {
@@ -81,6 +84,15 @@ export function useWorkspaceNavigation(clearSearch: () => void) {
         return
       }
       if (!sidebar.contains(target)) return
+      if (
+        onTypeShortcut &&
+        target !== search &&
+        (event.key === '1' || event.key === '2' || event.key === '3' || event.key === '4')
+      ) {
+        event.preventDefault()
+        onTypeShortcut(Number(event.key) - 1)
+        return
+      }
       if (event.key === 'Escape') {
         event.preventDefault()
         if (search.value) {
@@ -122,6 +134,6 @@ export function useWorkspaceNavigation(clearSearch: () => void) {
       window.removeEventListener('blur', jump.cancel)
       window.removeEventListener('pointerdown', jump.cancel, true)
     }
-  }, [clearSearch])
+  }, [clearSearch, onTypeShortcut])
   return { sidebarRef, searchRef }
 }

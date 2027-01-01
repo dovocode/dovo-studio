@@ -24,6 +24,7 @@ import { previewDevices, previewDeviceAction } from '../../previews/devices.js'
 import { foreignDeviceScope } from '../../previews/device-hosts.js'
 import { iosDeployDevices } from '../../previews/ios-device-deploy.js'
 import { discoverIosDeployConfig, saveIosDeployConfig } from '../../previews/ios-deploy-config.js'
+import { readLocalSshConfig } from '../../previews/ssh-config.js'
 const id = maxValue(minValue(Schema.String, 1), 200)
 const scopeSchema = mutableStruct({ taskId: id })
 const sessionSchema = mutableStruct({ taskId: id, id })
@@ -76,7 +77,11 @@ export async function deviceHostRoute(
     agent &&
     ((path === '/api/device-hosts' && method !== 'GET') ||
       (path === '/api/device-hosts/ios-deploy' && method !== 'GET') ||
-      ['/api/device-hosts/test', '/api/device-hosts/remove'].includes(path))
+      [
+        '/api/device-hosts/test',
+        '/api/device-hosts/remove',
+        '/api/device-hosts/ssh-config',
+      ].includes(path))
   )
     throw new HttpError(403, 'Device host configuration is managed by the paired client')
   if (
@@ -113,6 +118,10 @@ export async function deviceHostRoute(
       return saveIosDeployConfig(value, s.store.get().repositories)
     }
     throw new HttpError(405, 'iOS deployment configuration supports GET and POST')
+  }
+  if (path === '/api/device-hosts/ssh-config') {
+    if (method !== 'GET') throw new HttpError(405, 'SSH config discovery requires GET')
+    return readLocalSshConfig()
   }
   if (method !== 'POST') throw new HttpError(405, 'Device host operation requires POST')
   if (path === '/api/device-hosts/test') return s.deviceHosts.test(await body(request, 16384))

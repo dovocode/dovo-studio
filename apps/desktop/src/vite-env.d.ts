@@ -7,7 +7,21 @@ interface Window {
     onStudioShortcut: (
       listener: (action: import('../electron/studio-shortcuts').StudioShortcut) => void,
     ) => () => void
-    updateTray: (enabled: boolean, running: number, waiting: number) => Promise<void>
+    updateTray: (
+      enabled: boolean,
+      running: number,
+      waiting: number,
+      waitingThreads?: ReadonlyArray<{ id: string; title: string; runtimeId: string }>,
+    ) => Promise<void>
+    onTrayAction?: (listener: (action: 'new-thread') => void) => () => void
+    onPowerResume?: (listener: () => void) => () => void
+    keyring?: {
+      status: () => Promise<import('../electron/linux-keyring-fallback').DesktopKeyringStatus>
+      unlockPassphrase: (
+        passphrase: string,
+      ) => Promise<import('../electron/linux-keyring-fallback').DesktopKeyringStatus>
+      lock: () => Promise<import('../electron/linux-keyring-fallback').DesktopKeyringStatus>
+    }
     fileMenu: (address: string, path: string) => Promise<void>
     shouldNotify: (kind: string, skipFinished: boolean) => boolean
     onNativeTooltipDismiss: (listener: () => void) => () => void

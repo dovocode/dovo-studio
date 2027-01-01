@@ -9,7 +9,7 @@ import {
 } from '@dovo/protocol'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { EditChatImage } from './chat-image-edit-context'
-import { useContext, useEffect, useMemo, useRef } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { ConversationVisibilityContext } from '../conversation-visibility'
 import { File, FileImage, X, Pencil } from 'lucide-react'
 import {
@@ -18,6 +18,40 @@ import {
   fileSizeLabel,
   type Attachment,
 } from '@dovo/studio-core'
+
+export function estimateAttachmentTokens(
+  file: Attachment,
+  dimensions?: { width: number; height: number },
+): number {
+  if (isImageAttachment(file)) {
+    if (dimensions && dimensions.width > 0 && dimensions.height > 0) {
+      const tiles =
+        Math.ceil(Math.min(dimensions.width, 2048) / 512) *
+        Math.ceil(Math.min(dimensions.height, 2048) / 512)
+      return 85 + tiles * 170
+    }
+    return Math.max(255, Math.min(1600, Math.round(file.size / 400)))
+  }
+  if (/^audio\//.test(file.mime)) return Math.max(100, Math.round(file.size / 320))
+  if (file.mime === 'application/pdf' || /\.pdf$/i.test(file.name)) {
+    return Math.max(200, Math.round(file.size / 14))
+  }
+  return Math.max(1, Math.round(file.size / 4))
+}
+
+export function formatTokenEstimate(tokens: number): string {
+  if (tokens >= 1000) return `~${(tokens / 1000).toFixed(tokens >= 10_000 ? 0 : 1)}k tok`
+  return `~${tokens} tok`
+}
+
+function attachmentKindLabel(file: Attachment): string {
+  if (file.mime === 'application/pdf' || /\.pdf$/i.test(file.name)) return 'PDF'
+  if (/^audio\//.test(file.mime)) return 'Audio'
+  if (/^video\//.test(file.mime)) return 'Video'
+  if (isImageAttachment(file)) return 'Image'
+  const ext = file.name.split('.').pop()?.toUpperCase()
+  return ext && ext.length <= 6 && ext !== file.name.toUpperCase() ? ext : 'File'
+}
 import type { WorkspaceContextValue } from '@dovo/studio-core'
 import { useSelectedWorkspace } from '../../workspace-selector'
 import {
@@ -28,6 +62,9 @@ import {
   DialogDescription,
   DialogFooter,
   MessageResponse,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
 } from '@dovo/studio-ui'
 const selectMessageAttachmentsWorkspace = (store: WorkspaceContextValue) => ({
   request: store.request,
@@ -68,6 +105,19 @@ export function MessageAttachments({
   const [preview, setPreview] = useApplicationState<AttachmentRead | null>(null),
     [error, setError] = useApplicationState(''),
     [busy, setBusy] = useApplicationState(false)
+  const [imageDims, setImageDims] = useState<Record<string, { width: number; height: number }>>({})
+  const recordImageDims = (id: string, width: number, height: number) => {
+    if (!width || !height) return
+    setImageDims((prev) =>
+      prev[id]?.width === width && prev[id]?.height === height
+        ? prev
+        : { ...prev, [id]: { width, height } },
+    )
+  }
+  const totalEstimatedTokens = useMemo(
+    () => files.reduce((sum, file) => sum + estimateAttachmentTokens(file, imageDims[file.id]), 0),
+    [files, imageDims],
+  )
   const text = useMemo(
     () =>
       preview &&
@@ -144,7 +194,8 @@ export function MessageAttachments({
     >
       {compact && (
         <span className="sr-only">
-          {files.length} {files.length === 1 ? 'file' : 'files'}
+          {files.length} {files.length === 1 ? 'file' : 'files'} (
+          {formatTokenEstimate(totalEstimatedTokens)})
         </span>
       )}
       <div
@@ -156,6 +207,17 @@ export function MessageAttachments({
       >
         {files.map((file) => {
           const isImage = isImageAttachment(file)
+          const dims = imageDims[file.id]
+          const estTokens = formatTokenEstimate(estimateAttachmentTokens(file, dims))
+          const kindLabel = attachmentKindLabel(file)
+          const metaLine = [
+            kindLabel,
+            fileSizeLabel(file.size),
+            dims ? `${dims.width}×${dims.height}` : '',
+            estTokens,
+          ]
+            .filter(Boolean)
+            .join(' · ')
           const canEditImage =
             !!edit && ['image/png', 'image/jpeg', 'image/webp'].includes(file.mime)
           if (compact && isImage) {
@@ -164,37 +226,60 @@ export function MessageAttachments({
                 key={file.id}
                 className="group relative size-16 shrink-0 rounded-[var(--radius-control)]"
               >
-                <button
-                  type="button"
-                  className="block size-full overflow-hidden rounded-[inherit] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:opacity-40"
-                  disabled={!connected || busy || disabled}
-                  onClick={() => void open(file)}
-                  aria-label={`Preview ${file.name}`}
-                  title={`${file.name} · ${fileSizeLabel(file.size)}`}
-                >
-                  {previews?.get(file.id) ? (
-                    <img
-                      src={previews.get(file.id)}
-                      alt={file.name}
-                      className="size-full object-cover"
-                    />
-                  ) : (
-                    <AttachmentThumbnail taskId={taskId} file={file} compact />
-                  )}
-                </button>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      type="button"
+                      className="block size-full overflow-hidden rounded-[inherit] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:opacity-40"
+                      disabled={!connected || busy || disabled}
+                      onClick={() => void open(file)}
+                      aria-label={`Preview ${file.name}`}
+                    >
+                      {previews?.get(file.id) ? (
+                        <img
+                          src={previews.get(file.id)}
+                          alt={file.name}
+                          className="size-full object-cover"
+                          onLoad={(event) =>
+                            recordImageDims(
+                              file.id,
+                              event.currentTarget.naturalWidth,
+                              event.currentTarget.naturalHeight,
+                            )
+                          }
+                        />
+                      ) : (
+                        <AttachmentThumbnail
+                          taskId={taskId}
+                          file={file}
+                          compact
+                          onDimensions={(w, h) => recordImageDims(file.id, w, h)}
+                        />
+                      )}
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent>{`${file.name} · ${metaLine}`}</TooltipContent>
+                </Tooltip>
+                <span className="pointer-events-none absolute left-0.5 top-0.5 rounded bg-background/85 px-1 text-micro font-medium tabular-nums text-foreground">
+                  {dims ? `${dims.width}×${dims.height}` : estTokens}
+                </span>
                 {remove && (
-                  <button
-                    type="button"
-                    className="group/remove absolute right-0 top-0 flex size-6 items-center justify-center rounded-full text-foreground/85 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-40 [@media(pointer:coarse)]:size-7"
-                    aria-label={`Remove ${file.name}`}
-                    title={`Remove ${file.name}`}
-                    disabled={!connected || busy || disabled}
-                    onClick={() => void remove(file.id)}
-                  >
-                    <span className="flex size-4.5 items-center justify-center rounded-full bg-background/90 transition-colors group-hover/remove:bg-background group-hover/remove:text-destructive">
-                      <X className="size-3" />
-                    </span>
-                  </button>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <button
+                        type="button"
+                        className="group/remove absolute right-0 top-0 flex size-6 items-center justify-center rounded-full text-foreground/85 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-40 [@media(pointer:coarse)]:size-7"
+                        aria-label={`Remove ${file.name}`}
+                        disabled={!connected || busy || disabled}
+                        onClick={() => void remove(file.id)}
+                      >
+                        <span className="flex size-4.5 items-center justify-center rounded-full bg-background/90 transition-colors group-hover/remove:bg-background group-hover/remove:text-destructive">
+                          <X className="size-3" />
+                        </span>
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent>{`Remove ${file.name}`}</TooltipContent>
+                  </Tooltip>
                 )}
                 <div className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-0.5 rounded-b-[inherit] bg-background/90 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 [@media(pointer:coarse)]:opacity-100">
                   <ImageOcr
@@ -205,18 +290,22 @@ export function MessageAttachments({
                     attachText={attachText}
                   />
                   {canEditImage && (
-                    <Button
-                      type="button"
-                      size="icon"
-                      variant="ghost"
-                      className="size-6 shrink-0 rounded-md p-0 text-foreground/85 hover:bg-accent hover:text-foreground [@media(pointer:coarse)]:size-7"
-                      aria-label={`Edit ${file.name}`}
-                      title={`Edit ${file.name}`}
-                      disabled={!connected || busy || disabled}
-                      onClick={() => void edit(file.id)}
-                    >
-                      <Pencil className="size-3" />
-                    </Button>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          className="size-6 shrink-0 rounded-md p-0 text-foreground/85 hover:bg-accent hover:text-foreground [@media(pointer:coarse)]:size-7"
+                          aria-label={`Edit ${file.name}`}
+                          disabled={!connected || busy || disabled}
+                          onClick={() => void edit(file.id)}
+                        >
+                          <Pencil className="size-3" />
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent>{`Edit ${file.name}`}</TooltipContent>
+                    </Tooltip>
                   )}
                 </div>
               </div>
@@ -228,37 +317,45 @@ export function MessageAttachments({
                 key={file.id}
                 className="relative flex h-10 min-w-0 max-w-52 items-center rounded-[var(--radius-control)] transition-colors hover:bg-control-hover"
               >
-                <button
-                  type="button"
-                  className="flex size-full min-w-0 items-center gap-2 rounded-[inherit] pl-2 pr-8 text-left focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:opacity-40"
-                  disabled={!connected || busy || disabled}
-                  onClick={() => void open(file)}
-                  aria-label={`Preview ${file.name}`}
-                  title={`${file.name} · ${fileSizeLabel(file.size)}`}
-                >
-                  <span className="shrink-0 text-muted-foreground">
-                    <File className="size-4" />
-                  </span>
-                  <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="truncate text-xs font-medium text-foreground">
-                      {file.name}
-                    </span>
-                    <span className="truncate text-micro text-muted-foreground">
-                      {fileSizeLabel(file.size)}
-                    </span>
-                  </span>
-                </button>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      type="button"
+                      className="flex size-full min-w-0 items-center gap-2 rounded-[inherit] pl-2 pr-8 text-left focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:opacity-40"
+                      disabled={!connected || busy || disabled}
+                      onClick={() => void open(file)}
+                      aria-label={`Preview ${file.name}`}
+                    >
+                      <span className="shrink-0 text-muted-foreground">
+                        <File className="size-4" />
+                      </span>
+                      <span className="flex min-w-0 flex-1 flex-col">
+                        <span className="truncate text-xs font-medium text-foreground">
+                          {file.name}
+                        </span>
+                        <span className="truncate text-micro tabular-nums text-muted-foreground">
+                          {metaLine}
+                        </span>
+                      </span>
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent>{`${file.name} · ${metaLine}`}</TooltipContent>
+                </Tooltip>
                 {remove && (
-                  <button
-                    type="button"
-                    className="absolute right-1 top-1/2 -translate-y-1/2 flex size-6 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-destructive focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-40 [@media(pointer:coarse)]:size-7"
-                    aria-label={`Remove ${file.name}`}
-                    title={`Remove ${file.name}`}
-                    disabled={!connected || busy || disabled}
-                    onClick={() => void remove(file.id)}
-                  >
-                    <X className="size-3" />
-                  </button>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <button
+                        type="button"
+                        className="absolute right-1 top-1/2 -translate-y-1/2 flex size-6 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-destructive focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-40 [@media(pointer:coarse)]:size-7"
+                        aria-label={`Remove ${file.name}`}
+                        disabled={!connected || busy || disabled}
+                        onClick={() => void remove(file.id)}
+                      >
+                        <X className="size-3" />
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent>{`Remove ${file.name}`}</TooltipContent>
+                  </Tooltip>
                 )}
               </div>
             )
@@ -268,38 +365,54 @@ export function MessageAttachments({
               key={file.id}
               className="flex w-full min-w-0 shrink-0 items-center border-b border-border-hairline px-1 last:border-0"
             >
-              <button
-                type="button"
-                className="flex min-h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-1 text-left transition-colors hover:bg-accent/50 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
-                disabled={!connected || busy || disabled}
-                onClick={() => void open(file)}
-                aria-label={`Preview ${file.name}`}
-                title={`${file.name} · ${fileSizeLabel(file.size)}`}
-              >
-                {isImage ? (
-                  previews?.get(file.id) ? (
-                    <img
-                      src={previews.get(file.id)}
-                      alt={file.name}
-                      className="size-7 shrink-0 rounded-md object-cover"
-                    />
-                  ) : (
-                    <AttachmentThumbnail taskId={taskId} file={file} compact={false} />
-                  )
-                ) : (
-                  <span className="flex size-7 shrink-0 items-center justify-center text-muted-foreground">
-                    <File className="size-4" />
-                  </span>
-                )}
-                <span className="flex min-w-0 flex-1 items-center gap-2">
-                  <span className="min-w-0 flex-1 truncate text-control font-medium">
-                    {file.name}
-                  </span>
-                  <span className="shrink-0 text-xs text-muted-foreground">
-                    {fileSizeLabel(file.size)}
-                  </span>
-                </span>
-              </button>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    className="flex min-h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-1 text-left transition-colors hover:bg-accent/50 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
+                    disabled={!connected || busy || disabled}
+                    onClick={() => void open(file)}
+                    aria-label={`Preview ${file.name}`}
+                  >
+                    {isImage ? (
+                      previews?.get(file.id) ? (
+                        <img
+                          src={previews.get(file.id)}
+                          alt={file.name}
+                          className="size-7 shrink-0 rounded-md object-cover"
+                          onLoad={(event) =>
+                            recordImageDims(
+                              file.id,
+                              event.currentTarget.naturalWidth,
+                              event.currentTarget.naturalHeight,
+                            )
+                          }
+                        />
+                      ) : (
+                        <AttachmentThumbnail
+                          taskId={taskId}
+                          file={file}
+                          compact={false}
+                          onDimensions={(w, h) => recordImageDims(file.id, w, h)}
+                        />
+                      )
+                    ) : (
+                      <span className="flex size-7 shrink-0 items-center justify-center text-muted-foreground">
+                        <File className="size-4" />
+                      </span>
+                    )}
+                    <span className="flex min-w-0 flex-1 items-center gap-2">
+                      <span className="min-w-0 flex-1 truncate text-control font-medium">
+                        {file.name}
+                      </span>
+                      <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                        {metaLine}
+                      </span>
+                    </span>
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent>{`${file.name} · ${metaLine}`}</TooltipContent>
+              </Tooltip>
               {isImage && (
                 <ImageOcr
                   taskId={taskId}
@@ -469,10 +582,12 @@ function AttachmentThumbnail({
   taskId,
   file,
   compact,
+  onDimensions,
 }: {
   taskId: string
   file: Attachment
   compact: boolean
+  onDimensions?: (width: number, height: number) => void
 }) {
   const { request, connected, connection } = useSelectedWorkspace(
     selectAttachmentThumbnailWorkspace,
@@ -521,7 +636,14 @@ function AttachmentThumbnail({
       }
     >
       {src ? (
-        <img src={src} alt={file.name} className="size-full object-cover" />
+        <img
+          src={src}
+          alt={file.name}
+          className="size-full object-cover"
+          onLoad={(event) =>
+            onDimensions?.(event.currentTarget.naturalWidth, event.currentTarget.naturalHeight)
+          }
+        />
       ) : (
         <FileImage
           className={compact ? 'size-5' : 'size-4'}

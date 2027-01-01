@@ -10,6 +10,7 @@ import { NetworkSection } from './governance/network'
 import { PeerSharingSection } from './governance/peer-sharing'
 import { PermissionsSection } from './governance/permissions'
 import { SettingsPage } from './layout'
+import { jumpToGovernanceSection } from './settings-refinements'
 
 export default function GovernanceToolsSettings() {
   const uiText = useInterfaceText()
@@ -55,8 +56,20 @@ function GovernanceSummary({
   const uiText = useInterfaceText()
   const host = useStudioHost()
   const facts = [
-    { label: uiText('Pinned local apps'), count: pinnedSovereignApps?.length },
-    { label: uiText('Active timed permissions'), count: activeCapabilityLeaseCount },
+    {
+      label: uiText('Pinned local apps'),
+      count: pinnedSovereignApps?.length,
+      open: () => {
+        jumpToGovernanceSection('governance-local-apps')
+      },
+    },
+    {
+      label: uiText('Active timed permissions'),
+      count: activeCapabilityLeaseCount,
+      open: () => {
+        jumpToGovernanceSection('governance-permissions')
+      },
+    },
     {
       label: uiText('Pending decisions'),
       count: pendingDecisionCount,

@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomInt, randomUUID } from 'node:crypto'
 import { mkdirSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { Schema } from 'effect'
@@ -32,6 +32,117 @@ type StoredCredential = typeof storedCredentialSchema.Type
 type PasswordStoreFile = {
   credentials: StoredCredential[]
   neverOrigins: string[]
+}
+
+const PASSPHRASE_WORDS = [
+  'amber',
+  'anchor',
+  'atlas',
+  'birch',
+  'breeze',
+  'canyon',
+  'cedar',
+  'cinder',
+  'cobalt',
+  'comet',
+  'coral',
+  'crest',
+  'delta',
+  'drift',
+  'ember',
+  'falcon',
+  'fjord',
+  'flint',
+  'forest',
+  'glacier',
+  'granite',
+  'harbor',
+  'hazel',
+  'horizon',
+  'indigo',
+  'island',
+  'jasper',
+  'juniper',
+  'kestrel',
+  'lagoon',
+  'lantern',
+  'linden',
+  'meadow',
+  'meteor',
+  'moss',
+  'nebula',
+  'north',
+  'ochre',
+  'olive',
+  'opal',
+  'orbit',
+  'otter',
+  'pebble',
+  'pine',
+  'plume',
+  'prairie',
+  'quartz',
+  'raven',
+  'redwood',
+  'ridge',
+  'river',
+  'saffron',
+  'sequoia',
+  'shale',
+  'sierra',
+  'silver',
+  'solstice',
+  'spruce',
+  'summit',
+  'timber',
+  'topaz',
+  'tundra',
+  'valley',
+  'willow',
+] as const
+
+export interface PasswordGeneratorOptions {
+  readonly mode?: 'random' | 'passphrase'
+  readonly length?: number
+  readonly words?: number
+  readonly includeSymbols?: boolean
+}
+
+/** Generate a cryptographically strong password or passphrase locally using Node crypto. */
+export function generateStrongPassword(options: PasswordGeneratorOptions = {}): string {
+  const mode = options.mode ?? 'random'
+  if (mode === 'passphrase') {
+    const wordCount = Math.max(4, Math.min(10, Math.round(options.words ?? 5)))
+    const chosen: string[] = []
+    for (let i = 0; i < wordCount; i++) {
+      chosen.push(PASSPHRASE_WORDS[randomInt(0, PASSPHRASE_WORDS.length)]!)
+    }
+    return `${chosen.join('-')}-${randomInt(10, 100)}`
+  }
+
+  const length = Math.max(12, Math.min(64, Math.round(options.length ?? 20)))
+  const lower = 'abcdefghijkmnopqrstuvwxyz'
+  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
+  const digits = '23456789'
+  const symbols = '!@#$%^&*()-_=+[]{}'
+  const pools =
+    options.includeSymbols === false ? [lower, upper, digits] : [lower, upper, digits, symbols]
+  const combined = pools.join('')
+  const chars: string[] = pools.map((pool) => pool[randomInt(0, pool.length)]!)
+  while (chars.length < length) {
+    chars.push(combined[randomInt(0, combined.length)]!)
+  }
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = randomInt(0, i + 1)
+    ;[chars[i], chars[j]] = [chars[j]!, chars[i]!]
+  }
+  return chars.join('')
+}
+
+export interface ReusedPasswordGroup {
+  readonly fingerprint: string
+  readonly count: number
+  readonly entries: readonly BrowserSavedCredentialSummary[]
 }
 
 export function normalizeCredentialOrigin(urlOrOrigin: string): string | undefined {
@@ -314,9 +425,50 @@ export function createBrowserPasswordStore(rootDir: string, storage: SafeStorage
     }
   }
 
+  const searchSummaries = (profileId: string, query: string): BrowserSavedCredentialSummary[] => {
+    const needle = query.trim().toLowerCase()
+    const all = listSummaries(profileId)
+    if (!needle) return all
+    return all.filter(
+      (entry) =>
+        entry.origin.toLowerCase().includes(needle) ||
+        entry.username.toLowerCase().includes(needle),
+    )
+  }
+
+  /** Audit reused passwords in memory by SHA-256 fingerprint without ever returning plaintext. */
+  const auditReusedPasswords = (profileId: string): ReusedPasswordGroup[] => {
+    if (!isEncryptionAvailable()) return []
+    const store = readStore(profileId)
+    const groups = new Map<string, BrowserSavedCredentialSummary[]>()
+    for (const item of store.credentials) {
+      try {
+        const plain = storage.decryptString(Buffer.from(item.passwordCipherBase64, 'base64'))
+        const digest = createHash('sha256').update(plain, 'utf8').digest('hex').slice(0, 12)
+        const summary: BrowserSavedCredentialSummary = {
+          id: item.id,
+          origin: item.origin,
+          username: item.username,
+          updatedAt: item.updatedAt,
+        }
+        const list = groups.get(digest) ?? []
+        list.push(summary)
+        groups.set(digest, list)
+      } catch {
+        // Ignore undecryptable records during local reuse audit.
+      }
+    }
+    return [...groups.entries()]
+      .filter(([, entries]) => entries.length >= 2)
+      .map(([fingerprint, entries]) => ({ fingerprint, count: entries.length, entries }))
+      .sort((a, b) => b.count - a.count)
+  }
+
   return {
     isEncryptionAvailable,
     listSummaries,
+    searchSummaries,
+    auditReusedPasswords,
     saveCredential,
     decryptCredential,
     deleteCredential,

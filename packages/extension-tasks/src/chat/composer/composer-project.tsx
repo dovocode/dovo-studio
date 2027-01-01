@@ -22,7 +22,15 @@ import {
   sortProjectGroupsByUsage,
   type ProjectUsageTask,
 } from '@dovo/protocol'
-import { Button, Input, Popover, ProjectIcon } from '@dovo/studio-ui'
+import {
+  Button,
+  Input,
+  Popover,
+  ProjectIcon,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@dovo/studio-ui'
 import { ProjectTransferDialog } from '@dovo/extension-scm/project-transfer'
 import { RepositoryDialog } from '@dovo/extension-scm/repository-dialog'
 import {
@@ -354,47 +362,52 @@ export function ComposerProject({
     const machineSource = defaultSource ?? preferred?.source ?? group.entries[0]?.source
     const branch = displayRepo?.branch?.trim()
     const machineName = machineSource?.name ?? 'Offline'
+    const rowTooltip =
+      preferred?.repository.path ??
+      group.entries.find((entry) => entry.repository.gitIdentityError)?.repository
+        .gitIdentityError ??
+      'No online copy of this project.'
     return (
-      <button
-        type="button"
-        key={group.key}
-        aria-label={group.name}
-        title={
-          preferred?.repository.path ??
-          group.entries.find((entry) => entry.repository.gitIdentityError)?.repository
-            .gitIdentityError ??
-          'No online copy of this project.'
-        }
-        aria-pressed={selected}
-        data-selected={selected || undefined}
-        disabled={
-          locked || !preferred || (remoteLocked && preferred.source.runtimeId !== activeRuntimeId)
-        }
-        onClick={() => {
-          if (preferred) void choose(preferred.source, preferred.repository)
-        }}
-        className="startup-project-row flex w-full items-center gap-3 px-3.5 py-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-45"
-      >
-        <ProjectIcon repository={displayRepo} className="size-5 shrink-0" />
-        <span className="min-w-0 flex-1 truncate font-medium">{group.name}</span>
-        <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
-          {branch && <span className="hidden max-w-28 truncate sm:inline">{branch}</span>}
-          {(multipleMachines || !preferred) && (
-            <span className="startup-project-meta-pill inline-flex max-w-48 items-center gap-1.5 px-2 py-0.5 text-micro">
-              <RuntimeIcon
-                icon={machineSource?.runtimeIcon}
-                className="size-3 shrink-0 opacity-80"
-              />
-              <span className="truncate">{machineName}</span>
-              {preferred && serverCount > 1 && (
-                <span className="shrink-0 opacity-75">+{serverCount - 1}</span>
+      <Tooltip key={group.key}>
+        <TooltipTrigger asChild>
+          <button
+            type="button"
+            aria-label={group.name}
+            aria-pressed={selected}
+            data-selected={selected || undefined}
+            disabled={
+              locked ||
+              !preferred ||
+              (remoteLocked && preferred.source.runtimeId !== activeRuntimeId)
+            }
+            onClick={() => {
+              if (preferred) void choose(preferred.source, preferred.repository)
+            }}
+            className="startup-project-row flex w-full items-center gap-3 px-3.5 py-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-45"
+          >
+            <ProjectIcon repository={displayRepo} className="size-5 shrink-0" />
+            <span className="min-w-0 flex-1 truncate font-medium">{group.name}</span>
+            <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+              {branch && <span className="hidden max-w-28 truncate sm:inline">{branch}</span>}
+              {(multipleMachines || !preferred) && (
+                <span className="startup-project-meta-pill inline-flex max-w-48 items-center gap-1.5 px-2 py-0.5 text-micro">
+                  <RuntimeIcon
+                    icon={machineSource?.runtimeIcon}
+                    className="size-3 shrink-0 opacity-80"
+                  />
+                  <span className="truncate">{machineName}</span>
+                  {preferred && serverCount > 1 && (
+                    <span className="shrink-0 opacity-75">+{serverCount - 1}</span>
+                  )}
+                  {!preferred && <span className="shrink-0 opacity-75">· Offline</span>}
+                </span>
               )}
-              {!preferred && <span className="shrink-0 opacity-75">· Offline</span>}
             </span>
-          )}
-        </span>
-        {selected && <Check className="size-3.5 shrink-0" aria-hidden="true" />}
-      </button>
+            {selected && <Check className="size-3.5 shrink-0" aria-hidden="true" />}
+          </button>
+        </TooltipTrigger>
+        <TooltipContent>{rowTooltip}</TooltipContent>
+      </Tooltip>
     )
   }
   const projectRow = (group: (typeof groups)[number]) => {
@@ -408,46 +421,51 @@ export function ComposerProject({
           runtimeId === activeRuntimeId && repository.id === task.repositoryId,
       )
     const serverCount = new Set(group.entries.map((entry) => entry.runtimeId)).size
+    const rowTooltip =
+      preferred?.repository.path ??
+      group.entries.find((entry) => entry.repository.gitIdentityError)?.repository
+        .gitIdentityError ??
+      'No online copy of this project.'
     return (
-      <button
-        type="button"
-        key={group.key}
-        aria-label={group.name}
-        title={
-          preferred?.repository.path ??
-          group.entries.find((entry) => entry.repository.gitIdentityError)?.repository
-            .gitIdentityError ??
-          'No online copy of this project.'
-        }
-        aria-pressed={selected}
-        disabled={
-          locked || !preferred || (remoteLocked && preferred.source.runtimeId !== activeRuntimeId)
-        }
-        onClick={() => {
-          if (preferred) void choose(preferred.source, preferred.repository)
-        }}
-        className="flex w-full items-center gap-2 rounded-[var(--radius-control)] px-2 py-1.5 text-left text-xs outline-none hover:bg-accent focus-visible:bg-accent disabled:opacity-40"
-      >
-        {group.key === 'scratch' ? (
-          <MessageCircleDashed className="size-4 shrink-0" />
-        ) : (
-          <ProjectIcon
-            repository={preferred?.repository ?? group.entries[0]?.repository}
-            className="size-4 shrink-0"
-          />
-        )}
-        <span className="min-w-0 flex-1">
-          <span className="block truncate">{group.name}</span>
-          {multipleMachines && (
-            <span className="block truncate text-micro text-muted-foreground">
-              {serverCount > 1 ? `${serverCount} servers` : group.entries[0]?.source.name}
-              {defaultSource ? ` · Default: ${defaultSource.name}` : ''}
-              {!preferred ? ' · Unavailable' : ''}
+      <Tooltip key={group.key}>
+        <TooltipTrigger asChild>
+          <button
+            type="button"
+            aria-label={group.name}
+            aria-pressed={selected}
+            disabled={
+              locked ||
+              !preferred ||
+              (remoteLocked && preferred.source.runtimeId !== activeRuntimeId)
+            }
+            onClick={() => {
+              if (preferred) void choose(preferred.source, preferred.repository)
+            }}
+            className="flex w-full items-center gap-2 rounded-[var(--radius-control)] px-2 py-1.5 text-left text-xs outline-none hover:bg-accent focus-visible:bg-accent disabled:opacity-40"
+          >
+            {group.key === 'scratch' ? (
+              <MessageCircleDashed className="size-4 shrink-0" />
+            ) : (
+              <ProjectIcon
+                repository={preferred?.repository ?? group.entries[0]?.repository}
+                className="size-4 shrink-0"
+              />
+            )}
+            <span className="min-w-0 flex-1">
+              <span className="block truncate">{group.name}</span>
+              {multipleMachines && (
+                <span className="block truncate text-micro text-muted-foreground">
+                  {serverCount > 1 ? `${serverCount} servers` : group.entries[0]?.source.name}
+                  {defaultSource ? ` · Default: ${defaultSource.name}` : ''}
+                  {!preferred ? ' · Unavailable' : ''}
+                </span>
+              )}
             </span>
-          )}
-        </span>
-        {selected && <Check className="size-4 shrink-0" />}
-      </button>
+            {selected && <Check className="size-4 shrink-0" />}
+          </button>
+        </TooltipTrigger>
+        <TooltipContent>{rowTooltip}</TooltipContent>
+      </Tooltip>
     )
   }
   const serverRepository = (source: ComposerProjectSource) =>
@@ -634,32 +652,36 @@ export function ComposerProject({
         data-selected={projectSelected || undefined}
       >
         {prominent && autoAvailable && (
-          <button
-            type="button"
-            aria-label={selectedProject ? `Selected project: ${startLabel}` : 'Start in Scope'}
-            aria-pressed={projectSelected}
-            disabled={locked || (!selectedProject && (!autoAvailable || !scratchRepository))}
-            title={
-              selectedProject
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                aria-label={selectedProject ? `Selected project: ${startLabel}` : 'Start in Scope'}
+                aria-pressed={projectSelected}
+                disabled={locked || (!selectedProject && (!autoAvailable || !scratchRepository))}
+                onClick={() => {
+                  if (selectedProject) {
+                    setQuery('')
+                    setError('')
+                    setOpen(true)
+                  } else chooseScope()
+                }}
+                className="inline-flex min-w-20 max-w-52 items-center justify-center gap-2 text-sm outline-none focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
+              >
+                {selectedProject ? (
+                  <ProjectIcon repository={selectedProject} className="size-4 shrink-0" />
+                ) : (
+                  <Layers className="size-5 shrink-0 text-primary" aria-hidden="true" />
+                )}
+                <span className="truncate">{startLabel}</span>
+              </button>
+            </TooltipTrigger>
+            <TooltipContent>
+              {selectedProject
                 ? 'Choose a different project or Scope'
-                : 'Find the right projects for your thread'
-            }
-            onClick={() => {
-              if (selectedProject) {
-                setQuery('')
-                setError('')
-                setOpen(true)
-              } else chooseScope()
-            }}
-            className="inline-flex min-w-20 max-w-52 items-center justify-center gap-2 text-sm outline-none focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
-          >
-            {selectedProject ? (
-              <ProjectIcon repository={selectedProject} className="size-4 shrink-0" />
-            ) : (
-              <Layers className="size-5 shrink-0 text-primary" aria-hidden="true" />
-            )}
-            <span className="truncate">{startLabel}</span>
-          </button>
+                : 'Find the right projects for your thread'}
+            </TooltipContent>
+          </Tooltip>
         )}
         <Popover.Trigger asChild>
           <Button
@@ -741,9 +763,12 @@ export function ComposerProject({
           }
         >
           <RuntimeIcon icon={current?.runtimeIcon} className="size-3.5" />
-          <span className="max-w-48 truncate" title={current?.name ?? 'This server'}>
-            {current?.name ?? 'This server'}
-          </span>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span className="max-w-48 truncate">{current?.name ?? 'This server'}</span>
+            </TooltipTrigger>
+            <TooltipContent>{current?.name ?? 'This server'}</TooltipContent>
+          </Tooltip>
           <ChevronDown className="size-3" />
         </Button>
       </Popover.Trigger>
@@ -831,7 +856,6 @@ export function ComposerProject({
             type="button"
             disabled={locked}
             aria-label="Thread project"
-            title={selectedProject?.name ?? uiText('Project')}
             aria-pressed={Boolean(selectedProject)}
             data-selected={selectedProject ? 'true' : undefined}
             className="startup-scope-segment"
@@ -841,45 +865,60 @@ export function ComposerProject({
             ) : (
               <Folder className="size-3.5 shrink-0" aria-hidden="true" />
             )}
-            <span className="min-w-0 truncate">
-              {selectedProject ? selectedProject.name : uiText('Project')}
-            </span>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span className="min-w-0 truncate">
+                  {selectedProject ? selectedProject.name : uiText('Project')}
+                </span>
+              </TooltipTrigger>
+              <TooltipContent>{selectedProject?.name ?? uiText('Project')}</TooltipContent>
+            </Tooltip>
             <ChevronDown className="size-3 shrink-0 opacity-60" aria-hidden="true" />
           </button>
         </Popover.Trigger>
         {popoverContent}
       </Popover.Root>
       {autoAvailable && scratchRepository && (
-        <button
-          type="button"
-          aria-label="Start in Scope"
-          aria-pressed={!!task.autoProject}
-          data-selected={task.autoProject ? 'true' : undefined}
-          disabled={locked || !current?.online}
-          title="Find the right projects for your thread"
-          onClick={chooseScope}
-          className="startup-scope-segment"
-        >
-          <ScanSearch className="size-3.5 shrink-0" aria-hidden="true" />
-          <span>{uiText('Auto')}</span>
-        </button>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              aria-label="Start in Scope"
+              aria-pressed={!!task.autoProject}
+              data-selected={task.autoProject ? 'true' : undefined}
+              disabled={locked || !current?.online}
+              onClick={chooseScope}
+              className="startup-scope-segment"
+            >
+              <ScanSearch className="size-3.5 shrink-0" aria-hidden="true" />
+              <span>{uiText('Auto')}</span>
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>Find the right projects for your thread</TooltipContent>
+        </Tooltip>
       )}
       {scratchRepository && (
-        <button
-          type="button"
-          aria-label="Start without a project"
-          title={uiText('No project')}
-          aria-pressed={!task.autoProject && repository?.kind === 'scratch'}
-          data-selected={!task.autoProject && repository?.kind === 'scratch' ? 'true' : undefined}
-          disabled={locked || !current?.online}
-          onClick={() => {
-            if (current && scratchRepository) void choose(current, scratchRepository)
-          }}
-          className="startup-scope-segment"
-        >
-          <MessageCircleDashed className="size-3.5 shrink-0" aria-hidden="true" />
-          <span>{uiText('No project')}</span>
-        </button>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              aria-label="Start without a project"
+              aria-pressed={!task.autoProject && repository?.kind === 'scratch'}
+              data-selected={
+                !task.autoProject && repository?.kind === 'scratch' ? 'true' : undefined
+              }
+              disabled={locked || !current?.online}
+              onClick={() => {
+                if (current && scratchRepository) void choose(current, scratchRepository)
+              }}
+              className="startup-scope-segment"
+            >
+              <MessageCircleDashed className="size-3.5 shrink-0" aria-hidden="true" />
+              <span>{uiText('No project')}</span>
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>{uiText('No project')}</TooltipContent>
+        </Tooltip>
       )}
     </div>
   )
@@ -908,18 +947,22 @@ export function ComposerProject({
               No Project
             </button>
             {autoAvailable && scratchRepository && (
-              <button
-                type="button"
-                aria-label="Start in Scope"
-                aria-pressed={!!task.autoProject}
-                disabled={locked || !current?.online}
-                title="Find the right projects for your thread"
-                onClick={chooseScope}
-                className="startup-scope-pill inline-flex min-w-20 items-center justify-center gap-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
-              >
-                <Layers className="size-4" aria-hidden="true" />
-                Auto Scope
-              </button>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label="Start in Scope"
+                    aria-pressed={!!task.autoProject}
+                    disabled={locked || !current?.online}
+                    onClick={chooseScope}
+                    className="startup-scope-pill inline-flex min-w-20 items-center justify-center gap-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
+                  >
+                    <Layers className="size-4" aria-hidden="true" />
+                    Auto Scope
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent>Find the right projects for your thread</TooltipContent>
+              </Tooltip>
             )}
           </div>
           <div className="flex w-full flex-col gap-1.5 text-left">
@@ -929,25 +972,29 @@ export function ComposerProject({
                   {uiText('Projects')}
                 </span>
                 {allProjectGroups.length > 1 && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    aria-label={uiText('Sort projects')}
-                    title={
-                      sortBy === 'usage'
-                        ? 'Sorted by popularity and recently used. Click to sort A–Z.'
-                        : 'Sorted A–Z by organization. Click to sort by popularity and recently used.'
-                    }
-                    onClick={() => {
-                      setSortExplicit(true)
-                      setSortBy((prev) => (prev === 'usage' ? 'name' : 'usage'))
-                    }}
-                    className="h-5 gap-1 rounded-[var(--radius-control)] px-1.5 text-micro font-normal text-muted-foreground hover:text-foreground"
-                  >
-                    <ArrowDownWideNarrow className="size-3" aria-hidden="true" />
-                    <span>{sortBy === 'usage' ? uiText('Popular') : uiText('A–Z')}</span>
-                  </Button>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        aria-label={uiText('Sort projects')}
+                        onClick={() => {
+                          setSortExplicit(true)
+                          setSortBy((prev) => (prev === 'usage' ? 'name' : 'usage'))
+                        }}
+                        className="h-5 gap-1 rounded-[var(--radius-control)] px-1.5 text-micro font-normal text-muted-foreground hover:text-foreground"
+                      >
+                        <ArrowDownWideNarrow className="size-3" aria-hidden="true" />
+                        <span>{sortBy === 'usage' ? uiText('Popular') : uiText('A–Z')}</span>
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      {sortBy === 'usage'
+                        ? 'Sorted by popularity and recently used. Click to sort A-Z.'
+                        : 'Sorted A-Z by organization. Click to sort by popularity and recently used.'}
+                    </TooltipContent>
+                  </Tooltip>
                 )}
               </div>
               <div className="flex items-center gap-1.5">

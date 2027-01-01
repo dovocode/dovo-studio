@@ -78,6 +78,18 @@ export function recentTurns(turns: AiTurn[]): QuickAiRequest['history'] {
   return history
 }
 
+export function extractFencedCodeBlocks(markdown: string): string[] {
+  if (!markdown) return []
+  const blocks: string[] = []
+  const pattern = /```[^\r\n]*\r?\n([\s\S]*?)```/g
+  let match: RegExpExecArray | null
+  while ((match = pattern.exec(markdown)) !== null) {
+    const code = (match[1] ?? '').replace(/\r?\n$/, '')
+    if (code.trim().length > 0) blocks.push(code)
+  }
+  return blocks
+}
+
 export function asThreadDraft(chat: Pick<AiChat, 'turns' | 'question' | 'context'>) {
   return [
     ...chat.turns.map((turn) =>

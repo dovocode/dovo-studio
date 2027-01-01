@@ -2,6 +2,12 @@ import { build } from 'esbuild'
 import { readdir, readFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 export { chromium } from 'playwright'
+export {
+  assertAccessibilitySmoke,
+  assertDialogFocusTrap,
+  auditAccessibilitySnapshot,
+  collectAccessibilitySnapshot,
+} from './a11y-smoke.mjs'
 
 /** Fixed overlays need the application's sizing and scroll constraints. */
 export async function addDesktopStyles(page) {
@@ -145,6 +151,16 @@ function withSelectorStubExports(contents, stubPath) {
       out +=
         "\nimport * as __HarnessReactKav from 'react';\nexport const KeyboardAvoidingView = ({ children, style }) => __HarnessReactKav.createElement('div', { style: Array.isArray(style) ? Object.assign({}, ...style.flat(Infinity).filter(Boolean)) : style }, children);\n"
     }
+    if (!hasStubExport(out, 'Alert')) {
+      out += '\nexport const Alert = { alert: () => {} };\n'
+    }
+    if (!hasStubExport(out, 'Linking')) {
+      out +=
+        '\nexport const Linking = { openURL: async () => true, canOpenURL: async () => true, addEventListener: () => ({ remove() {} }), getInitialURL: async () => null };\n'
+    }
+    if (!hasStubExport(out, 'Share')) {
+      out += "\nexport const Share = { share: async () => ({ action: 'sharedAction' }) };\n"
+    }
   }
   return out
 }
@@ -229,7 +245,14 @@ export const ViewportScrollbarOverlay = () => null;
           }
         }
         return {
-          contents: 'export const requireOptionalNativeModule = () => null;',
+          contents: `
+export const requireOptionalNativeModule = () => null;
+export const requireNativeModule = () => ({});
+export class NativeModule {}
+export class UnavailabilityError extends Error {}
+export const Platform = { OS: 'ios', select: (spec) => spec?.ios ?? spec?.default };
+export const isRunningInExpoGo = () => false;
+`,
           loader: 'js',
           resolveDir: options.stdin?.resolveDir ?? options.absWorkingDir,
         }

@@ -19,9 +19,10 @@ import {
 } from '../../runtime/state/detail-drafts'
 import { useApplicationState } from '../../runtime/state/application-state'
 import { router } from 'expo-router'
-import { useDeferredValue, useEffect, useMemo, useRef } from 'react'
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { Keyboard, Pressable, View } from 'react-native'
-import { AppFlatList as FlatList } from '../../ui/layout/scroll'
+import { AppFlatList as FlatList, AppScrollView as ScrollView } from '../../ui/layout/scroll'
+import { AdaptiveSplitView, useTabletSplit } from '../../ui/layout/adaptive-split'
 import {
   issueLabel,
   matchesWorkItem,
@@ -109,6 +110,8 @@ export function WorkScreen({
   const linearSources = overviews.filter((entry) => entry.snapshot?.linearIssuesSupported)
   const [showLinear, setShowLinear] = useApplicationState(false)
   const { focused, workTarget } = useNavigation()
+  const { isTabletSplit } = useTabletSplit()
+  const [previewKey, setPreviewKey] = useState<string | null>(null)
   const sources = workSources(overviews, mode)
   const selected = sources.find((source) => source.key === repositoryId)
   const jiraOnly =
@@ -312,6 +315,11 @@ export function WorkScreen({
           ),
     )
   }
+  const useSplitLayout = isTabletSplit && mode === 'issues'
+  const previewItem =
+    visible.find(({ page, row }) => `${page.source.key}:${row.id}` === previewKey) ??
+    visible[0] ??
+    null
   return (
     <View style={styles.screen}>
       <ScreenHeader
@@ -323,7 +331,7 @@ export function WorkScreen({
               : uiText('PR runs')
         }
         onBack={mode === 'issues' ? () => backToCollection('/') : undefined}
-        scrollUnder
+        scrollUnder={!useSplitLayout}
         subtitle={
           mode === 'issues'
             ? uiText('{value0} issue{value1} · {value2}', {
@@ -383,525 +391,598 @@ export function WorkScreen({
       {showLinear && (
         <LinearIssuesSheet sources={linearSources} onClose={() => setShowLinear(false)} />
       )}
-      <FlatList
-        {...listScroll}
-        testID="Work list"
-        contentInsetAdjustmentBehavior="automatic"
-        contentContainerStyle={[
-          styles.content,
-          {
-            paddingTop: 0,
-            gap: 0,
-            ...visibleFill(chrome),
-          },
-        ]}
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-        initialNumToRender={12}
-        windowSize={7}
-        scrollEventThrottle={32}
-        refreshing={busy}
-        onRefresh={connected ? refresh : undefined}
-        ListHeaderComponent={
-          <View
-            style={{
-              gap: 6,
-              paddingBottom: 4,
-            }}
-          >
-            {mode === 'issues' && (
-              <SavedFilterViews
-                kind="issues"
-                scope={savedViewScope}
-                sources={savedViewSources}
-                value={{ source: repositoryId, search, state, sort, jiraFilters, layout }}
-                onApply={applySavedView}
-              />
-            )}
-            <SearchField
-              label={uiText('Search {value0}', { value0: mode })}
-              value={search}
-              maxLength={300}
-              onChangeText={setSearch}
-              placeholder={mode === 'issues' ? uiText('Search issues…') : uiText('Search runs…')}
-            />
-            {mode === 'pipelines' && (matching.length > 0 || state !== 'all') && (
-              <View style={{ gap: 6 }}>
-                <Text style={styles.muted}>
-                  <InterfaceText>{'In loaded, searched results'}</InterfaceText>
-                </Text>
-                <View
-                  accessibilityRole="none"
-                  accessibilityLabel={uiText('Filter loaded runs by status')}
-                  style={[styles.row, { flexWrap: 'wrap', gap: 8 }]}
-                >
-                  {[
-                    { status: 'all', label: uiText('All runs'), count: matching.length },
-                    ...pipelineStatuses,
-                  ].map(({ status: statusValue, label, count }) => {
-                    const selected =
-                      statusValue === 'all'
-                        ? state === 'all'
-                        : state !== 'all' && pipelineSignal(state).label === label
-                    return (
-                      <Pressable
-                        key={label}
-                        accessibilityRole="button"
-                        accessibilityLabel={`${statusValue === 'all' ? uiText('All runs') : uiText('Filter {value0}', { value0: label })}: ${count}${statusValue === 'all' ? '' : uiText(' runs')}`}
-                        accessibilityState={{ selected }}
-                        onPress={() => setState(selected ? 'all' : statusValue)}
-                        style={({ pressed }) => ({
-                          flexDirection: 'row',
-                          alignItems: 'center',
-                          gap: 8,
-                          minHeight: 44,
-                          maxWidth: '100%',
-                          flexShrink: 1,
-                          paddingHorizontal: 10,
-                          borderRadius: 12,
-                          backgroundColor: pressed || selected ? colors.selection : colors.surface,
-                          borderWidth: highContrast ? 1 : 0,
-                          borderColor: selected ? colors.accent : colors.border,
-                        })}
-                      >
-                        {statusValue === 'all' ? (
-                          <Text style={styles.text}>
-                            <InterfaceText>{'All runs'}</InterfaceText>
-                          </Text>
-                        ) : (
-                          <WorkSignal status={statusValue} />
-                        )}
-                        <Text style={[styles.muted, { fontVariant: ['tabular-nums'] }]}>
-                          {count}
-                        </Text>
-                      </Pressable>
-                    )
-                  })}
-                </View>
-              </View>
-            )}
-            {jiraOnly && (
-              <>
-                {!!jiraFilters.board && !jiraFilters.sprint && (
-                  <Text style={styles.muted}>
-                    <InterfaceText>
-                      {
-                        'Showing project issues. Choose a sprint to filter by the selected board. Saved board columns and filters are available in Jira.'
-                      }
-                    </InterfaceText>
-                  </Text>
+      <AdaptiveSplitView
+        enabled={useSplitLayout}
+        master={
+          <FlatList
+            {...listScroll}
+            testID="Work list"
+            contentInsetAdjustmentBehavior="automatic"
+            contentContainerStyle={[
+              styles.content,
+              {
+                paddingTop: 0,
+                gap: 0,
+                ...visibleFill(chrome),
+              },
+            ]}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            initialNumToRender={12}
+            windowSize={7}
+            scrollEventThrottle={32}
+            refreshing={busy}
+            onRefresh={connected ? refresh : undefined}
+            ListHeaderComponent={
+              <View
+                style={{
+                  gap: 6,
+                  paddingBottom: 4,
+                }}
+              >
+                {mode === 'issues' && (
+                  <SavedFilterViews
+                    kind="issues"
+                    scope={savedViewScope}
+                    sources={savedViewSources}
+                    value={{ source: repositoryId, search, state, sort, jiraFilters, layout }}
+                    onApply={applySavedView}
+                  />
                 )}
-                <JiraQuickViews
-                  state={state}
-                  filters={jiraFilters}
-                  onChange={(next, filters) => {
-                    setState(next)
-                    setJiraFilters(filters)
-                  }}
+                <SearchField
+                  label={uiText('Search {value0}', { value0: mode })}
+                  value={search}
+                  maxLength={300}
+                  onChangeText={setSearch}
+                  placeholder={
+                    mode === 'issues' ? uiText('Search issues…') : uiText('Search runs…')
+                  }
                 />
-                <View style={[styles.row, { flexWrap: 'wrap', gap: 8 }]}>
-                  <JiraChip
-                    label={uiText('List')}
-                    selected={layout === 'list'}
-                    onPress={() => setLayout('list')}
-                  />
-                  <JiraChip
-                    label={uiText('By status')}
-                    selected={layout === 'status'}
-                    onPress={() => setLayout('status')}
-                  />
-                  {state !== 'all' && (
-                    <JiraChip
-                      label={uiText('Status: {value0} ×', { value0: state })}
-                      onPress={() => setState('all')}
+                {mode === 'pipelines' && (matching.length > 0 || state !== 'all') && (
+                  <View style={{ gap: 6 }}>
+                    <Text style={styles.muted}>
+                      <InterfaceText>{'In loaded, searched results'}</InterfaceText>
+                    </Text>
+                    <View
+                      accessibilityRole="none"
+                      accessibilityLabel={uiText('Filter loaded runs by status')}
+                      style={[styles.row, { flexWrap: 'wrap', gap: 8 }]}
+                    >
+                      {[
+                        { status: 'all', label: uiText('All runs'), count: matching.length },
+                        ...pipelineStatuses,
+                      ].map(({ status: statusValue, label, count }) => {
+                        const selected =
+                          statusValue === 'all'
+                            ? state === 'all'
+                            : state !== 'all' && pipelineSignal(state).label === label
+                        return (
+                          <Pressable
+                            key={label}
+                            accessibilityRole="button"
+                            accessibilityLabel={`${statusValue === 'all' ? uiText('All runs') : uiText('Filter {value0}', { value0: label })}: ${count}${statusValue === 'all' ? '' : uiText(' runs')}`}
+                            accessibilityState={{ selected }}
+                            onPress={() => setState(selected ? 'all' : statusValue)}
+                            style={({ pressed }) => ({
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              gap: 8,
+                              minHeight: 44,
+                              maxWidth: '100%',
+                              flexShrink: 1,
+                              paddingHorizontal: 10,
+                              borderRadius: 12,
+                              backgroundColor:
+                                pressed || selected ? colors.selection : colors.surface,
+                              borderWidth: highContrast ? 1 : 0,
+                              borderColor: selected ? colors.accent : colors.border,
+                            })}
+                          >
+                            {statusValue === 'all' ? (
+                              <Text style={styles.text}>
+                                <InterfaceText>{'All runs'}</InterfaceText>
+                              </Text>
+                            ) : (
+                              <WorkSignal status={statusValue} />
+                            )}
+                            <Text style={[styles.muted, { fontVariant: ['tabular-nums'] }]}>
+                              {count}
+                            </Text>
+                          </Pressable>
+                        )
+                      })}
+                    </View>
+                  </View>
+                )}
+                {jiraOnly && (
+                  <>
+                    {!!jiraFilters.board && !jiraFilters.sprint && (
+                      <Text style={styles.muted}>
+                        <InterfaceText>
+                          {
+                            'Showing project issues. Choose a sprint to filter by the selected board. Saved board columns and filters are available in Jira.'
+                          }
+                        </InterfaceText>
+                      </Text>
+                    )}
+                    <JiraQuickViews
+                      state={state}
+                      filters={jiraFilters}
+                      onChange={(next, filters) => {
+                        setState(next)
+                        setJiraFilters(filters)
+                      }}
                     />
-                  )}
-                  {(
-                    [
-                      'assignee',
-                      'priority',
-                      'type',
-                      'label',
-                      'statusCategory',
-                      'board',
-                      'sprint',
-                      'team',
-                      'component',
-                      'release',
-                    ] as const
-                  )
-                    .filter(
-                      (key) =>
-                        jiraFilters[key] && !(key === 'assignee' && jiraFilters[key] === 'all'),
-                    )
-                    .map((key) => (
+                    <View style={[styles.row, { flexWrap: 'wrap', gap: 8 }]}>
                       <JiraChip
-                        key={key}
-                        label={`${key === 'assignee' ? (jiraFilters[key] === 'mine' ? uiText('Assigned to me') : uiText('Unassigned')) : `${key === 'statusCategory' ? uiText('Category') : key === 'type' ? uiText('Type') : key === 'label' ? uiText('Label') : key === 'priority' ? uiText('Priority') : key === 'board' ? uiText('Board') : key === 'sprint' ? uiText('Sprint') : key === 'team' ? uiText('Team') : key === 'component' ? uiText('Component') : uiText('Release')}: ${jiraFilters[key]}`} ×`}
-                        onPress={() =>
-                          setJiraFilters({
-                            ...jiraFilters,
-                            [key]: undefined,
-                            ...(key === 'board' ? { sprint: undefined } : {}),
-                          })
-                        }
+                        label={uiText('List')}
+                        selected={layout === 'list'}
+                        onPress={() => setLayout('list')}
                       />
-                    ))}
-                </View>
-              </>
-            )}
-            {mode === 'issues' && (
-              <View
-                style={[
-                  styles.row,
-                  {
-                    flexWrap: 'nowrap',
-                    justifyContent: 'space-between',
-                  },
-                ]}
-              >
-                <View
-                  style={{
-                    flex: 1,
-                    minWidth: 0,
-                  }}
-                >
-                  {!jiraOnly && (
-                    <Choice
-                      compact
-                      hideLabel
-                      label={uiText('Issue state')}
-                      value={state}
-                      onChange={setState}
-                      items={[
-                        {
-                          id: 'all',
-                          name: uiText('All states'),
-                        },
-                        ...[
-                          ...new Set(
-                            pages.flatMap((page) => [
-                              ...(page.options?.issueStates ?? []),
-                              ...(page.options?.provider === 'jira'
-                                ? page.items.flatMap((row) => ('state' in row ? [row.state] : []))
-                                : []),
-                            ]),
-                          ),
-                        ].map((id) => ({
-                          id,
-                          name: issueStateLabel(id),
-                        })),
-                      ]}
+                      <JiraChip
+                        label={uiText('By status')}
+                        selected={layout === 'status'}
+                        onPress={() => setLayout('status')}
+                      />
+                      {state !== 'all' && (
+                        <JiraChip
+                          label={uiText('Status: {value0} ×', { value0: state })}
+                          onPress={() => setState('all')}
+                        />
+                      )}
+                      {(
+                        [
+                          'assignee',
+                          'priority',
+                          'type',
+                          'label',
+                          'statusCategory',
+                          'board',
+                          'sprint',
+                          'team',
+                          'component',
+                          'release',
+                        ] as const
+                      )
+                        .filter(
+                          (key) =>
+                            jiraFilters[key] && !(key === 'assignee' && jiraFilters[key] === 'all'),
+                        )
+                        .map((key) => (
+                          <JiraChip
+                            key={key}
+                            label={`${key === 'assignee' ? (jiraFilters[key] === 'mine' ? uiText('Assigned to me') : uiText('Unassigned')) : `${key === 'statusCategory' ? uiText('Category') : key === 'type' ? uiText('Type') : key === 'label' ? uiText('Label') : key === 'priority' ? uiText('Priority') : key === 'board' ? uiText('Board') : key === 'sprint' ? uiText('Sprint') : key === 'team' ? uiText('Team') : key === 'component' ? uiText('Component') : uiText('Release')}: ${jiraFilters[key]}`} ×`}
+                            onPress={() =>
+                              setJiraFilters({
+                                ...jiraFilters,
+                                [key]: undefined,
+                                ...(key === 'board' ? { sprint: undefined } : {}),
+                              })
+                            }
+                          />
+                        ))}
+                    </View>
+                  </>
+                )}
+                {mode === 'issues' && (
+                  <View
+                    style={[
+                      styles.row,
+                      {
+                        flexWrap: 'nowrap',
+                        justifyContent: 'space-between',
+                      },
+                    ]}
+                  >
+                    <View
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                      }}
+                    >
+                      {!jiraOnly && (
+                        <Choice
+                          compact
+                          hideLabel
+                          label={uiText('Issue state')}
+                          value={state}
+                          onChange={setState}
+                          items={[
+                            {
+                              id: 'all',
+                              name: uiText('All states'),
+                            },
+                            ...[
+                              ...new Set(
+                                pages.flatMap((page) => [
+                                  ...(page.options?.issueStates ?? []),
+                                  ...(page.options?.provider === 'jira'
+                                    ? page.items.flatMap((row) =>
+                                        'state' in row ? [row.state] : [],
+                                      )
+                                    : []),
+                                ]),
+                              ),
+                            ].map((id) => ({
+                              id,
+                              name: issueStateLabel(id),
+                            })),
+                          ]}
+                        />
+                      )}
+                    </View>
+                    <Chip
+                      label={uiText('Sources')}
+                      accessibilityLabel={uiText('Manage issue sources and Jira')}
+                      icon="projects"
+                      onPress={() => setSourcesOpen(true)}
                     />
-                  )}
-                </View>
-                <Chip
-                  label={uiText('Sources')}
-                  accessibilityLabel={uiText('Manage issue sources and Jira')}
-                  icon="projects"
-                  onPress={() => setSourcesOpen(true)}
-                />
-              </View>
-            )}
-            <Text
-              numberOfLines={1}
-              accessibilityLiveRegion="polite"
-              style={[styles.muted, { minHeight: 16 }]}
-            >
-              {busy
-                ? `${pages.some((page) => page.items.length) ? uiText('Updating') : uiText('Loading')} ${mode}…`
-                : !connected && pages.length
-                  ? pages.some((page) => page.items.length)
-                    ? uiText('Offline · showing saved results.')
-                    : uiText('Connect to load {value0}.', { value0: mode })
-                  : query
-                    ? mode === 'issues' && pages.some((page) => page.options?.issueSearch)
-                      ? uiText('Searching all connected issue sources.')
-                      : uiText('Search loaded results. Load more for earlier work.')
-                    : '\u00a0'}
-            </Text>
-            {!!message && (
-              <Text accessibilityRole="alert" style={styles.muted}>
-                {message}
-              </Text>
-            )}
-          </View>
-        }
-        data={visible}
-        keyExtractor={({ page, row }) => `${page.source.key}:${row.id}`}
-        renderItem={({ item: { page, row }, index }) => (
-          <View>
-            {jiraOnly &&
-              layout === 'status' &&
-              'state' in row &&
-              startsStatusGroup(row, visible[index - 1]?.row) && (
-                <Text
-                  accessibilityRole="header"
-                  style={[
-                    styles.muted,
-                    {
-                      fontSize: 12,
-                      lineHeight: 16,
-                      fontWeight: '600',
-                      paddingTop: 16,
-                      paddingBottom: 6,
-                      paddingHorizontal: 10,
-                    },
-                  ]}
-                >
-                  {issueStateLabel(row.state)}
-                </Text>
-              )}
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`${row.title}, ${'state' in row ? row.state : row.status}, ${workSourceName(page.source)}, ${page.source.computerName}`}
-              testID={`Work item ${row.id}`}
-              onPress={() => choose(page, row)}
-              style={({ pressed }) => ({
-                gap: 5,
-                paddingVertical: 11,
-                paddingHorizontal: 10,
-                borderBottomWidth: highContrast ? 1 : 0.5,
-                borderColor: colors.border,
-                backgroundColor: pressed ? colors.selection : 'transparent',
-              })}
-            >
-              <View
-                style={[
-                  styles.row,
-                  {
-                    flexWrap: 'nowrap',
-                    gap: 6,
-                  },
-                ]}
-              >
-                {'status' in row ? (
-                  <WorkSignal status={row.status} emphasis />
-                ) : (
-                  <IssueStatePill state={row.state} />
+                  </View>
                 )}
                 <Text
                   numberOfLines={1}
-                  style={[
-                    styles.muted,
-                    {
-                      flex: 1,
-                      minWidth: 0,
-                      fontSize: 12,
-                    },
-                  ]}
+                  accessibilityLiveRegion="polite"
+                  style={[styles.muted, { minHeight: 16 }]}
                 >
-                  {'state' in row
-                    ? issueLabel(row.id)
-                    : uiText('Run {value0}', { value0: row.number ?? row.id })}{' '}
-                  · {workSourceName(page.source)}
+                  {busy
+                    ? `${pages.some((page) => page.items.length) ? uiText('Updating') : uiText('Loading')} ${mode}…`
+                    : !connected && pages.length
+                      ? pages.some((page) => page.items.length)
+                        ? uiText('Offline · showing saved results.')
+                        : uiText('Connect to load {value0}.', { value0: mode })
+                      : query
+                        ? mode === 'issues' && pages.some((page) => page.options?.issueSearch)
+                          ? uiText('Searching all connected issue sources.')
+                          : uiText('Search loaded results. Load more for earlier work.')
+                        : '\u00a0'}
                 </Text>
-                <Text
-                  style={[
-                    styles.muted,
-                    {
-                      flexShrink: 0,
-                      fontSize: 12,
-                    },
-                  ]}
-                >
-                  {row.updatedAt && !Number.isNaN(Date.parse(row.updatedAt))
-                    ? formatShortDate(row.updatedAt)
-                    : ''}
-                </Text>
-              </View>
-              <View
-                style={[
-                  styles.row,
-                  {
-                    flexWrap: 'nowrap',
-                  },
-                ]}
-              >
-                <Text
-                  numberOfLines={2}
-                  style={[
-                    styles.text,
-                    {
-                      flex: 1,
-                      minWidth: 0,
-                      fontSize: 15,
-                      lineHeight: 20,
-                      fontWeight: '600',
-                    },
-                  ]}
-                >
-                  {row.title}
-                </Text>
-                <Icon name="next" size={12} color={colors.muted} />
-              </View>
-              {'state' in row ? (
-                <View style={{ gap: 4 }}>
-                  <Text numberOfLines={1} style={[styles.muted, { fontSize: 12 }]}>
-                    {[
-                      row.type,
-                      row.priority ? uiText('{value0} priority', { value0: row.priority }) : '',
-                      (row.assigneeNames ?? row.assignees).length
-                        ? (row.assigneeNames ?? row.assignees).join(', ')
-                        : '',
-                      page.options?.provider === 'jira'
-                        ? uiText('Jira · {value0}', {
-                            value0:
-                              (page.source.kind === 'jira' ? page.source.jiraSource.project : '') ??
-                              '',
-                          })
-                        : '',
-                      page.source.computerName,
-                      !page.source.connected
-                        ? uiText('Offline · Saved')
-                        : page.stale
-                          ? uiText('Saved')
-                          : '',
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
+                {!!message && (
+                  <Text accessibilityRole="alert" style={styles.muted}>
+                    {message}
                   </Text>
-                  {!!row.labels.length && (
-                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5 }}>
-                      {row.labels.slice(0, 3).map((label) => (
-                        <View
-                          key={label}
-                          style={{
-                            borderRadius: 999,
-                            backgroundColor: colors.surface,
-                            borderWidth: highContrast ? 1 : 0,
-                            borderColor: colors.border,
-                            paddingHorizontal: 7,
-                            paddingVertical: 2,
-                          }}
-                        >
-                          <Text
-                            numberOfLines={1}
-                            style={[styles.muted, { fontSize: 12, lineHeight: 16 }]}
-                          >
-                            {label}
-                          </Text>
+                )}
+              </View>
+            }
+            data={visible}
+            keyExtractor={({ page, row }) => `${page.source.key}:${row.id}`}
+            renderItem={({ item: { page, row }, index }) => (
+              <View>
+                {jiraOnly &&
+                  layout === 'status' &&
+                  'state' in row &&
+                  startsStatusGroup(row, visible[index - 1]?.row) && (
+                    <Text
+                      accessibilityRole="header"
+                      style={[
+                        styles.muted,
+                        {
+                          fontSize: 12,
+                          lineHeight: 16,
+                          fontWeight: '600',
+                          paddingTop: 16,
+                          paddingBottom: 6,
+                          paddingHorizontal: 10,
+                        },
+                      ]}
+                    >
+                      {issueStateLabel(row.state)}
+                    </Text>
+                  )}
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${row.title}, ${'state' in row ? row.state : row.status}, ${workSourceName(page.source)}, ${page.source.computerName}`}
+                  testID={`Work item ${row.id}`}
+                  onPress={() => {
+                    if (useSplitLayout) setPreviewKey(`${page.source.key}:${row.id}`)
+                    else choose(page, row)
+                  }}
+                  style={({ pressed }) => ({
+                    gap: 5,
+                    paddingVertical: 11,
+                    paddingHorizontal: 10,
+                    borderBottomWidth: highContrast ? 1 : 0.5,
+                    borderColor: colors.border,
+                    backgroundColor:
+                      pressed ||
+                      (useSplitLayout &&
+                        previewItem &&
+                        `${previewItem.page.source.key}:${previewItem.row.id}` ===
+                          `${page.source.key}:${row.id}`)
+                        ? colors.selection
+                        : 'transparent',
+                  })}
+                >
+                  <View
+                    style={[
+                      styles.row,
+                      {
+                        flexWrap: 'nowrap',
+                        gap: 6,
+                      },
+                    ]}
+                  >
+                    {'status' in row ? (
+                      <WorkSignal status={row.status} emphasis />
+                    ) : (
+                      <IssueStatePill state={row.state} />
+                    )}
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.muted,
+                        {
+                          flex: 1,
+                          minWidth: 0,
+                          fontSize: 12,
+                        },
+                      ]}
+                    >
+                      {'state' in row
+                        ? issueLabel(row.id)
+                        : uiText('Run {value0}', { value0: row.number ?? row.id })}{' '}
+                      · {workSourceName(page.source)}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.muted,
+                        {
+                          flexShrink: 0,
+                          fontSize: 12,
+                        },
+                      ]}
+                    >
+                      {row.updatedAt && !Number.isNaN(Date.parse(row.updatedAt))
+                        ? formatShortDate(row.updatedAt)
+                        : ''}
+                    </Text>
+                  </View>
+                  <View
+                    style={[
+                      styles.row,
+                      {
+                        flexWrap: 'nowrap',
+                      },
+                    ]}
+                  >
+                    <Text
+                      numberOfLines={2}
+                      style={[
+                        styles.text,
+                        {
+                          flex: 1,
+                          minWidth: 0,
+                          fontSize: 15,
+                          lineHeight: 20,
+                          fontWeight: '600',
+                        },
+                      ]}
+                    >
+                      {row.title}
+                    </Text>
+                    <Icon name="next" size={12} color={colors.muted} />
+                  </View>
+                  {'state' in row ? (
+                    <View style={{ gap: 4 }}>
+                      <Text numberOfLines={1} style={[styles.muted, { fontSize: 12 }]}>
+                        {[
+                          row.type,
+                          row.priority ? uiText('{value0} priority', { value0: row.priority }) : '',
+                          (row.assigneeNames ?? row.assignees).length
+                            ? (row.assigneeNames ?? row.assignees).join(', ')
+                            : '',
+                          page.options?.provider === 'jira'
+                            ? uiText('Jira · {value0}', {
+                                value0:
+                                  (page.source.kind === 'jira'
+                                    ? page.source.jiraSource.project
+                                    : '') ?? '',
+                              })
+                            : '',
+                          page.source.computerName,
+                          !page.source.connected
+                            ? uiText('Offline · Saved')
+                            : page.stale
+                              ? uiText('Saved')
+                              : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </Text>
+                      {!!row.labels.length && (
+                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5 }}>
+                          {row.labels.slice(0, 3).map((label) => (
+                            <View
+                              key={label}
+                              style={{
+                                borderRadius: 999,
+                                backgroundColor: colors.surface,
+                                borderWidth: highContrast ? 1 : 0,
+                                borderColor: colors.border,
+                                paddingHorizontal: 7,
+                                paddingVertical: 2,
+                              }}
+                            >
+                              <Text
+                                numberOfLines={1}
+                                style={[styles.muted, { fontSize: 12, lineHeight: 16 }]}
+                              >
+                                {label}
+                              </Text>
+                            </View>
+                          ))}
+                          {row.labels.length > 3 && (
+                            <Text style={[styles.muted, { fontSize: 12, lineHeight: 16 }]}>
+                              +{row.labels.length - 3}
+                            </Text>
+                          )}
                         </View>
-                      ))}
-                      {row.labels.length > 3 && (
-                        <Text style={[styles.muted, { fontSize: 12, lineHeight: 16 }]}>
-                          +{row.labels.length - 3}
-                        </Text>
                       )}
                     </View>
+                  ) : (
+                    <Text numberOfLines={1} style={[styles.muted, { fontSize: 12 }]}>
+                      {[
+                        row.ref,
+                        row.sha?.slice(0, 8),
+                        row.actor,
+                        page.source.computerName,
+                        !page.source.connected
+                          ? uiText('Offline · Saved')
+                          : page.stale
+                            ? uiText('Saved')
+                            : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </Text>
                   )}
+                </Pressable>
+              </View>
+            )}
+            ListEmptyComponent={
+              !busy ? (
+                <View style={styles.empty}>
+                  <Icon
+                    name={mode === 'issues' ? 'tasks' : 'jobs'}
+                    size={28}
+                    color={colors.muted}
+                  />
+                  <Text
+                    style={[
+                      styles.text,
+                      {
+                        textAlign: 'center',
+                        fontWeight: '600',
+                      },
+                    ]}
+                  >
+                    {query || (mode === 'pipelines' && state !== 'all')
+                      ? uiText('No matching results')
+                      : mode === 'issues'
+                        ? uiText('No issues found')
+                        : uiText('No runs found for this commit')}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.muted,
+                      {
+                        textAlign: 'center',
+                      },
+                    ]}
+                  >
+                    {!connected
+                      ? uiText(
+                          'Connect to a computer to load work. Saved results stay available offline.',
+                        )
+                      : mode === 'pipelines' && state !== 'all'
+                        ? uiText('Choose All runs or another status above.')
+                        : mode === 'issues'
+                          ? uiText('Try another state or source, or add Jira in Sources.')
+                          : pages.some((page) => page.next)
+                            ? uiText('Load earlier runs below to keep looking.')
+                            : uiText('Refresh after CI starts, or check the PR on its server.')}
+                  </Text>
                 </View>
-              ) : (
-                <Text numberOfLines={1} style={[styles.muted, { fontSize: 12 }]}>
-                  {[
-                    row.ref,
-                    row.sha?.slice(0, 8),
-                    row.actor,
-                    page.source.computerName,
-                    !page.source.connected
-                      ? uiText('Offline · Saved')
-                      : page.stale
-                        ? uiText('Saved')
-                        : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </Text>
-              )}
-            </Pressable>
-          </View>
-        )}
-        ListEmptyComponent={
-          !busy ? (
-            <View style={styles.empty}>
-              <Icon name={mode === 'issues' ? 'tasks' : 'jobs'} size={28} color={colors.muted} />
-              <Text
-                style={[
-                  styles.text,
-                  {
-                    textAlign: 'center',
-                    fontWeight: '600',
-                  },
-                ]}
+              ) : undefined
+            }
+            ListFooterComponent={
+              <View
+                style={{
+                  gap: 12,
+                  paddingTop: 12,
+                }}
               >
-                {query || (mode === 'pipelines' && state !== 'all')
-                  ? uiText('No matching results')
-                  : mode === 'issues'
-                    ? uiText('No issues found')
-                    : uiText('No runs found for this commit')}
-              </Text>
-              <Text
-                style={[
-                  styles.muted,
-                  {
-                    textAlign: 'center',
-                  },
-                ]}
-              >
-                {!connected
-                  ? uiText(
-                      'Connect to a computer to load work. Saved results stay available offline.',
-                    )
-                  : mode === 'pipelines' && state !== 'all'
-                    ? uiText('Choose All runs or another status above.')
-                    : mode === 'issues'
-                      ? uiText('Try another state or source, or add Jira in Sources.')
-                      : pages.some((page) => page.next)
-                        ? uiText('Load earlier runs below to keep looking.')
-                        : uiText('Refresh after CI starts, or check the PR on its server.')}
-              </Text>
-            </View>
-          ) : undefined
+                {pages
+                  .filter(
+                    (page) =>
+                      page.error ||
+                      page.optionsError ||
+                      page.next ||
+                      (mode === 'issues'
+                        ? !page.options?.issues && page.options?.issueNotice
+                        : page.options?.pipelineNotice),
+                  )
+                  .map((page) => (
+                    <View
+                      key={page.source.key}
+                      style={{
+                        gap: 8,
+                      }}
+                    >
+                      {!!(page.error || page.optionsError) && (
+                        <Text accessibilityRole="alert" style={styles.error}>
+                          {workSourceName(page.source)} · {page.source.computerName}:{' '}
+                          {page.error || page.optionsError}
+                        </Text>
+                      )}
+                      {!!(mode === 'issues'
+                        ? !page.options?.issues && page.options?.issueNotice
+                        : page.options?.pipelineNotice) && (
+                        <Text style={styles.muted}>
+                          {workSourceName(page.source)}:{' '}
+                          {mode === 'issues'
+                            ? page.options?.issueNotice
+                            : page.options?.pipelineNotice}
+                        </Text>
+                      )}
+                      {(page.next || page.error || page.optionsError) && (
+                        <Action
+                          secondary
+                          label={`${page.error || page.optionsError ? uiText('Retry') : uiText('Load more')} · ${workSourceName(page.source)}`}
+                          disabled={busy || !page.source.connected}
+                          onPress={() => void more(page.source.key)}
+                        />
+                      )}
+                    </View>
+                  ))}
+              </View>
+            }
+          />
         }
-        ListFooterComponent={
-          <View
-            style={{
-              gap: 12,
-              paddingTop: 12,
-            }}
-          >
-            {pages
-              .filter(
-                (page) =>
-                  page.error ||
-                  page.optionsError ||
-                  page.next ||
-                  (mode === 'issues'
-                    ? !page.options?.issues && page.options?.issueNotice
-                    : page.options?.pipelineNotice),
-              )
-              .map((page) => (
-                <View
-                  key={page.source.key}
-                  style={{
-                    gap: 8,
-                  }}
-                >
-                  {!!(page.error || page.optionsError) && (
-                    <Text accessibilityRole="alert" style={styles.error}>
-                      {workSourceName(page.source)} · {page.source.computerName}:{' '}
-                      {page.error || page.optionsError}
-                    </Text>
-                  )}
-                  {!!(mode === 'issues'
-                    ? !page.options?.issues && page.options?.issueNotice
-                    : page.options?.pipelineNotice) && (
-                    <Text style={styles.muted}>
-                      {workSourceName(page.source)}:{' '}
-                      {mode === 'issues' ? page.options?.issueNotice : page.options?.pipelineNotice}
-                    </Text>
-                  )}
-                  {(page.next || page.error || page.optionsError) && (
-                    <Action
-                      secondary
-                      label={`${page.error || page.optionsError ? uiText('Retry') : uiText('Load more')} · ${workSourceName(page.source)}`}
-                      disabled={busy || !page.source.connected}
-                      onPress={() => void more(page.source.key)}
-                    />
-                  )}
+        detail={
+          <ScrollView contentContainerStyle={{ padding: 20, gap: 14 }}>
+            {previewItem && 'state' in previewItem.row ? (
+              <View style={[styles.card, { gap: 12 }]}>
+                <View style={[styles.row, { gap: 8 }]}>
+                  <IssueStatePill state={previewItem.row.state} />
+                  <Text style={styles.muted}>
+                    {issueLabel(previewItem.row.id)} · {workSourceName(previewItem.page.source)}
+                  </Text>
                 </View>
-              ))}
-          </View>
+                <Text style={[styles.text, { fontSize: 18, fontWeight: '700' }]}>
+                  {previewItem.row.title}
+                </Text>
+                <Text style={styles.muted}>{previewItem.page.source.computerName}</Text>
+                {!!previewItem.row.labels.length && (
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                    {previewItem.row.labels.map((label) => (
+                      <View
+                        key={label}
+                        style={{
+                          borderRadius: 999,
+                          backgroundColor: colors.background,
+                          borderWidth: 0.5,
+                          borderColor: colors.border,
+                          paddingHorizontal: 8,
+                          paddingVertical: 3,
+                        }}
+                      >
+                        <Text style={[styles.muted, { fontSize: 12 }]}>{label}</Text>
+                      </View>
+                    ))}
+                  </View>
+                )}
+                <Action
+                  label={uiText('Open')}
+                  onPress={() => choose(previewItem.page, previewItem.row)}
+                />
+              </View>
+            ) : (
+              <View style={styles.empty}>
+                <Icon name="tasks" size={28} color={colors.muted} />
+                <Text style={styles.muted}>{uiText('Issues')}</Text>
+              </View>
+            )}
+          </ScrollView>
         }
       />
       {filters && (

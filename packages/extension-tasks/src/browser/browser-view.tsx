@@ -2,6 +2,7 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { STUDIO_BROWSER_SCOPE, isBrowserLocalFileUrl, previewUrl } from '@dovo/protocol'
 import { useCallback } from 'react'
 import { useAppPreferences, useStudioHost, type StudioViewProps } from '@dovo/studio-core'
+import { ErrorBoundary } from '@dovo/studio-ui'
 import { BrowserPane } from './browser-pane'
 export default function BrowserView({ entityId, browserTarget, navigationKey }: StudioViewProps) {
   const uiText = useInterfaceText()
@@ -30,18 +31,20 @@ export default function BrowserView({ entityId, browserTarget, navigationKey }: 
     )
   if (browserTarget) {
     return (
-      <BrowserPane
-        taskId={STUDIO_BROWSER_SCOPE}
-        shared
-        openLink={{
-          id: `${navigationKey}:studio:${browserTarget.runtimeId}:${browserTarget.browserId}`,
-          url: '',
-          runtimeId: browserTarget.runtimeId,
-          browserTargetId: browserTarget.browserId,
-          title: browserTarget.title,
-        }}
-        onLinkOpened={consumed}
-      />
+      <ErrorBoundary scope="pane" label="Browser" diagnosticContext={{ surface: 'browser view' }}>
+        <BrowserPane
+          taskId={STUDIO_BROWSER_SCOPE}
+          shared
+          openLink={{
+            id: `${navigationKey}:studio:${browserTarget.runtimeId}:${browserTarget.browserId}`,
+            url: '',
+            runtimeId: browserTarget.runtimeId,
+            browserTargetId: browserTarget.browserId,
+            title: browserTarget.title,
+          }}
+          onLinkOpened={consumed}
+        />
+      </ErrorBoundary>
     )
   }
   let url: string | undefined
@@ -55,11 +58,13 @@ export default function BrowserView({ entityId, browserTarget, navigationKey }: 
     )
   }
   return (
-    <BrowserPane
-      taskId={STUDIO_BROWSER_SCOPE}
-      shared
-      openLink={url ? { id: `${navigationKey}:${url}`, url } : null}
-      onLinkOpened={consumed}
-    />
+    <ErrorBoundary scope="pane" label="Browser" diagnosticContext={{ surface: 'browser view' }}>
+      <BrowserPane
+        taskId={STUDIO_BROWSER_SCOPE}
+        shared
+        openLink={url ? { id: `${navigationKey}:${url}`, url } : null}
+        onLinkOpened={consumed}
+      />
+    </ErrorBoundary>
   )
 }

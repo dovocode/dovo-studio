@@ -290,7 +290,7 @@ export function ModelSettings({
                     <li key={command.name}>
                       <span className="font-medium text-foreground">{command.name}</span>
                       {command.inputHint ? ` · ${command.inputHint}` : ''}
-                      {command.description ? ` — ${command.description}` : ''}
+                      {command.description ? `: ${command.description}` : ''}
                     </li>
                   ))}
                 </ul>

@@ -10,7 +10,7 @@ import {
   useEffect,
   useImperativeHandle,
 } from 'react'
-import { Platform, type TextInput, type TextInputProps } from 'react-native'
+import { Platform, useWindowDimensions, type TextInput, type TextInputProps } from 'react-native'
 import Animated, { Easing, LinearTransition, ReduceMotion } from 'react-native-reanimated'
 import { Field } from '../../ui/controls/field'
 import { useTheme } from '../../ui/theme'
@@ -21,7 +21,11 @@ import type { ComposerInputHandle } from './native-composer-input.types'
 import { NavigationContext } from '../../shell/navigation'
 import { useAppActive } from '../../runtime/state/app-active'
 import { markMobileResume } from '../../runtime/state/resume-timing'
-import { useMobilePreferences } from '../../runtime/preferences/app-preferences'
+import {
+  carZoom,
+  useCarMode,
+  useMobilePreferences,
+} from '../../runtime/preferences/app-preferences'
 import {
   handleComposerSubmitEvent,
   resolveComposerSubmitProps,
@@ -63,6 +67,9 @@ export const ComposerField = memo(function ComposerField({
   inputRef?: Ref<ComposerInputHandle>
 }) {
   const uiText = useInterfaceText()
+  const { fontScale } = useWindowDimensions()
+  const car = useCarMode()
+  const composerHeightScale = Math.max(1, Math.min(2.5, fontScale * (car ? carZoom : 1)))
   const { composerEnterToSend } = useMobilePreferences()
   const effectiveSubmitPreference: ComposerSubmitPreference =
     submitPreference ?? (composerEnterToSend ? 'send' : 'newline')
@@ -202,8 +209,8 @@ export const ComposerField = memo(function ComposerField({
           style={[
             styles.chatText,
             {
-              maxHeight: 144,
-              minHeight: showOptions ? 64 : 44,
+              maxHeight: Math.round((showOptions ? 220 : 144) * composerHeightScale),
+              minHeight: Math.round((showOptions ? 64 : 44) * composerHeightScale),
               borderWidth: 0,
               paddingLeft: 12,
               paddingRight: 12,

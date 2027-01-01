@@ -230,7 +230,7 @@ export function WorkspaceInput({
   const uiText = useInterfaceText()
 
   const store = useWorkspace()
-  const { minimalComposer, browserProfiles } = useAppPreferences()
+  const { minimalComposer, browserProfiles, browserSearchBangs } = useAppPreferences()
   const draft = useSyncExternalStore(subscribeHomeDraft, getHomeDraft, () => emptyDraft)
   const {
     text,
@@ -466,7 +466,8 @@ export function WorkspaceInput({
     let tab: WorkspaceTab | undefined
     try {
       if (mode === 'browser' || hintUrl) {
-        const url = hintUrl ?? browserAddress(workspaceBrowserInput(original))
+        const url =
+          hintUrl ?? browserAddress(workspaceBrowserInput(original), undefined, browserSearchBangs)
         if (!url) throw new Error('Enter a browser address.')
         await onBrowser(url, { runtimeId, profileId: hintUrl ? 'default' : profileId })
       } else {

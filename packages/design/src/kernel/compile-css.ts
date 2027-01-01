@@ -371,7 +371,7 @@ export function compileTokensCss(): string {
   const categoryDark = `--dovo-cat-normal:var(--chart-1);--dovo-cat-tests:var(--chart-5);--dovo-cat-mocks:var(--chart-2);--dovo-cat-docs:var(--chart-3);--dovo-cat-generated:var(--status-warning-ink);`
 
   return [
-    `/* Compiled by @dovo/design — Tier 2 Semantic Token Kernel. Do not edit by hand. */`,
+    `/* Compiled by @dovo/design: Tier 2 Semantic Token Kernel. Do not edit by hand. */`,
     `@layer tokens {`,
     `:root{color-scheme:dark;--backdrop-scrim:oklch(0 0 0 / 0.62);${spacingVars}${zVars}${typeVars}${legacyTypeVars}${motionVars}${concentricVars}${defaultDensityCss}${emitThemeModeVars(dovoDark)}${emitStatusMatrixVars(statusDark)}${categoryDark}${defaultMaterialDark}}`,
     `:root:is([data-polarity='light'],[data-theme='light']:not([data-polarity='dark']):not([data-polarity='high-contrast'])){color-scheme:light;--backdrop-scrim:oklch(0 0 0 / 0.45);${emitThemeModeVars(dovoLight)}${emitStatusMatrixVars(statusLight)}${defaultMaterialLight}}`,
@@ -382,7 +382,7 @@ export function compileTokensCss(): string {
 /** Compiles `@layer themes` for all 17 themes × polarities (dark, light, high-contrast) × color vision. */
 export function compileThemesCss(): string {
   const rules: string[] = [
-    `/* Compiled by @dovo/design — 4-Axis Polarity & OKLCH Chromatic Theme Matrix. */`,
+    `/* Compiled by @dovo/design: 4-Axis Polarity & OKLCH Chromatic Theme Matrix. */`,
     `@layer themes {`,
   ]
 
@@ -469,7 +469,7 @@ export function compileThemesCss(): string {
 /** Compiles `@layer skins` for Physical Material Skins + rebuilt Character Skins. */
 export function compileSkinsCss(): string {
   const rules: string[] = [
-    `/* Compiled by @dovo/design — Physical Material Skins & Character Skin Token Matrix. */`,
+    `/* Compiled by @dovo/design: Physical Material Skins & Character Skin Token Matrix. */`,
     `@layer skins {`,
   ]
 

@@ -726,6 +726,11 @@ export const ChatMessage = memo(function ChatMessage({
                   ? () => setQuoting(true)
                   : undefined
               }
+              onEditAndResend={
+                message.role === 'user' && !!message.text && onUseTemplate
+                  ? (text) => onUseTemplate(text)
+                  : undefined
+              }
               onBookmark={onBookmark}
               onTerminal={onTerminal}
             />

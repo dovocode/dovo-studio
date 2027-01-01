@@ -335,8 +335,11 @@ export const McpAppView = memo(function McpAppView({
     contributionId,
   ])
   const disconnected = !connected || app?.connected === false
+  const [wideConstrained, setWideConstrained] = useState(false)
   return (
     <div
+      data-chat-wide-surface={!embedded && !full ? 'html' : undefined}
+      data-wide-constrained={wideConstrained ? 'true' : undefined}
       className={
         full
           ? 'fixed inset-4 z-50 flex flex-col rounded-[var(--radius-overlay)] border border-border-hairline bg-surface-l3 p-3 shadow-[var(--skin-shadow-elevation-3)]'
@@ -368,6 +371,16 @@ export const McpAppView = memo(function McpAppView({
                   }}
                 >
                   {uiText('Pin')}
+                </button>
+              )}
+              {!embedded && !full && (
+                <button
+                  type="button"
+                  className="studio-chat-wide-toggle"
+                  aria-pressed={!wideConstrained}
+                  onClick={() => setWideConstrained((value) => !value)}
+                >
+                  {wideConstrained ? 'Wide' : 'Fit thread'}
                 </button>
               )}
               <button type="button" onClick={() => setFull(!full)}>

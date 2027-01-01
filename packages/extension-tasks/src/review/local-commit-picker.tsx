@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { useWorkspace, responses } from '@dovo/studio-core'
+import { responses, type WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import type { LocalCommit } from '@dovo/protocol'
 import { Button, Dialog, DialogContent, DialogTitle, DialogDescription } from '@dovo/studio-ui'
 
@@ -14,7 +15,7 @@ export function LocalCommitPicker({
   disabled?: boolean
   onSelect: (commit: LocalCommit) => void
 }) {
-  const { connected } = useWorkspace()
+  const connected = useSelectedWorkspace((store: WorkspaceContextValue) => store.connected)
   const [open, setOpen] = useState(false)
   return (
     <>
@@ -80,7 +81,14 @@ function LocalCommitList({
   checkoutId?: string
   onSelect: (commit: LocalCommit) => void
 }) {
-  const { request, connected, activeRuntimeId, connection } = useWorkspace()
+  const { request, connected, activeRuntimeId, connection } = useSelectedWorkspace(
+    (store: WorkspaceContextValue) => ({
+      request: store.request,
+      connected: store.connected,
+      activeRuntimeId: store.activeRuntimeId,
+      connection: store.connection,
+    }),
+  )
   const [cursor, setCursor] = useState<string>()
   const [retry, setRetry] = useState(0)
   const owner = JSON.stringify([

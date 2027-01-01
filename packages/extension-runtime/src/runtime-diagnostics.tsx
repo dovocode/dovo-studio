@@ -1,26 +1,67 @@
 import { DatabaseSpace } from './database-space'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Disclosure } from '@dovo/studio-ui'
-import { useCallback, useEffect, useState } from 'react'
+import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
+import { Copy, Download } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   runtimeBackupResponseSchema,
+  runtimeComputerName,
   runtimeDiagnosticsSchema,
+  scrubSecretsFromText,
   type RuntimeDiagnostics,
   type RuntimeMemoryDiagnostics,
 } from '@dovo/protocol'
 import type { WorkspaceContextValue } from '@dovo/studio-core'
 import { Button } from '@dovo/studio-ui'
 import { useSelectedWorkspace } from './workspace-selector'
+import { buildFleetCapabilityDriftMatrix, computeMemoryDelta } from './runtime-refinements'
 
 function selectDiagnosticsWorkspace(store: WorkspaceContextValue) {
   return {
     request: store.request,
     connected: store.connected,
     connection: store.connection,
+    snapshot: store.snapshot,
+    runtimes: store.runtimes,
     policy: store.snapshot?.managedPolicy,
     databaseSpaceRecoverySupported: store.snapshot?.databaseSpaceRecoverySupported === true,
     runtimeTimingsSupported: store.snapshot?.runtimeTimingsSupported === true,
   }
+}
+
+function buildRedactedSupportBundle(input: {
+  connected: boolean
+  connection: WorkspaceContextValue['connection']
+  snapshot: WorkspaceContextValue['snapshot']
+  diagnostics: RuntimeDiagnostics | null
+  recentClientErrorCount: number
+}): string {
+  const knownSecrets: string[] = []
+  if (input.connection?.token) knownSecrets.push(input.connection.token)
+  const payload = {
+    generatedAt: new Date().toISOString(),
+    client: {
+      userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : 'unknown',
+      platform: typeof navigator !== 'undefined' ? navigator.platform : 'unknown',
+      recentClientErrorCount: input.recentClientErrorCount,
+    },
+    runtime: {
+      connected: input.connected,
+      address: input.connection?.address ?? null,
+      runtimeId: input.snapshot?.runtimeId ?? input.connection?.runtimeId ?? null,
+      runtimeHost: input.snapshot?.runtimeHost ?? null,
+      releaseVersion: input.snapshot?.releaseVersion ?? null,
+      releaseDistribution: input.snapshot?.releaseDistribution ?? null,
+      buildEnvironment: input.snapshot?.buildEnvironment ?? null,
+      protocolVersion: input.snapshot?.protocolVersion ?? null,
+    },
+    diagnostics: input.diagnostics,
+  }
+  const serialized = JSON.stringify(payload, null, 2)
+  const scrubbed = scrubSecretsFromText(serialized, knownSecrets)
+  // Extra pass scrubbing any bearer tokens or device token fields.
+  return scrubbed.replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, '$1[REDACTED]')
 }
 
 export function RuntimeDiagnosticsPanel() {
@@ -30,60 +71,142 @@ export function RuntimeDiagnosticsPanel() {
     request,
     connected,
     connection,
+    snapshot,
+    runtimes,
     policy,
     databaseSpaceRecoverySupported,
     runtimeTimingsSupported,
   } = useSelectedWorkspace(selectDiagnosticsWorkspace)
   const [status, setStatus] = useState<RuntimeDiagnostics | null>(null)
+  const [previousMemory, setPreviousMemory] = useState<RuntimeMemoryDiagnostics | null>(null)
+  const [liveMonitor, setLiveMonitor] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [backingUp, setBackingUp] = useState(false)
+  const [copiedBundle, setCopiedBundle] = useState(false)
+  const clientErrorCountRef = useRef(0)
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const bump = () => {
+      clientErrorCountRef.current += 1
+    }
+    window.addEventListener('error', bump)
+    window.addEventListener('unhandledrejection', bump)
+    return () => {
+      window.removeEventListener('error', bump)
+      window.removeEventListener('unhandledrejection', bump)
+    }
+  }, [])
+
+  const applyDiagnostics = useCallback((next: RuntimeDiagnostics) => {
+    setStatus((prev) => {
+      if (prev?.memory) setPreviousMemory(prev.memory)
+      return next
+    })
+  }, [])
+
+  const memoryDelta = useMemo(
+    () => computeMemoryDelta(previousMemory, status?.memory ?? null),
+    [previousMemory, status?.memory],
+  )
+
+  const fleetMatrix = useMemo(
+    () =>
+      buildFleetCapabilityDriftMatrix(
+        (runtimes ?? []).map((entry) => ({
+          id: entry.profile.id,
+          name: runtimeComputerName(entry),
+          connected: entry.connected,
+          snapshot: entry.snapshot,
+        })),
+      ),
+    [runtimes],
+  )
+  const fleetDriftCount = fleetMatrix.filter((row) => row.hasDrift).length
+
+  const copySupportBundle = () => {
+    const bundle = buildRedactedSupportBundle({
+      connected,
+      connection,
+      snapshot,
+      diagnostics: status,
+      recentClientErrorCount: clientErrorCountRef.current,
+    })
+    void copyTextToClipboard(bundle)
+      .then(() => {
+        setCopiedBundle(true)
+        setTimeout(() => setCopiedBundle(false), 2000)
+      })
+      .catch(() => setError('Could not copy the support bundle to the clipboard.'))
+  }
+  const downloadSupportBundle = () => {
+    const bundle = buildRedactedSupportBundle({
+      connected,
+      connection,
+      snapshot,
+      diagnostics: status,
+      recentClientErrorCount: clientErrorCountRef.current,
+    })
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+    const blob = new Blob([bundle + '\n'], { type: 'application/json;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `dovo-support-bundle-${stamp}.json`
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
   const refresh = useCallback(async () => {
     const result = await request('/api/runtime/diagnostics', {}, runtimeDiagnosticsSchema)
-    setStatus(result)
-  }, [request])
+    applyDiagnostics(result)
+  }, [request, applyDiagnostics])
   useEffect(() => {
     if (!connected) return
     let active = true
     void request('/api/runtime/diagnostics', {}, runtimeDiagnosticsSchema).then(
       (result) => {
         if (active) {
-          setStatus(result)
+          applyDiagnostics(result)
           setError('')
         }
       },
       (cause) => {
+        clientErrorCountRef.current += 1
         if (active) setError(cause instanceof Error ? cause.message : String(cause))
       },
     )
     return () => {
       active = false
     }
-  }, [request, connected])
+  }, [request, connected, applyDiagnostics])
   const backupActive = backingUp || !!status?.backups.active
   useEffect(() => {
-    if (!connected || !backupActive) return
+    if (!connected || (!backupActive && !liveMonitor)) return
     let active = true
     let running = false
+    const intervalMs = backupActive ? 2000 : 5000
     const timer = setInterval(() => {
       if (running || document.visibilityState === 'hidden') return
       running = true
       void request('/api/runtime/diagnostics', {}, runtimeDiagnosticsSchema)
         .then(
           (result) => {
-            if (active) setStatus(result)
+            if (active) applyDiagnostics(result)
           },
-          () => undefined,
+          () => {
+            clientErrorCountRef.current += 1
+          },
         )
         .finally(() => {
           running = false
         })
-    }, 2000)
+    }, intervalMs)
     return () => {
       active = false
       clearInterval(timer)
     }
-  }, [backupActive, connected, request])
+  }, [backupActive, liveMonitor, connected, request, applyDiagnostics])
   const run = async (backup: boolean) => {
     setBusy(true)
     setBackingUp(backup)
@@ -137,16 +260,47 @@ export function RuntimeDiagnosticsPanel() {
           )}
         </section>
       )}
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-medium">Runtime readiness & recovery</h2>
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={busy || !connected}
-          onClick={() => void run(false)}
-        >
-          {uiText('Refresh')}
-        </Button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button
+            size="sm"
+            variant="outline"
+            className="gap-1"
+            title="Copy a redacted diagnostics JSON bundle with tokens and secrets stripped"
+            onClick={copySupportBundle}
+          >
+            <Copy aria-hidden="true" className="size-3" />
+            {copiedBundle ? 'Copied bundle' : 'Copy support bundle'}
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            className="gap-1"
+            title="Download a redacted diagnostics JSON bundle"
+            onClick={downloadSupportBundle}
+          >
+            <Download aria-hidden="true" className="size-3" />
+            Download bundle
+          </Button>
+          <Button
+            size="sm"
+            variant={liveMonitor ? 'default' : 'outline'}
+            aria-pressed={liveMonitor}
+            disabled={!connected}
+            onClick={() => setLiveMonitor((value) => !value)}
+          >
+            {liveMonitor ? 'Live monitor: On (5s)' : 'Live monitor (5s)'}
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy || !connected}
+            onClick={() => void run(false)}
+          >
+            {uiText('Refresh')}
+          </Button>
+        </div>
       </div>
       {error && (
         <p role="alert" className="text-destructive">
@@ -221,7 +375,56 @@ export function RuntimeDiagnosticsPanel() {
             Automation tick: {status.schedulers.jobs.lastSuccess ?? uiText('None')}
           </p>
           {status.memory && (
-            <RuntimeMemory memory={status.memory} timings={runtimeTimingsSupported} />
+            <RuntimeMemory
+              memory={status.memory}
+              timings={runtimeTimingsSupported}
+              delta={memoryDelta}
+            />
+          )}
+          {fleetMatrix.length > 0 && (
+            <Disclosure
+              className="space-y-2"
+              title={
+                <span className="inline-flex items-center gap-2">
+                  <span>Fleet capability drift matrix</span>
+                  <span
+                    className={`inline-flex h-4.5 items-center rounded-full border px-1.5 text-micro font-normal ${fleetDriftCount > 0 ? 'border-transparent bg-secondary text-secondary-foreground' : 'border-border-default text-muted-foreground'}`}
+                  >
+                    {fleetDriftCount > 0 ? `${fleetDriftCount} drifted` : 'In sync'}
+                  </span>
+                </span>
+              }
+            >
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-border-hairline text-muted-foreground">
+                      <th className="py-1 pr-3 font-medium">Capability</th>
+                      {fleetMatrix[0]!.values.map((host) => (
+                        <th key={host.id} className="px-2 py-1 font-medium">
+                          {host.name}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border-hairline">
+                    {fleetMatrix.map((row) => (
+                      <tr key={row.key} className={row.hasDrift ? 'bg-status-warning/5' : ''}>
+                        <td className="py-1 pr-3 font-medium">{row.label}</td>
+                        {row.values.map((cell) => (
+                          <td
+                            key={cell.id}
+                            className={`px-2 py-1 ${cell.supported ? 'text-status-success' : 'text-muted-foreground'}`}
+                          >
+                            {cell.supported ? 'Yes' : 'No'}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Disclosure>
           )}
           {status.internet && (
             <Disclosure className="space-y-2" title={<>Internet connection diagnostics</>}>
@@ -346,15 +549,20 @@ const megabytes = (bytes: number) => `${Math.round(bytes / 1024 / 1024)} MB`
 function RuntimeMemory({
   memory,
   timings,
+  delta,
 }: {
   memory: RuntimeMemoryDiagnostics
   timings: boolean
+  delta: { rssDeltaMb: number; heapDeltaMb: number; eventLoopDeltaPct: number | null } | null
 }) {
+  const fmtDelta = (val: number, unit: string) => `${val > 0 ? '+' : ''}${val} ${unit}`
   return (
     <Disclosure className="space-y-2" title={<>Runtime memory</>}>
       <p>
-        Runtime: {megabytes(memory.rssBytes)} resident · JavaScript heap{' '}
+        Runtime: {megabytes(memory.rssBytes)} resident
+        {delta ? ` (${fmtDelta(delta.rssDeltaMb, 'MB')})` : ''} · JavaScript heap{' '}
         {megabytes(memory.heapUsedBytes)} of {megabytes(memory.heapLimitBytes)}
+        {delta ? ` (${fmtDelta(delta.heapDeltaMb, 'MB')})` : ''}
       </p>
       {memory.externalBytes !== undefined && (
         <p>
@@ -373,6 +581,9 @@ function RuntimeMemory({
         <p>
           Event loop active: {Math.round(memory.eventLoopUtilization * 100)}% since monitoring
           started
+          {delta?.eventLoopDeltaPct !== null && delta?.eventLoopDeltaPct !== undefined
+            ? ` (${delta.eventLoopDeltaPct > 0 ? '+' : ''}${delta.eventLoopDeltaPct}% since last tick)`
+            : ''}
         </p>
       )}
       {timings &&

@@ -7,13 +7,20 @@ import {
   runtimeComputerName,
   watchRuntimeSettled,
 } from '@dovo/protocol'
-import { useStudioHost, useWorkspace } from '@dovo/studio-core'
+import { useStudioHost, type WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../../workspace-selector'
 import { Button } from '@dovo/studio-ui'
 import { MessageSquare } from 'lucide-react'
 
 export function PullLinkedThreads({ pull }: { pull: PullSummary }) {
   const [linking, setLinking] = useState(false)
-  const { runtimes, workspace, activeRuntimeId } = useWorkspace()
+  const { runtimes, workspace, activeRuntimeId } = useSelectedWorkspace(
+    (store: WorkspaceContextValue) => ({
+      runtimes: store.runtimes,
+      workspace: store.workspace,
+      activeRuntimeId: store.activeRuntimeId,
+    }),
+  )
   const host = useStudioHost()
   const connections = JSON.stringify(runtimes.map((runtime) => runtime.profile.connection))
   const subscribe = useEffectEvent(() =>

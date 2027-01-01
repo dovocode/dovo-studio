@@ -1,4 +1,11 @@
 import { localThreadMessageSource } from './message-source.js'
+import {
+  checkoutPathsOverlap,
+  delegatedAnswer,
+  hasAgentInput,
+  mentionChildId,
+  sideThreadContextHash,
+} from './task-helpers.js'
 import { workerResultPage, type WorkerResultPageRequest } from './worker-result-page.js'
 import { userCancellationMessage } from '../execution/turn-end.js'
 import type { Sandboxes } from '../../sandbox/sandboxes.js'
@@ -6,12 +13,12 @@ import type { AgentThreadStore } from '../../storage/agent-thread.js'
 import type { BriefService } from '../../briefs/brief-service.js'
 import type { CompetitiveRuntimeStore } from '../../runtime-competitive.js'
 import type { BackgroundCompactionCoordinator } from './background-compaction.js'
+import type { OutputSecretScrubber } from '../execution/secret-scrubber.js'
 import type { McpGatewayStore } from '../../mcp-oauth/gateway.js'
 import { WorkerCapacity } from './worker-capacity.js'
 import { totalmem } from 'node:os'
 import { ToolLoopStop } from '../execution/tool-loop.js'
 import { MemoryProtection, MemoryPressureStop } from '../execution/memory-protection.js'
-import { isAbsolute, relative, sep } from 'node:path'
 import {
   taskInputOwner,
   queuedMessageVersion,
@@ -130,46 +137,6 @@ import {
 } from '../../errors.js'
 const accessReviewMessage =
   'This message was queued with less access. Review its new access before you send it.'
-const hasAgentInput = (task: Pick<TaskMetadata, 'queue' | 'subagentInbox'>) =>
-  !!nextQueuedMessage(task) || !!task.subagentInbox?.length
-
-const sideThreadContextHash = (messages: Task['messages']) =>
-  createHash('sha256')
-    .update(
-      JSON.stringify(
-        messages.map((message) => ({
-          id: message.id,
-          role: message.role,
-          text: message.text,
-          file: message.file,
-          attachments: message.attachments?.map((attachment) => attachment.id),
-        })),
-      ),
-    )
-    .digest('hex')
-
-const mentionChildId = (
-  taskId: string,
-  messageId: string,
-  target: { runtimeId: string; botId: string },
-) =>
-  `mention-${createHash('sha256')
-    .update(JSON.stringify([taskId, messageId, target.runtimeId, target.botId]))
-    .digest('hex')}`
-
-const delegatedAnswer = (task: Task) => {
-  const lastUser = task.messages.map((message) => message.role).lastIndexOf('user')
-  if (
-    task.delegation?.resultVersion &&
-    task.messages[lastUser]?.id !== task.delegation.resultVersion
-  )
-    return ''
-  return task.messages
-    .slice(lastUser + 1)
-    .filter((message) => message.role === 'assistant')
-    .map((message) => message.text)
-    .join('\n\n')
-}
 
 type Running = {
   waitingForCapacity?: boolean
@@ -186,14 +153,6 @@ type Running = {
   directories?: string[]
   sharedCheckout?: boolean
   steer?: (messageId: string) => Promise<void>
-}
-/** Nested terminal working directories still share their ancestor checkout's admission. */
-function checkoutPathsOverlap(first: string, second: string) {
-  const contains = (root: string, path: string) => {
-    const rest = relative(root, path)
-    return rest === '' || (rest !== '..' && !rest.startsWith(`..${sep}`) && !isAbsolute(rest))
-  }
-  return contains(first, second) || contains(second, first)
 }
 
 export class Tasks {
@@ -268,6 +227,9 @@ export class Tasks {
   }
   setMcpGateway(gateway: McpGatewayStore, isEnabled: () => boolean) {
     this.runner.setMcpGateway(gateway, isEnabled)
+  }
+  setSecretScrubber(scrubber: OutputSecretScrubber, isEnabled: () => boolean) {
+    this.runner.setSecretScrubber(scrubber, isEnabled)
   }
   setTurnObserver(observer: Parameters<TaskTurnRunner['setTurnObserver']>[0]) {
     this.runner.setTurnObserver(observer)
@@ -3156,6 +3118,11 @@ export class Tasks {
           const work = Effect.gen({ self: this }, function* () {
             if (run.waitingForCapacity) {
               let lastPosition = 0
+              const taskSummary = this.store.taskSummary(id)
+              const priority =
+                taskSummary.botJob || taskSummary.bot || taskSummary.delegation
+                  ? 'background'
+                  : 'interactive'
               yield* runtimeOperation(() =>
                 this.workerCapacity.acquire(
                   run.controller.signal,
@@ -3170,6 +3137,7 @@ export class Tasks {
                       activity: `Waiting for capacity · ${position} in queue`,
                     }))
                   },
+                  priority,
                 ),
               )
               this.store.updateTask(id, (current) => ({
@@ -5141,7 +5109,7 @@ export class Tasks {
       recentMainHistory.length
         ? `Recent Main Thread conversation:\n${recentMainHistory.join('\n')}`
         : '',
-      'You are in read-only mode. Answer directly and concisely from the live progress and repository files. Format structured status, progress, modified files, and open checks with Dovo MDX components by default (<StatusDot>, <Callout>, <Checklist>, <Steps>, <Grid><Metric>, <FileRef>)—keep plain text only for trivial 1-line answers. Do not attempt to edit files or spawn subagents yourself.',
+      'You are in read-only mode. Answer directly and concisely from the live progress and repository files. Format structured status, progress, modified files, and open checks with Dovo MDX components by default (<StatusDot>, <Callout>, <Checklist>, <Steps>, <Grid><Metric>, <FileRef>). Keep plain text only for trivial 1-line answers. Do not attempt to edit files or spawn subagents yourself.',
       'If the user wants a code change, new requirement, or course-correction for the Agent subthread (not just a question), confirm briefly and end with a single line on its own: [[HANDOFF_TO_AGENT: <concise imperative directive for the Agent subthread>]]. Omit that tag for pure questions.',
     ].filter(Boolean)
 
@@ -5285,8 +5253,8 @@ export class Tasks {
     const finalText =
       parsedHandoff.visibleText.trim() ||
       (delivery === 'steered'
-        ? 'Got it — steered the running Agent subthread.'
-        : 'Got it — queued that update for the Agent subthread.')
+        ? 'Got it. Steered the running Agent subthread.'
+        : 'Got it. Queued that update for the Agent subthread.')
 
     this.store.updateTaskHistory(parentId, (task) => ({
       ...task,
@@ -5509,7 +5477,7 @@ export class Tasks {
       liveStreamedText
         ? `Live partial output from the running Agent turn:\n${liveStreamedText}`
         : '',
-      'You are answering the user in read-only mode on a cached fork of this session. Answer directly and concisely using the shared conversation, current files, and the live in-flight progress above. Format structured status, progress, modified files, and open checks with Dovo MDX components by default (<StatusDot>, <Callout>, <Checklist>, <Steps>, <Grid><Metric>, <FileRef>)—keep plain text only for trivial 1-line answers. Do not attempt to edit files or spawn subagents yourself.',
+      'You are answering the user in read-only mode on a cached fork of this session. Answer directly and concisely using the shared conversation, current files, and the live in-flight progress above. Format structured status, progress, modified files, and open checks with Dovo MDX components by default (<StatusDot>, <Callout>, <Checklist>, <Steps>, <Grid><Metric>, <FileRef>). Keep plain text only for trivial 1-line answers. Do not attempt to edit files or spawn subagents yourself.',
       'If the user is asking for a code change, new requirement, or course-correction for the running Agent (not just asking a question), confirm briefly in your reply and end with a single line on its own: [[HANDOFF_TO_AGENT: <concise imperative directive for the Agent>]]. Omit that tag for pure questions.',
     ].filter(Boolean)
     const liveNote = liveContextLines.join('\n')
@@ -5569,7 +5537,7 @@ export class Tasks {
     }
     ensureMessages()
     const finalText =
-      parsedHandoff.visibleText.trim() || 'Got it — passing that update to the running Agent.'
+      parsedHandoff.visibleText.trim() || 'Got it. Passing that update to the running Agent.'
     const completedAt = new Date().toISOString()
     let handedOff = false
     let nativeSteered = false

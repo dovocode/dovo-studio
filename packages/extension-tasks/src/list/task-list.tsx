@@ -42,7 +42,7 @@ import {
 import { compareTasks, isSnoozed } from '@dovo/studio-core'
 import { SidebarHeader, ChoicePicker, useSidebarKeyboard } from '@dovo/studio-ui'
 import { ProjectsMenu } from '@dovo/extension-scm/projects'
-import { SquarePen, ChevronDown, Monitor, Clock } from 'lucide-react'
+import { SquarePen, ChevronDown, Monitor, Clock, X, Archive, Check, Trash2 } from 'lucide-react'
 import {
   useCallback,
   useDeferredValue,
@@ -54,7 +54,7 @@ import {
   useState,
   type MouseEvent,
 } from 'react'
-import { Button, ContextMenu } from '@dovo/studio-ui'
+import { Button, ContextMenu, DropdownMenu } from '@dovo/studio-ui'
 import { responses } from '@dovo/studio-core'
 import { TaskListRow, type TaskListRowActions, type TaskListWindow } from './task-list-row'
 import {
@@ -1059,6 +1059,53 @@ export function TaskList({
   const blockedKey = selectionActions.map(({ id }) => (blockedAction(id) ? 1 : 0)).join('')
   const selectedCount = selectedEntries.length
   const selectedComputerCount = new Set(selectedEntries.map(({ source }) => source.runtimeId)).size
+  useEffect(() => {
+    if (!selecting) return
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      const target = event.target instanceof HTMLElement ? event.target : null
+      if (target?.closest('input, textarea, select, [role="dialog"], [role="alertdialog"]')) return
+      event.preventDefault()
+      setSelected(new Set())
+    }
+    window.addEventListener('keydown', onEscape)
+    return () => window.removeEventListener('keydown', onEscape)
+  }, [selecting, setSelected])
+  const activeProjectLabel = useMemo(() => {
+    if (!projectId) return ''
+    if (projectId === 'scratch') return uiText('Scratch')
+    const direct = projects.get(projectId)
+    if (direct) return direct
+    for (const source of sources) {
+      for (const repo of source.workspace.repositories) {
+        if (
+          taskCollectionKey(source.runtimeId, repo.id) === projectId ||
+          (repo.gitIdentity && `git:${repo.gitIdentity}` === projectId)
+        ) {
+          return repo.name
+        }
+      }
+    }
+    return projectId
+  }, [projectId, projects, sources, uiText])
+  const activeComputerLabel = useMemo(() => {
+    if (!environment) return ''
+    return (
+      sources.find((source) => JSON.stringify(source.runtimeId) === environment)?.name ??
+      uiText('Unavailable computer')
+    )
+  }, [environment, sources, uiText])
+  const activeFocusLabel =
+    focusFilter === 'needs-you'
+      ? uiText('Needs you')
+      : focusFilter === 'working'
+        ? uiText('Working')
+        : focusFilter === 'ready'
+          ? uiText('Ready')
+          : ''
+  const hasActiveFilters = Boolean(
+    projectId || environment || focusFilter !== 'all' || query.trim(),
+  )
   const selectionMenu = useMemo(() => {
     const blocked = (index: number) => blockedKey[index] === '1'
     return (
@@ -1385,6 +1432,75 @@ export function TaskList({
                   </span>
                 </button>
               )}
+            </div>
+          )}
+          {hasActiveFilters && (
+            <div
+              role="region"
+              aria-label={uiText('Active thread filters')}
+              data-active-thread-filters=""
+              className="flex flex-wrap items-center gap-1 pt-0.5"
+            >
+              {activeProjectLabel && (
+                <button
+                  type="button"
+                  onClick={() => onProjectChange('')}
+                  aria-label={uiText('Remove project filter {value0}', {
+                    value0: activeProjectLabel,
+                  })}
+                  className="inline-flex h-5.5 max-w-full items-center gap-1 rounded-full bg-accent/80 px-2 text-micro text-foreground hover:bg-accent"
+                >
+                  <span className="truncate">{activeProjectLabel}</span>
+                  <X className="size-2.5 shrink-0 opacity-70" aria-hidden="true" />
+                </button>
+              )}
+              {activeComputerLabel && (
+                <button
+                  type="button"
+                  onClick={() => setEnvironment('')}
+                  aria-label={uiText('Remove computer filter {value0}', {
+                    value0: activeComputerLabel,
+                  })}
+                  className="inline-flex h-5.5 max-w-full items-center gap-1 rounded-full bg-accent/80 px-2 text-micro text-foreground hover:bg-accent"
+                >
+                  <span className="truncate">{activeComputerLabel}</span>
+                  <X className="size-2.5 shrink-0 opacity-70" aria-hidden="true" />
+                </button>
+              )}
+              {activeFocusLabel && (
+                <button
+                  type="button"
+                  onClick={() => setFocusFilter('all')}
+                  aria-label={uiText('Remove focus filter {value0}', { value0: activeFocusLabel })}
+                  className="inline-flex h-5.5 max-w-full items-center gap-1 rounded-full bg-accent/80 px-2 text-micro text-foreground hover:bg-accent"
+                >
+                  <span className="truncate">{activeFocusLabel}</span>
+                  <X className="size-2.5 shrink-0 opacity-70" aria-hidden="true" />
+                </button>
+              )}
+              {query.trim() && (
+                <button
+                  type="button"
+                  onClick={() => setQuery('')}
+                  aria-label={uiText('Clear search filter')}
+                  className="inline-flex h-5.5 max-w-36 items-center gap-1 rounded-full bg-accent/80 px-2 text-micro text-foreground hover:bg-accent"
+                >
+                  <span className="truncate">“{query.trim()}”</span>
+                  <X className="size-2.5 shrink-0 opacity-70" aria-hidden="true" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery('')
+                  setEnvironment('')
+                  setFocusFilter('all')
+                  onProjectChange('')
+                }}
+                className="ml-auto px-1 text-micro font-medium text-muted-foreground hover:text-foreground"
+              >
+                {uiText('Reset all')}
+              </button>
             </div>
           )}
         </div>
@@ -1716,26 +1832,115 @@ export function TaskList({
             </div>
           )}
         </div>
-        {selecting && (canCreateBarriers || canLinkParents) && (
+        {selecting && (
           <div
             role="region"
             aria-label="Multi-thread actions"
-            className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-t border-border-hairline bg-muted/30 px-3 py-2 text-xs"
+            data-thread-bulk-bar=""
+            className="flex shrink-0 flex-col gap-1.5 border-t border-border-hairline bg-muted/40 px-2.5 py-2 text-xs"
           >
-            <span className="truncate font-medium text-foreground">{selectedCount} selected</span>
-            <div className="flex shrink-0 flex-wrap items-center gap-1">
+            <div className="flex items-center justify-between gap-1.5">
+              <span className="truncate font-medium tabular-nums text-foreground">
+                {selectedCount} {uiText('selected')}
+              </span>
+              <div className="flex shrink-0 items-center gap-1">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-6 px-1.5 text-micro text-muted-foreground hover:text-foreground"
+                  onClick={() => setSelected(new Set(visibleOrder()))}
+                >
+                  {uiText('Select visible')}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-6 px-1.5 text-micro"
+                  onClick={() => setSelected(new Set())}
+                >
+                  {uiText('Clear')}
+                </Button>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-1">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={blockedAction('archive')}
+                className="h-6.5 gap-1 px-2 text-micro"
+                onClick={() => void runBulk('archive')}
+              >
+                <Archive className="size-3" aria-hidden="true" />
+                {uiText('Archive')}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={blockedAction('read')}
+                className="h-6.5 gap-1 px-2 text-micro"
+                onClick={() => void runBulk('read')}
+              >
+                <Check className="size-3" aria-hidden="true" />
+                {uiText('Read')}
+              </Button>
+              <DropdownMenu.Root>
+                <DropdownMenu.Trigger asChild>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={blockedAction('snooze')}
+                    className="h-6.5 gap-1 px-2 text-micro"
+                  >
+                    <Clock className="size-3" aria-hidden="true" />
+                    {uiText('Snooze')}
+                  </Button>
+                </DropdownMenu.Trigger>
+                <DropdownMenu.Content
+                  align="start"
+                  side="top"
+                  className="max-h-[var(--available-height)] min-w-36 overflow-y-auto overscroll-contain"
+                >
+                  {taskSnoozeMenuChoices(
+                    preferences.taskSnoozeMinutes,
+                    preferences.taskSnoozeSchedule,
+                  ).map((option) => (
+                    <DropdownMenu.Item
+                      key={option.id}
+                      onSelect={() => void runBulk('snooze', option.until())}
+                    >
+                      {option.label}
+                    </DropdownMenu.Item>
+                  ))}
+                </DropdownMenu.Content>
+              </DropdownMenu.Root>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={blockedAction('delete')}
+                className="h-6.5 gap-1 px-2 text-micro text-destructive hover:text-destructive"
+                onClick={() => void runBulk('delete')}
+              >
+                <Trash2 className="size-3" aria-hidden="true" />
+                {uiText('Delete')}
+              </Button>
               {canCreateBarriers && (
                 <Button
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="h-7 gap-1 px-2 text-micro"
+                  className="h-6.5 gap-1 px-2 text-micro"
                   onClick={() => {
                     setBarrierError('')
                     setBarrierDialogOpen(true)
                   }}
                 >
-                  <Clock className="size-3" />
+                  <Clock className="size-3" aria-hidden="true" />
                   When done → Prompt
                 </Button>
               )}
@@ -1744,7 +1949,7 @@ export function TaskList({
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="h-7 px-2 text-micro"
+                  className="h-6.5 px-2 text-micro"
                   onClick={() => {
                     setLinkError('')
                     setLinkDialogOpen(true)
@@ -1753,15 +1958,6 @@ export function TaskList({
                   Group under…
                 </Button>
               )}
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                className="h-7 px-1.5 text-micro"
-                onClick={() => setSelected(new Set())}
-              >
-                {uiText('Clear')}
-              </Button>
             </div>
           </div>
         )}

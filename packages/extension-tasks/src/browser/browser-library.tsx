@@ -8,7 +8,20 @@ import { useBrowserProfileName } from './browser-profile-label'
 import { useSelectedWorkspace } from '../workspace-selector'
 import { runtimeComputerName } from '@dovo/protocol'
 import { useState, type ReactNode } from 'react'
-import { Bookmark, Folder, Globe, History, Laptop, Search, Trash2, X } from 'lucide-react'
+import {
+  Bookmark,
+  ExternalLink,
+  Folder,
+  Globe,
+  History,
+  Laptop,
+  Pencil,
+  RotateCcw,
+  Search,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react'
 import {
   Badge,
   Button,
@@ -35,6 +48,42 @@ function formatBookmarkUrl(url: string): string {
   }
 }
 
+function normalizeBookmarkDedupeUrl(url: string): string {
+  try {
+    const parsed = new URL(url)
+    parsed.hash = ''
+    const path = parsed.pathname.replace(/\/+$/, '') || '/'
+    return `${parsed.protocol}//${parsed.host.toLowerCase()}${path}${parsed.search}`
+  } catch {
+    return url.trim()
+  }
+}
+
+export function collectBookmarkFolders(
+  bookmarks: readonly BrowserTab[],
+): { name: string; count: number }[] {
+  const counts = new Map<string, number>()
+  for (const tab of bookmarks) {
+    const folder = tab.folder?.trim()
+    if (!folder) continue
+    counts.set(folder, (counts.get(folder) ?? 0) + 1)
+  }
+  return [...counts.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([name, count]) => ({ name, count }))
+}
+
+export function findDuplicateBookmarks(bookmarks: readonly BrowserTab[]): BrowserTab[] {
+  const seen = new Set<string>()
+  const duplicates: BrowserTab[] = []
+  for (const tab of bookmarks) {
+    const key = normalizeBookmarkDedupeUrl(tab.url)
+    if (seen.has(key)) duplicates.push(tab)
+    else seen.add(key)
+  }
+  return duplicates
+}
+
 export type BrowserLibraryProps = {
   bookmarkSync?: ReactNode
   view: 'bookmarks' | 'history'
@@ -50,6 +99,7 @@ export type BrowserLibraryProps = {
   onImportTabs?: (tabs: BrowserMigrationTab[]) => number
   onOpenLinks: (links: RestorableBrowserLink[]) => number
   onMove: (tab: BrowserTab, folder: string) => void
+  onEditBookmark?: (tab: BrowserTab, patch: { title: string; url: string; folder: string }) => void
   onRemoveBookmark: (tab: BrowserTab) => void
   localProfileHistory: boolean
   onClearHistory: (since?: number) => Promise<void>
@@ -61,12 +111,14 @@ function BrowserLibraryEntry({
   query,
   onOpen,
   onMove,
+  onEdit,
   onRemove,
 }: {
   tab: BrowserTab
   query: string
   onOpen: () => void
   onMove?: (folder: string) => void
+  onEdit?: (patch: { title: string; url: string; folder: string }) => void
   onRemove?: () => void
 }) {
   const uiText = useInterfaceText()
@@ -126,19 +178,47 @@ function BrowserLibraryEntry({
           </span>
         </span>
       </button>
-      {onMove &&
+      {(onEdit || onMove) &&
         (editing ? (
           <form
-            className="flex w-44 shrink-0 flex-col gap-1.5 rounded-[var(--radius-inner)] border border-border-default bg-surface-l1 p-2 shadow-xs"
+            className="flex w-56 shrink-0 flex-col gap-1.5 rounded-[var(--radius-inner)] border border-border-default bg-surface-l1 p-2 shadow-xs"
             onSubmit={(event) => {
               event.preventDefault()
-              const value = new FormData(event.currentTarget).get('folder')
-              if (typeof value === 'string') onMove(value.trim())
+              const formData = new FormData(event.currentTarget)
+              const folder = String(formData.get('folder') ?? '').trim()
+              if (onEdit) {
+                const nextTitle = String(formData.get('title') ?? '').trim()
+                const nextUrl = String(formData.get('url') ?? '').trim() || tab.url
+                onEdit({ title: nextTitle || tab.title, url: nextUrl, folder })
+              } else if (onMove) {
+                onMove(folder)
+              }
               setEditing(false)
             }}
           >
+            {onEdit && (
+              <>
+                <Input
+                  autoFocus
+                  name="title"
+                  aria-label="Bookmark title"
+                  className="h-7 text-xs"
+                  defaultValue={tab.title}
+                  maxLength={256}
+                  placeholder="Title"
+                />
+                <Input
+                  name="url"
+                  aria-label="Bookmark URL"
+                  className="h-7 font-mono text-xs"
+                  defaultValue={tab.url}
+                  maxLength={2048}
+                  placeholder="https://…"
+                />
+              </>
+            )}
             <Input
-              autoFocus
+              autoFocus={!onEdit}
               name="folder"
               aria-label="Bookmark folder"
               className="h-7 text-xs"
@@ -165,11 +245,12 @@ function BrowserLibraryEntry({
           <Button
             size="sm"
             variant="outline"
-            className="h-7 shrink-0 rounded-[var(--radius-control)] border-border-hairline bg-surface-l2/70 px-2.5 text-micro text-ink-secondary transition-colors hover:border-border-default hover:bg-surface-l3 hover:text-ink-primary"
-            aria-label={'Move bookmark ' + tab.title}
+            className="h-7 shrink-0 gap-1 rounded-[var(--radius-control)] border-border-hairline bg-surface-l2/70 px-2 text-micro text-ink-secondary transition-colors hover:border-border-default hover:bg-surface-l3 hover:text-ink-primary"
+            aria-label={'Edit bookmark ' + tab.title}
             onClick={() => setEditing(true)}
           >
-            Move
+            <Pencil size={11} aria-hidden="true" />
+            {onEdit ? 'Edit' : 'Move'}
           </Button>
         ))}
       {onRemove && (
@@ -198,6 +279,7 @@ export function BrowserLibrary({
   target,
   openTabs,
   onMove,
+  onEditBookmark,
   onImport,
   onImportHistory,
   onImportTabs,
@@ -214,17 +296,32 @@ export function BrowserLibrary({
   }))
 
   const [query, setQuery] = useState('')
+  const [selectedFolder, setSelectedFolder] = useState<string | null>(null)
+  const [confirmOpenMany, setConfirmOpenMany] = useState(false)
+  const [removedDuplicates, setRemovedDuplicates] = useState<BookmarkLink[]>([])
   const [hours, setHours] = useState(0)
   const [clearing, setClearing] = useState(false)
   const [clearMessage, setClearMessage] = useState('')
   const title = view === 'history' ? 'History' : 'Bookmarks'
+  const folders = view === 'bookmarks' ? collectBookmarkFolders(bookmarks) : []
+  const uncategorizedCount =
+    view === 'bookmarks' ? bookmarks.filter((tab) => !tab.folder?.trim()).length : 0
+  const duplicateBookmarks = view === 'bookmarks' ? findDuplicateBookmarks(bookmarks) : []
+  const filteredBookmarks =
+    view === 'bookmarks'
+      ? selectedFolder === null
+        ? bookmarks
+        : selectedFolder === ''
+          ? bookmarks.filter((tab) => !tab.folder?.trim())
+          : bookmarks.filter((tab) => (tab.folder?.trim() ?? '') === selectedFolder)
+      : bookmarks
   const sections =
     view === 'history'
       ? [
           { title: uiText('History'), tabs: visits },
           { title: 'Recently closed', tabs: closed },
         ]
-      : [{ title: 'Bookmarks', tabs: bookmarks }]
+      : [{ title: 'Bookmarks', tabs: filteredBookmarks }]
   return (
     <Dialog
       open
@@ -278,6 +375,157 @@ export function BrowserLibrary({
           </div>
         </div>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overflow-x-hidden p-4 [&>*]:min-w-0">
+          {view === 'bookmarks' &&
+            (folders.length > 0 ||
+              duplicateBookmarks.length > 0 ||
+              removedDuplicates.length > 0) && (
+              <div className="space-y-2">
+                {folders.length > 0 && (
+                  <div
+                    className="flex flex-wrap items-center gap-1.5"
+                    role="group"
+                    aria-label="Bookmark folders"
+                  >
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={selectedFolder === null ? 'secondary' : 'outline'}
+                      className="h-7 rounded-full px-2.5 text-micro"
+                      onClick={() => {
+                        setSelectedFolder(null)
+                        setConfirmOpenMany(false)
+                      }}
+                    >
+                      All ({bookmarks.length})
+                    </Button>
+                    {folders.map((folder) => (
+                      <Button
+                        key={folder.name}
+                        type="button"
+                        size="sm"
+                        variant={selectedFolder === folder.name ? 'secondary' : 'outline'}
+                        className="h-7 gap-1 rounded-full px-2.5 text-micro"
+                        onClick={() => {
+                          setSelectedFolder((current) =>
+                            current === folder.name ? null : folder.name,
+                          )
+                          setConfirmOpenMany(false)
+                        }}
+                      >
+                        <Folder size={11} aria-hidden="true" />
+                        {folder.name} ({folder.count})
+                      </Button>
+                    ))}
+                    {uncategorizedCount > 0 && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={selectedFolder === '' ? 'secondary' : 'outline'}
+                        className="h-7 rounded-full px-2.5 text-micro"
+                        onClick={() => {
+                          setSelectedFolder((current) => (current === '' ? null : ''))
+                          setConfirmOpenMany(false)
+                        }}
+                      >
+                        Uncategorized ({uncategorizedCount})
+                      </Button>
+                    )}
+                  </div>
+                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  {selectedFolder !== null &&
+                    filteredBookmarks.length > 0 &&
+                    (confirmOpenMany ? (
+                      <div className="flex items-center gap-1.5 rounded-[var(--radius-control)] border border-border-default bg-surface-l2 px-2.5 py-1 text-micro">
+                        <span>Open all {filteredBookmarks.length} bookmarks as tabs?</span>
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="h-6 px-2 text-micro"
+                          onClick={() => {
+                            onOpenLinks(
+                              filteredBookmarks.map((tab) => ({ url: tab.url, title: tab.title })),
+                            )
+                            setConfirmOpenMany(false)
+                            onClose()
+                          }}
+                        >
+                          Open all
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-6 px-2 text-micro"
+                          onClick={() => setConfirmOpenMany(false)}
+                        >
+                          Cancel
+                        </Button>
+                      </div>
+                    ) : (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-7 gap-1.5 text-micro"
+                        onClick={() => {
+                          if (filteredBookmarks.length > 10) {
+                            setConfirmOpenMany(true)
+                            return
+                          }
+                          onOpenLinks(
+                            filteredBookmarks.map((tab) => ({ url: tab.url, title: tab.title })),
+                          )
+                          onClose()
+                        }}
+                      >
+                        <ExternalLink size={12} aria-hidden="true" />
+                        Open all ({filteredBookmarks.length})
+                      </Button>
+                    ))}
+                  {duplicateBookmarks.length > 0 && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 gap-1.5 text-micro"
+                      onClick={() => {
+                        const backup: BookmarkLink[] = duplicateBookmarks.map((tab) => ({
+                          url: tab.url,
+                          title: tab.title,
+                          ...(tab.folder ? { folder: tab.folder } : {}),
+                        }))
+                        for (const dup of duplicateBookmarks) onRemoveBookmark(dup)
+                        setRemovedDuplicates(backup)
+                      }}
+                    >
+                      <Sparkles size={12} aria-hidden="true" />
+                      Remove {duplicateBookmarks.length}{' '}
+                      {duplicateBookmarks.length === 1 ? 'duplicate' : 'duplicates'}
+                    </Button>
+                  )}
+                  {removedDuplicates.length > 0 && (
+                    <div className="flex items-center gap-1.5 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2 px-2.5 py-1 text-micro text-ink-secondary">
+                      <span>Removed {removedDuplicates.length} duplicate bookmarks.</span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-5 gap-1 px-1.5 text-micro"
+                        onClick={() => {
+                          const restore = removedDuplicates
+                          setRemovedDuplicates([])
+                          void onImport(restore)
+                        }}
+                      >
+                        <RotateCcw size={11} aria-hidden="true" />
+                        Undo
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
           {view === 'history' && (
             <div className="space-y-3 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/40 p-3">
               <div className="flex flex-wrap items-center gap-2">
@@ -378,6 +626,11 @@ export function BrowserLibrary({
                       }}
                       onMove={
                         sectionTitle === 'Bookmarks' ? (folder) => onMove(tab, folder) : undefined
+                      }
+                      onEdit={
+                        sectionTitle === 'Bookmarks' && onEditBookmark
+                          ? (patch) => onEditBookmark(tab, patch)
+                          : undefined
                       }
                       onRemove={
                         sectionTitle === 'Bookmarks' ? () => onRemoveBookmark(tab) : undefined

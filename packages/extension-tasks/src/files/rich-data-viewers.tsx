@@ -11,7 +11,7 @@ import {
   type DelimitedTable,
 } from '@dovo/protocol'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { Button, Input } from '@dovo/studio-ui'
+import { Button, ChoicePicker, Input } from '@dovo/studio-ui'
 
 export interface CsvDraftState {
   table: DelimitedTable
@@ -20,6 +20,38 @@ export interface CsvDraftState {
 
 export function isMultilineCsvCell(value: string): boolean {
   return value.includes('\n') || value.includes('\r')
+}
+
+export function sortRowEntries<T extends { row: readonly string[]; idx: number }>(
+  entries: readonly T[],
+  sort?: { col: number; dir: 'asc' | 'desc' },
+): T[] {
+  if (!sort) return [...entries]
+  return [...entries].sort((a, b) => {
+    const left = a.row[sort.col] ?? ''
+    const right = b.row[sort.col] ?? ''
+    const cmp = left.localeCompare(right, undefined, { numeric: true, sensitivity: 'base' })
+    return sort.dir === 'asc' ? cmp : -cmp
+  })
+}
+
+export function paginateRowEntries<T>(
+  entries: readonly T[],
+  page: number,
+  pageSize: number,
+): { items: T[]; page: number; totalPages: number; startIndex: number; endIndex: number } {
+  const safeSize = Math.max(1, pageSize)
+  const totalPages = Math.max(1, Math.ceil(entries.length / safeSize))
+  const safePage = Math.max(0, Math.min(page, totalPages - 1))
+  const startIndex = safePage * safeSize
+  const items = entries.slice(startIndex, startIndex + safeSize)
+  return {
+    items,
+    page: safePage,
+    totalPages,
+    startIndex,
+    endIndex: startIndex + items.length,
+  }
 }
 
 export function EditableCsvViewer({
@@ -44,7 +76,9 @@ export function EditableCsvViewer({
   )
   const [localDirty, setLocalDirty] = useState(draft?.dirty ?? false)
   const [filter, setFilter] = useState('')
-  const [sortCol, setSortCol] = useState<{ col: number; dir: 'asc' | 'desc' }>()
+  const [viewSort, setViewSort] = useState<{ col: number; dir: 'asc' | 'desc' }>()
+  const [page, setPage] = useState(0)
+  const [pageSize, setPageSize] = useState(250)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
   const editVersionRef = useRef(0)
@@ -61,18 +95,30 @@ export function EditableCsvViewer({
     onDraftChange?.(nextDirty ? { table: nextTable, dirty: true } : undefined)
   }
 
-  const filteredIndices = useMemo(() => {
+  const orderedEntries = useMemo(() => {
     const q = filter.trim().toLowerCase()
-    return table.rows
+    const filtered = table.rows
       .map((row, idx) => ({ row, idx }))
       .filter(({ row }) => !q || row.some((cell) => cell.toLowerCase().includes(q)))
-  }, [table.rows, filter])
+    return sortRowEntries(filtered, viewSort)
+  }, [table.rows, filter, viewSort])
 
-  const handleSort = (col: number) => {
+  const pageSlice = useMemo(
+    () => paginateRowEntries(orderedEntries, page, pageSize),
+    [orderedEntries, page, pageSize],
+  )
+
+  const handleViewSort = (col: number) => {
     if (saving) return
-    const dir = sortCol?.col === col && sortCol.dir === 'asc' ? 'desc' : 'asc'
-    setSortCol({ col, dir })
-    commitTable((prev) => sortDelimitedTable(prev, col, dir), true)
+    const dir = viewSort?.col === col && viewSort.dir === 'asc' ? 'desc' : 'asc'
+    setViewSort({ col, dir })
+    setPage(0)
+  }
+
+  const applyViewSortToFile = () => {
+    if (!viewSort || saving || !table.editable) return
+    commitTable((prev) => sortDelimitedTable(prev, viewSort.col, viewSort.dir), true)
+    setViewSort(undefined)
   }
 
   return (
@@ -81,11 +127,42 @@ export function EditableCsvViewer({
         <Input
           type="search"
           value={filter}
-          onChange={(e) => setFilter(e.target.value)}
+          onChange={(e) => {
+            setFilter(e.target.value)
+            setPage(0)
+          }}
           placeholder={uiText('Filter rows…')}
           className="h-8 max-w-xs text-xs"
         />
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {viewSort && (
+            <>
+              <span className="text-micro text-muted-foreground">
+                View sorted by {table.headers[viewSort.col] || `Col ${viewSort.col + 1}`} (
+                {viewSort.dir})
+              </span>
+              {table.editable && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={saving}
+                  onClick={applyViewSortToFile}
+                >
+                  {uiText('Apply sorted order to file')}
+                </Button>
+              )}
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={saving}
+                onClick={() => setViewSort(undefined)}
+              >
+                {uiText('Clear sort')}
+              </Button>
+            </>
+          )}
           {table.editable && (
             <Button
               type="button"
@@ -178,17 +255,20 @@ export function EditableCsvViewer({
                     type="button"
                     disabled={saving}
                     className="flex items-center gap-1 hover:text-primary disabled:opacity-50"
-                    onClick={() => handleSort(colIdx)}
+                    onClick={() => handleViewSort(colIdx)}
                   >
                     <span>{h || `Col ${colIdx + 1}`}</span>
                     <ArrowDownUp className="size-3 opacity-60" />
+                    {viewSort?.col === colIdx && (
+                      <span className="text-micro">{viewSort.dir === 'asc' ? '↑' : '↓'}</span>
+                    )}
                   </button>
                 </th>
               ))}
             </tr>
           </thead>
           <tbody>
-            {filteredIndices.slice(0, 500).map(({ row, idx }) => (
+            {pageSlice.items.map(({ row, idx }) => (
               <tr key={idx} className="border-b border-border odd:bg-card even:bg-muted/20">
                 {table.headers.map((_, colIdx) => {
                   const cellValue = row[colIdx] ?? ''
@@ -234,6 +314,61 @@ export function EditableCsvViewer({
             ))}
           </tbody>
         </table>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-micro text-muted-foreground tabular-nums">
+        <span>
+          {orderedEntries.length === 0
+            ? '0 rows'
+            : `Showing ${pageSlice.startIndex + 1}-${pageSlice.endIndex} of ${orderedEntries.length} rows`}
+          {orderedEntries.length !== table.rows.length ? ` (${table.rows.length} total)` : ''}
+        </span>
+        <div className="flex items-center gap-2">
+          <label className="inline-flex items-center gap-1">
+            <span>Rows per page</span>
+            <ChoicePicker
+              aria-label="Rows per page"
+              value={String(pageSize)}
+              onValueChange={(value) => {
+                setPageSize(Number(value))
+                setPage(0)
+              }}
+              className="h-6 rounded border border-border bg-background px-1.5 text-micro text-foreground"
+            >
+              {[100, 250, 500, 1000].map((size) => (
+                <option key={size} value={String(size)}>
+                  {size}
+                </option>
+              ))}
+            </ChoicePicker>
+          </label>
+          {pageSlice.totalPages > 1 && (
+            <div className="flex items-center gap-1">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-6 px-2 text-micro"
+                disabled={pageSlice.page <= 0}
+                onClick={() => setPage((prev) => Math.max(0, prev - 1))}
+              >
+                Prev
+              </Button>
+              <span>
+                {pageSlice.page + 1} / {pageSlice.totalPages}
+              </span>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-6 px-2 text-micro"
+                disabled={pageSlice.page >= pageSlice.totalPages - 1}
+                onClick={() => setPage((prev) => Math.min(pageSlice.totalPages - 1, prev + 1))}
+              >
+                Next
+              </Button>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   )

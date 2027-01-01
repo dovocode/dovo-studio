@@ -1,6 +1,6 @@
 import { type StudioTools, nativeAgentWorking } from '@dovo/protocol'
 import { effectivePermissionPolicy } from '@dovo/protocol'
-import type { MemoryScope, SandboxMode, PermissionPolicy } from '@dovo/protocol'
+import type { MemoryScope, SandboxMode, PermissionPolicy, ContainerSandbox } from '@dovo/protocol'
 import { mkdirSync, mkdtempSync, writeFileSync, renameSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -23,6 +23,7 @@ export interface RunPolicy {
   runId: string
   readOnly: boolean
   sandboxMode?: SandboxMode
+  containerNetwork?: ContainerSandbox['network']
   artifacts: boolean
   pipelineWatching: boolean
   pullRequestWatching: boolean

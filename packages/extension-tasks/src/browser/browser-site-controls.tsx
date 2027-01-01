@@ -8,6 +8,9 @@ import {
   Bell,
   Clipboard,
   Volume2,
+  VolumeX,
+  RotateCw,
+  ZoomIn,
   Monitor,
   UserRound,
   Database,
@@ -23,7 +26,12 @@ import {
   PanelsTopLeft,
 } from 'lucide-react'
 import { Schema } from 'effect'
-import { useStudioHost, type WorkspaceContextValue } from '@dovo/studio-core'
+import {
+  updateAppPreferences,
+  useAppPreferences,
+  useStudioHost,
+  type WorkspaceContextValue,
+} from '@dovo/studio-core'
 import { useSelectedWorkspace } from '../workspace-selector'
 import {
   Button,
@@ -79,17 +87,26 @@ export function BrowserSiteControls({
   url,
   documentRevision,
   profileName,
+  zoomFactor,
+  onResetZoom,
+  onHardReload,
+  onToggleAlwaysMute,
   triggerRef,
 }: {
   tabKey: string
   url: string
   documentRevision: number
   profileName: string
+  zoomFactor?: number
+  onResetZoom?: () => void
+  onHardReload?: () => void
+  onToggleAlwaysMute?: (origin: string, muted: boolean) => void
   triggerRef?: Ref<HTMLButtonElement>
 }) {
   const uiText = useInterfaceText()
 
   const { browser } = useStudioHost()
+  const { browserMutedOrigins = [] } = useAppPreferences(['browserMutedOrigins'])
   const [open, setOpen] = useState(false)
   const [state, setState] = useState<BrowserSitePermissions>()
   const [snapshot, setSnapshot] = useState<{
@@ -108,6 +125,9 @@ export function BrowserSiteControls({
   } catch {
     /* New tabs have no origin. */
   }
+  const origin = page?.origin
+  const alwaysMuted = Boolean(origin && browserMutedOrigins.includes(origin))
+  const zoomPercent = zoomFactor !== undefined ? Math.round(zoomFactor * 100) : 100
   const call = async (command: BrowserCommand) => {
     if (!browser || pending.current) return
     pending.current = true
@@ -161,6 +181,65 @@ export function BrowserSiteControls({
           <h2 className="truncate text-sm font-medium">{page?.host}</h2>
           <p className="text-xs text-muted-foreground">{profileName}</p>
         </div>
+        {origin && (
+          <div className="space-y-2 rounded-xl border border-border-hairline bg-surface-l2/50 p-2.5">
+            {zoomFactor !== undefined && (
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+                  <ZoomIn size={13} aria-hidden="true" />
+                  Saved zoom
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <span className="font-mono font-medium tabular-nums">{zoomPercent}%</span>
+                  {zoomPercent !== 100 && onResetZoom && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-6 px-1.5 text-micro"
+                      onClick={onResetZoom}
+                    >
+                      Reset
+                    </Button>
+                  )}
+                </div>
+              </div>
+            )}
+            <label className="flex cursor-pointer items-center justify-between gap-2 text-xs">
+              <span className="inline-flex items-center gap-1.5 text-foreground">
+                <VolumeX size={13} className="text-muted-foreground" aria-hidden="true" />
+                Always mute this site
+              </span>
+              <Checkbox
+                checked={alwaysMuted}
+                aria-label="Always mute this site"
+                onCheckedChange={(checked) => {
+                  const nextMuted = checked === true
+                  const nextOrigins = nextMuted
+                    ? Array.from(new Set([...browserMutedOrigins, origin]))
+                    : browserMutedOrigins.filter((entry) => entry !== origin)
+                  updateAppPreferences({ browserMutedOrigins: nextOrigins })
+                  onToggleAlwaysMute?.(origin, nextMuted)
+                }}
+              />
+            </label>
+            {onHardReload && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-7 w-full justify-start gap-1.5 text-xs"
+                onClick={() => {
+                  setOpen(false)
+                  onHardReload()
+                }}
+              >
+                <RotateCw size={13} aria-hidden="true" />
+                Reload bypassing cache
+              </Button>
+            )}
+          </div>
+        )}
         {page?.protocol === 'https:' ? (
           browser ? (
             <div className="space-y-2">

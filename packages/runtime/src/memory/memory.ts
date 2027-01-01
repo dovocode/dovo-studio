@@ -29,11 +29,13 @@ const rowSchema = mutableStruct({
   ...memoryEntrySchema.fields,
   expiresAt: Schema.NullOr(Schema.String),
   evidence: Schema.optional(Schema.NullOr(Schema.String)),
+  lastReferencedAt: Schema.optional(Schema.NullOr(Schema.String)),
+  referenceCount: Schema.optional(Schema.NullOr(Schema.Number)),
   repositoryId: Schema.String,
 })
 const countSchema = mutableStruct({ total: Schema.Number })
 const columns =
-  "scope, repository_id AS repositoryId, key, content, revision, created_at AS createdAt, updated_at AS updatedAt, (SELECT expires_at FROM memory_retention WHERE scope=memories.scope AND repository_id=memories.repository_id AND key=memories.key) AS expiresAt, CASE WHEN scope='bot' THEN (SELECT value FROM bot_memory_evidence WHERE bot_id=memories.repository_id AND key=memories.key) END AS evidence"
+  "scope, repository_id AS repositoryId, key, content, revision, created_at AS createdAt, updated_at AS updatedAt, (SELECT expires_at FROM memory_retention WHERE scope=memories.scope AND repository_id=memories.repository_id AND key=memories.key) AS expiresAt, CASE WHEN scope='bot' THEN (SELECT value FROM bot_memory_evidence WHERE bot_id=memories.repository_id AND key=memories.key) END AS evidence, (SELECT last_referenced_at FROM memory_access WHERE scope=memories.scope AND repository_id=memories.repository_id AND key=memories.key) AS lastReferencedAt, (SELECT reference_count FROM memory_access WHERE scope=memories.scope AND repository_id=memories.repository_id AND key=memories.key) AS referenceCount"
 
 /** Local, explicitly saved notes. Project identity comes from the registered project, never a worktree path. */
 export class Memory {
@@ -61,7 +63,11 @@ export class Memory {
       PRIMARY KEY(scope, repository_id, key));
       CREATE TABLE IF NOT EXISTS memory_versions (
       scope TEXT NOT NULL, repository_id TEXT NOT NULL, key TEXT NOT NULL, revision TEXT NOT NULL,
-      saved_at TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(scope, repository_id, key, revision));`)
+      saved_at TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(scope, repository_id, key, revision));
+      CREATE TABLE IF NOT EXISTS memory_access (
+      scope TEXT NOT NULL, repository_id TEXT NOT NULL, key TEXT NOT NULL,
+      last_referenced_at TEXT NOT NULL, reference_count INTEGER NOT NULL DEFAULT 1,
+      PRIMARY KEY(scope, repository_id, key));`)
     const baseWhere =
       'scope=? AND repository_id=? AND (instr(lower(key),lower(?))>0 OR instr(lower(content),lower(?))>0)'
     const activeWhere =
@@ -158,7 +164,10 @@ export class Memory {
     return this.preferences.save({ memory: next }).memory
   }
   private decodeRow(raw: unknown) {
-    const { repositoryId, evidence, ...row } = decode(rowSchema, raw)
+    const { repositoryId, evidence, lastReferencedAt, referenceCount, ...row } = decode(
+      rowSchema,
+      raw,
+    )
     return decode(memoryEntrySchema, {
       ...row,
       expiresAt: row.expiresAt ?? undefined,
@@ -166,6 +175,8 @@ export class Memory {
         typeof evidence === 'string'
           ? decode(memoryEvidenceSchema, JSON.parse(evidence))
           : undefined,
+      lastReferencedAt: lastReferencedAt ?? undefined,
+      referenceCount: referenceCount ?? undefined,
       ...(row.scope === 'bot'
         ? { botId: repositoryId }
         : { repositoryId: repositoryId || undefined }),
@@ -186,11 +197,41 @@ export class Memory {
       total: decode(countSchema, countStmt.get(...params)).total,
     }
   }
-  read(input: MemoryScopeRequest & { key: string }) {
+  read(input: MemoryScopeRequest & { key: string }, recordReference = false) {
     const repositoryId = this.repository(input)
-    const row = this.readStmt.get(input.scope, repositoryId, input.key.trim())
+    const trimmedKey = input.key.trim()
+    const row = this.readStmt.get(input.scope, repositoryId, trimmedKey)
     if (!row) throw new HttpError(404, 'Memory not found')
+    if (recordReference) {
+      const now = new Date().toISOString()
+      this.db
+        .prepare(
+          `INSERT INTO memory_access (scope, repository_id, key, last_referenced_at, reference_count)
+           VALUES (?, ?, ?, ?, 1)
+           ON CONFLICT(scope, repository_id, key)
+           DO UPDATE SET last_referenced_at = excluded.last_referenced_at, reference_count = reference_count + 1`,
+        )
+        .run(input.scope, repositoryId, trimmedKey, now)
+      const refreshed = this.readStmt.get(input.scope, repositoryId, trimmedKey)
+      if (refreshed) return this.decodeRow(refreshed)
+    }
     return this.decodeRow(row)
+  }
+  bulkRemove(
+    scopeInput: MemoryScopeRequest,
+    items: readonly { key: string; expectedRevision: string }[],
+  ) {
+    const deleted: string[] = []
+    const skipped: string[] = []
+    for (const item of items) {
+      try {
+        this.remove({ ...scopeInput, key: item.key, expectedRevision: item.expectedRevision })
+        deleted.push(item.key)
+      } catch {
+        skipped.push(item.key)
+      }
+    }
+    return { deleted, skipped }
   }
   write(
     input: MemoryWrite,
@@ -298,7 +339,7 @@ export class Memory {
         .run(input.scope, repositoryId, key, input.expectedRevision)
       if (!result.changes)
         throw new HttpError(409, 'Memory changed or was removed. Refresh before deleting it.')
-      for (const table of ['memory_versions', 'memory_retention'])
+      for (const table of ['memory_versions', 'memory_retention', 'memory_access'])
         this.db
           .prepare(`DELETE FROM ${table} WHERE scope=? AND repository_id=? AND key=?`)
           .run(input.scope, repositoryId, key)
@@ -362,7 +403,7 @@ export class Memory {
     }
     this.db.prepare("DELETE FROM memories WHERE scope='bot' AND repository_id=?").run(botId)
     this.db.prepare('DELETE FROM bot_memory_evidence WHERE bot_id=?').run(botId)
-    for (const table of ['memory_versions', 'memory_retention'])
+    for (const table of ['memory_versions', 'memory_retention', 'memory_access'])
       this.db.prepare(`DELETE FROM ${table} WHERE scope='bot' AND repository_id=?`).run(botId)
   }
   private projectForTask(taskId: string) {
@@ -383,7 +424,7 @@ export class Memory {
     this.db
       .prepare('DELETE FROM documents WHERE id>=? AND id<?')
       .run(`bot-routine-finding:${botId}:`, `bot-routine-finding:${botId};`)
-    for (const table of ['memory_versions', 'memory_retention'])
+    for (const table of ['memory_versions', 'memory_retention', 'memory_access'])
       this.db.prepare(`DELETE FROM ${table} WHERE scope='bot' AND repository_id=?`).run(botId)
     this.db
       .prepare('DELETE FROM documents WHERE id >= ? AND id < ?')

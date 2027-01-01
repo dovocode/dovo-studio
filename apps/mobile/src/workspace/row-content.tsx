@@ -3,6 +3,7 @@ import { View } from 'react-native'
 import {
   isWorkspaceRowSpacer,
   type WorkspaceRowField,
+  type WorkspaceRowItem,
   type WorkspaceRowLayout,
 } from '@dovo/protocol'
 import { useTheme } from '../ui/theme'
@@ -57,8 +58,10 @@ export function WorkspaceRowContent({
   const renderField = (
     item: WorkspaceRowField,
     reserveLabelSpace: boolean,
+    hasSpacer: boolean,
     leadingIcon = false,
     previous?: WorkspaceRowField,
+    pairRole?: 'project' | 'branch',
   ) => {
     const value = values[item]
     if (!value || !(value.text || value.time || value.icon || value.content)) return null
@@ -77,6 +80,14 @@ export function WorkspaceRowContent({
         : quiet
     const separatedByDot = branch && !iconOnly && previous === 'project' && !!text
     const icon = separatedByDot ? undefined : value.icon
+    const keepWhole =
+      iconOnly ||
+      item === 'icon' ||
+      item === 'pulls' ||
+      item === 'terminals' ||
+      item === 'subthreads' ||
+      item === 'subagents' ||
+      (item === 'status' && layout.statusFormat === 'icon-time')
     return (
       <View
         key={item}
@@ -85,29 +96,19 @@ export function WorkspaceRowContent({
         style={{
           minWidth: title
             ? 32
-            : branch && !iconOnly
-              ? 32
-              : reserveLabelSpace && value.text && !iconOnly
-                ? value.icon
-                  ? 28
-                  : 16
-                : 0,
-          maxWidth: project && !iconOnly ? '58%' : undefined,
+            : reserveLabelSpace && value.text && !iconOnly
+              ? value.icon
+                ? 28
+                : 16
+              : 0,
+          maxWidth: pairRole === 'project' ? '62%' : undefined,
           flexDirection: 'row',
           alignItems: 'center',
           justifyContent: item === 'status' ? 'flex-end' : undefined,
           alignSelf: leadingIcon ? 'center' : undefined,
           gap: separatedByDot ? 6 : 4,
-          flex: title ? 1 : undefined,
-          flexShrink:
-            iconOnly ||
-            project ||
-            item === 'icon' ||
-            item === 'pulls' ||
-            item === 'terminals' ||
-            item === 'subthreads'
-              ? 0
-              : 1,
+          flex: (title && !hasSpacer) || pairRole === 'branch' ? 1 : undefined,
+          flexShrink: keepWhole ? 0 : 1,
           opacity: iconOnly && quietIcon ? quiet : 1,
         }}
       >
@@ -179,31 +180,98 @@ export function WorkspaceRowContent({
     const rawItems = layout.lines[line]
     const items = separateLeadingIcon && line === 'top' ? rawItems.slice(1) : rawItems
     if (!items.length) return null
+    const visibleItems: WorkspaceRowItem[] = []
+    for (const item of items) {
+      if (isWorkspaceRowSpacer(item)) {
+        if (!visibleItems.length || !isWorkspaceRowSpacer(visibleItems[visibleItems.length - 1]!)) {
+          visibleItems.push(item)
+        }
+        continue
+      }
+      const value = values[item]
+      if (!value || !(value.text || value.time || value.icon || value.content)) continue
+      visibleItems.push(item)
+    }
+    while (visibleItems.length && isWorkspaceRowSpacer(visibleItems[visibleItems.length - 1]!)) {
+      visibleItems.pop()
+    }
+    if (layout.height === 'fit' && !visibleItems.length) return null
     const reserveLabelSpace = items.includes('title') && items.length <= 5
+    const hasSpacer = visibleItems.some(isWorkspaceRowSpacer)
     let previous: WorkspaceRowField | undefined
-    const children = items.map((item) => {
+    const children: ReactNode[] = []
+    for (let index = 0; index < visibleItems.length; index++) {
+      const item = visibleItems[index]!
       if (isWorkspaceRowSpacer(item)) {
         previous = undefined
-        return <View key={item} style={{ flexGrow: 1 }} />
+        children.push(<View key={item} style={{ flexGrow: 1, flexShrink: 1, minWidth: 0 }} />)
+        continue
       }
-      const field = renderField(item, reserveLabelSpace, false, previous)
-      if (field) previous = item
-      return field
-    })
-    if (
-      layout.height === 'fit' &&
-      !children.some((child, index) => child && !isWorkspaceRowSpacer(items[index]))
-    )
-      return null
+      const next = visibleItems[index + 1]
+      const after = visibleItems[index + 2]
+      if (
+        item === 'project' &&
+        next === 'branch' &&
+        after &&
+        isWorkspaceRowSpacer(after) &&
+        !layout.iconOnly.includes('project') &&
+        !layout.iconOnly.includes('branch')
+      ) {
+        const projectField = renderField(
+          'project',
+          reserveLabelSpace,
+          hasSpacer,
+          false,
+          previous,
+          'project',
+        )
+        const branchField = renderField(
+          'branch',
+          reserveLabelSpace,
+          hasSpacer,
+          false,
+          'project',
+          'branch',
+        )
+        if (projectField && branchField) {
+          children.push(
+            <View
+              key="project-branch"
+              style={{
+                flex: 1,
+                minWidth: 0,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 6,
+                overflow: 'hidden',
+              }}
+            >
+              {projectField}
+              {branchField}
+            </View>,
+          )
+          previous = undefined
+          index += 2
+          continue
+        }
+      }
+      const field = renderField(item, reserveLabelSpace, hasSpacer, false, previous)
+      if (field) {
+        previous = item
+        children.push(field)
+      }
+    }
     return (
       <View
         key={line}
         testID={`Workspace row line ${line}`}
         style={{
           flexDirection: 'row',
+          width: '100%',
           minWidth: 0,
           alignItems: 'center',
           gap: 6,
+          overflow: 'hidden',
           minHeight:
             layout.height === 'uniform'
               ? items.includes('title') && layout.titleLines === 2
@@ -229,7 +297,7 @@ export function WorkspaceRowContent({
           paddingRight: reserveActions ? 36 : 0,
         }}
       >
-        {renderField('icon', false, true)}
+        {renderField('icon', false, false, true)}
         <View style={{ flex: 1, minWidth: 0, gap: 3 }}>{lines}</View>
       </View>
     )

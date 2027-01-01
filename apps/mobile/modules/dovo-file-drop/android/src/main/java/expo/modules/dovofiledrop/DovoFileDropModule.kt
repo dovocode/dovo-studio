@@ -15,7 +15,8 @@ class DovoFileDropModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("DovoFileDrop")
     AsyncFunction("releaseFiles") { uris: List<String> ->
-      val directory = File(appContext.reactContext!!.cacheDir, "dovo-file-drops").canonicalFile
+      val context = appContext.reactContext ?: return@AsyncFunction
+      val directory = File(context.cacheDir, "dovo-file-drops").canonicalFile
       uris.forEach { value ->
         val uri = android.net.Uri.parse(value)
         if (uri.scheme == "file") {
@@ -117,7 +118,8 @@ class DovoFileDropView(context: Context, private val dropContext: AppContext) : 
           receiving = false
           if (!isAttachedToWindow) {
             files.forEach { file ->
-              val temporary = File(android.net.Uri.parse(file.getValue("uri")).path!!)
+              val path = android.net.Uri.parse(file.getValue("uri")).path ?: return@forEach
+              val temporary = File(path)
               if (temporary.exists() && !temporary.delete()) android.util.Log.e("DovoFileDrop", "Could not remove abandoned drop")
             }
             return@post

@@ -27,12 +27,15 @@
   :root {
     --studio-chat-gutter: clamp(1rem, 4vw, 3rem);
     --chat-max: 48rem;
+    --studio-chat-column-min: calc(var(--chat-max) - 2 * var(--studio-chat-gutter));
   }
   :root[data-chat-width='wide'] {
     --chat-max: 72rem;
+    --studio-chat-column-min: calc(var(--chat-max) - 2 * var(--studio-chat-gutter));
   }
   :root[data-chat-width='full'] {
     --chat-max: 100%;
+    --studio-chat-column-min: 100%;
   }
   :root[data-text-size='small'] {
     font-size: 15px;
@@ -125,13 +128,127 @@
     --pele-radius: var(--radius-sm);
   }
 
+  /* Conversation viewport serves as the inline-size container for wide tables and HTML views. */
+  .studio-conversation-scroll {
+    container: conversation / inline-size;
+    overflow-x: hidden;
+  }
+
   /* The hover actions under a prompt already separate it from the answer. */
   .studio-chat-turn .is-user {
     margin-block-end: calc(-1 * var(--space-2));
   }
-  /* Render containment clips fixed descendants; keep detached previews in viewport coordinates */
-  .studio-chat-turn:has([data-preview-overlay='true']) {
+  /* Render containment clips fixed and wide-breakout descendants; relax it on turns with them. */
+  .studio-chat-turn:has(
+    [data-preview-overlay='true'],
+    [data-chat-wide-surface='table'],
+    [data-chat-wide-surface='html'],
+    [data-streamdown='table-wrapper'],
+    [data-mdx-table-scroll],
+    [data-inline-artifact],
+    [data-visualization]
+  ) {
     content-visibility: visible;
+  }
+  .studio-conversation-scroll
+    .studio-chat-turn
+    .is-assistant
+    > .dovo-message-content:has(
+      [data-chat-wide-surface='table'],
+      [data-chat-wide-surface='html'],
+      [data-streamdown='table-wrapper'],
+      [data-mdx-table-scroll],
+      [data-inline-artifact],
+      [data-visualization]
+    ) {
+    width: 100%;
+    overflow: visible;
+  }
+
+  /* Desktop breakout for tables and HTML views: expand wider than --chat-max as long as space exists. */
+  .studio-conversation-scroll
+    .studio-chat-turn
+    [data-chat-wide-surface='table']:not([data-wide-constrained='true']) {
+    --studio-wide-track: max(100%, calc(100cqi - 2 * var(--studio-chat-gutter)));
+    position: relative;
+    display: flex;
+    justify-content: center;
+    width: var(--studio-wide-track);
+    max-width: none;
+    margin-inline: calc((100% - var(--studio-wide-track)) / 2);
+  }
+  .studio-conversation-scroll
+    .studio-chat-turn
+    [data-chat-wide-surface='table']:not([data-wide-constrained='true'])
+    > [data-chat-wide-table-inner] {
+    position: relative;
+    width: fit-content;
+    min-width: min(100%, var(--studio-chat-column-min));
+    max-width: 100%;
+  }
+  .studio-conversation-scroll
+    .studio-chat-turn
+    [data-chat-wide-surface='html']:not([data-wide-constrained='true']) {
+    --studio-wide-track: max(100%, calc(100cqi - 2 * var(--studio-chat-gutter)));
+    width: var(--studio-wide-track);
+    max-width: none;
+    margin-inline: calc((100% - var(--studio-wide-track)) / 2);
+  }
+  .studio-conversation-scroll
+    .studio-chat-turn
+    [data-mdx-ui-block]:not([data-mdx-ui-inline])
+    > div
+    > section:has(> [data-mdx-table-scroll]):not([data-wide-constrained='true']) {
+    --studio-wide-track: max(100%, calc(100cqi - 2 * var(--studio-chat-gutter)));
+    width: var(--studio-wide-track);
+    max-width: none;
+    margin-inline: calc((100% - var(--studio-wide-track)) / 2);
+  }
+  .studio-conversation-scroll
+    :is(
+      .is-user,
+      blockquote,
+      li,
+      details,
+      [data-inline-artifact],
+      [data-visualization],
+      [data-mdx-grid],
+      [data-mdx-tabs],
+      [data-mdx-card]
+    )
+    :is(
+      [data-chat-wide-surface],
+      [data-mdx-ui-block] > div > section:has(> [data-mdx-table-scroll])
+    ) {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    margin-inline: 0;
+  }
+  .studio-conversation-scroll
+    :is(
+      .is-user,
+      blockquote,
+      li,
+      details,
+      [data-inline-artifact],
+      [data-visualization],
+      [data-mdx-grid],
+      [data-mdx-tabs],
+      [data-mdx-card]
+    )
+    [data-chat-wide-surface='table']
+    > [data-chat-wide-table-inner] {
+    width: 100%;
+    min-width: 0;
+  }
+  .studio-chat-wide-toggle {
+    display: none;
+  }
+  @container conversation (min-width: 54rem) {
+    .studio-chat-wide-toggle {
+      display: inline-flex;
+    }
   }
 
   /* Startup Draft & Task Composer */

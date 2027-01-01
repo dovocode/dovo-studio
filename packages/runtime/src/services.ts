@@ -83,7 +83,7 @@ import { SharedThreads } from './studio/shared-threads.js'
 import { ScratchWorkspaces } from './scm/repositories/scratch-workspaces.js'
 import { AcpInstallations } from './agents/configuration/acp-installations.js'
 import type { ExternalListener } from './http/external-listener.js'
-import { randomBytes, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { RuntimeDefaults } from './storage/runtime-defaults.js'
@@ -151,6 +151,22 @@ import {
 } from './terminal/account-failover.js'
 import { OutputSecretScrubber } from './agents/execution/secret-scrubber.js'
 import { BrowserTakeoverRegistry } from './previews/browser-takeover.js'
+import { ObservationGuard } from './previews/observation-guard.js'
+import { McpSessionStates } from './agent-tools/mcp-session-states.js'
+import { RuntimeCommit } from './storage/runtime-commit.js'
+import { RuntimeScope } from './kernel/runtime-scope.js'
+import { SnapshotProjector } from './http/support/snapshot-projector.js'
+import { OperationJournal } from './kernel/operation-journal.js'
+import { ToolGateway } from './kernel/tool-gateway.js'
+import { DurableWaitStore } from './kernel/durable-wait.js'
+import { AttemptStore } from './kernel/attempt.js'
+import { ProviderDriverRegistry } from './kernel/provider-driver.js'
+import { ContextLedger } from './kernel/context-ledger.js'
+import { ScopedCredentialResolver } from './kernel/credential-resolver.js'
+import { CheckoutCoordinator } from './kernel/checkout-coordinator.js'
+import { SourceInbox } from './kernel/source-inbox.js'
+import { SurfaceControl } from './kernel/surface-control.js'
+import { PeerDirectory } from './kernel/peer-directory.js'
 import {
   shouldCompactWhileCacheWarm,
   WarmCacheCompactionCoordinator,
@@ -207,6 +223,7 @@ import { ProtocolCompiler } from './protocol-compiler/protocol-compiler.js'
 import { MeshwareFabric } from './meshware/meshware-fabric.js'
 import { PeerSyncScheduler } from './sync/peer-sync-scheduler.js'
 import { studioPeers } from './studio/peers.js'
+import { ensureDeviceSyncKey, ensureRuntimeIdentity } from './storage/runtime-identity.js'
 export function createServices(
   db: Database.Database,
   ownerToken: string,
@@ -215,28 +232,8 @@ export function createServices(
   whenActive: (start: () => void) => void = (start) => start(),
   waitForProviderPath?: () => Promise<void>,
 ): Services {
-  db.prepare("INSERT OR IGNORE INTO documents (id, value) VALUES ('runtime-identity', ?)").run(
-    JSON.stringify(randomUUID()),
-  )
-  const identity = db
-    .prepare("SELECT value FROM documents WHERE id = 'runtime-identity'")
-    .pluck()
-    .get()
-  if (typeof identity !== 'string') throw new Error('Missing runtime identity')
-  const runtimeId: unknown = JSON.parse(identity)
-  if (typeof runtimeId !== 'string' || !runtimeId)
-    throw new Error('Invalid persisted runtime identity')
-  db.prepare("INSERT OR IGNORE INTO documents (id, value) VALUES ('device-sync-key', ?)").run(
-    JSON.stringify(randomBytes(32).toString('hex')),
-  )
-  const rawSyncKey = db
-    .prepare("SELECT value FROM documents WHERE id = 'device-sync-key'")
-    .pluck()
-    .get()
-  if (typeof rawSyncKey !== 'string') throw new Error('Missing device sync key')
-  const deviceSyncKey: unknown = JSON.parse(rawSyncKey)
-  if (typeof deviceSyncKey !== 'string' || !/^[a-f0-9]{64}$/.test(deviceSyncKey))
-    throw new Error('Invalid persisted device sync key')
+  const runtimeId = ensureRuntimeIdentity(db)
+  const deviceSyncKey = ensureDeviceSyncKey(db)
   const telemetryDb = openTelemetryDatabase(db)
   migrateLegacyTelemetryTables(db, telemetryDb)
   const activity = new Activity(telemetryDb)
@@ -631,7 +628,6 @@ export function createServices(
     () => store.bumpRevision(),
   )
   terminals.setBrowserOpen(terminalBrowserOpen)
-  mcpApps.oauth.startBackgroundRefresh()
   const sessionGrants = new SessionGrantStore()
   const guestShares = new GuestShareStore(db)
   const agentFeedback = new AgentFeedbackStore(db)
@@ -663,7 +659,90 @@ export function createServices(
   const dailyErgonomics = new DailyErgonomicsStore(db)
   const terminalFailover = new TerminalAccountFailoverCoordinator()
   const secretScrubber = new OutputSecretScrubber()
-  const browserTakeover = new BrowserTakeoverRegistry()
+  agents.setSecretScrubber(secretScrubber)
+  tasks.setSecretScrubber(secretScrubber, () => preferences.get().enableSecretScrubbing !== false)
+  const browserTakeover = new BrowserTakeoverRegistry(db, () => store.bumpRevision())
+  const observationGuard = new ObservationGuard()
+  const mcpSessionStates = new McpSessionStates()
+  const runtimeCommit = new RuntimeCommit(db)
+  const runtimeScope = new RuntimeScope()
+  const durableWaits = new DurableWaitStore(db, runtimeCommit, runtimeScope)
+  runtimeScope.onDispose('durable-waits', () => durableWaits.close())
+  const attempts = new AttemptStore(db, runtimeCommit)
+  const providerDrivers = new ProviderDriverRegistry()
+  const contextLedger = new ContextLedger(db, runtimeCommit)
+  const checkoutCoordinator = new CheckoutCoordinator(db, runtimeCommit, () => store.bumpRevision())
+  const sourceInbox = new SourceInbox(db, runtimeCommit)
+  const surfaceControl = new SurfaceControl(db, runtimeCommit, observationGuard, () =>
+    store.bumpRevision(),
+  )
+  const peerDirectory = new PeerDirectory(db, runtimeCommit)
+  const operationJournal = new OperationJournal(db, runtimeCommit, () => store.bumpRevision())
+  const toolGateway = new ToolGateway(operationJournal)
+  toolGateway.register<
+    { id: string; turnId: string; expectedRevision: number; viewed: boolean },
+    { id: string; turnId: string; expectedRevision: number; viewed: boolean },
+    { ok: true }
+  >({
+    key: 'tasks.viewed',
+    tool: 'tasks',
+    action: 'viewed',
+    description: 'Mark a thread turn as viewed at an expected revision.',
+    readOnly: false,
+    risk: 'low',
+    journal: false,
+    allowedOrigins: ['app'],
+    prepare: (_ctx, input) => ({
+      target: { taskId: input.id, turnId: input.turnId },
+      payload: { expectedRevision: input.expectedRevision, viewed: input.viewed },
+      prepared: input,
+    }),
+    execute: (_ctx, prepared) => {
+      store.markTaskViewed(prepared.id, prepared.turnId, prepared.expectedRevision, prepared.viewed)
+      return { ok: true as const }
+    },
+  })
+  const snapshotProjector = new SnapshotProjector()
+  snapshotProjector.defineSection({
+    key: 'browserTakeovers',
+    revision: () => browserTakeover.revision,
+    read: () => browserTakeover.list(),
+    omitWhenEmpty: true,
+  })
+  snapshotProjector.defineSection({
+    key: 'agentWidgets',
+    revision: () => agentWidgets.revision,
+    read: () => agentWidgets.list(),
+    omitWhenEmpty: true,
+  })
+  snapshotProjector.defineSection({
+    key: 'mdxSignals',
+    revision: () => mdxSignals.revision,
+    read: () => mdxSignals.listAll(),
+    omitWhenEmpty: true,
+  })
+  snapshotProjector.defineSection({
+    key: 'terminalBrowserOpens',
+    revision: () => terminalBrowserOpen.revision,
+    read: () => terminalBrowserOpen.list(),
+    omitWhenEmpty: true,
+  })
+  snapshotProjector.defineCapability('browserTakeoverExplicitHandbackSupported', () => true)
+  snapshotProjector.defineCapability('operationDecisionsSupported', () => true)
+  snapshotProjector.defineCapability('durableWaitsSupported', () => true)
+  snapshotProjector.defineCapability('contextDeliverySupported', () => true)
+  snapshotProjector.defineCapability('scopedCredentialCheckSupported', () => true)
+  snapshotProjector.defineCapability('checkpointManifestSupported', () => true)
+  snapshotProjector.defineCapability('externalDeliveryStatusSupported', () => true)
+  snapshotProjector.defineCapability('surfaceLeaseSupported', () => true)
+  snapshotProjector.defineCapability('peerOperationReceiptsSupported', () => true)
+  snapshotProjector.defineCapability('projectTransferResumeSupported', () => true)
+  snapshotProjector.defineCapability('filteredSandboxNetworkSupported', () => true)
+  snapshotProjector.defineCapability('terminalOutputCursorSupported', () => true)
+  store.onCommitted(() => {
+    runtimeCommit.recordExternalCommit('workspace')
+    durableWaits.notifyTopic('workspace')
+  })
   const warmCacheCompaction = new WarmCacheCompactionCoordinator()
   const applyTerminalAccountSwitch = (
     terminalId: string,
@@ -919,6 +998,11 @@ export function createServices(
   })
   const externalSecrets = new ExternalSecretResolver()
   agents.setExternalSecretResolver(externalSecrets)
+  const credentialResolver = new ScopedCredentialResolver(
+    agents.secretReferences,
+    externalSecrets,
+    secretScrubber,
+  )
   const mcpSkillsDiscovery = new McpSkillsDiscoveryStore(db)
   const sessionLifecycle = new SessionLifecycleStore(db)
   const botAvatars = new BotAvatars({
@@ -1207,10 +1291,25 @@ export function createServices(
     providerAccounts,
   })
   forgeWork.retrieval = retrieval
-  retrieval.onInvalidate = () => {
+  retrieval.onInvalidate = (scope) => {
     forgeWork.invalidateShared()
-    // Include bound URLs and worktrees which may no longer have a workspace row.
-    pullCache.invalidateAll()
+    if (!scope?.provider || scope.provider === 'github') {
+      const repos = store.get().repositories
+      const matched = scope?.instance
+        ? repos.filter(
+            (repo) =>
+              repo.pullIdentity?.includes(scope.instance!) ||
+              repo.gitIdentity?.includes(scope.instance!) ||
+              repo.path.includes(scope.instance!),
+          )
+        : []
+      if (matched.length > 0 && matched.length < repos.length) {
+        for (const repo of matched) pullCache.invalidate(repo.path)
+      } else {
+        // Include bound URLs and worktrees which may no longer have a workspace row.
+        pullCache.invalidateAll()
+      }
+    }
   }
   const pipelineWatch = new PipelineWatch(db, {
     pulls,
@@ -1448,7 +1547,14 @@ export function createServices(
     completeBotRoomDispatchOnTurnEnd(services, id)
     runAutoWaitReconcile()
   }
-  tasks.spendLimit = new UnattendedSpend(db, store, () => preferences.get().unattendedSpendLimitUsd)
+  tasks.spendLimit = new UnattendedSpend(db, store, () => {
+    const prefs = preferences.get()
+    return {
+      globalLimitUsd: prefs.unattendedSpendLimitUsd,
+      overrides: prefs.unattendedSpendLimitOverrides,
+      exemptLocalModels: prefs.exemptLocalModelsFromSpendLimit,
+    }
+  })
   tasks.spendLimit.prune()
   tasks.spendLimit.limitUsd()
   const pendingChanges = new Map<string, Promise<void>>()
@@ -1494,7 +1600,10 @@ export function createServices(
     pendingChanges.set(id, work)
     return work
   }
-  const backups = new RuntimeBackups(db.name)
+  const backups = new RuntimeBackups(db.name, () => {
+    const prefs = preferences.get()
+    return { maxCount: prefs.backupMaxCount, maxBytes: prefs.backupMaxBytes }
+  })
   const dataDirectory = studioDataDirectory(store)
   const harnessPlugins = new HarnessPlugins(
     db,
@@ -1861,6 +1970,22 @@ export function createServices(
     terminalFailover,
     secretScrubber,
     browserTakeover,
+    observationGuard,
+    mcpSessionStates,
+    runtimeCommit,
+    runtimeScope,
+    snapshotProjector,
+    operationJournal,
+    toolGateway,
+    durableWaits,
+    attempts,
+    providerDrivers,
+    contextLedger,
+    credentialResolver,
+    checkoutCoordinator,
+    sourceInbox,
+    surfaceControl,
+    peerDirectory,
     warmCacheCompaction,
     browserCookieImports,
     lineAttributions,
@@ -1938,82 +2063,99 @@ export function createServices(
   }
   // Transition any pending MCP write receipts from a crashed run to outcome_unknown.
   mcpActionReceipts.reconcilePendingOnStartup()
-  // Clean up orphaned session desktop processes/dirs from crashed runs and probe capabilities.
-  void sessionDesktops.recoverOnStartup().catch(() => {})
-  if (!process.env.VITEST) void sessionDesktops.refreshCapabilities().catch(() => {})
+  // Transition any dispatched external operations from a crashed run to unknown (never auto-replay).
+  operationJournal.reconcileOnStartup()
+  // Recover interrupted interactive thread attempts and retryable pre-acceptance job attempts.
+  attempts.recoverOnStartup()
   // Before any thread can run, apply the latest move decisions, including after a backup restore.
   reconcileTransferOwnership(db, store)
-  // Periodic background reconciliation for Bot Item auto-waits, scheduled Look Around, enabled local connectors & idle session hibernation.
-  const lifecycleTimer = setInterval(() => {
-    try {
-      runAutoWaitReconcile()
-      encryptedBrowserLinks.expire(Date.now())
-      encryptedClipboard.expire(Date.now())
-      void tickScheduledBotLookArounds(services).catch(() => {})
-      localConnectors.tickEnabledConnectors(services)
-      const otlpCfg = competitive.otlp.getConfig()
-      if (otlpCfg.enabled && otlpCfg.endpointUrl && competitive.otlp.peekSpans().length > 0) {
-        void competitive.otlp.flush().catch(() => {})
-      }
-      if (round34.hasLarkOutboxPending()) {
-        void round34.deliverLarkOutbox().catch(() => {})
-      }
-      const hibSettings = sessionLifecycle.getHibernationSettings()
-      if (hibSettings.enabled) {
-        const now = Date.now()
-        const workspace = store.get()
-        const allTasks = workspace.tasks
-        const openApprovals = approvals.list()
-        const openQuestions = questions.list()
-        const openTerminals = terminals.list()
-        const hibernatedIds = new Set(sessionLifecycle.listHibernated().map((h) => h.taskId))
-        const pendingInputTasks = new Set<string>()
-        for (const approval of openApprovals) pendingInputTasks.add(approval.taskId)
-        for (const question of openQuestions) pendingInputTasks.add(question.taskId)
-        const activeParentTasks = new Set<string>()
-        for (const child of allTasks) {
-          if (child.archivedAt || (child.status !== 'running' && !child.activeRunId)) continue
-          if (child.delegation?.parentTaskId) activeParentTasks.add(child.delegation.parentTaskId)
-          if (child.botJob?.botId) activeParentTasks.add(child.botJob.botId)
+  let lifecycleTimer: ReturnType<typeof setInterval> | undefined
+  whenActive(() => {
+    if (services.acpController.signal.aborted) return
+    void runtimeScope.activate().catch(() => {})
+    durableWaits.recoverOnStartup()
+    mcpApps.oauth.startBackgroundRefresh()
+    threadBarriers.sweepScheduledQueueReleases()
+    void threadBarriers.recoverInterruptedDispatches()
+    // Clean up orphaned session desktop processes/dirs from crashed runs and probe capabilities.
+    void sessionDesktops.recoverOnStartup().catch(() => {})
+    if (!process.env.VITEST) void sessionDesktops.refreshCapabilities().catch(() => {})
+    // Periodic background reconciliation for Bot Item auto-waits, scheduled Look Around, enabled local connectors & idle session hibernation.
+    lifecycleTimer = setInterval(() => {
+      try {
+        runAutoWaitReconcile()
+        encryptedBrowserLinks.expire(Date.now())
+        encryptedClipboard.expire(Date.now())
+        void tickScheduledBotLookArounds(services).catch(() => {})
+        localConnectors.tickEnabledConnectors(services)
+        const otlpCfg = competitive.otlp.getConfig()
+        if (otlpCfg.enabled && otlpCfg.endpointUrl && competitive.otlp.peekSpans().length > 0) {
+          void competitive.otlp.flush().catch(() => {})
         }
-        const terminalTasks = new Set<string>()
-        for (const term of openTerminals) if (term.taskId) terminalTasks.add(term.taskId)
-        for (const t of allTasks) {
-          if (t.archivedAt || t.replica || !t.sessionId || hibernatedIds.has(t.id)) continue
-          const lastActivityMs = Date.parse(t.updatedAt ?? t.createdAt)
-          const idleMs = Number.isFinite(lastActivityMs) ? Math.max(0, now - lastActivityMs) : 0
-          const hasPending = pendingInputTasks.has(t.id)
-          const hasChildren = activeParentTasks.has(t.id) || terminalTasks.has(t.id)
-          const provider = t.harness?.provider ?? ''
-          const supportsResume = ['claude', 'codex', 'opencode', 'pi'].includes(provider)
-          sessionLifecycle.tryHibernate(t.id, t.sessionId, {
-            turnDone: t.status === 'done' && !t.activeRunId && !t.queue?.length,
-            hasPendingHumanInput: hasPending,
-            hasActiveChildrenOrTerminals: hasChildren,
-            hasActiveViewer: pushNotifications.hasActiveViewer(t.id, now),
-            providerSupportsResume: supportsResume,
-            idleMs,
-          })
+        if (round34.hasLarkOutboxPending()) {
+          void round34.deliverLarkOutbox().catch(() => {})
         }
+        const hibSettings = sessionLifecycle.getHibernationSettings()
+        if (hibSettings.enabled) {
+          const now = Date.now()
+          const workspace = store.get()
+          const allTasks = workspace.tasks
+          const openApprovals = approvals.list()
+          const openQuestions = questions.list()
+          const openTerminals = terminals.list()
+          const hibernatedIds = new Set(sessionLifecycle.listHibernated().map((h) => h.taskId))
+          const pendingInputTasks = new Set<string>()
+          for (const approval of openApprovals) pendingInputTasks.add(approval.taskId)
+          for (const question of openQuestions) pendingInputTasks.add(question.taskId)
+          const activeParentTasks = new Set<string>()
+          for (const child of allTasks) {
+            if (child.archivedAt || (child.status !== 'running' && !child.activeRunId)) continue
+            if (child.delegation?.parentTaskId) activeParentTasks.add(child.delegation.parentTaskId)
+            if (child.botJob?.botId) activeParentTasks.add(child.botJob.botId)
+          }
+          const terminalTasks = new Set<string>()
+          for (const term of openTerminals) if (term.taskId) terminalTasks.add(term.taskId)
+          for (const t of allTasks) {
+            if (t.archivedAt || t.replica || !t.sessionId || hibernatedIds.has(t.id)) continue
+            const lastActivityMs = Date.parse(t.updatedAt ?? t.createdAt)
+            const idleMs = Number.isFinite(lastActivityMs) ? Math.max(0, now - lastActivityMs) : 0
+            const hasPending = pendingInputTasks.has(t.id)
+            const hasChildren = activeParentTasks.has(t.id) || terminalTasks.has(t.id)
+            const provider = t.harness?.provider ?? ''
+            const supportsResume = ['claude', 'codex', 'opencode', 'pi'].includes(provider)
+            sessionLifecycle.tryHibernate(t.id, t.sessionId, {
+              turnDone: t.status === 'done' && !t.activeRunId && !t.queue?.length,
+              hasPendingHumanInput: hasPending,
+              hasActiveChildrenOrTerminals: hasChildren,
+              hasActiveViewer: pushNotifications.hasActiveViewer(t.id, now),
+              providerSupportsResume: supportsResume,
+              idleMs,
+            })
+          }
+        }
+      } catch {
+        // Non-fatal periodic maintenance; database may have closed during teardown.
       }
-    } catch {
-      // Non-fatal periodic maintenance; database may have closed during teardown.
-    }
-  }, 15_000)
-  lifecycleTimer.unref()
+    }, 15_000)
+    lifecycleTimer.unref()
+  })
   computerUseBroker.botDesktops.recorder = frontierWorkflows.recorder
   computerUseBroker.botDesktops.egressProxy = egressProxy
   let larkFlush: Promise<void> | undefined
+  let peerSyncClose: Promise<void> | undefined
   services.acpController.signal.addEventListener(
     'abort',
     () => {
-      peerSync.close()
+      peerSyncClose = peerSync.close().catch(() => {})
       void knowledgeBrain.dispose().catch(() => {})
       void frontierWorkflows.unload().catch(() => {})
       void meshwareFabric.close().catch(() => {})
       egressProxy.close()
       runtimeRecords.close()
-      clearInterval(lifecycleTimer)
+      if (lifecycleTimer) {
+        clearInterval(lifecycleTimer)
+        lifecycleTimer = undefined
+      }
       unsubscribeInputActivity()
       localConnectors.stopAll()
       const otlpCfg = competitive.otlp.getConfig()
@@ -2027,7 +2169,7 @@ export function createServices(
   // The host waits for this disposer before it closes SQLite, so it also waits for the last replies.
   const disposePushNotifications = pushNotifications.dispose.bind(pushNotifications)
   pushNotifications.dispose = async () => {
-    await Promise.all([disposePushNotifications(), larkFlush])
+    await Promise.all([disposePushNotifications(), larkFlush, peerSyncClose])
   }
   services.peers.internet.registerRemoteMcp(
     (claim, authorize) => remoteMcpTool(services, claim, authorize),
@@ -2036,83 +2178,86 @@ export function createServices(
   pushNotifications.setMuteWhenDesktopFocused(
     () => preferences.get().mutePhonePushWhenDesktopFocused,
   )
-  threadBarriers.attachHooks({
-    lookupTask: (taskId) => {
-      const found = store.get().tasks.find((t) => t.id === taskId)
-      if (!found) return undefined
-      const hasPendingHumanInput =
-        approvals.list().some((a) => a.taskId === taskId) ||
-        questions.list().some((q) => q.taskId === taskId) ||
-        secureInputs.list().some((si) => si.taskId === taskId)
-      const effectiveStatus =
-        found.status !== 'running' && tasks.hasWorkingFamily(found.id) ? 'running' : found.status
-      return {
-        taskId: found.id,
-        status: effectiveStatus,
-        hasPendingHumanInput,
-        pullState: found.pullStatus?.state,
-        pullChecks: found.pullStatus?.checks,
-      }
+  threadBarriers.attachHooks(
+    {
+      lookupTask: (taskId) => {
+        const found = store.get().tasks.find((t) => t.id === taskId)
+        if (!found) return undefined
+        const hasPendingHumanInput =
+          approvals.list().some((a) => a.taskId === taskId) ||
+          questions.list().some((q) => q.taskId === taskId) ||
+          secureInputs.list().some((si) => si.taskId === taskId)
+        const effectiveStatus =
+          found.status !== 'running' && tasks.hasWorkingFamily(found.id) ? 'running' : found.status
+        return {
+          taskId: found.id,
+          status: effectiveStatus,
+          hasPendingHumanInput,
+          pullState: found.pullStatus?.state,
+          pullChecks: found.pullStatus?.checks,
+        }
+      },
+      resolveTaskTitle: (taskId) => store.get().tasks.find((t) => t.id === taskId)?.title,
+      sendPromptToTask: async (taskId, messageId, prompt) => {
+        await tasks.send(taskId, messageId, prompt, [], { kind: 'system', label: 'Wait barrier' })
+        return { taskId, messageId }
+      },
+      createThreadAndSend: async ({ barrierId, repositoryId, title, prompt, messageId }) => {
+        const now = new Date().toISOString()
+        const taskId = `barrier-thread:${barrierId}`
+        const workspace = store.get()
+        if (!workspace.tasks.some((t) => t.id === taskId)) {
+          const repo = repositoryId
+            ? workspace.repositories.find((r) => r.id === repositoryId)
+            : workspace.repositories[0]
+          const agentId = workspace.agents[0]?.id ?? 'default'
+          store.update((current) =>
+            current.tasks.some((t) => t.id === taskId)
+              ? current
+              : {
+                  ...current,
+                  tasks: [
+                    {
+                      id: taskId,
+                      title: title?.trim() || prompt.slice(0, 72),
+                      repositoryId: repo?.id ?? '',
+                      agentId,
+                      execution: repo ? 'worktree' : 'main',
+                      status: 'draft',
+                      draft: '',
+                      example: false,
+                      messages: [],
+                      files: [],
+                      createdAt: now,
+                      updatedAt: now,
+                    },
+                    ...current.tasks,
+                  ],
+                },
+          )
+        }
+        await tasks.send(taskId, messageId, prompt)
+        return { taskId, messageId }
+      },
+      releaseScheduledQueueEntry: (taskId, messageId) => {
+        const current = store.get().tasks.find((item) => item.id === taskId)
+        if (!current?.queue?.some((item) => item.id === messageId && item.paused)) return
+        store.updateTask(taskId, (task) => ({
+          ...task,
+          queue: (task.queue ?? []).map((item) =>
+            item.id === messageId ? { ...item, paused: false } : item,
+          ),
+        }))
+        if (current.status !== 'running' && !current.queuePaused) {
+          tasks.wakeIdleQueuedTask(taskId)
+        }
+      },
+      onChanged: () => {
+        store.update((workspace) => workspace)
+      },
     },
-    resolveTaskTitle: (taskId) => store.get().tasks.find((t) => t.id === taskId)?.title,
-    sendPromptToTask: async (taskId, messageId, prompt) => {
-      await tasks.send(taskId, messageId, prompt, [], { kind: 'system', label: 'Wait barrier' })
-      return { taskId, messageId }
-    },
-    createThreadAndSend: async ({ barrierId, repositoryId, title, prompt, messageId }) => {
-      const now = new Date().toISOString()
-      const taskId = `barrier-thread:${barrierId}`
-      const workspace = store.get()
-      if (!workspace.tasks.some((t) => t.id === taskId)) {
-        const repo = repositoryId
-          ? workspace.repositories.find((r) => r.id === repositoryId)
-          : workspace.repositories[0]
-        const agentId = workspace.agents[0]?.id ?? 'default'
-        store.update((current) =>
-          current.tasks.some((t) => t.id === taskId)
-            ? current
-            : {
-                ...current,
-                tasks: [
-                  {
-                    id: taskId,
-                    title: title?.trim() || prompt.slice(0, 72),
-                    repositoryId: repo?.id ?? '',
-                    agentId,
-                    execution: repo ? 'worktree' : 'main',
-                    status: 'draft',
-                    draft: '',
-                    example: false,
-                    messages: [],
-                    files: [],
-                    createdAt: now,
-                    updatedAt: now,
-                  },
-                  ...current.tasks,
-                ],
-              },
-        )
-      }
-      await tasks.send(taskId, messageId, prompt)
-      return { taskId, messageId }
-    },
-    releaseScheduledQueueEntry: (taskId, messageId) => {
-      const current = store.get().tasks.find((item) => item.id === taskId)
-      if (!current?.queue?.some((item) => item.id === messageId && item.paused)) return
-      store.updateTask(taskId, (task) => ({
-        ...task,
-        queue: (task.queue ?? []).map((item) =>
-          item.id === messageId ? { ...item, paused: false } : item,
-        ),
-      }))
-      if (current.status !== 'running' && !current.queuePaused) {
-        tasks.wakeIdleQueuedTask(taskId)
-      }
-    },
-    onChanged: () => {
-      store.update((workspace) => workspace)
-    },
-  })
+    { deferStartupSweep: true },
+  )
   // Auto-deliver opt-in cross-thread completion watches & evaluate Thread Wait Barriers.
   const deliverCompletionWatch = (
     watch: { id: string; callerTaskId: string; targetTaskId: string },
@@ -2304,6 +2449,22 @@ export interface Services {
   terminalFailover: TerminalAccountFailoverCoordinator
   secretScrubber: OutputSecretScrubber
   browserTakeover: BrowserTakeoverRegistry
+  observationGuard: ObservationGuard
+  mcpSessionStates: McpSessionStates
+  runtimeCommit: RuntimeCommit
+  runtimeScope: RuntimeScope
+  snapshotProjector: SnapshotProjector
+  operationJournal: OperationJournal
+  toolGateway: ToolGateway
+  durableWaits: DurableWaitStore
+  attempts: AttemptStore
+  providerDrivers: ProviderDriverRegistry
+  contextLedger: ContextLedger
+  credentialResolver: ScopedCredentialResolver
+  checkoutCoordinator: CheckoutCoordinator
+  sourceInbox: SourceInbox
+  surfaceControl: SurfaceControl
+  peerDirectory: PeerDirectory
   warmCacheCompaction: WarmCacheCompactionCoordinator
   browserCookieImports: BrowserCookieImportStore
   lineAttributions: LineAttributionStore

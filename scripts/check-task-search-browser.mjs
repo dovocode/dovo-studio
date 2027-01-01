@@ -44,7 +44,7 @@ createRoot(document.getElementById('app')).render(<App/>);`,
     {
       path: '@dovo/studio-ui',
       importer: root + 'packages/extension-tasks/src/dialogs/',
-      contents: `export {Dialog,DialogContent,DialogDescription,DialogTitle} from '${ui}src/components/ui/dialog';export {Input} from '${ui}src/components/ui/input';export {cn} from '${ui}src/lib/utils';`,
+      contents: `export {ChoicePicker} from '${ui}src/choice-picker.tsx';export {Dialog,DialogContent,DialogDescription,DialogTitle} from '${ui}src/components/ui/dialog';export {Input} from '${ui}src/components/ui/input';export {cn} from '${ui}src/lib/utils';`,
     },
   ],
 )

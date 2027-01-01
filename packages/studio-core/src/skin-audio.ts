@@ -1,37 +1,22 @@
 import { resolveStudioSkin, type CustomStudioSkin, type StudioSkinId } from './skins'
-
-/**
- * Original procedural sound-effect synthesis for Dovo Studio skins.
- *
- * Licensing & attribution:
- * Every cue is synthesized in real time from original oscillator, 2-operator FM,
- * filtered-noise, and algorithmic stereo-reverb recipes authored for Dovo Studio
- * (CC0-1.0 / royalty-free, zero third-party copyrighted recordings or melodies).
- */
-export const skinAudioCredits = {
-  title: 'Original Procedural Web Audio Synthesis',
-  license: 'CC0-1.0 (Royalty-free, original synthesis)',
-  summary:
-    'Synthesized live in-app via Web Audio FM/unison synthesis, stereo space, and procedural PCM — no copyrighted game or TV recordings.',
-} as const
-
-export const skinSoundPacks = [
-  'default',
-  'winter',
-  'summer',
-  'terminal',
-  'warcraft',
-  'call-of-duty',
-  'gta-6',
-  'star-trek-tng',
-] as const
-export type SkinSoundPack = (typeof skinSoundPacks)[number]
-
-export const skinSoundEvents = ['activate', 'click', 'send', 'done', 'input', 'error'] as const
-export type SkinSoundEvent = (typeof skinSoundEvents)[number]
-
-export const defaultStudioSkinAudio = false
-export const defaultStudioSkinAudioVolume = 0.5
+import {
+  defaultStudioSkinAudio,
+  defaultStudioSkinAudioVolume,
+  skinAudioCredits,
+  skinSoundEvents,
+  skinSoundPacks,
+  type SkinSoundEvent,
+  type SkinSoundPack,
+} from './skin-audio-defaults'
+export {
+  defaultStudioSkinAudio,
+  defaultStudioSkinAudioVolume,
+  skinAudioCredits,
+  skinSoundEvents,
+  skinSoundPacks,
+  type SkinSoundEvent,
+  type SkinSoundPack,
+}
 
 export type SoundWave = 'sine' | 'triangle' | 'square' | 'sawtooth' | 'noise' | 'fm'
 export type SoundFilterType = 'lowpass' | 'highpass' | 'bandpass' | 'peaking'

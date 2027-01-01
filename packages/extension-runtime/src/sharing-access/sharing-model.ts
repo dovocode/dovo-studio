@@ -109,3 +109,36 @@ export type SharedThreadRow = SharedThread & { computerId: string; computerName:
 /** The share that ends first is the one to check first. */
 export const sortSharedThreads = (rows: readonly SharedThreadRow[]): SharedThreadRow[] =>
   [...rows].sort((a, b) => Date.parse(a.expiresAt) - Date.parse(b.expiresAt))
+
+const EXPIRING_SOON_WINDOW_MS = 24 * 60 * 60 * 1000
+
+export type ShareExpiryState = 'expired' | 'expiring-soon' | 'active'
+
+export function shareExpiryState(expiresAt: string, nowMs: number): ShareExpiryState {
+  const remaining = Date.parse(expiresAt) - nowMs
+  if (!Number.isFinite(remaining) || remaining <= 0) return 'expired'
+  if (remaining <= EXPIRING_SOON_WINDOW_MS) return 'expiring-soon'
+  return 'active'
+}
+
+export function formatExpiryCountdown(expiresAt: string, nowMs: number): string {
+  const remaining = Date.parse(expiresAt) - nowMs
+  if (!Number.isFinite(remaining) || remaining <= 0) return 'Expired'
+  const minutes = Math.max(1, Math.ceil(remaining / 60_000))
+  if (minutes < 60) return `Ends in ${minutes}m`
+  const hours = Math.floor(minutes / 60)
+  const remMinutes = minutes % 60
+  if (hours < 24) return remMinutes > 0 ? `Ends in ${hours}h ${remMinutes}m` : `Ends in ${hours}h`
+  const days = Math.floor(hours / 24)
+  const remHours = hours % 24
+  return remHours > 0 ? `Ends in ${days}d ${remHours}h` : `Ends in ${days}d`
+}
+
+export function filterSharedThreads(
+  rows: readonly SharedThreadRow[],
+  filter: 'all' | 'expiring-soon',
+  nowMs: number,
+): SharedThreadRow[] {
+  if (filter === 'all') return [...rows]
+  return rows.filter((row) => shareExpiryState(row.expiresAt, nowMs) !== 'active')
+}

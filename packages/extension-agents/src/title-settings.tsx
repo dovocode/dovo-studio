@@ -50,6 +50,7 @@ export function TitleSettings({ selection = false }: { selection?: boolean }) {
     autoProjectSelectionEnabled,
     textGeneratorsSupported,
     titleCustomInstructionsSupported,
+    extendedExternalSecretsSupported,
   } = useSelectedWorkspace((store) => ({
     agents: store.workspace.agents,
     request: store.request,
@@ -60,6 +61,7 @@ export function TitleSettings({ selection = false }: { selection?: boolean }) {
     autoProjectSelectionEnabled: store.snapshot?.autoProjectSelectionEnabled === true,
     textGeneratorsSupported: !!store.snapshot?.textGeneratorsSupported,
     titleCustomInstructionsSupported: !!store.snapshot?.titleCustomInstructionsSupported,
+    extendedExternalSecretsSupported: !!store.snapshot?.extendedExternalSecretsSupported,
   }))
   const installations = acpInstallations ?? []
   const [settings, setSettings] = useApplicationState<Settings | null>(null)
@@ -279,6 +281,7 @@ export function TitleSettings({ selection = false }: { selection?: boolean }) {
                         {settings.generator.apiKey && (
                           <SecretReferenceFields
                             value={settings.generator.apiKey}
+                            extendedSecretsSupported={extendedExternalSecretsSupported}
                             onChange={(apiKey) =>
                               edit({ ...settings, generator: { ...settings.generator!, apiKey } })
                             }

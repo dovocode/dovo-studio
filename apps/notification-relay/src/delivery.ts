@@ -48,6 +48,13 @@ export function appleNotificationPayload(value: RelayNotification) {
     ...value.data,
   }
 }
+export function androidNotificationChannelId(data: RelayNotification['data']): string {
+  if (data.kind === 'input') return 'dovo-urgent-approvals'
+  if (data.kind === 'failed') return 'dovo-failures'
+  if (data.kind === 'done') return 'dovo-completed-turns'
+  return 'dovo-tasks'
+}
+
 export function androidNotificationPayload(value: RelayNotification) {
   const approval = value.data.kind === 'input' && value.data.inputType === 'approval'
   // Android draws a notification block itself in the background, so the app cannot add actions.
@@ -69,7 +76,13 @@ export function androidNotificationPayload(value: RelayNotification) {
       ttl: 3_600_000,
       ...(drawnByApp
         ? {}
-        : { notification: { channelId: 'dovo-tasks', tag: value.id, sound: 'default' } }),
+        : {
+            notification: {
+              channelId: androidNotificationChannelId(value.data),
+              tag: value.id,
+              sound: 'default',
+            },
+          }),
     },
   }
 }
@@ -88,6 +101,10 @@ export function createDelivery(env = process.env) {
       : undefined
   return {
     platforms: { ios: !!(apple.sandbox || apple.production), android: !!firebase },
+    close() {
+      apple.sandbox?.close()
+      apple.production?.close()
+    },
     async send(value: RelayMessage): Promise<DeliveryResult> {
       if (value.platform === 'ios') {
         const provider = apple[value.environment]

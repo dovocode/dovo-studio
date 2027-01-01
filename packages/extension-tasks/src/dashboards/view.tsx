@@ -14,7 +14,7 @@ import {
   cn,
 } from '@dovo/studio-ui'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { Maximize2, Minimize2, MoreHorizontal, Plus, RefreshCw } from 'lucide-react'
+import { Maximize2, Minimize2, MoreHorizontal, Pause, Play, Plus, RefreshCw } from 'lucide-react'
 import { DataSource } from './data-source'
 import {
   LayoutEditor,
@@ -26,7 +26,7 @@ import {
   tileIcons,
   tileLayout,
 } from './layout'
-import { lazy, Suspense, useId, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react'
 import {
   STUDIO_BROWSER_SCOPE,
   pipelineSignal,
@@ -184,6 +184,104 @@ const DASHBOARD_STARTERS: DashboardStarter[] = [
       }
     },
   },
+  {
+    id: 'fleet-spend',
+    title: 'Fleet spend',
+    description: 'Track token spend trend, daily budget readout, and active automation jobs.',
+    build: ({ firstRepoId, dataSources }) => {
+      const spendTrend = {
+        ...newDashboardTile(dataSources ? 'cli' : 'api'),
+        title: 'Daily spend trend',
+        span: 2,
+        height: 2,
+        chart: 'line' as const,
+        ...(dataSources && firstRepoId ? { repositoryId: firstRepoId } : {}),
+      }
+      const spendMetric = {
+        ...newDashboardTile(dataSources ? 'cli' : 'api'),
+        title: 'Current spend readout',
+        span: 2,
+        height: 2,
+        chart: 'number' as const,
+        ...(dataSources && firstRepoId ? { repositoryId: firstRepoId } : {}),
+      }
+      const jobs = { ...newDashboardTile('jobs'), title: 'Scheduled jobs', span: 4, height: 2 }
+      return {
+        id: randomUUID(),
+        title: 'Fleet spend',
+        revision: 0,
+        tiles: [spendTrend, spendMetric, jobs],
+      }
+    },
+  },
+  {
+    id: 'pr-queue',
+    title: 'PR queue',
+    description: 'Open pull requests, active review threads, and CI status across your repo.',
+    build: ({ firstRepoId, dataSources }) => {
+      const queue = {
+        ...newDashboardTile(dataSources ? 'cli' : 'api'),
+        title: 'Open PR queue',
+        span: 2,
+        height: 2,
+        chart: 'table' as const,
+        ...(dataSources && firstRepoId ? { repositoryId: firstRepoId } : {}),
+      }
+      const threads = {
+        ...newDashboardTile('threads'),
+        title: 'Review threads',
+        span: 2,
+        height: 2,
+      }
+      const pipelines = {
+        ...newDashboardTile('pipelines'),
+        title: 'PR pipelines',
+        span: 4,
+        height: 2,
+        ...(firstRepoId ? { repositoryId: firstRepoId } : {}),
+      }
+      return {
+        id: randomUUID(),
+        title: 'PR queue',
+        revision: 0,
+        tiles: [queue, threads, pipelines],
+      }
+    },
+  },
+  {
+    id: 'ci-health',
+    title: 'CI health',
+    description: 'Recent pipeline runs, pass-rate trend, and a quick rerun command tile.',
+    build: ({ firstRepoId }) => {
+      const pipelines = {
+        ...newDashboardTile('pipelines'),
+        title: 'Recent pipeline runs',
+        span: 2,
+        height: 2,
+        ...(firstRepoId ? { repositoryId: firstRepoId } : {}),
+      }
+      const trend = {
+        ...newDashboardTile('api'),
+        title: 'CI pass-rate trend',
+        span: 2,
+        height: 2,
+        chart: 'line' as const,
+      }
+      const command = {
+        ...newDashboardTile('command'),
+        title: 'Quick CI check',
+        span: 4,
+        height: 2,
+        ...(firstRepoId ? { repositoryId: firstRepoId } : {}),
+      }
+      return {
+        id: randomUUID(),
+        title: 'CI health',
+        revision: 0,
+        tiles: [pipelines, trend, command],
+      }
+    },
+  },
 ]
 
 export function pipelineStatusDot(status: string): string {
@@ -305,10 +403,36 @@ function Board({
   const [importedId, setImportedId] = useState('')
   const [expandedTile, setExpandedTile] = useState('')
   const [readingFile, setReadingFile] = useState(false)
+  const [refreshTick, setRefreshTick] = useState(0)
+  const [livePaused, setLivePaused] = useState(false)
+  const [wallboard, setWallboard] = useState(false)
+  const [tileSearch, setTileSearch] = useState('')
   const picker = useRef<HTMLInputElement>(null)
   const inspector = useRef<HTMLElement>(null)
   const selectedIndex = draft?.tiles.findIndex((tile) => tile.id === editingTile) ?? -1
   const selectedTile = draft?.tiles[selectedIndex]
+
+  useEffect(() => {
+    if (!wallboard) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setWallboard(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [wallboard])
+
+  function duplicateDashboard() {
+    if (!dashboard) return
+    const copy: Dashboard = {
+      ...dashboard,
+      id: randomUUID(),
+      revision: 0,
+      title: `${dashboard.title} (copy)`.slice(0, 100),
+      tiles: dashboard.tiles.map((tile) => ({ ...tile, id: randomUUID() })),
+    }
+    setEditingTile(copy.tiles[0]?.id)
+    state.beginEdit(copy)
+  }
 
   function selectTile(id: string) {
     setEditingTile(id)
@@ -389,7 +513,12 @@ function Board({
     }
   }
   return (
-    <div className="flex min-h-0 w-full flex-1 flex-col overflow-hidden">
+    <div
+      className={cn(
+        'flex min-h-0 w-full flex-1 flex-col overflow-hidden',
+        wallboard && 'fixed inset-0 z-50 bg-surface-l1',
+      )}
+    >
       <div className="shrink-0 border-b border-border-hairline px-4 py-1.5 md:px-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           {!draft ? (
@@ -494,22 +623,69 @@ function Board({
               </>
             ) : (
               <>
-                <Button
-                  size="sm"
-                  variant={dashboard ? 'ghost' : 'default'}
-                  className={cn(
-                    'h-7.5 px-2.5 text-xs',
-                    dashboard && 'text-ink-secondary hover:text-ink-primary',
-                  )}
-                  disabled={state.pending || readingFile}
-                  onClick={() => {
-                    setEditingTile(undefined)
-                    state.create()
-                  }}
-                >
-                  New dashboard
-                </Button>
                 {dashboard && (
+                  <>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-7.5 gap-1 px-2 text-xs text-ink-secondary hover:text-ink-primary"
+                      disabled={!connected || state.pending}
+                      onClick={() => {
+                        setRefreshTick((tick) => tick + 1)
+                        void state.load()
+                      }}
+                    >
+                      <RefreshCw className="size-3.5" aria-hidden="true" />
+                      Refresh all
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant={livePaused ? 'secondary' : 'ghost'}
+                      aria-pressed={livePaused}
+                      className="h-7.5 gap-1 px-2 text-xs"
+                      onClick={() => setLivePaused((prev) => !prev)}
+                    >
+                      {livePaused ? (
+                        <Play className="size-3.5" aria-hidden="true" />
+                      ) : (
+                        <Pause className="size-3.5" aria-hidden="true" />
+                      )}
+                      {livePaused ? 'Resume live' : 'Pause live'}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant={wallboard ? 'secondary' : 'ghost'}
+                      aria-pressed={wallboard}
+                      className="h-7.5 gap-1 px-2 text-xs"
+                      onClick={() => setWallboard((prev) => !prev)}
+                    >
+                      {wallboard ? (
+                        <Minimize2 className="size-3.5" aria-hidden="true" />
+                      ) : (
+                        <Maximize2 className="size-3.5" aria-hidden="true" />
+                      )}
+                      {wallboard ? 'Exit focus' : 'Wallboard'}
+                    </Button>
+                  </>
+                )}
+                {!wallboard && (
+                  <Button
+                    size="sm"
+                    variant={dashboard ? 'ghost' : 'default'}
+                    className={cn(
+                      'h-7.5 px-2.5 text-xs',
+                      dashboard && 'text-ink-secondary hover:text-ink-primary',
+                    )}
+                    disabled={state.pending || readingFile}
+                    onClick={() => {
+                      setEditingTile(undefined)
+                      state.create()
+                    }}
+                  >
+                    New dashboard
+                  </Button>
+                )}
+                {dashboard && !wallboard && (
                   <Button
                     size="sm"
                     variant="outline"
@@ -548,8 +724,25 @@ function Board({
                     >
                       Paste template
                     </DropdownMenu.Item>
+                    <DropdownMenu.Separator className="my-1 h-px bg-border" />
+                    <DropdownMenu.Label className="px-2.5 py-1 text-micro font-medium text-ink-tertiary">
+                      Starter templates
+                    </DropdownMenu.Label>
+                    {DASHBOARD_STARTERS.map((starter) => (
+                      <DropdownMenu.Item
+                        key={starter.id}
+                        className={menuItem}
+                        onSelect={() => startFromTemplate(starter)}
+                      >
+                        {starter.title}
+                      </DropdownMenu.Item>
+                    ))}
+                    <DropdownMenu.Separator className="my-1 h-px bg-border" />
                     {dashboard && (
                       <>
+                        <DropdownMenu.Item className={menuItem} onSelect={duplicateDashboard}>
+                          Duplicate dashboard
+                        </DropdownMenu.Item>
                         <DropdownMenu.Item
                           className={menuItem}
                           onSelect={() => exportFile(dashboard)}
@@ -700,30 +893,54 @@ function Board({
                     </Button>
                   </DropdownMenu.Trigger>
                   <DropdownMenu.Content className={menu} align="end" sideOffset={6}>
-                    {tileGroups.map(({ label, kinds }) => (
-                      <DropdownMenu.Group key={label}>
-                        <DropdownMenu.Label className="px-2.5 pb-1 pt-2 text-xs font-medium text-ink-tertiary">
-                          {label}
-                        </DropdownMenu.Label>
-                        {kinds.map((kind) => {
-                          const Icon = tileIcons[kind]
-                          return (
-                            <DropdownMenu.Item
-                              key={kind}
-                              className={`${menuItem} flex items-center gap-2`}
-                              onSelect={() => {
-                                const tile = newDashboardTile(kind)
-                                state.edit({ ...draft, tiles: [...draft.tiles, tile] })
-                                selectTile(tile.id)
-                              }}
-                            >
-                              <Icon size={15} className="text-ink-tertiary" aria-hidden="true" />
-                              {dashboardTileLabels[kind]}
-                            </DropdownMenu.Item>
-                          )
-                        })}
-                      </DropdownMenu.Group>
-                    ))}
+                    <div className="p-1.5">
+                      <Input
+                        type="search"
+                        aria-label="Filter tile types"
+                        placeholder="Search tiles…"
+                        className="h-7 text-xs"
+                        value={tileSearch}
+                        onKeyDown={(event) => event.stopPropagation()}
+                        onChange={(event) => setTileSearch(event.target.value)}
+                      />
+                    </div>
+                    {tileGroups
+                      .map(({ label, kinds }) => ({
+                        label,
+                        kinds: tileSearch.trim()
+                          ? kinds.filter((kind) =>
+                              `${label} ${dashboardTileLabels[kind]} ${kind}`
+                                .toLowerCase()
+                                .includes(tileSearch.trim().toLowerCase()),
+                            )
+                          : kinds,
+                      }))
+                      .filter(({ kinds }) => kinds.length > 0)
+                      .map(({ label, kinds }) => (
+                        <DropdownMenu.Group key={label}>
+                          <DropdownMenu.Label className="px-2.5 pb-1 pt-2 text-xs font-medium text-ink-tertiary">
+                            {label}
+                          </DropdownMenu.Label>
+                          {kinds.map((kind) => {
+                            const Icon = tileIcons[kind]
+                            return (
+                              <DropdownMenu.Item
+                                key={kind}
+                                className={`${menuItem} flex items-center gap-2`}
+                                onSelect={() => {
+                                  const tile = newDashboardTile(kind)
+                                  state.edit({ ...draft, tiles: [...draft.tiles, tile] })
+                                  selectTile(tile.id)
+                                  setTileSearch('')
+                                }}
+                              >
+                                <Icon size={15} className="text-ink-tertiary" aria-hidden="true" />
+                                {dashboardTileLabels[kind]}
+                              </DropdownMenu.Item>
+                            )
+                          })}
+                        </DropdownMenu.Group>
+                      ))}
                   </DropdownMenu.Content>
                 </DropdownMenu.Root>
               }
@@ -756,6 +973,22 @@ function Board({
                       }
                       first={selectedIndex === 0}
                       last={selectedIndex === draft.tiles.length - 1}
+                      canDuplicate={draft.tiles.length < 32}
+                      duplicate={() => {
+                        if (draft.tiles.length >= 32) return
+                        const copy: DashboardTile = {
+                          ...selectedTile,
+                          id: randomUUID(),
+                          title: `${selectedTile.title} (copy)`.slice(0, 100),
+                        }
+                        const nextTiles = [
+                          ...draft.tiles.slice(0, selectedIndex + 1),
+                          copy,
+                          ...draft.tiles.slice(selectedIndex + 1),
+                        ]
+                        state.edit({ ...draft, tiles: nextTiles })
+                        selectTile(copy.id)
+                      }}
                       remove={() => {
                         const remaining = draft.tiles.filter(
                           (entry) => entry.id !== selectedTile.id,
@@ -784,6 +1017,8 @@ function Board({
                 key={`${dashboard.id}:${tile.id}:${dashboard.revision}`}
                 dashboard={dashboard}
                 tile={tile}
+                refreshTick={refreshTick}
+                livePaused={livePaused}
                 solo={dashboard.tiles.length === 1 && isFullCanvasTile(tile)}
                 expanded={expandedTile === tile.id}
                 toggle={() => setExpandedTile((id) => (id === tile.id ? '' : tile.id))}
@@ -860,12 +1095,16 @@ function Board({
 function BoardTile({
   dashboard,
   tile,
+  refreshTick,
+  livePaused,
   solo = false,
   expanded,
   toggle,
 }: {
   dashboard: Dashboard
   tile: DashboardTile
+  refreshTick: number
+  livePaused: boolean
   solo?: boolean
   expanded: boolean
   toggle: () => void
@@ -912,7 +1151,12 @@ function BoardTile({
           <Suspense
             fallback={<p className="px-3 pb-3 text-xs text-ink-secondary">Loading tile…</p>}
           >
-            <TileContent dashboard={dashboard} tile={tile} />
+            <TileContent
+              dashboard={dashboard}
+              tile={tile}
+              refreshTick={refreshTick}
+              livePaused={livePaused}
+            />
           </Suspense>
         </TileHeaderPortalContext.Provider>
       </div>
@@ -927,6 +1171,8 @@ function TileEditor({
   move,
   first,
   last,
+  canDuplicate,
+  duplicate,
   remove,
 }: {
   tile: DashboardTile
@@ -935,6 +1181,8 @@ function TileEditor({
   move: (offset: number) => void
   first: boolean
   last: boolean
+  canDuplicate: boolean
+  duplicate: () => void
   remove: () => void
 }) {
   const uiText = useInterfaceText()
@@ -1007,6 +1255,15 @@ function TileEditor({
             onClick={() => move(1)}
           >
             {uiText('Move later')}
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            className={tileButton}
+            disabled={!canDuplicate}
+            onClick={duplicate}
+          >
+            {uiText('Duplicate tile')}
           </Button>
           <Button
             size="sm"
@@ -1286,7 +1543,17 @@ function DisplayEditor({
   )
 }
 
-function TileContent({ dashboard, tile }: { dashboard: Dashboard; tile: DashboardTile }) {
+function TileContent({
+  dashboard,
+  tile,
+  refreshTick,
+  livePaused,
+}: {
+  dashboard: Dashboard
+  tile: DashboardTile
+  refreshTick: number
+  livePaused: boolean
+}) {
   const uiText = useInterfaceText()
   const confirm = useConfirmation(`dashboard-tile:${dashboard.id}:${tile.id}`)
   const { request, connected, snapshot, workspace, activeRuntimeId, runtimes } = useWorkspace()
@@ -1312,6 +1579,8 @@ function TileContent({ dashboard, tile }: { dashboard: Dashboard; tile: Dashboar
         <DataSource
           owner={['dashboard', dashboard.id]}
           revision={dashboard.revision}
+          refreshTick={refreshTick}
+          livePaused={livePaused}
           source={tile}
           read={(automatic) => readDashboardDataSource(request, dashboard, tile, automatic)}
         />

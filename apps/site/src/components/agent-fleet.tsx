@@ -11,7 +11,7 @@ const stages = [
     name: 'One thread at a time',
     title: 'Start with a conversation.',
     description:
-      'One idea. One agent. Work through the API, then the interface, then the review — one thread at a time.',
+      'One idea. One agent. Work through the API, then the interface, then the review, one thread at a time.',
     count: '1 active thread',
     event: [
       'Brief the API agent',

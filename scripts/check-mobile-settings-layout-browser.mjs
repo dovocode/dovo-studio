@@ -77,7 +77,8 @@ const native = `
   export const Alert={alert(){}};
   export const Appearance={setColorScheme(){}};
   export const useColorScheme=()=>window.systemMode||'dark';
-  export const AccessibilityInfo={isReduceMotionEnabled:async()=>false,isReduceTransparencyEnabled:async()=>false,isDarkerSystemColorsEnabled:async()=>false,addEventListener:(event,callback)=>{if(event==='reduceMotionChanged')window.setSystemMotion=callback;return {remove(){}}}};
+  const motionListeners=new Set();window.setSystemMotion=value=>motionListeners.forEach(fn=>fn(value));
+  export const AccessibilityInfo={isReduceMotionEnabled:async()=>false,isReduceTransparencyEnabled:async()=>false,isDarkerSystemColorsEnabled:async()=>false,addEventListener:(event,callback)=>{if(event==='reduceMotionChanged'){motionListeners.add(callback);return {remove(){motionListeners.delete(callback)}}}return {remove(){}}}};
 `
 const swift = `
   import {useState} from 'react';import {View,Text as RNText} from 'react-native';
@@ -124,7 +125,7 @@ const mocks = {
   './icon': `import {iconAssets} from './src/ui/controls/icon-assets';export const Icon=({name,size=20,color})=>{const asset=iconAssets[name];const url=typeof asset==='string'?asset:asset?.default;return <span data-icon={name} aria-hidden style={{display:'block',width:size,height:size,flexShrink:0,color,backgroundColor:color||'currentColor',maskImage:'url('+url+')',maskSize:'contain',maskRepeat:'no-repeat'}}/>};`,
   '../../runtime/preferences/app-preferences': `export const useCarMode=()=>false;export const carZoom=1.4;export const useWorkspaceRowLayout=()=>undefined;export const formatTime=date=>date.toLocaleTimeString();export const readMobilePreferences=()=>({dictationLanguage:undefined});export const useMobilePreferences=()=>({biometricAppLock:false,ready:true});`,
   'expo-router': `export const usePreventRemove=()=>{};export const router={push:path=>window.navigate(path),dismissTo:path=>window.navigate(path),replace:path=>window.navigate(path),canGoBack:()=>window.routeHistory.length>1,back:()=>window.goBack()};export const useLocalSearchParams=()=>({section:window.section,runtimeId:window.requestedRuntimeId,setting:window.requestedSetting});`,
-  expo: `export const requireOptionalNativeModule=()=>({getSupportedLocales:async()=>({locales:['en-US','de-DE','el-GR']})});`,
+  expo: `export const requireOptionalNativeModule=()=>({getSupportedLocales:async()=>({locales:['en-US','de-DE','el-GR']})});export const requireNativeModule=()=>({});export class UnavailabilityError extends Error {}export class NativeModule {}export const Platform={OS:'ios'};export const isRunningInExpoGo=()=>false;`,
   'expo-crypto': `export const randomUUID=()=>crypto.randomUUID();`,
   'expo-audio': `export const createAudioPlayer=()=>({play(){},remove(){}});`,
   'expo-file-system': `export class Directory{exists=true;uri='/tmp';constructor(){}}export class File{exists=false;uri='/tmp/file';constructor(){}}export const Paths={cache:'/tmp'};`,
@@ -137,7 +138,7 @@ const mocks = {
   '../tasks/list/task-list-view': `export const useTaskListView=()=>({setView:update=>{window.taskView=update(window.taskView||{})}});`,
   '../notifications/provider': `import {useState} from 'react';export const usePushNotifications=()=>{const [enabled,setEnabled]=useState(true);const [servers,setServers]=useState({});return {supported:window.notificationsSupported!==false,busy:Boolean(window.notificationsBusy),enabled,setEnabled,error:window.notificationError||'',permission:window.notificationPermission||'granted',registrations:Object.fromEntries(window.runtime.overviews.map(entry=>[entry.profile.id,{registered:true}])),serverEnabled:id=>servers[id]!==false,setServerEnabled:(id,value)=>setServers({...servers,[id]:value})}};`,
   '../live-activities/provider': `import {useState} from 'react';export const useLiveActivities=()=>{const [enabled,setEnabled]=useState(true);return {supported:window.activitiesSupported??(window.platform==='ios'),enabled,setEnabled,error:window.activityError||''}};`,
-  '../runtime/diagnostics/crash-log': `export const readLastCrash=async()=>null;export const clearLastCrash=async()=>{};`,
+  '../runtime/diagnostics/crash-log': `export const readLastCrash=async()=>null;export const readCrashHistory=async()=>[];export const clearLastCrash=async()=>{};`,
   '../ui/content/open-link': `export const useOpenAppLink=()=>async()=>{};`,
   '../../../shell/workbench': `export const WorkbenchDetailRoute=({children})=>children;`,
   './action': `export const Action=()=>null;`,
@@ -1204,9 +1205,11 @@ try {
       const search = page.getByRole('textbox', { name: 'Search settings', exact: true })
       await search.waitFor()
       const box = await search.locator('..').boundingBox()
-      assert.ok(box.width <= 768 && box.width <= width, JSON.stringify({ width, height, box }))
+      const paneWidth =
+        width >= 768 ? Math.min(420, Math.max(300, Math.round(width * 0.38))) : width
+      assert.ok(box.width <= 768 && box.width <= paneWidth, JSON.stringify({ width, height, box }))
       assert.ok(
-        Math.abs(box.x - (width - box.width) / 2) < 1,
+        Math.abs(box.x - (paneWidth - box.width) / 2) < 1,
         JSON.stringify({ width, height, box }),
       )
       if (width >= 768)

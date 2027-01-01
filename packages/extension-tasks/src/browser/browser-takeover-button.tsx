@@ -1,20 +1,26 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Schema } from 'effect'
 import { Button } from '@dovo/studio-ui'
 export { PortForwardToggle } from './port-forward'
 
-/** One-click Take control / Hand back toggle on agent-driven browser tabs. */
+/** One-click Take control / Hand back toggle on agent-driven browser tabs.
+ * Reflects live runtime takeover state when provided so any paired device can hand control back. */
 export function BrowserTakeoverButton({
   resourceId,
   supported,
+  active: externalActive,
   request,
 }: {
   resourceId: string
   supported?: boolean
-  request: <A, I>(path: string, body: unknown, schema: Schema.Decoder<A, I>) => Promise<A>
+  active?: boolean
+  request: <A, I>(path: string, body: unknown, schema: Schema.Codec<A, I>) => Promise<A>
 }) {
-  const [active, setActive] = useState(false)
+  const [active, setActive] = useState(Boolean(externalActive))
   const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    if (externalActive !== undefined) setActive(externalActive)
+  }, [externalActive])
   if (!supported) return null
 
   return (

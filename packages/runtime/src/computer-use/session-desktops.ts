@@ -43,6 +43,10 @@ export interface PersistedSessionDesktopRecord {
   sessionPid?: number
   ownedWindows?: SessionDesktopWindow[]
   expectedSpaceId?: string | null
+  humanTakeover?: boolean
+  paused?: boolean
+  pauseReason?: SessionDesktopPauseReason | null
+  detail?: string | null
   allocatedAt: string
   lastActiveAt: string
   expiresAt: string
@@ -269,6 +273,7 @@ export class SessionDesktopManager {
     const currentNow = this.now()
 
     for (const record of records) {
+      let orphanCleaned = true
       if (this.platform === 'linux' && record.backend === 'linux-xvfb') {
         const orphan: Partial<LinuxSessionMetadata> = {
           taskId: record.taskId,
@@ -279,12 +284,21 @@ export class SessionDesktopManager {
           xvfbPid: record.xvfbPid,
           sessionPid: record.sessionPid,
         }
-        await this.linuxLauncher.cleanupOrphan(orphan).catch(() => {})
+        try {
+          const result = await this.linuxLauncher.cleanupOrphan(orphan)
+          if (result === false) orphanCleaned = false
+        } catch {
+          orphanCleaned = false
+        }
       }
 
       const expiresAtMs = Date.parse(record.expiresAt)
       const isExpired = !Number.isFinite(expiresAtMs) || expiresAtMs <= currentNow
-      if (isExpired) {
+      if (isExpired && !record.humanTakeover) {
+        if (!orphanCleaned) {
+          // Keep persisted record until the orphaned Xvfb/session process is confirmed exited.
+          continue
+        }
         this.persistence.remove(record.taskId)
         await rm(join(this.baseDir, record.sessionId), { recursive: true, force: true }).catch(
           () => {},
@@ -295,6 +309,9 @@ export class SessionDesktopManager {
 
       const caps = this.capabilities()
       const sessionDir = join(this.baseDir, record.sessionId)
+      const humanTakeover = record.humanTakeover === true
+      const paused = humanTakeover || record.paused === true
+      const pauseReason = humanTakeover ? 'human-takeover' : (record.pauseReason ?? null)
       const restored: ManagedSession = {
         taskId: record.taskId,
         sessionId: record.sessionId,
@@ -312,8 +329,8 @@ export class SessionDesktopManager {
                 sessionId: record.sessionId,
                 ownedWindows: record.ownedWindows ? [...record.ownedWindows] : [],
                 expectedSpaceId: record.expectedSpaceId ?? null,
-                paused: false,
-                pauseReason: null,
+                paused,
+                pauseReason,
                 needsObservation: true,
                 lastAgentInputAt: 0,
               },
@@ -321,17 +338,19 @@ export class SessionDesktopManager {
           : {}),
         agentTurns: 0,
         viewerConnected: false,
-        humanTakeover: false,
+        humanTakeover,
         needsObservation: true,
-        paused: false,
-        pauseReason: null,
+        paused,
+        pauseReason,
         allocatedAt: record.allocatedAt,
         lastActiveAt: record.lastActiveAt,
         expiresAt: record.expiresAt,
         idleDeadlineMs: expiresAtMs,
         recoveredFromCrash: true,
-        detail:
-          'Recovered after runtime restart. Reconnect or run a desktop action to resume this session.',
+        detail: humanTakeover
+          ? (record.detail ??
+            'Human takeover active. Agent desktop actions stay paused until you hand control back.')
+          : 'Recovered after runtime restart. Reconnect or run a desktop action to resume this session.',
         fallback: caps.fallback,
       }
       this.sessions.set(record.taskId, restored)
@@ -637,6 +656,10 @@ export class SessionDesktopManager {
       sessionPid: session.linux?.sessionPid,
       ownedWindows: session.macos?.ownedWindows,
       expectedSpaceId: session.macos?.expectedSpaceId ?? null,
+      humanTakeover: session.humanTakeover,
+      paused: session.paused,
+      pauseReason: session.pauseReason,
+      detail: session.detail,
       allocatedAt: session.allocatedAt ?? new Date(currentNow).toISOString(),
       lastActiveAt: session.lastActiveAt ?? new Date(currentNow).toISOString(),
       expiresAt: session.expiresAt ?? new Date(currentNow + this.idleTtlMs).toISOString(),
@@ -727,17 +750,17 @@ export class SessionDesktopManager {
   }
 
   /**
-   * Gate an agent observe/input operation on `taskId`'s session desktop.
-   * On macOS, serializes input, checks user activity, active Space, permissions, and owned window focus.
-   * On all platforms, blocks agent input during human takeover, pause, or missing re-observation.
+   * Acquire a guarded agent desktop operation lock for `taskId`.
+   * On macOS, holds the host HID serialization lock until the returned `release()` is called
+   * (so out-of-process MCP proxy driver calls stay serialized end-to-end).
    */
-  async runGuardedAgentOperation<T>(
+  async acquireGuardedAgentOperation(
     taskId: string,
     operation: 'observe' | 'input',
-    action: () => Promise<T>,
     expectedTarget?: { pid?: number; windowId?: number; app?: string },
   ): Promise<
-    { ok: true; value: T } | { ok: false; pauseReason?: SessionDesktopPauseReason; reason: string }
+    | { ok: true; release: () => void }
+    | { ok: false; pauseReason?: SessionDesktopPauseReason; reason: string }
   > {
     const session = this.sessions.get(taskId)
     if (!session || session.state !== 'running') {
@@ -769,21 +792,21 @@ export class SessionDesktopManager {
     }
 
     if (operation === 'input' && session.macos && this.macosCoordinator) {
-      const result = await this.macosCoordinator.runSerializedInput(
+      const acquired = await this.macosCoordinator.acquireSerializedInputLock(
         session.macos,
-        action,
         expectedTarget,
       )
-      if (!result.ok) {
+      if (!acquired.ok) {
         session.paused = true
-        session.pauseReason = result.guard.pauseReason ?? 'focus-loss'
+        session.pauseReason = acquired.guard.pauseReason ?? 'focus-loss'
         session.needsObservation = true
-        session.detail = result.guard.detail ?? 'macOS input blocked to protect user focus.'
+        session.detail = acquired.guard.detail ?? 'macOS input blocked to protect user focus.'
         this.onActivity(taskId, 'session-desktop-input-blocked', {
           sessionId: session.sessionId,
           pauseReason: session.pauseReason,
           detail: session.detail,
         })
+        this.persist(session)
         this.bump()
         return {
           ok: false,
@@ -791,18 +814,49 @@ export class SessionDesktopManager {
           reason: session.detail,
         }
       }
-      this.touch(session)
-      return { ok: true, value: result.value }
+      return {
+        ok: true,
+        release: () => {
+          acquired.release()
+          this.touch(session)
+        },
+      }
     }
 
-    const value = await action()
-    if (operation === 'observe' && session.needsObservation) {
-      session.needsObservation = false
-      if (session.macos) session.macos.needsObservation = false
-      this.bump()
+    return {
+      ok: true,
+      release: () => {
+        if (operation === 'observe' && session.needsObservation) {
+          session.needsObservation = false
+          if (session.macos) session.macos.needsObservation = false
+          this.bump()
+        }
+        this.touch(session)
+      },
     }
-    this.touch(session)
-    return { ok: true, value }
+  }
+
+  /**
+   * Gate an agent observe/input operation on `taskId`'s session desktop.
+   * On macOS, serializes input, checks user activity, active Space, permissions, and owned window focus.
+   * On all platforms, blocks agent input during human takeover, pause, or missing re-observation.
+   */
+  async runGuardedAgentOperation<T>(
+    taskId: string,
+    operation: 'observe' | 'input',
+    action: () => Promise<T>,
+    expectedTarget?: { pid?: number; windowId?: number; app?: string },
+  ): Promise<
+    { ok: true; value: T } | { ok: false; pauseReason?: SessionDesktopPauseReason; reason: string }
+  > {
+    const acquired = await this.acquireGuardedAgentOperation(taskId, operation, expectedTarget)
+    if (!acquired.ok) return acquired
+    try {
+      const value = await action()
+      return { ok: true, value }
+    } finally {
+      acquired.release()
+    }
   }
 
   /** Explicit human takeover (pauses agent control and requires fresh observation on handback). */
@@ -918,7 +972,9 @@ export class SessionDesktopManager {
   async connectViewer(
     taskId: string,
     openDriver: (env: Record<string, string>) => Promise<DesktopDriver>,
+    options?: { explicitHandback?: boolean },
   ): Promise<DesktopDriver> {
+    const explicitHandback = options?.explicitHandback ?? true
     await this.ensure(taskId)
     const session = this.sessions.get(taskId)
     if (!session || session.state !== 'running') {
@@ -953,6 +1009,7 @@ export class SessionDesktopManager {
             }
             session.detail =
               'Human takeover active. Agent desktop actions are paused until you hand control back.'
+            this.persist(session)
             this.onActivity(taskId, 'session-desktop-takeover', {
               sessionId: session.sessionId,
               source: 'viewer',
@@ -967,9 +1024,12 @@ export class SessionDesktopManager {
             await driver.close()
           } finally {
             session.viewerConnected = false
-            if (session.humanTakeover) {
+            if (session.humanTakeover && !explicitHandback) {
+              // Legacy fallback for older clients that cannot trigger explicit hand-back.
               this.handback(taskId)
             } else {
+              // Keep human takeover active across viewer disconnect until explicit hand-back
+              // from any authorized paired device.
               this.touch(session)
               this.persist(session)
               this.bump()

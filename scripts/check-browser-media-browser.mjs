@@ -66,6 +66,7 @@ const built = await bundleBrowser(
     export {AgentAvatar} from '${root}packages/studio-ui/src/agent-avatar';
     export {PullRequestIcon,pullRequestIconTone} from '${root}packages/studio-ui/src/pull-request-icon';
     export {WorkspaceRowContent} from '${root}packages/studio-ui/src/workspace-row-content';
+    export const Tooltip=({children})=><>{children}</>;export const TooltipTrigger=({children})=>children;export const TooltipContent=()=>null;
   `,
     },
   ],

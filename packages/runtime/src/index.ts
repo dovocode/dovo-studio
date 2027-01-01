@@ -10,6 +10,7 @@ import { createServices, type Services } from './services.js'
 import { createRuntimeServer } from './http/server.js'
 import { syncCuaDaemonForSettings } from './computer-use/cua.js'
 import { ExternalListener } from './http/external-listener.js'
+import { LanDiscoveryResponder } from './http/lan-discovery.js'
 import { errorMessage } from './errors.js'
 import { startupProfile } from './diagnostics/startup-profile.js'
 export { startupProfile } from './diagnostics/startup-profile.js'
@@ -72,7 +73,15 @@ export const runtimeLayer = (options: RuntimeOptions) =>
           catch: (cause) =>
             new RuntimeStartupError({ operation: 'database initialization', cause }),
         }),
-        (db) => Effect.sync(() => db.close()),
+        (db) =>
+          Effect.sync(() => {
+            try {
+              if (!db.memory && db.open) db.pragma('optimize')
+            } catch {
+              // Ignore optimize failures during shutdown so close always runs.
+            }
+            db.close()
+          }),
       )
       profile?.('database opened')
       const afterActivation: Array<() => void> = []
@@ -125,6 +134,7 @@ export const runtimeLayer = (options: RuntimeOptions) =>
       const housekeeping = new Housekeeping(services)
       const taskPulls = new TaskPullWatcher(services)
       let network: ExternalListener | undefined
+      let lanDiscovery: LanDiscoveryResponder | undefined
       let peerHttp: ReturnType<typeof createRuntimeServer> | undefined
       const startRetrieval = () =>
         services.retrieval.start(
@@ -183,6 +193,7 @@ export const runtimeLayer = (options: RuntimeOptions) =>
         () => services.approvals.dispose(),
         () => services.competitive.dispose(),
         () => services.pullCache.dispose(),
+        () => services.runtimeScope.shutdown(),
         () => disposeRuntimeSync(services),
         () => disposeMemoryAttribution(services),
       ]
@@ -222,6 +233,7 @@ export const runtimeLayer = (options: RuntimeOptions) =>
                 Effect.exit(
                   release(() => (http.server.listening ? http.close() : http.closeSockets())),
                 ),
+                Effect.exit(release(() => lanDiscovery?.stop())),
                 Effect.exit(release(() => network?.close())),
                 Effect.exit(
                   release(async () => {
@@ -403,6 +415,20 @@ export const runtimeLayer = (options: RuntimeOptions) =>
           if (defaultAgent) services.agents.prewarm(defaultAgent, { cwd: activeRepo?.path })
         }
       })
+      if (!paused && options.databasePath !== ':memory:') {
+        const responder = new LanDiscoveryResponder(() => {
+          const ext = services.network?.status()
+          return {
+            enabled: Boolean(
+              ext?.enabled && services.preferences.get().enableLanDiscovery !== false,
+            ),
+            runtimeId: services.runtimeId,
+            port: ext?.port ?? address.port,
+          }
+        })
+        lanDiscovery = responder
+        yield* startOptional('LAN mDNS discovery', () => responder.start())
+      }
       if (!paused)
         for (const [name, start] of [
           ['Live activities', () => services.liveActivities.start()],

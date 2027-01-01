@@ -57,8 +57,12 @@ export async function serverDoctor(directory: string, checkUpdates = false) {
       if (!commands.ok || !snapshot.ok) throw new Error('Runtime settings could not be read.')
       if (diagnostic.ok) {
         diagnostics = decode(runtimeDiagnosticsSchema, await diagnostic.json())
-        if (diagnostics.warnings.length)
+        if (diagnostics.warnings.length) {
           warnings.push('Runtime diagnostics reported warnings. Check Computer Settings.')
+          for (const warning of diagnostics.warnings) {
+            if (!warnings.includes(warning)) warnings.push(warning)
+          }
+        }
       } else
         warnings.push(
           'Runtime diagnostics are unavailable. Update the runtime to enable readiness checks.',
@@ -92,11 +96,15 @@ export async function serverDoctor(directory: string, checkUpdates = false) {
     databaseHealth(status?.databasePath ?? join(directory, 'runtime.sqlite')),
   ])
   if (!docker.running)
-    warnings.push('Docker unavailable. Check the installation and start the daemon.')
+    warnings.push('Docker or Podman unavailable. Check the installation and start the daemon.')
   if (docker.image === 'stale') warnings.push('Refresh the Bot desktop image in Bot Settings.')
   if (portStatus === 'occupied')
     warnings.push('Port ' + port + ' is occupied. Choose another --port.')
   if (storage.wal === 'disabled') warnings.push('WAL mode is disabled. Check the runtime database.')
+  if (storage.btrfs && storage.noCow === false)
+    warnings.push(
+      'Database directory is on Btrfs without NOCOW (+C). Run chattr +C on the data directory to reduce write amplification.',
+    )
   return {
     version,
     nodeVersion: process.version,
@@ -108,7 +116,9 @@ export async function serverDoctor(directory: string, checkUpdates = false) {
       address: origin(status?.address),
       addresses: status?.addresses.map((entry) => origin(entry.address)).filter(Boolean) ?? [],
     },
-    diagnostics: diagnostics ? { warningCount: diagnostics.warnings.length } : null,
+    diagnostics: diagnostics
+      ? { warningCount: diagnostics.warnings.length, warnings: diagnostics.warnings }
+      : null,
     storage,
     docker,
     warnings,
@@ -139,28 +149,46 @@ function origin(value?: string) {
   if (['http:', 'https:'].includes(url.protocol) && !url.username && !url.password)
     return url.origin
 }
-async function dockerHealth() {
-  const run = (args: string[]) =>
-    execute('docker', args, { timeout: 3500, maxBuffer: 256 * 1024, windowsHide: true })
-  try {
-    await run(['version', '--format', '{{.Server.Version}}'])
-  } catch {
-    return { running: false, image: 'unknown' }
+async function dockerHealth(): Promise<{
+  running: boolean
+  cli: 'docker' | 'podman' | null
+  image: string
+}> {
+  const candidates: Array<'docker' | 'podman'> = ['docker', 'podman']
+  let activeCli: 'docker' | 'podman' | null = null
+  for (const cli of candidates) {
+    try {
+      await execute(cli, ['version', '--format', '{{.Server.Version}}'], {
+        timeout: 3500,
+        maxBuffer: 256 * 1024,
+        windowsHide: true,
+      })
+      activeCli = cli
+      break
+    } catch {
+      /* Try next container CLI. */
+    }
   }
+  if (!activeCli) return { running: false, cli: null, image: 'unknown' }
   try {
     const { image } = await desktopImageSource([], [])
     const tags = (
-      await run(['image', 'ls', '--format', '{{.Repository}}:{{.Tag}}', 'dovo-bot-desktop'])
+      await execute(
+        activeCli,
+        ['image', 'ls', '--format', '{{.Repository}}:{{.Tag}}', 'dovo-bot-desktop'],
+        { timeout: 3500, maxBuffer: 256 * 1024, windowsHide: true },
+      )
     ).stdout
       .trim()
       .split('\n')
       .filter(Boolean)
     return {
       running: true,
+      cli: activeCli,
       image: tags.includes(image) ? 'current' : tags.length ? 'stale' : 'missing',
     }
   } catch {
-    return { running: true, image: 'unknown' }
+    return { running: true, cli: activeCli, image: 'unknown' }
   }
 }
 function probePort(port: number) {
@@ -218,8 +246,8 @@ export function doctorText(report: Awaited<ReturnType<typeof serverDoctor>>) {
       ' ' +
       report.runtime.portStatus,
     'Pairing ' + (report.runtime.addresses.join(', ') || report.runtime.address || 'unavailable'),
-    'Docker ' +
-      (report.docker.running ? 'running' : 'unavailable') +
+    'Container runtime ' +
+      (report.docker.running ? `running (${report.docker.cli ?? 'docker'})` : 'unavailable') +
       ' · Base Bot desktop image ' +
       report.docker.image,
     'SQLite WAL ' +
@@ -227,7 +255,8 @@ export function doctorText(report: Awaited<ReturnType<typeof serverDoctor>>) {
       ' (' +
       report.storage.walBytes +
       ' bytes) · btrfs ' +
-      report.storage.btrfs,
+      report.storage.btrfs +
+      (report.storage.btrfs ? ` (noCow ${String(report.storage.noCow ?? 'unknown')})` : ''),
     ...report.warnings,
     ...report.adapters.map((a) =>
       [

@@ -266,6 +266,54 @@ export function jobsRoute(
           dryRunAutomation(input, { workspace: s.store.get(), webhookBlocked }),
         )
       }
+      if (method === 'POST' && path === '/api/jobs/dead-letters') {
+        if (actor.kind !== 'person')
+          throw new HttpError(403, 'Inspect failed runs from a paired client.')
+        const { automationId, limit } = decode(
+          mutableStruct({
+            automationId: Schema.optional(idSchema),
+            limit: Schema.optional(
+              Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 })),
+            ),
+          }),
+          yield* serviceResult(body(request, 4096)),
+        )
+        const runs = s.jobs
+          .list(automationId)
+          .filter((run) => run.status === 'failed' || run.status === 'cancelled')
+          .slice(0, limit ?? 50)
+        return { runs }
+      }
+      if (method === 'POST' && path === '/api/jobs/dead-letters/replay') {
+        if (actor.kind !== 'person')
+          throw new HttpError(403, 'Replay failed runs from a paired client.')
+        const { id, replayKey } = decode(
+          mutableStruct({
+            id: idSchema,
+            replayKey: Schema.optional(maxValue(Schema.String, 200)),
+          }),
+          yield* serviceResult(body(request, 4096)),
+        )
+        const dedupKey = `job-dead-letter-replay:${replayKey ?? id}`
+        const existing = s.db
+          .prepare<[string], { value: string }>('SELECT value FROM documents WHERE id = ?')
+          .get(dedupKey)
+        if (existing) {
+          try {
+            const parsed = JSON.parse(existing.value) as { runId?: string }
+            if (parsed.runId) {
+              return { ok: true, id: parsed.runId, alreadyReplayed: true }
+            }
+          } catch {
+            // Fall through to replay.
+          }
+        }
+        const nextRunId = s.jobs.retry(id)
+        s.db
+          .prepare('INSERT OR REPLACE INTO documents VALUES (?, ?)')
+          .run(dedupKey, JSON.stringify({ runId: nextRunId, replayedAt: new Date().toISOString() }))
+        return { ok: true, id: nextRunId, alreadyReplayed: false }
+      }
       if (method === 'POST' && path === '/api/jobs/retry') {
         const { id } = decode(
           mutableStruct({

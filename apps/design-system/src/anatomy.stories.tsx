@@ -74,9 +74,9 @@ function StateRoles({ mode }: { mode: 'dark' | 'light' }) {
         Blue/orange color-vision palette
       </label>
       <div className="grid gap-3 rounded-xl border bg-card p-6">
-        <p style={{ color: colors.success }}>✓ Connected — authenticated data is flowing.</p>
-        <p style={{ color: colors.warning }}>! Reconnecting — your changes are preserved.</p>
-        <p style={{ color: colors.error }}>× Access revoked — sign in again to reconnect.</p>
+        <p style={{ color: colors.success }}>✓ Connected: authenticated data is flowing.</p>
+        <p style={{ color: colors.warning }}>! Reconnecting: your changes are preserved.</p>
+        <p style={{ color: colors.error }}>× Access revoked: sign in again to reconnect.</p>
         <Button
           variant="destructive"
           style={{ backgroundColor: colors.error, color: colors.onError }}

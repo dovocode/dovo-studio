@@ -72,7 +72,7 @@ function scanHardcodedHosts() {
   return found
 }
 
-test('every hardcoded non-loopback network host in shipped sources is documented in docs/network-endpoints.md', () => {
+void test('every hardcoded non-loopback network host in shipped sources is documented in docs/network-endpoints.md', () => {
   const doc = readFileSync(join(repoRoot, 'docs/network-endpoints.md'), 'utf8')
   const documented = parseDocumentedHosts(doc)
   const discovered = scanHardcodedHosts()
@@ -90,7 +90,7 @@ test('every hardcoded non-loopback network host in shipped sources is documented
   )
 })
 
-test('dynamic startup byte-ledger allows loopback runtime traffic and fails on any non-loopback bytes', () => {
+void test('dynamic startup byte-ledger allows loopback runtime traffic and fails on any non-loopback bytes', () => {
   assert.equal(isLoopbackAddress('127.0.0.1'), true)
   assert.equal(isLoopbackAddress('localhost'), true)
   assert.equal(isLoopbackAddress('::1'), true)
@@ -122,7 +122,7 @@ test('dynamic startup byte-ledger allows loopback runtime traffic and fails on a
   assert.throws(() => leaky.assertZeroPhoneHome(), /Zero-phone-home violation/)
 })
 
-test('live subprocess byte-ledger passes silent startup and flags outbound non-loopback dial', async () => {
+void test('live subprocess byte-ledger passes silent startup and flags outbound non-loopback dial', async () => {
   const cleanLedger = await runIdleStartupByteLedger({
     command: process.execPath,
     args: ['-e', 'setTimeout(() => {}, 150)'],

@@ -166,6 +166,43 @@ export function recentClientErrors() {
   return recentErrors.map((entry) => ({ ...entry }))
 }
 
+type WindowErrorTarget = {
+  addEventListener: (
+    type: 'error' | 'unhandledrejection',
+    listener: (event: unknown) => void,
+  ) => void
+  removeEventListener: (
+    type: 'error' | 'unhandledrejection',
+    listener: (event: unknown) => void,
+  ) => void
+}
+
+const installedWindowTargets = new WeakSet<object>()
+
+/** Install global window error and unhandled rejection capture once per target. Safe to call at
+ * startup and again when UI surfaces mount without recording duplicates. */
+export function installWindowErrorRecorder(target?: WindowErrorTarget | null): () => void {
+  const resolved =
+    target ?? (typeof window !== 'undefined' ? (window as unknown as WindowErrorTarget) : undefined)
+  if (!resolved || installedWindowTargets.has(resolved)) return () => {}
+  installedWindowTargets.add(resolved)
+  const onError = (event: unknown) => {
+    const errorEvent = event as { error?: unknown; message?: unknown } | null
+    recordClientError(errorEvent?.error ?? errorEvent?.message ?? event, 'window')
+  }
+  const onRejection = (event: unknown) => {
+    const rejectionEvent = event as { reason?: unknown } | null
+    recordClientError(rejectionEvent?.reason ?? event, 'unhandled rejection')
+  }
+  resolved.addEventListener('error', onError)
+  resolved.addEventListener('unhandledrejection', onRejection)
+  return () => {
+    if (!installedWindowTargets.delete(resolved)) return
+    resolved.removeEventListener('error', onError)
+    resolved.removeEventListener('unhandledrejection', onRejection)
+  }
+}
+
 /** Category-only process history. Never pass addresses, IDs, input text or request bodies. */
 export type ClientAction =
   | 'navigation'

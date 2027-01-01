@@ -1,10 +1,17 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ChevronDown, CircleCheck, CircleX } from 'lucide-react'
-import type { WorkspaceContextValue } from '@dovo/studio-core'
+import { Check, ChevronDown, CircleCheck, CircleX, Copy } from 'lucide-react'
+import { useStudioHost, type WorkspaceContextValue } from '@dovo/studio-core'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import type { LockedUseEnrolledDevice } from '@dovo/protocol'
-import { Button, SettingRow, SettingsGroup } from '@dovo/studio-ui'
+import { Button, Checkbox, SettingRow, SettingsGroup } from '@dovo/studio-ui'
+import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 import { useSelectedWorkspace } from '../workspace-selector'
+import {
+  formatLockedUseAuditCsv,
+  formatLockedUseAuditJson,
+  readConfirmRelockPref,
+  writeConfirmRelockPref,
+} from '../runtime-refinements'
 import {
   describeLockedUseEvent,
   firstFailedCheck,
@@ -20,6 +27,9 @@ const selectLockedUse = (store: WorkspaceContextValue) => ({
   connected: store.connected,
   supported: store.snapshot?.lockedUseSelfTestSupported === true,
   tasks: store.workspace.tasks,
+  activeRuntimeId: store.activeRuntimeId,
+  runtimeRegistry: store.runtimeRegistry,
+  switchRuntime: store.switchRuntime,
 })
 
 const tones = {
@@ -37,12 +47,30 @@ export function LockedUsePanel({
   inUse: boolean
 }) {
   const uiText = useInterfaceText()
-  const { request, connected, supported, tasks } = useSelectedWorkspace(selectLockedUse)
+  const host = useStudioHost()
+  const { request, connected, supported, tasks, activeRuntimeId, runtimeRegistry, switchRuntime } =
+    useSelectedWorkspace(selectLockedUse)
   const [busy, setBusy] = useState<'test' | 'relock'>()
   const [test, setTest] = useState<LockedUseSelfTest>()
   const [events, setEvents] = useState<readonly LockedUseEvent[]>()
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
+  const getStorage = () => {
+    try {
+      return typeof window !== 'undefined' ? window.localStorage : null
+    } catch {
+      return null
+    }
+  }
+  const [confirmRelock, setConfirmRelock] = useState(() => readConfirmRelockPref(getStorage()))
+  const [relockConfirmPending, setRelockConfirmPending] = useState(false)
+  const [copiedAudit, setCopiedAudit] = useState<'json' | 'csv' | ''>('')
+  const openThread = async (taskId: string) => {
+    if (activeRuntimeId && activeRuntimeId !== runtimeRegistry.activeId) {
+      await switchRuntime(activeRuntimeId)
+    }
+    host.navigate({ viewId: 'tasks', entityId: taskId })
+  }
 
   const loadEvents = useCallback(async () => {
     const { events } = await request('/api/locked-use/audit', { limit: 20 }, lockedUseAuditSchema)
@@ -101,18 +129,60 @@ export function LockedUsePanel({
           >
             {busy === 'test' ? uiText('Testing…') : uiText('Test locked computer use')}
           </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className="text-destructive hover:bg-status-danger-soft hover:text-destructive"
-            disabled={!connected || !!busy}
-            onClick={() => void relock()}
-          >
-            {busy === 'relock' ? uiText('Relocking…') : uiText('Relock & revoke now')}
-          </Button>
+          {relockConfirmPending ? (
+            <div className="flex items-center gap-1.5">
+              <Button
+                type="button"
+                size="sm"
+                variant="destructive"
+                disabled={!connected || !!busy}
+                onClick={() => {
+                  setRelockConfirmPending(false)
+                  void relock()
+                }}
+              >
+                Confirm relock now
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => setRelockConfirmPending(false)}
+              >
+                {uiText('Cancel')}
+              </Button>
+            </div>
+          ) : (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="text-destructive hover:bg-status-danger-soft hover:text-destructive"
+              disabled={!connected || !!busy}
+              onClick={() => {
+                if (confirmRelock) setRelockConfirmPending(true)
+                else void relock()
+              }}
+            >
+              {busy === 'relock' ? uiText('Relocking…') : uiText('Relock & revoke now')}
+            </Button>
+          )}
         </div>
       </SettingRow>
+      <div className="px-4 pb-2">
+        <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+          <Checkbox
+            checked={confirmRelock}
+            onCheckedChange={(checked) => {
+              const next = checked === true
+              setConfirmRelock(next)
+              setRelockConfirmPending(false)
+              writeConfirmRelockPref(getStorage(), next)
+            }}
+          />
+          Confirm before relock (leave off for instant panic relock)
+        </label>
+      </div>
       {test && (
         <div className="space-y-2 px-4 py-3 text-xs" aria-live="polite">
           <p className={test.ok ? tones.success : tones.danger}>
@@ -173,26 +243,86 @@ export function LockedUsePanel({
           </span>
         </summary>
         {events?.length ? (
-          <ol className="divide-y divide-border-hairline">
-            {events.map((event) => {
-              const { label, tone, actor, subject } = describeLockedUseEvent(event, {
-                devices,
-                tasks,
-              })
-              return (
-                <li key={event.id} className="flex flex-wrap gap-x-2 py-1.5">
-                  <span className={tones[tone]}>{uiText(label)}</span>
-                  {subject && <span className="min-w-0 truncate">{subject}</span>}
-                  <span className="ml-auto text-muted-foreground">
-                    {actor && `${actor} · `}
-                    <time dateTime={event.timestamp}>
-                      {new Date(event.timestamp).toLocaleString()}
-                    </time>
-                  </span>
-                </li>
-              )
-            })}
-          </ol>
+          <div className="space-y-2 pt-2">
+            <div className="flex flex-wrap items-center justify-end gap-1.5">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-6.5 gap-1 px-2 text-micro"
+                onClick={() => {
+                  void copyTextToClipboard(formatLockedUseAuditJson(events, { devices, tasks }))
+                    .then(() => {
+                      setCopiedAudit('json')
+                      setTimeout(() => setCopiedAudit(''), 1500)
+                    })
+                    .catch(() => {})
+                }}
+              >
+                {copiedAudit === 'json' ? (
+                  <Check aria-hidden="true" className="size-3 text-status-success" />
+                ) : (
+                  <Copy aria-hidden="true" className="size-3" />
+                )}
+                {copiedAudit === 'json' ? 'Copied JSON' : 'Copy JSON'}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-6.5 gap-1 px-2 text-micro"
+                onClick={() => {
+                  void copyTextToClipboard(formatLockedUseAuditCsv(events, { devices, tasks }))
+                    .then(() => {
+                      setCopiedAudit('csv')
+                      setTimeout(() => setCopiedAudit(''), 1500)
+                    })
+                    .catch(() => {})
+                }}
+              >
+                {copiedAudit === 'csv' ? (
+                  <Check aria-hidden="true" className="size-3 text-status-success" />
+                ) : (
+                  <Copy aria-hidden="true" className="size-3" />
+                )}
+                {copiedAudit === 'csv' ? 'Copied CSV' : 'Copy CSV'}
+              </Button>
+            </div>
+            <ol className="divide-y divide-border-hairline">
+              {events.map((event) => {
+                const { label, tone, actor, subject } = describeLockedUseEvent(event, {
+                  devices,
+                  tasks,
+                })
+                const matchedTask = event.detail
+                  ? tasks.find((task) => task.id === event.detail)
+                  : undefined
+                return (
+                  <li key={event.id} className="flex flex-wrap gap-x-2 py-1.5">
+                    <span className={tones[tone]}>{uiText(label)}</span>
+                    {subject &&
+                      (matchedTask ? (
+                        <button
+                          type="button"
+                          onClick={() => void openThread(matchedTask.id)}
+                          className="min-w-0 truncate text-left text-primary underline underline-offset-2 hover:text-primary/80"
+                        >
+                          {subject}
+                        </button>
+                      ) : (
+                        <span className="min-w-0 truncate">{subject}</span>
+                      ))}
+                    <span className="ml-auto text-muted-foreground">
+                      {actor && `${actor} · `}
+                      <time dateTime={event.timestamp}>
+                        {new Date(event.timestamp).toLocaleString()}
+                      </time>
+                    </span>
+                  </li>
+                )
+              })}
+            </ol>
+          </div>
         ) : (
           <p className="text-muted-foreground">
             {uiText('No agent has unlocked this computer yet.')}

@@ -22,17 +22,63 @@ function encodeUtf8Base64(value: string): string | undefined {
 function expandSecret(trimmed: string): readonly string[] {
   const cached = expandedSecretCache.get(trimmed)
   if (cached) return cached
-  const forms: string[] = [trimmed]
+  const forms = new Set<string>([trimmed])
+  const addForm = (candidate: string | undefined) => {
+    if (candidate && candidate.length >= MIN_SECRET_LENGTH) forms.add(candidate)
+  }
   const encoded = encodeURIComponent(trimmed)
-  if (encoded !== trimmed && encoded.length >= MIN_SECRET_LENGTH) forms.push(encoded)
+  addForm(encoded)
+  // Double-URL-encoded form (e.g., query parameters forwarded through proxies).
+  if (encoded !== trimmed) addForm(encodeURIComponent(encoded))
   const b64 = encodeUtf8Base64(trimmed)
-  if (b64 && b64.length >= MIN_SECRET_LENGTH && b64 !== trimmed && b64 !== encoded) forms.push(b64)
+  if (b64) {
+    addForm(b64)
+    const unpadded = b64.replace(/=+$/, '')
+    addForm(unpadded)
+    const b64url = b64.replaceAll('+', '-').replaceAll('/', '_')
+    addForm(b64url)
+    addForm(b64url.replace(/=+$/, ''))
+  }
+  // JSON-escaped form when a secret contains quotes or backslashes.
+  const jsonEscaped = JSON.stringify(trimmed).slice(1, -1)
+  if (jsonEscaped !== trimmed) addForm(jsonEscaped)
+  // Extract embedded credentials from URI values (e.g. postgres://user:pass@host/db).
+  for (const nested of extractUriCredentialSubstrings(trimmed)) {
+    addForm(nested)
+    addForm(encodeURIComponent(nested))
+    const nestedB64 = encodeUtf8Base64(nested)
+    if (nestedB64) {
+      addForm(nestedB64)
+      addForm(nestedB64.replace(/=+$/, ''))
+    }
+  }
+  const list = [...forms]
   if (expandedSecretCache.size >= 512) {
     const oldest = expandedSecretCache.keys().next().value
     if (oldest !== undefined) expandedSecretCache.delete(oldest)
   }
-  expandedSecretCache.set(trimmed, forms)
-  return forms
+  expandedSecretCache.set(trimmed, list)
+  return list
+}
+
+const URI_CREDENTIAL_RE = /^[a-z][a-z0-9+.-]*:\/\/([^:@/\s]+):([^@/\s]+)@/i
+
+/** Extracts password / token segments embedded in connection URIs so partial leaks are scrubbed too. */
+export function extractUriCredentialSubstrings(value: string): readonly string[] {
+  const match = URI_CREDENTIAL_RE.exec(value)
+  if (!match) return []
+  const out: string[] = []
+  const rawPassword = match[2]
+  if (rawPassword && rawPassword.length >= MIN_SECRET_LENGTH) {
+    out.push(rawPassword)
+    try {
+      const decoded = decodeURIComponent(rawPassword)
+      if (decoded !== rawPassword && decoded.length >= MIN_SECRET_LENGTH) out.push(decoded)
+    } catch {
+      // Malformed percent encoding; keep raw token.
+    }
+  }
+  return out
 }
 
 function orderedSecretForms(secrets: readonly string[]): readonly string[] {

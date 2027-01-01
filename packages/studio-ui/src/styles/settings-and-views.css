@@ -1094,8 +1094,12 @@
     line-height: var(--type-overline-micro-line);
   }
   .studio-thread-checkout-project {
-    flex-shrink: 0;
+    min-width: 0;
+    flex-shrink: 1;
     max-width: 52%;
+  }
+  .studio-thread-checkout-project[aria-hidden='true'] {
+    flex-shrink: 0;
   }
   @container (max-width: 180px) {
     .studio-thread-card-context:has(.studio-thread-pr-anchor) .studio-thread-checkout-project {
@@ -1137,6 +1141,7 @@
     height: 10px;
   }
   .studio-thread-card-context {
+    overflow: hidden;
     font-size: var(--type-overline-micro-size);
     line-height: var(--type-caption-meta-line);
   }

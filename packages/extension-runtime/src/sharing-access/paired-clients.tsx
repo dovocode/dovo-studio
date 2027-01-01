@@ -5,7 +5,12 @@ import { Button, Checkbox, SettingsGroup } from '@dovo/studio-ui'
 import { useState } from 'react'
 import { errorText } from '../computer-settings/apply-to-computers'
 import { useSelectedWorkspace } from '../workspace-selector'
-import { pairedClients, revocableAccess, type SharingComputer } from './sharing-model'
+import {
+  formatExpiryCountdown,
+  pairedClients,
+  revocableAccess,
+  type SharingComputer,
+} from './sharing-model'
 
 /** Every paired phone, laptop and browser, with the computers it can reach. */
 export function PairedClients({ runtimes }: { runtimes: readonly RuntimeOverview[] }) {
@@ -90,11 +95,49 @@ export function PairedClients({ runtimes }: { runtimes: readonly RuntimeOverview
     )
     setSelected(new Set())
   }
+  const denyAllPending = async () => {
+    if (!pending.length) return
+    const accepted = await confirm({
+      title: `Deny ${pending.length} provisional pairing request(s)?`,
+      description: 'Pending devices will be rejected and must request a new pairing code.',
+      details: pending
+        .map(({ entry, device }) => `${device.name} · ${runtimeComputerName(entry)}`)
+        .join('\n'),
+      confirmLabel: 'Deny all pending',
+      destructive: true,
+    })
+    if (!accepted) return
+    await run(
+      pending.map(({ entry, device }) => ({
+        computerId: entry.profile.id,
+        label: device.name,
+        path: '/api/pair/approve',
+        input: { id: device.id, allow: false },
+      })),
+    )
+  }
+  const nowMs = Date.now()
   return (
     <SettingsGroup
       title={uiText('Paired clients')}
       description={uiText('Each paired client has full access to files, agents and terminals.')}
     >
+      {pending.length > 1 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-hairline bg-surface-l3/70 px-4 py-2 text-xs">
+          <span className="font-medium">
+            {pending.length} provisional pairing requests awaiting approval
+          </span>
+          <Button
+            size="sm"
+            variant="outline"
+            className="text-destructive hover:bg-status-danger-soft hover:text-destructive"
+            disabled={busy}
+            onClick={() => void denyAllPending()}
+          >
+            Deny all pending ({pending.length})
+          </Button>
+        </div>
+      )}
       {pending.map(({ entry, device }) => (
         <div
           key={`${entry.profile.id}:${device.id}`}
@@ -104,7 +147,10 @@ export function PairedClients({ runtimes }: { runtimes: readonly RuntimeOverview
             {uiText('{value0} wants to pair with {value1}.', {
               value0: device.name,
               value1: runtimeComputerName(entry),
-            })}
+            })}{' '}
+            <span className="text-muted-foreground">
+              ({formatExpiryCountdown(device.expiresAt, nowMs)})
+            </span>
           </p>
           <div className="flex gap-2">
             {[true, false].map((allow) => (

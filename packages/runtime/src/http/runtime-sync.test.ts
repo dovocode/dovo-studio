@@ -1318,7 +1318,7 @@ it('delivers project-copy progress without writing a workspace revision', async 
       state: 'copying',
       bytes: 250,
       totalBytes: 1000,
-      updatedAt: Date.now(),
+      updatedAt: Date.parse('2026-10-01T00:00:00.000Z'),
     },
   ])
   cleanup.push(() => {
@@ -1492,7 +1492,7 @@ it('pushes created artifacts through compact activity, retains them past later c
   expect(references).toHaveLength(1)
   expect(wire).not.toContain('Private artifact body')
   runtime.services.store.updateTask('task', (task) => ({ ...task, archived: true }))
-  expect(runtime.services.artifacts.prune(Date.now() + 8 * 86_400_000)).toBe(1)
+  expect(runtime.services.artifacts.prune(Date.parse('2099-01-01T00:00:00.000Z'))).toBe(1)
   await expect.poll(() => references).toEqual([])
 })
 
@@ -1835,17 +1835,17 @@ it('streams format 8 keyed collection deltas, minimal message appends, and 0-RTT
       ).toString('utf8')
       frames.push(JSON.parse(text))
     })
-    const waitFor = async (predicate: (frame: Record<string, unknown>) => boolean) => {
-      const deadline = Date.now() + 3000
-      while (Date.now() < deadline) {
-        const hit = frames.find(predicate)
-        if (hit) return hit
-        await new Promise((resolve) => setTimeout(resolve, 10))
-      }
-      throw new Error(
-        `Timed out waiting for frame; got ${JSON.stringify(frames.map((f) => f.type))}`,
+    const waitFor = (predicate: (frame: Record<string, unknown>) => boolean) =>
+      vi.waitFor(
+        () => {
+          const hit = frames.find(predicate)
+          if (!hit) {
+            throw new Error(`Waiting for frame; got ${JSON.stringify(frames.map((f) => f.type))}`)
+          }
+          return hit
+        },
+        { timeout: 3000, interval: 10 },
       )
-    }
     return { socket, frames, waitFor }
   }
 
@@ -1913,24 +1913,26 @@ it('pushes live deltas promptly for thread groups, session grants, access reques
     ).toString('utf8')
     frames.push(JSON.parse(text) as Record<string, unknown>)
   })
-  const waitForDelta = async (afterCount: number) => {
-    const deadline = Date.now() + 2500
-    while (Date.now() < deadline) {
-      const deltas = frames.filter((f) => f.type === 'delta')
-      if (deltas.length > afterCount) return deltas[deltas.length - 1]!
-      await new Promise((resolve) => setTimeout(resolve, 15))
-    }
-    throw new Error(`Timed out waiting for delta > ${afterCount}`)
-  }
-  const waitForBaseline = async () => {
-    const deadline = Date.now() + 2500
-    while (Date.now() < deadline) {
-      const base = frames.find((f) => f.type === 'snapshot')
-      if (base) return base.snapshot as ReturnType<typeof applySnapshotDelta>
-      await new Promise((resolve) => setTimeout(resolve, 15))
-    }
-    throw new Error('Timed out waiting for baseline')
-  }
+  const waitForDelta = (afterCount: number) =>
+    vi.waitFor(
+      () => {
+        const deltas = frames.filter((f) => f.type === 'delta')
+        if (deltas.length <= afterCount) {
+          throw new Error(`Waiting for delta > ${afterCount}`)
+        }
+        return deltas[deltas.length - 1]!
+      },
+      { timeout: 2500, interval: 15 },
+    )
+  const waitForBaseline = () =>
+    vi.waitFor(
+      () => {
+        const base = frames.find((f) => f.type === 'snapshot')
+        if (!base) throw new Error('Waiting for baseline')
+        return base.snapshot as ReturnType<typeof applySnapshotDelta>
+      },
+      { timeout: 2500, interval: 15 },
+    )
   let current = await waitForBaseline()
 
   // 1. Thread group mutation triggers sync immediately (not waiting 15s)
@@ -2256,8 +2258,7 @@ it('reuses fast snapshot reprojection on thread switch even after 15s idle', asy
   await client.wait('heartbeat')
 
   const sampleSpy = vi.spyOn(runtime.services.hostResources, 'sample')
-  const baseNow = Date.now()
-  const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(baseNow + 20_000)
+  const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2099-01-01T00:00:00.000Z'))
   cleanup.push(() => {
     nowSpy.mockRestore()
     sampleSpy.mockRestore()

@@ -21,6 +21,7 @@ export const decisionDeckItemKindSchema = Schema.Literals([
   'budget_pause',
   'egress_prompt',
   'lesson_proposal',
+  'operation_approval',
 ])
 export type DecisionDeckItemKind = Schema.Schema.Type<typeof decisionDeckItemKindSchema>
 
@@ -49,6 +50,8 @@ export const decisionDeckItemSchema = mutableStruct({
   expiresAt: Schema.optional(isoDateTime(Schema.String)),
   previewCode: Schema.optional(maxValue(Schema.String, 4000)),
   screenshotUrl: Schema.optional(maxValue(Schema.String, 2000)),
+  operationId: Schema.optional(id),
+  digest: Schema.optional(maxValue(Schema.String, 128)),
   actionChoices: maxValue(mutableArray(decisionDeckActionChoiceSchema), 6),
 })
 export type DecisionDeckItem = Schema.Schema.Type<typeof decisionDeckItemSchema>
@@ -142,6 +145,7 @@ export const decisionDeckToolInputSchema = strictStruct({
     Schema.Literals(['approve', 'deny', 'snooze', 'answer', 'takeover', 'pause_all']),
   ),
   note: Schema.optional(shortText),
+  expectedDigest: Schema.optional(maxValue(Schema.String, 128)),
   maxSpendUsd: Schema.optional(Schema.Number.pipe(Schema.check(Schema.isFinite()))),
   maxRepeatedErrorCount: Schema.optional(
     Schema.Number.pipe(

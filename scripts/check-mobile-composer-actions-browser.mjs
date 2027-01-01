@@ -765,6 +765,29 @@ try {
       0,
       'An unused composer hides the model and access buttons',
     )
+    const collapseActivity = page.getByRole('button', {
+      name: 'Collapse composer activity',
+      exact: true,
+    })
+    const expandActivity = page.getByRole('button', {
+      name: 'Expand composer activity',
+      exact: true,
+    })
+    await collapseActivity.click()
+    await expandActivity.waitFor()
+    await agentTray.waitFor({ state: 'detached' })
+    assert.equal(await agentTray.count(), 0, 'Collapsing activity keeps the model bar hidden')
+    assert.equal(await modelLine.count(), 0)
+    await expandActivity.click()
+    await collapseActivity.waitFor()
+    await page.getByTestId('Queued messages').waitFor()
+    await agentTray.waitFor({ state: 'detached' })
+    assert.equal(
+      await agentTray.count(),
+      0,
+      'Opening the queue while the composer is idle keeps the model bar hidden',
+    )
+    assert.equal(await modelLine.count(), 0)
     const idleSurface = await page.getByTestId('Composer input surface').boundingBox()
     assert.ok(
       idleSurface.height <= 60,
@@ -990,7 +1013,10 @@ try {
   const pauseBounds = await pauseQueue.boundingBox()
   assert.ok(pauseBounds && pauseBounds.width === 44 && pauseBounds.height === 44)
   assert.ok(pauseBounds.x >= 0 && pauseBounds.x + pauseBounds.width <= 320)
-  assert.equal(await queuedMessages.getByText('Runs after this turn', { exact: true }).count(), 1)
+  assert.equal(
+    await queuedMessages.getByText('1 queued · Runs after this turn', { exact: true }).count(),
+    1,
+  )
   // The queue card stands on the composer, so both share their edges and icon columns.
   const box = (locator) => locator.boundingBox()
   const centre = async (locator) => {
@@ -1828,7 +1854,7 @@ try {
     .inputValue()
   await stash.getByRole('button', { name: 'Stash current text', exact: true }).click()
   await page.waitForFunction(() => window.conversation.actions.draft.text === '')
-  await stash.getByRole('button', { name: 'Restore', exact: true }).click()
+  await stash.getByRole('button', { name: 'Pop', exact: true }).click()
   await stash.waitFor({ state: 'detached' })
   assert.equal(
     await page.getByRole('textbox', { name: 'Message', exact: true }).inputValue(),

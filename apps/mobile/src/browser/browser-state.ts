@@ -1,7 +1,9 @@
 import {
   browserSearchUrl,
+  parseBrowserSearchBang,
   type BrowserSearchEngine,
   type BrowserTabGroupColor,
+  type CustomBrowserSearchBang,
 } from '@dovo/protocol'
 import { Schema } from 'effect'
 import type { RemoteBrowserTargetRequest } from './browser-remote-target'
@@ -631,7 +633,11 @@ export function clearBrowserHistory(state: BrowserState, since?: number): Browse
   return history.length === state.history.length ? state : { ...state, history }
 }
 /** Explicit HTTP and localhost retain their meaning on the selected computer. */
-export function browserAddress(input: string, search?: BrowserSearchEngine): string {
+export function browserAddress(
+  input: string,
+  search?: BrowserSearchEngine,
+  customBangs?: readonly CustomBrowserSearchBang[],
+): string {
   const value = input.trim()
   if (!value) throw new Error('Enter an address or search terms.')
   if (value.length > 4096) throw new Error('Address or search is too long.')
@@ -655,6 +661,8 @@ export function browserAddress(input: string, search?: BrowserSearchEngine): str
       hostPort
     return previewUrl(`${local ? 'http' : 'https'}://${value}`)
   }
+  const bang = parseBrowserSearchBang(value, customBangs)
+  if (bang) return bang.url
   return browserSearchUrl(value, search)
 }
 export type BrowserSelection = { text: string; url: string; title: string }
@@ -700,4 +708,57 @@ export function adoptNativeTab(
   }
   if (tab.url.length > 4096) throw new Error('Page address is too long.')
   return { ...state, tabs: [...state.tabs, tab], active: tab.previewOf ? tab.id : state.active }
+}
+
+/** Return the adjacent active (non-preview, non-snoozed, non-settled) tab for horizontal bar swipes. */
+export function adjacentActiveBrowserTab(
+  tabs: readonly BrowserTab[],
+  activeId: string,
+  direction: 'prev' | 'next',
+  now = Date.now(),
+): BrowserTab | undefined {
+  const activeTabs = tabs.filter(
+    (tab) => !tab.previewOf && browserTabCategory(tab, now) === 'active',
+  )
+  const index = activeTabs.findIndex((tab) => tab.id === activeId)
+  if (index === -1) return undefined
+  const targetIndex = direction === 'next' ? index + 1 : index - 1
+  return activeTabs[targetIndex]
+}
+
+export type BrowserTargetThread = {
+  readonly runtimeId: string
+  readonly runtimeName: string
+  readonly taskId: string
+  readonly title: string
+  readonly updatedAt: string
+}
+
+function browserThreadUpdatedAtKey(value: string | number | null | undefined): string {
+  if (typeof value === 'number') return String(value).padStart(20, '0')
+  return value ?? ''
+}
+
+/** Return the most recently updated non-archived connected threads for one-tap browser sharing. */
+export function recentBrowserTargetThreads(
+  overviews: readonly RuntimeOverview[],
+  limit = 3,
+): BrowserTargetThread[] {
+  const candidates: BrowserTargetThread[] = []
+  for (const entry of overviews) {
+    if (!entry.connected || entry.unauthorized) continue
+    for (const task of entry.snapshot?.workspace.tasks ?? []) {
+      if (task.archived || task.archivedAt || task.example || task.bot || task.botJob) continue
+      if (task.delegation?.parentTaskId) continue
+      candidates.push({
+        runtimeId: entry.profile.id,
+        runtimeName: entry.profile.name,
+        taskId: task.id,
+        title: task.title.trim() || 'Untitled thread',
+        updatedAt: browserThreadUpdatedAtKey(task.updatedAt),
+      })
+    }
+  }
+  candidates.sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
+  return candidates.slice(0, limit)
 }

@@ -49,6 +49,7 @@ export class GithubTriggers {
   private states = new Map<string, State>()
   /** Enabled trigger ids at the last stale-document sweep. */
   private reconciled?: string
+  private pendingCountCache = new Map<string, number>()
   constructor(
     private db: Database.Database,
     private events: Pick<GithubEvents, 'collect'> & Partial<Pick<GithubEvents, 'dispose'>>,
@@ -56,7 +57,18 @@ export class GithubTriggers {
     private start: (id: string, key: string, payload: GithubDelivery) => unknown,
     private report: (id: string, message: string) => void,
     private pollingSeed = '',
-  ) {}
+  ) {
+    this.db.exec(`CREATE TABLE IF NOT EXISTS github_trigger_pending (
+      flow_id TEXT NOT NULL,
+      seq INTEGER PRIMARY KEY AUTOINCREMENT,
+      dedupe_key TEXT NOT NULL,
+      payload TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      UNIQUE(flow_id, dedupe_key)
+    );
+    CREATE INDEX IF NOT EXISTS github_trigger_pending_flow_seq
+      ON github_trigger_pending(flow_id, seq)`)
+  }
   private nextPoll(id: string, now: number) {
     if (!this.pollingSeed) return now + 60_000
     const offset =
@@ -66,21 +78,68 @@ export class GithubTriggers {
   }
   private save(id: string, state: State) {
     this.states.delete(id)
+    const compact: State = state.pending.length ? { ...state, pending: [] } : state
     this.db
       .prepare(
         'INSERT INTO documents VALUES (?,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value',
       )
-      .run(`github-trigger:${id}`, JSON.stringify(state))
-    this.states.set(id, state)
+      .run(`github-trigger:${id}`, JSON.stringify(compact))
+    this.states.set(id, compact)
+  }
+  private pendingCount(id: string): number {
+    const cached = this.pendingCountCache.get(id)
+    if (cached !== undefined) return cached
+    const row = this.db
+      .prepare('SELECT COUNT(*) AS cnt FROM github_trigger_pending WHERE flow_id = ?')
+      .get(id) as { cnt?: number } | undefined
+    const count = Number(row?.cnt ?? 0)
+    this.pendingCountCache.set(id, count)
+    return count
+  }
+  private enqueuePendingRows(id: string, deliveries: GithubDelivery[], nowIso: string): number {
+    if (!deliveries.length) return 0
+    const insert = this.db.prepare(
+      'INSERT OR IGNORE INTO github_trigger_pending (flow_id, dedupe_key, payload, created_at) VALUES (?, ?, ?, ?)',
+    )
+    let inserted = 0
+    for (const delivery of deliveries) {
+      const dedupeKey = `${delivery.event}:${delivery.id}`
+      const res = insert.run(id, dedupeKey, JSON.stringify(delivery), nowIso)
+      if (res.changes > 0) inserted += 1
+    }
+    if (inserted > 0) {
+      this.pendingCountCache.set(id, this.pendingCount(id) + inserted)
+    }
+    return inserted
+  }
+  private clearPendingRows(id: string) {
+    this.db.prepare('DELETE FROM github_trigger_pending WHERE flow_id = ?').run(id)
+    this.pendingCountCache.set(id, 0)
   }
   private load(id: string): State | undefined {
     const row = this.db
       .prepare('SELECT value FROM documents WHERE id=?')
       .get(`github-trigger:${id}`)
-    return row ? stateSchema.parse(JSON.parse(rowSchema.parse(row).value)) : undefined
+    if (!row) return undefined
+    const parsed = stateSchema.parse(JSON.parse(rowSchema.parse(row).value))
+    if (parsed.pending.length > 0) {
+      // Drain legacy inline pending array into row-indexed storage once (upgrade & rollback safe).
+      this.db.transaction(() => {
+        this.enqueuePendingRows(id, parsed.pending, new Date().toISOString())
+        this.save(id, { ...parsed, pending: [] })
+      })()
+      return { ...parsed, pending: [] }
+    }
+    // Seed pendingCountCache once during load so subsequent idle ticks execute zero SQL.
+    const cntRow = this.db
+      .prepare('SELECT COUNT(*) AS cnt FROM github_trigger_pending WHERE flow_id = ?')
+      .get(id) as { cnt?: number } | undefined
+    this.pendingCountCache.set(id, Number(cntRow?.cnt ?? 0))
+    return parsed
   }
   private forget(id: string) {
     this.states.delete(id)
+    this.pendingCountCache.delete(id)
     this.next.delete(id)
     this.signatures.delete(id)
     this.errors.delete(id)
@@ -116,8 +175,10 @@ export class GithubTriggers {
           .prepare("SELECT id FROM documents WHERE id LIKE 'github-trigger:%'")
           .all()) {
           const id = z.object({ id: z.string() }).parse(row).id.slice('github-trigger:'.length)
-          if (!enabled.has(id))
+          if (!enabled.has(id)) {
             this.db.prepare('DELETE FROM documents WHERE id=?').run(`github-trigger:${id}`)
+            this.clearPendingRows(id)
+          }
         }
         for (const ids of [this.states, this.next, this.signatures, this.errors])
           for (const id of ids.keys()) if (!enabled.has(id)) this.forget(id)
@@ -139,7 +200,7 @@ export class GithubTriggers {
         // Nothing to poll or deliver until the next poll is due.
         if (
           cached?.signature === signature &&
-          !cached.pending.length &&
+          this.pendingCount(flow.id) === 0 &&
           (this.next.get(flow.id) ?? 0) > now
         )
           continue
@@ -156,6 +217,7 @@ export class GithubTriggers {
               heads: {},
             }
             this.save(flow.id, state)
+            this.pendingCountCache.set(flow.id, 0)
             if (this.pollingSeed) this.next.set(flow.id, this.nextPoll(flow.id, now))
           } else if (state.signature !== signature) {
             if (storedStreamKey(state) === streamKey) {
@@ -167,6 +229,7 @@ export class GithubTriggers {
                 streamKey,
               }
             } else {
+              this.clearPendingRows(flow.id)
               state = {
                 signature,
                 streamKey,
@@ -189,9 +252,24 @@ export class GithubTriggers {
             }
           }
           if (!this.current(flow.id, signature)) continue
-          // Keep every accepted event until it can start; a busy automation cannot lose events.
-          while (state.pending.length) {
-            const delivery = state.pending[0]
+          // Drain row-indexed pending deliveries in FIFO order with O(1) single-row deletes.
+          // Skip SQL entirely when no pending rows exist for this flow.
+          if (this.pendingCount(flow.id) === 0) continue
+          const pendingRows = this.db
+            .prepare(
+              'SELECT seq, payload FROM github_trigger_pending WHERE flow_id = ? ORDER BY seq ASC',
+            )
+            .all(flow.id) as Array<{ seq: number; payload: string }>
+          const deleteRow = this.db.prepare('DELETE FROM github_trigger_pending WHERE seq = ?')
+          for (const row of pendingRows) {
+            let delivery: GithubDelivery
+            try {
+              delivery = githubDeliverySchema.parse(JSON.parse(row.payload))
+            } catch {
+              deleteRow.run(row.seq)
+              this.pendingCountCache.delete(flow.id)
+              continue
+            }
             const key = `github:${config.host}:${config.repository}:${delivery.event}:${delivery.id}`
             if (!this.db.prepare('SELECT 1 FROM deliveries WHERE key=?').get(`${flow.id}:${key}`)) {
               try {
@@ -201,8 +279,11 @@ export class GithubTriggers {
                 throw error
               }
             }
-            state.pending.shift()
-            this.save(flow.id, state)
+            deleteRow.run(row.seq)
+            const currentCount = this.pendingCountCache.get(flow.id)
+            if (currentCount !== undefined) {
+              this.pendingCountCache.set(flow.id, Math.max(0, currentCount - 1))
+            }
           }
         } catch (error) {
           this.fail(flow.id, errorMessage(error))
@@ -220,18 +301,21 @@ export class GithubTriggers {
     const until = new Date(now).toISOString()
     const result = await this.events.collect(config, since, until, state.heads)
     if (!this.current(id, state.signature)) return
-    const pending = new Set(state.pending.map((event) => `${event.event}:${event.id}`))
+    const freshDeliveries: GithubDelivery[] = []
     for (const delivery of result.deliveries) {
       const key = `${delivery.event}:${delivery.id}`
       if (
-        pending.has(key) ||
         this.db
           .prepare('SELECT 1 FROM deliveries WHERE key=?')
           .get(`${id}:github:${config.host}:${config.repository}:${key}`)
       )
         continue
-      state.pending.push(delivery)
-      pending.add(key)
+      freshDeliveries.push(delivery)
+    }
+    // Enqueue pending rows before saving cursor so even if a cursor write fails,
+    // already-accepted events are still drained and receipts prevent duplicates on retry.
+    if (freshDeliveries.length) {
+      this.enqueuePendingRows(id, freshDeliveries, until)
     }
     state.since = until
     state.heads = result.heads

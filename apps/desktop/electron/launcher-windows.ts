@@ -61,12 +61,15 @@ interface SavedGeometryEntry {
   readonly lastApplied: { readonly bounds: Rect; readonly maximized: boolean }
 }
 
+export type LinuxWindowBackend = 'x11' | 'hyprland' | 'sway' | 'kwin'
+
 interface LinuxWindowIdentity {
   readonly v: 1
   readonly platform: 'linux'
   readonly wid: string
   readonly pid: number | null
   readonly wmClass: string
+  readonly backend?: LinuxWindowBackend
 }
 
 interface DarwinWindowIdentity {
@@ -174,11 +177,28 @@ export function decodeWindowIdentity(token: string): WindowIdentity | null {
   if (raw.v !== 1) return null
 
   if (raw.platform === 'linux') {
-    const wid = normalizeHexHandle(raw.wid)
+    const backend =
+      raw.backend === undefined
+        ? undefined
+        : raw.backend === 'x11' ||
+            raw.backend === 'hyprland' ||
+            raw.backend === 'sway' ||
+            raw.backend === 'kwin'
+          ? raw.backend
+          : null
+    if (backend === null) return null
+    const wid =
+      backend && backend !== 'x11'
+        ? typeof raw.wid === 'string' && raw.wid.trim().length > 0 && raw.wid.length <= 128
+          ? raw.wid.trim()
+          : null
+        : normalizeHexHandle(raw.wid)
     const pid = raw.pid === null ? null : isPositiveSafeInt(raw.pid) ? raw.pid : undefined
     if (!wid || pid === undefined || typeof raw.wmClass !== 'string' || raw.wmClass.length > 512)
       return null
-    return { v: 1, platform: 'linux', wid, pid, wmClass: raw.wmClass }
+    return backend
+      ? { v: 1, platform: 'linux', wid, pid, wmClass: raw.wmClass, backend }
+      : { v: 1, platform: 'linux', wid, pid, wmClass: raw.wmClass }
   }
 
   if (raw.platform === 'darwin') {
@@ -513,20 +533,354 @@ function throwScriptError(response: Record<string, unknown>): never {
   throw new WindowManagementError('failed', message)
 }
 
-// --- Linux X11 driver ---
+// --- Linux Wayland & X11 drivers ---
+
+export function detectLinuxWaylandBackend(
+  env: NodeJS.ProcessEnv = process.env,
+): Exclude<LinuxWindowBackend, 'x11'> | null {
+  if (env.HYPRLAND_INSTANCE_SIGNATURE) return 'hyprland'
+  if (env.SWAYSOCK) return 'sway'
+  const desktop = `${env.XDG_CURRENT_DESKTOP ?? ''} ${env.DESKTOP_SESSION ?? ''}`.toLowerCase()
+  if (env.KDE_FULL_SESSION === 'true' || /\bkde\b|\bplasma\b/.test(desktop)) return 'kwin'
+  return null
+}
+
+function isWaylandSession(env: NodeJS.ProcessEnv = process.env): boolean {
+  return Boolean(
+    env.WAYLAND_DISPLAY || (env.XDG_SESSION_TYPE?.toLowerCase() === 'wayland' && !env.DISPLAY),
+  )
+}
 
 function assertLinuxX11Supported() {
-  if (
-    process.env.WAYLAND_DISPLAY ||
-    (process.env.XDG_SESSION_TYPE?.toLowerCase() === 'wayland' && !process.env.DISPLAY)
-  ) {
+  if (isWaylandSession()) {
+    const waylandBackend = detectLinuxWaylandBackend()
+    if (waylandBackend) return
     throw new WindowManagementError(
       'unsupported',
-      'Window management is not supported on Wayland sessions. Use an X11 session instead.',
+      'Window management is not supported on this Wayland compositor. Supported Linux sessions: X11, Hyprland, Sway, and KDE KWin.',
     )
   }
   if (!process.env.DISPLAY) {
     throw new WindowManagementError('unsupported', 'No X11 display is available.')
+  }
+}
+
+export function parseHyprlandActiveWindow(rawJson: string): {
+  address: string
+  pid: number | null
+  wmClass: string
+  bounds: Rect
+  isMaximized: boolean
+  isFullscreen: boolean
+  floating: boolean
+} | null {
+  try {
+    const data = JSON.parse(rawJson) as Record<string, unknown>
+    if (!data || typeof data !== 'object' || typeof data.address !== 'string' || !data.address) {
+      return null
+    }
+    const at = Array.isArray(data.at) ? data.at : [0, 0]
+    const size = Array.isArray(data.size) ? data.size : [0, 0]
+    const width = Number(size[0])
+    const height = Number(size[1])
+    if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+      return null
+    }
+    return {
+      address: data.address,
+      pid: typeof data.pid === 'number' && data.pid > 0 ? data.pid : null,
+      wmClass: typeof data.class === 'string' ? data.class : '',
+      bounds: { x: Number(at[0]) || 0, y: Number(at[1]) || 0, width, height },
+      isMaximized: data.fullscreen === 1,
+      isFullscreen: data.fullscreen === 2 || data.fullscreen === true,
+      floating: data.floating === true,
+    }
+  } catch {
+    return null
+  }
+}
+
+export function parseHyprlandMonitors(rawJson: string): DisplayArea[] {
+  try {
+    const list = JSON.parse(rawJson) as unknown
+    if (!Array.isArray(list)) return []
+    return list
+      .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+      .map((mon, idx) => {
+        const reserved = Array.isArray(mon.reserved) ? mon.reserved.map(Number) : [0, 0, 0, 0]
+        const [left = 0, top = 0, right = 0, bottom = 0] = reserved
+        const x = Number(mon.x) || 0
+        const y = Number(mon.y) || 0
+        const width = Math.max(1, (Number(mon.width) || 1920) - left - right)
+        const height = Math.max(1, (Number(mon.height) || 1080) - top - bottom)
+        return {
+          id:
+            typeof mon.name === 'string' && mon.name
+              ? mon.name
+              : typeof mon.id === 'string' || typeof mon.id === 'number'
+                ? String(mon.id)
+                : `hypr-${idx}`,
+          workArea: { x: x + left, y: y + top, width, height },
+          primary: mon.focused === true || idx === 0,
+        }
+      })
+  } catch {
+    return []
+  }
+}
+
+type SwayTreeNode = {
+  id?: number
+  pid?: number
+  app_id?: string | null
+  window_properties?: { class?: string }
+  focused?: boolean
+  fullscreen_mode?: number
+  rect?: { x: number; y: number; width: number; height: number }
+  nodes?: SwayTreeNode[]
+  floating_nodes?: SwayTreeNode[]
+}
+
+export function parseSwayFocusedNode(rawJson: string): {
+  id: string
+  pid: number | null
+  wmClass: string
+  bounds: Rect
+  isFullscreen: boolean
+} | null {
+  try {
+    const root = JSON.parse(rawJson) as SwayTreeNode
+    const walk = (node: SwayTreeNode): SwayTreeNode | null => {
+      if (
+        node.focused &&
+        node.id !== undefined &&
+        (node.pid || node.app_id || node.window_properties)
+      ) {
+        return node
+      }
+      for (const child of [...(node.nodes ?? []), ...(node.floating_nodes ?? [])]) {
+        const found = walk(child)
+        if (found) return found
+      }
+      return null
+    }
+    const focused = walk(root)
+    if (!focused?.rect || focused.id === undefined) return null
+    return {
+      id: String(focused.id),
+      pid: typeof focused.pid === 'number' && focused.pid > 0 ? focused.pid : null,
+      wmClass: focused.app_id || focused.window_properties?.class || '',
+      bounds: {
+        x: focused.rect.x,
+        y: focused.rect.y,
+        width: Math.max(1, focused.rect.width),
+        height: Math.max(1, focused.rect.height),
+      },
+      isFullscreen: (focused.fullscreen_mode ?? 0) > 0,
+    }
+  } catch {
+    return null
+  }
+}
+
+export function parseSwayOutputs(rawJson: string): DisplayArea[] {
+  try {
+    const list = JSON.parse(rawJson) as unknown
+    if (!Array.isArray(list)) return []
+    return list
+      .filter((item): item is Record<string, unknown> =>
+        Boolean(
+          item && typeof item === 'object' && (item as Record<string, unknown>).active !== false,
+        ),
+      )
+      .map((out, idx) => {
+        const rect = (out.rect ?? {}) as Record<string, unknown>
+        return {
+          id: typeof out.name === 'string' && out.name ? out.name : `sway-${idx}`,
+          workArea: {
+            x: Number(rect.x) || 0,
+            y: Number(rect.y) || 0,
+            width: Math.max(1, Number(rect.width) || 1920),
+            height: Math.max(1, Number(rect.height) || 1080),
+          },
+          primary: out.focused === true || idx === 0,
+        }
+      })
+  } catch {
+    return []
+  }
+}
+
+async function captureWaylandWindow(
+  backend: Exclude<LinuxWindowBackend, 'x11'>,
+): Promise<string | undefined> {
+  try {
+    if (backend === 'hyprland') {
+      const out = await runX11('hyprctl', ['activewindow', '-j'])
+      const active = parseHyprlandActiveWindow(out.stdout)
+      if (!active) return undefined
+      return encodeWindowIdentity({
+        v: 1,
+        platform: 'linux',
+        backend: 'hyprland',
+        wid: active.address,
+        pid: active.pid,
+        wmClass: active.wmClass,
+      })
+    }
+    if (backend === 'sway') {
+      const out = await runX11('swaymsg', ['-t', 'get_tree'])
+      const focused = parseSwayFocusedNode(out.stdout)
+      if (!focused) return undefined
+      return encodeWindowIdentity({
+        v: 1,
+        platform: 'linux',
+        backend: 'sway',
+        wid: focused.id,
+        pid: focused.pid,
+        wmClass: focused.wmClass,
+      })
+    }
+    // KDE KWin via kdotool
+    const active = await runX11('kdotool', ['getactivewindow'])
+    const wid = active.stdout.trim()
+    if (!wid) return undefined
+    let wmClass = ''
+    let pid: number | null = null
+    try {
+      wmClass = (await runX11('kdotool', ['getwindowclassname', wid])).stdout.trim()
+    } catch {
+      // Optional metadata
+    }
+    try {
+      const parsedPid = Number((await runX11('kdotool', ['getwindowpid', wid])).stdout.trim())
+      if (isPositiveSafeInt(parsedPid)) pid = parsedPid
+    } catch {
+      // Optional metadata
+    }
+    return encodeWindowIdentity({
+      v: 1,
+      platform: 'linux',
+      backend: 'kwin',
+      wid,
+      pid,
+      wmClass,
+    })
+  } catch {
+    return undefined
+  }
+}
+
+async function inspectWaylandWindow(identity: LinuxWindowIdentity): Promise<WindowSnapshot> {
+  const backend = identity.backend
+  if (backend === 'hyprland') {
+    const [winOut, monOut] = await Promise.all([
+      runX11('hyprctl', ['activewindow', '-j']),
+      runX11('hyprctl', ['monitors', '-j']),
+    ])
+    const active = parseHyprlandActiveWindow(winOut.stdout)
+    if (!active || active.address !== identity.wid) {
+      throw new WindowManagementError('stale', 'The target Hyprland window is no longer active.')
+    }
+    const displays = parseHyprlandMonitors(monOut.stdout)
+    return {
+      bounds: active.bounds,
+      isMaximized: active.isMaximized,
+      isFullscreen: active.isFullscreen,
+      displays: displays.length
+        ? displays
+        : [{ id: 'hypr-0', workArea: { x: 0, y: 0, width: 1920, height: 1080 }, primary: true }],
+    }
+  }
+  if (backend === 'sway') {
+    const [treeOut, outputsOut] = await Promise.all([
+      runX11('swaymsg', ['-t', 'get_tree']),
+      runX11('swaymsg', ['-t', 'get_outputs']),
+    ])
+    const focused = parseSwayFocusedNode(treeOut.stdout)
+    if (!focused || focused.id !== identity.wid) {
+      throw new WindowManagementError('stale', 'The target Sway window is no longer focused.')
+    }
+    const displays = parseSwayOutputs(outputsOut.stdout)
+    return {
+      bounds: focused.bounds,
+      isMaximized: false,
+      isFullscreen: focused.isFullscreen,
+      displays: displays.length
+        ? displays
+        : [{ id: 'sway-0', workArea: { x: 0, y: 0, width: 1920, height: 1080 }, primary: true }],
+    }
+  }
+  // KDE KWin via kdotool
+  const geom = await runX11('kdotool', ['getwindowgeometry', identity.wid])
+  const posMatch = /Position:\s*(-?\d+),(-?\d+)/i.exec(geom.stdout)
+  const sizeMatch = /Geometry:\s*(\d+)x(\d+)/i.exec(geom.stdout)
+  if (!posMatch || !sizeMatch) {
+    throw new WindowManagementError('stale', 'The target KWin window is no longer available.')
+  }
+  return {
+    bounds: {
+      x: Number(posMatch[1]),
+      y: Number(posMatch[2]),
+      width: Math.max(1, Number(sizeMatch[1])),
+      height: Math.max(1, Number(sizeMatch[2])),
+    },
+    isMaximized: false,
+    isFullscreen: false,
+    displays: [
+      { id: 'kwin-0', workArea: { x: 0, y: 0, width: 1920, height: 1080 }, primary: true },
+    ],
+  }
+}
+
+async function applyWaylandCommand(
+  identity: LinuxWindowIdentity,
+  command: ApplyCommand,
+): Promise<void> {
+  const backend = identity.backend
+  if (backend === 'hyprland') {
+    if (command.kind === 'maximize') {
+      await runX11('hyprctl', ['dispatch', 'fullscreen', '1'])
+      return
+    }
+    if (command.kind === 'unmaximize') {
+      await runX11('hyprctl', ['dispatch', 'fullscreen', '1'])
+      return
+    }
+    const { x, y, width, height } = command.bounds
+    await runX11('hyprctl', [
+      '--batch',
+      `dispatch setfloating address:${identity.wid} ; dispatch resizewindowpixel exact ${Math.round(width)} ${Math.round(height)},address:${identity.wid} ; dispatch movewindowpixel exact ${Math.round(x)} ${Math.round(y)},address:${identity.wid}`,
+    ])
+    return
+  }
+  if (backend === 'sway') {
+    const sel = `[con_id=${identity.wid}]`
+    if (command.kind === 'maximize' || command.kind === 'unmaximize') {
+      await runX11('swaymsg', [`${sel} fullscreen toggle`])
+      return
+    }
+    const { x, y, width, height } = command.bounds
+    await runX11('swaymsg', [
+      `${sel} floating enable, resize set ${Math.round(width)} px ${Math.round(height)} px, move position ${Math.round(x)} px ${Math.round(y)} px`,
+    ])
+    return
+  }
+  // KDE KWin via kdotool
+  if (command.kind === 'bounds' || command.kind === 'maximize') {
+    const { x, y, width, height } = command.bounds
+    await runX11('kdotool', [
+      'windowmove',
+      identity.wid,
+      String(Math.round(x)),
+      String(Math.round(y)),
+    ])
+    await runX11('kdotool', [
+      'windowsize',
+      identity.wid,
+      String(Math.round(width)),
+      String(Math.round(height)),
+    ])
   }
 }
 
@@ -696,11 +1050,11 @@ async function queryX11Displays(): Promise<DisplayArea[]> {
 }
 
 async function captureLinuxWindow(): Promise<string | undefined> {
-  if (
-    process.env.WAYLAND_DISPLAY ||
-    !process.env.DISPLAY ||
-    (process.env.XDG_SESSION_TYPE?.toLowerCase() === 'wayland' && !process.env.DISPLAY)
-  ) {
+  if (isWaylandSession()) {
+    const waylandBackend = detectLinuxWaylandBackend()
+    return waylandBackend ? captureWaylandWindow(waylandBackend) : undefined
+  }
+  if (!process.env.DISPLAY) {
     return undefined
   }
   try {
@@ -779,6 +1133,9 @@ export async function verifyLinuxIdentity(identity: LinuxWindowIdentity) {
 }
 
 async function inspectLinuxWindow(identity: LinuxWindowIdentity): Promise<WindowSnapshot> {
+  if (identity.backend && identity.backend !== 'x11') {
+    return inspectWaylandWindow(identity)
+  }
   const props = await verifyLinuxIdentity(identity)
 
   let infoOut: { stdout: string; stderr: string }
@@ -895,6 +1252,10 @@ async function applyLinuxCommand(
   snapshot: WindowSnapshot,
   command: ApplyCommand,
 ): Promise<void> {
+  if (identity.backend && identity.backend !== 'x11') {
+    await applyWaylandCommand(identity, command)
+    return
+  }
   await verifyLinuxIdentity(identity)
   const extents = snapshot.frameExtents ?? ZERO_EXTENTS
 

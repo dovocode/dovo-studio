@@ -107,7 +107,9 @@ export function createAcpV2Adapter(options?: { prewarm?: boolean | (() => boolea
   let spareSeq = 0
   let spareGen = 0
   let spareStopped = false
-  let unavailableSpareKey: string | undefined
+  const unavailableSpareBackoff = new Map<string, { until: number; failures: number }>()
+  const SPARE_BASE_COOLDOWN_MS = 60_000
+  const SPARE_MAX_COOLDOWN_MS = 5 * 60_000
   let pendingSpareKey: string | undefined
   let spareTemplate: { key: string; launch: AcpLaunch } | undefined
   const prepareSpare = (targetCount = 1) => {
@@ -130,7 +132,8 @@ export function createAcpV2Adapter(options?: { prewarm?: boolean | (() => boolea
       pendingSpares.clear()
       pendingSpareKey = undefined
     }
-    if (unavailableSpareKey === template.key) return
+    const spareBackoff = unavailableSpareBackoff.get(template.key)
+    if (spareBackoff && Date.now() < spareBackoff.until) return
     const needed = desired - matching - pendingSpares.size
     if (needed <= 0) return
     pendingSpareKey = template.key
@@ -157,6 +160,7 @@ export function createAcpV2Adapter(options?: { prewarm?: boolean | (() => boolea
             await connection.close().catch(() => undefined)
             return
           }
+          unavailableSpareBackoff.delete(template.key)
           const slotId = `spare:${++spareSeq}`
           const entry: V2Spare = { key: template.key, connection, handlers, initialization }
           spares.set(slotId, entry)
@@ -168,7 +172,15 @@ export function createAcpV2Adapter(options?: { prewarm?: boolean | (() => boolea
           await spares.prune()
         } catch {
           await connection.close().catch(() => undefined)
-          if (!controller.signal.aborted && !spareStopped) unavailableSpareKey = template.key
+          if (!controller.signal.aborted && !spareStopped) {
+            const prev = unavailableSpareBackoff.get(template.key)?.failures ?? 0
+            const failures = prev + 1
+            const delayMs = Math.min(
+              SPARE_MAX_COOLDOWN_MS,
+              SPARE_BASE_COOLDOWN_MS * 2 ** (failures - 1),
+            )
+            unavailableSpareBackoff.set(template.key, { until: Date.now() + delayMs, failures })
+          }
         }
       })().finally(() => {
         pendingSpareAborts.delete(controller)

@@ -352,7 +352,11 @@ export function WorkspaceStarter({
               browserSource === 'device' && !localProfiles && profileId === 'default'
                 ? 'device'
                 : profileId,
-            url: browserAddress(workspaceBrowserInput(original)),
+            url: browserAddress(
+              workspaceBrowserInput(original),
+              undefined,
+              preferences.browserSearchBangs,
+            ),
             title: '',
             visitedAt: Date.now(),
           }

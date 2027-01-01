@@ -1,9 +1,16 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, Copy, Globe, Moon, Plus, RotateCcw, Sun, X } from 'lucide-react'
+import { ArrowLeft, Check, Copy, Globe, Moon, Pencil, Plus, RotateCcw, Sun, X } from 'lucide-react'
 import { Badge, Button, Input, Kbd } from '@dovo/studio-ui'
 import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 import { LAUNCHER_FOOTER_BAR, LAUNCHER_HEADER_BAR } from './launcher-thread-style'
+import {
+  defaultLabelForTimeZone,
+  formatAllWorldClocksSummary,
+  listAllIanaTimeZones,
+  readWorldClockHour12,
+  writeWorldClockHour12,
+} from './launcher-refinements'
 
 export type ClockZone = {
   id: string
@@ -63,12 +70,12 @@ export function formatWorldClockOffset(offsetMinutes: number): string {
   return `${sign}${hours}h${mins ? ` ${mins}m` : ''}`
 }
 
-export function formatZoneTime(date: Date, timeZone: string) {
+export function formatZoneTime(date: Date, timeZone: string, hour12 = false) {
   const time = new Intl.DateTimeFormat(undefined, {
     timeZone,
     hour: '2-digit',
     minute: '2-digit',
-    hour12: false,
+    hour12,
   }).format(date)
   const day = new Intl.DateTimeFormat(undefined, {
     timeZone,
@@ -91,9 +98,20 @@ export function LauncherWorldClock({ back, dismiss }: { back: () => void; dismis
   const uiText = useInterfaceText()
 
   const [zones, setZones] = useState<ClockZone[]>(loadZones)
+  const getStorage = () => {
+    try {
+      return typeof window !== 'undefined' ? window.localStorage : null
+    } catch {
+      return null
+    }
+  }
+  const [hour12, setHour12] = useState(() => readWorldClockHour12(getStorage()))
   const [offsetMinutes, setOffsetMinutes] = useState(0)
   const [now, setNow] = useState(() => Date.now())
   const [filter, setFilter] = useState('')
+  const [customLabelDraft, setCustomLabelDraft] = useState('')
+  const [editingZoneId, setEditingZoneId] = useState('')
+  const [editingLabel, setEditingLabel] = useState('')
   const [adding, setAdding] = useState(false)
   const [copied, setCopied] = useState('')
 
@@ -101,6 +119,10 @@ export function LauncherWorldClock({ back, dismiss }: { back: () => void; dismis
     const id = setInterval(() => setNow(Date.now()), 15_000)
     return () => clearInterval(id)
   }, [])
+
+  useEffect(() => {
+    writeWorldClockHour12(getStorage(), hour12)
+  }, [hour12])
 
   useEffect(() => {
     try {
@@ -112,14 +134,32 @@ export function LauncherWorldClock({ back, dismiss }: { back: () => void; dismis
 
   const targetDate = useMemo(() => new Date(now + offsetMinutes * 60_000), [now, offsetMinutes])
 
+  const allZoneCandidates = useMemo(() => {
+    const presetByTz = new Map(PRESET_ZONES.map((item) => [item.timeZone, item]))
+    const ianaZones = listAllIanaTimeZones(PRESET_ZONES.map((item) => item.timeZone))
+    return ianaZones.map((tz) => {
+      const preset = presetByTz.get(tz)
+      return (
+        preset ?? {
+          id: tz.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+          label: defaultLabelForTimeZone(tz),
+          timeZone: tz,
+        }
+      )
+    })
+  }, [])
+
   const availableToAdd = useMemo(() => {
     const q = filter.trim().toLowerCase()
-    return PRESET_ZONES.filter(
-      (preset) =>
-        !zones.some((z) => z.timeZone === preset.timeZone) &&
-        (!q || preset.label.toLowerCase().includes(q) || preset.timeZone.toLowerCase().includes(q)),
+    const matches = allZoneCandidates.filter(
+      (candidate) =>
+        !zones.some((z) => z.timeZone === candidate.timeZone) &&
+        (!q ||
+          candidate.label.toLowerCase().includes(q) ||
+          candidate.timeZone.toLowerCase().includes(q)),
     )
-  }, [zones, filter])
+    return matches.slice(0, q ? 24 : 14)
+  }, [allZoneCandidates, zones, filter])
 
   const offsetLabel = formatWorldClockOffset(offsetMinutes)
 
@@ -143,6 +183,16 @@ export function LauncherWorldClock({ back, dismiss }: { back: () => void; dismis
           World Clock
         </h2>
         <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="h-7 px-2 font-mono text-micro"
+          aria-pressed={hour12}
+          onClick={() => setHour12((value) => !value)}
+        >
+          {hour12 ? '12h' : '24h'}
+        </Button>
+        <Button
           size="sm"
           variant="outline"
           className="h-7 gap-1 px-2 text-micro"
@@ -153,12 +203,26 @@ export function LauncherWorldClock({ back, dismiss }: { back: () => void; dismis
       </header>
 
       <div className="space-y-2 border-b border-border-hairline bg-surface-l1/60 px-4 py-2.5">
-        <div className="flex items-center justify-between text-micro">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-micro">
           <span className="font-medium text-ink-secondary">Meeting time preview</span>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             <Badge variant="secondary" className="px-1.5 py-0 font-mono text-micro">
               {offsetLabel}
             </Badge>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-5 gap-1 px-1.5 text-micro"
+              onClick={() => {
+                const summary = formatAllWorldClocksSummary(zones, targetDate, hour12, offsetLabel)
+                void copyTextToClipboard(summary)
+                  .then(() => setCopied('all times'))
+                  .catch(() => {})
+              }}
+            >
+              <Copy size={10} /> Copy all times
+            </Button>
             {offsetMinutes !== 0 && (
               <Button
                 size="sm"
@@ -185,28 +249,48 @@ export function LauncherWorldClock({ back, dismiss }: { back: () => void; dismis
 
       {adding && (
         <div className="space-y-2 border-b border-border-hairline bg-surface-l2/50 px-3.5 py-2.5">
-          <Input
-            autoFocus
-            aria-label="Filter cities"
-            placeholder="Search city or timezone…"
-            className="h-7 text-xs"
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-          />
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <Input
+              autoFocus
+              aria-label="Filter IANA timezones"
+              placeholder="Search any IANA timezone (e.g. America/Denver, Zurich)…"
+              className="h-7 min-w-44 flex-1 text-xs"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+            />
+            <Input
+              aria-label="Custom city or teammate label"
+              placeholder="Custom label (optional)"
+              className="h-7 w-40 text-xs"
+              value={customLabelDraft}
+              onChange={(e) => setCustomLabelDraft(e.target.value)}
+            />
+          </div>
+          <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto">
             {availableToAdd.map((city) => (
               <Button
-                key={city.id}
+                key={city.timeZone}
                 size="sm"
                 variant="outline"
                 className="h-6 px-2 text-micro"
-                onClick={() => setZones((prev) => [...prev, city])}
+                onClick={() => {
+                  const customLabel = customLabelDraft.trim()
+                  setZones((prev) => [
+                    ...prev,
+                    {
+                      ...city,
+                      label: customLabel || city.label,
+                    },
+                  ])
+                  setCustomLabelDraft('')
+                }}
               >
                 <Plus size={11} /> {city.label}
+                {city.timeZone !== city.label ? ` (${city.timeZone})` : ''}
               </Button>
             ))}
             {!availableToAdd.length && (
-              <span className="text-micro text-ink-tertiary">No more cities to add</span>
+              <span className="text-micro text-ink-tertiary">No matching timezones</span>
             )}
           </div>
         </div>
@@ -214,8 +298,9 @@ export function LauncherWorldClock({ back, dismiss }: { back: () => void; dismis
 
       <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto p-3">
         {zones.map((zone) => {
-          const info = formatZoneTime(targetDate, zone.timeZone)
+          const info = formatZoneTime(targetDate, zone.timeZone, hour12)
           const formatted = `${zone.label}: ${info.time} (${info.day})`
+          const isEditing = editingZoneId === zone.id
           return (
             <div
               key={zone.id}
@@ -225,7 +310,36 @@ export function LauncherWorldClock({ back, dismiss }: { back: () => void; dismis
                 {info.isDay ? <Sun size={14} className="text-ink-accent" /> : <Moon size={14} />}
               </span>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-xs font-semibold text-ink-primary">{zone.label}</p>
+                {isEditing ? (
+                  <form
+                    className="flex items-center gap-1"
+                    onSubmit={(e) => {
+                      e.preventDefault()
+                      const nextLabel = editingLabel.trim()
+                      if (nextLabel) {
+                        setZones((prev) =>
+                          prev.map((item) =>
+                            item.id === zone.id ? { ...item, label: nextLabel } : item,
+                          ),
+                        )
+                      }
+                      setEditingZoneId('')
+                    }}
+                  >
+                    <Input
+                      autoFocus
+                      aria-label={`Edit label for ${zone.timeZone}`}
+                      value={editingLabel}
+                      onChange={(e) => setEditingLabel(e.target.value)}
+                      className="h-6 max-w-44 text-xs"
+                    />
+                    <Button type="submit" size="icon-sm" variant="ghost" aria-label="Save label">
+                      <Check size={12} />
+                    </Button>
+                  </form>
+                ) : (
+                  <p className="truncate text-xs font-semibold text-ink-primary">{zone.label}</p>
+                )}
                 <p className="truncate text-micro text-ink-tertiary">
                   {zone.timeZone} · {info.day}
                 </p>
@@ -233,6 +347,20 @@ export function LauncherWorldClock({ back, dismiss }: { back: () => void; dismis
               <span className="font-mono text-lg font-semibold tabular-nums text-ink-primary">
                 {info.time}
               </span>
+              {!isEditing && (
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label={`Rename ${zone.label}`}
+                  className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                  onClick={() => {
+                    setEditingZoneId(zone.id)
+                    setEditingLabel(zone.label)
+                  }}
+                >
+                  <Pencil size={12} />
+                </Button>
+              )}
               <Button
                 size="icon-sm"
                 variant="ghost"

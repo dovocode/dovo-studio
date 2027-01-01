@@ -72,13 +72,30 @@ function sameRepository(
   return countA === countB
 }
 const tasksWithArtifactCount = new WeakMap<Task, { count: number; task: Task }>()
-function withArtifactCount(task: Task, count: number): Task {
-  if (task.artifactCount === count) return task
-  const cached = tasksWithArtifactCount.get(task)
-  if (cached && cached.count === count) return cached.task
-  const next = { ...task, artifactCount: count }
-  tasksWithArtifactCount.set(task, { count, task: next })
-  return next
+function withArtifactCount(task: Task, count: number, services?: Services): Task {
+  const postTurn = services?.checkoutCoordinator.listPostTurnChanges(task.id) ?? []
+  if (postTurn.length === 0 && !task.postTurnChangedFiles) {
+    if (task.artifactCount === count) return task
+    const cached = tasksWithArtifactCount.get(task)
+    if (cached && cached.count === count) return cached.task
+    const next = { ...task, artifactCount: count }
+    tasksWithArtifactCount.set(task, { count, task: next })
+    return next
+  }
+  const mappedPostTurn = postTurn.map((item) => ({
+    path: item.path,
+    writerId: item.writerId,
+    ...(item.writerLabel ? { writerLabel: item.writerLabel } : {}),
+    ...(item.afterTurnId ? { afterTurnId: item.afterTurnId } : {}),
+    recordedAt: item.recordedAt,
+  }))
+  return {
+    ...task,
+    artifactCount: count,
+    ...(mappedPostTurn.length
+      ? { postTurnChangedFiles: mappedPostTurn }
+      : { postTurnChangedFiles: undefined }),
+  }
 }
 /** Derived Git/forge/icon fields can change independently of the stored workspace.
  * Reconcile them on every refresh, but reuse the immutable projection while unchanged. */
@@ -103,7 +120,7 @@ function projectWorkspace(
   const artifactCounts = services.artifacts.countsByTask()
   const priorTasks = previousWorkspace?.tasks ?? source.tasks
   const nextTasks = source.tasks.map((task) =>
-    withArtifactCount(task, artifactCounts.get(task.id) ?? 0),
+    withArtifactCount(task, artifactCounts.get(task.id) ?? 0, services),
   )
   const stableTasks =
     nextTasks.length === priorTasks.length &&
@@ -843,6 +860,8 @@ export function runtimeSnapshot(
       hostResources,
       threadPendingHarnessSupported: true,
       browserTakeoverSupported: true,
+      browserTakeoverExplicitHandbackSupported: true,
+      ...(s.browserTakeover.list().length ? { browserTakeovers: s.browserTakeover.list() } : {}),
       browserHistoryImportSupported: true,
       browserTransferSupported: true,
       browserBookmarkSyncSupported: true,
@@ -980,6 +999,11 @@ export function runtimeSnapshot(
       automationPrecheckSupported: true,
       automationRruleSupported: true,
       externalSecretsSupported: true,
+      extendedExternalSecretsSupported: true,
+      scopedSpendLimitsSupported: true,
+      sandboxTelemetryAndRebuildSupported: true,
+      storageRecoveryAndScheduleSupported: true,
+      deadLetterReplaySupported: true,
       providerAccountsSupported: true,
       agentHibernationSupported: true,
       mcpSkillsDiscoverySupported: true,
@@ -1081,10 +1105,26 @@ export function runtimeSnapshot(
       capabilityLeasesSupported: true,
       egressProxySupported: true,
       decisionDeckSupported: true,
+      operationDecisionsSupported: true,
+      durableWaitsSupported: true,
+      contextDeliverySupported: true,
+      scopedCredentialCheckSupported: true,
+      checkpointManifestSupported: true,
+      externalDeliveryStatusSupported: true,
+      surfaceLeaseSupported: true,
+      peerOperationReceiptsSupported: true,
+      projectTransferResumeSupported: true,
+      filteredSandboxNetworkSupported: true,
+      terminalOutputCursorSupported: true,
       bugCapsuleSupported: true,
       signedProofLedgerSupported: true,
       proofIdentityResolutionSupported: true,
       worktreeGitInsightsSupported: true,
+      batchedPullReviewSupported: true,
+      pipelineJobLogsSupported: true,
+      mcpHealthProbeSupported: true,
+      lanDiscoverySupported: true,
+      commitAmendSupported: true,
       sovereignAppsSupported: true,
       missionProgramsSupported: true,
       clientVaultsSupported: true,
@@ -1140,6 +1180,8 @@ export function runtimeSnapshot(
       ...(sessionDesktops.length ? { sessionDesktops } : {}),
       desktopLockSummary,
       directDeviceHostsSupported: true,
+      sshConfigImportSupported: true,
+      linearIssueCreateSupported: true,
       deviceHubControlsV2Supported: true,
       ...(computerUseTasks.length ? { computerUseTasks } : {}),
       ...(lockedUseChallenges.length ? { lockedUseChallenges } : {}),
@@ -1174,6 +1216,8 @@ export function runtimeSnapshot(
       desktopPhoneLayoutSupported: true,
       terminalExportBufferSupported: true,
       terminalExportRangeSupported: true,
+      terminalSearchOptionsSupported: true,
+      projectContentSearchOptionsSupported: true,
       inboxStateSyncSupported: true,
       subagentPermissionMetadataSupported: true,
       threadHandoffSupported: true,
@@ -1204,7 +1248,11 @@ export function runtimeSnapshot(
       pendingDevices,
       owner: device.owner,
     }
-    snapshotStoredWorkspace.set(snapshot, {
+    const projectedSnapshot = s.snapshotProjector.applyTo(
+      snapshot as unknown as Record<string, unknown>,
+      (value) => (value && typeof value === 'object' ? markImmutableSnapshotValue(value) : value),
+    ) as unknown as typeof snapshot
+    snapshotStoredWorkspace.set(projectedSnapshot, {
       repositories: localWorkspace.repositories,
       agents: localWorkspace.agents,
       automations: localWorkspace.automations,
@@ -1212,7 +1260,7 @@ export function runtimeSnapshot(
       version: localWorkspace.version,
       runtimeAddress: localWorkspace.runtimeAddress,
     })
-    return yield* serviceResult(snapshot)
+    return yield* serviceResult(projectedSnapshot)
   })
 }
 
@@ -1292,7 +1340,7 @@ export function reprojectRuntimeSnapshot(
     const storedWorkspace = page?.workspace ?? localWorkspace
     const artifactCounts = s.artifacts.countsByTask()
     const nextTasks = storedWorkspace.tasks.map((task) =>
-      withArtifactCount(task, artifactCounts.get(task.id) ?? 0),
+      withArtifactCount(task, artifactCounts.get(task.id) ?? 0, s),
     )
     const {
       olderSettled: _olderSettled,
@@ -1302,6 +1350,10 @@ export function reprojectRuntimeSnapshot(
       desktopLockSummary: _desktopLockSummary,
       sessionDesktopCapabilities: _sessionDesktopCapabilities,
       sessionDesktops: _sessionDesktops,
+      browserTakeovers: _browserTakeovers,
+      agentWidgets: _agentWidgets,
+      mdxSignals: _mdxSignals,
+      terminalBrowserOpens: _terminalBrowserOpens,
       ...rest
     } = base
     s.computerUseBroker.refreshSummaryIfStale()
@@ -1312,6 +1364,10 @@ export function reprojectRuntimeSnapshot(
     const desktopLockSummary = markImmutableSnapshotValue(s.computerUseBroker.lockSummary())
     const sessionDesktopCapabilities = markImmutableSnapshotValue(s.sessionDesktops.capabilities())
     const sessionDesktops = markImmutableSnapshotValue(s.sessionDesktops.list())
+    const browserTakeovers = markImmutableSnapshotValue(s.browserTakeover.list())
+    const agentWidgets = markImmutableSnapshotValue(s.agentWidgets.list())
+    const mdxSignals = markImmutableSnapshotValue(s.mdxSignals.listAll())
+    const terminalBrowserOpens = markImmutableSnapshotValue(s.terminalBrowserOpen.list())
     const reprojected: RuntimeSnapshot = {
       ...rest,
       ...studioSnapshot(s),
@@ -1322,8 +1378,12 @@ export function reprojectRuntimeSnapshot(
       sessionDesktopCapabilities,
       ...(sessionDesktops.length ? { sessionDesktops } : {}),
       desktopLockSummary,
+      ...(browserTakeovers.length ? { browserTakeovers } : {}),
       ...(computerUseTasks.length ? { computerUseTasks } : {}),
       ...(lockedUseChallenges.length ? { lockedUseChallenges } : {}),
+      ...(agentWidgets.length ? { agentWidgets } : {}),
+      ...(mdxSignals.length ? { mdxSignals } : {}),
+      ...(terminalBrowserOpens.length ? { terminalBrowserOpens } : {}),
       detailTaskIds: stableDetailTaskIds(s, taskIds),
       ...(page && settledLimit !== undefined
         ? {
@@ -1335,7 +1395,11 @@ export function reprojectRuntimeSnapshot(
         tasks: nextTasks,
       },
     }
-    if (baseStored) snapshotStoredWorkspace.set(reprojected, baseStored)
-    return reprojected
+    const projectedReprojected = s.snapshotProjector.applyTo(
+      reprojected as unknown as Record<string, unknown>,
+      (value) => (value && typeof value === 'object' ? markImmutableSnapshotValue(value) : value),
+    ) as unknown as RuntimeSnapshot
+    if (baseStored) snapshotStoredWorkspace.set(projectedReprojected, baseStored)
+    return projectedReprojected
   })
 }

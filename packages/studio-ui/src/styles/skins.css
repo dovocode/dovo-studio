@@ -1,3 +1,5 @@
+@layer reset, tokens, themes, skins, theme, base, layouts, components, primitives, patterns, utilities;
+
 /* Studio Decorative Skin Overlays, Ambient Flyers & Custom Skin Studio Patterns.
  * Zero hardcoded #hex, rgb(), !important, :root:root, or sRGB color-mix.
  * Core material physics & built-in skin palettes compile in @dovo/design/kernel.css (@layer skins). */

@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { AppWindow, LayoutGrid } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { AppWindow, Download, GitCompare, LayoutGrid } from 'lucide-react'
 import { planSovereignAppRollback, type SovereignApp } from '@dovo/protocol'
 import {
   useConfirmation,
@@ -22,6 +22,7 @@ import { useFleetClient, useFleetRead } from '@dovo/studio-core/use-fleet'
 import {
   Badge,
   Button,
+  ChoicePicker,
   DataTable,
   DataTableBody,
   DataTableCell,
@@ -29,6 +30,7 @@ import {
   DataTableHeader,
   DataTableRow,
   EmptyState,
+  Input,
   PageHeader,
   Textarea,
   Toggle,
@@ -36,18 +38,49 @@ import {
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@dovo/studio-ui/tabs'
 import { ReadStatus } from '../review/tools/read-status'
 import { useFleetAction } from '../review/tools/use-fleet-action'
-import { a2uiSummary, cellText, rowColumns, tableQuery } from './sovereign-app-model'
+import {
+  filterAndSortSovereignApps,
+  type SovereignAppSort,
+} from '../workspace-surfaces-refinements'
+import {
+  a2uiSummary,
+  buildSovereignVersionDiff,
+  cellText,
+  filterSovereignRows,
+  rowColumns,
+  serializeSovereignRowsCsv,
+  serializeSovereignRowsJson,
+  tableQuery,
+} from './sovereign-app-model'
+
+function downloadBlobText(filename: string, content: string, mime: string) {
+  const blob = new Blob([content], { type: mime })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  link.click()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
 
 const cardClass = 'grid gap-3 rounded-xl border border-border-hairline p-4'
 
 export default function SovereignAppView({ entityId }: StudioViewProps) {
   const uiText = useInterfaceText()
   const host = useStudioHost()
+  const client = useFleetClient()
   const { snapshot, activeRuntimeId } = useWorkspace()
   const apps = useFleetRead('sovereign-apps', activeRuntimeId ?? 'local', listAllSovereignApps, {
     revision: JSON.stringify(snapshot?.pinnedSovereignApps),
   })
   const app = apps.data?.apps.find((entry) => entry.id === entityId)
+  const pinInline = async (
+    appId: string,
+    patch: { pinnedDesktop?: boolean; pinnedMobile?: boolean },
+  ) => {
+    const result = await pinSovereignApp(client, undefined, appId, patch)
+    if (result.status === 'ready') apps.reload()
+  }
   return (
     <section
       aria-label={uiText('Local apps')}
@@ -80,6 +113,8 @@ export default function SovereignAppView({ entityId }: StudioViewProps) {
                   )}
                   <SovereignAppList
                     apps={data.apps}
+                    canPin={client.connected}
+                    onPin={(id, patch) => void pinInline(id, patch)}
                     onOpen={(id) => host.navigate({ viewId: 'sovereign-app-runner', entityId: id })}
                   />
                 </>
@@ -94,12 +129,22 @@ export default function SovereignAppView({ entityId }: StudioViewProps) {
 
 export function SovereignAppList({
   apps,
+  canPin = false,
+  onPin,
   onOpen,
 }: {
   apps: readonly SovereignApp[]
+  canPin?: boolean
+  onPin?: (id: string, patch: { pinnedDesktop?: boolean; pinnedMobile?: boolean }) => void
   onOpen: (id: string) => void
 }) {
   const uiText = useInterfaceText()
+  const [query, setQuery] = useState('')
+  const [sort, setSort] = useState<SovereignAppSort>('pinned')
+  const visibleApps = useMemo(
+    () => filterAndSortSovereignApps(apps, query, sort),
+    [apps, query, sort],
+  )
   if (!apps.length)
     return (
       <EmptyState
@@ -109,27 +154,81 @@ export function SovereignAppList({
       />
     )
   return (
-    <ul className="grid gap-2">
-      {apps.map((app) => (
-        <li
-          key={app.id}
-          className="flex flex-wrap items-center gap-3 rounded-xl border border-border-hairline p-3"
+    <div className="grid gap-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Input
+          type="search"
+          aria-label={uiText('Search local apps')}
+          placeholder={uiText('Search local apps…')}
+          className="h-8 min-w-44 flex-1 text-xs"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+        <ChoicePicker
+          aria-label={uiText('Sort local apps')}
+          className="h-8 w-auto text-xs"
+          value={sort}
+          onValueChange={(value) =>
+            setSort(value === 'name' ? 'name' : value === 'updated' ? 'updated' : 'pinned')
+          }
         >
-          <div className="min-w-0 flex-1">
-            <p className="break-words text-sm font-medium">{app.name}</p>
-            {app.description && (
-              <p className="line-clamp-2 break-words text-xs text-muted-foreground">
-                {app.description}
-              </p>
-            )}
-          </div>
-          <Badge variant="outline">v{app.activeVersion}</Badge>
-          <Button size="sm" variant="outline" onClick={() => onOpen(app.id)}>
-            {uiText('Open')}
-          </Button>
-        </li>
-      ))}
-    </ul>
+          <option value="pinned">{uiText('Pinned first')}</option>
+          <option value="updated">{uiText('Recently updated')}</option>
+          <option value="name">{uiText('Name A to Z')}</option>
+        </ChoicePicker>
+      </div>
+      {!visibleApps.length ? (
+        <p className="text-xs text-muted-foreground">
+          {uiText('No local apps match this search.')}
+        </p>
+      ) : (
+        <ul className="grid gap-2">
+          {visibleApps.map((app) => (
+            <li
+              key={app.id}
+              className="flex flex-wrap items-center gap-3 rounded-xl border border-border-hairline p-3"
+            >
+              <div className="min-w-0 flex-1 basis-52">
+                <p className="break-words text-sm font-medium">{app.name}</p>
+                {app.description && (
+                  <p className="line-clamp-2 break-words text-xs text-muted-foreground">
+                    {app.description}
+                  </p>
+                )}
+              </div>
+              {onPin && (
+                <div className="flex flex-wrap items-center gap-2 text-micro text-muted-foreground">
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant={app.pinnedDesktop ? 'secondary' : 'ghost'}
+                    aria-pressed={app.pinnedDesktop}
+                    disabled={!canPin}
+                    onClick={() => onPin(app.id, { pinnedDesktop: !app.pinnedDesktop })}
+                  >
+                    {app.pinnedDesktop ? uiText('Desktop pinned') : uiText('Pin Desktop')}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant={app.pinnedMobile ? 'secondary' : 'ghost'}
+                    aria-pressed={app.pinnedMobile}
+                    disabled={!canPin}
+                    onClick={() => onPin(app.id, { pinnedMobile: !app.pinnedMobile })}
+                  >
+                    {app.pinnedMobile ? uiText('Mobile pinned') : uiText('Pin Mobile')}
+                  </Button>
+                </div>
+              )}
+              <Badge variant="outline">v{app.activeVersion}</Badge>
+              <Button size="sm" variant="outline" onClick={() => onOpen(app.id)}>
+                {uiText('Open')}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   )
 }
 
@@ -240,11 +339,25 @@ function PinToggle(props: {
 
 export function SovereignAppVersions({ app }: { app: SovereignApp }) {
   const uiText = useInterfaceText()
+  const sortedVersions = useMemo(
+    () => [...app.versions].sort((left, right) => right.version - left.version),
+    [app.versions],
+  )
+  const [diffOpen, setDiffOpen] = useState(false)
+  const [sourceOpen, setSourceOpen] = useState(false)
+  const [fromVer, setFromVer] = useState<number>(
+    () => app.previousVersion ?? sortedVersions[1]?.version ?? app.activeVersion,
+  )
+  const [toVer, setToVer] = useState<number>(() => app.activeVersion)
+  const diff = useMemo(
+    () => (diffOpen ? buildSovereignVersionDiff(app, fromVer, toVer) : undefined),
+    [app, diffOpen, fromVer, toVer],
+  )
+
   return (
-    <ol className="grid gap-2 text-xs">
-      {[...app.versions]
-        .sort((left, right) => right.version - left.version)
-        .map((version) => (
+    <div className="grid gap-3">
+      <ol className="grid gap-2 text-xs">
+        {sortedVersions.map((version) => (
           <li key={version.version} className="flex flex-wrap items-center gap-2">
             <span className="font-medium tabular-nums">v{version.version}</span>
             {version.version === app.activeVersion && <Badge>{uiText('Active')}</Badge>}
@@ -259,7 +372,149 @@ export function SovereignAppVersions({ app }: { app: SovereignApp }) {
             </time>
           </li>
         ))}
-    </ol>
+      </ol>
+      <div className="flex flex-wrap items-center gap-2">
+        {sortedVersions.length > 1 && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            aria-expanded={diffOpen}
+            onClick={() => setDiffOpen((prev) => !prev)}
+          >
+            <GitCompare aria-hidden="true" className="mr-1.5 size-3.5" />
+            {diffOpen ? uiText('Hide version diff') : uiText('Compare versions')}
+          </Button>
+        )}
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          aria-expanded={sourceOpen}
+          onClick={() => setSourceOpen((prev) => !prev)}
+        >
+          {sourceOpen ? uiText('Hide active UI source') : uiText('Inspect active UI source')}
+        </Button>
+      </div>
+      {diffOpen && sortedVersions.length > 1 && (
+        <div
+          aria-label={uiText('Version diff drawer')}
+          className="grid gap-2.5 rounded-lg border border-border bg-muted/20 p-3 text-xs"
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex items-center gap-1.5">
+              <span className="text-muted-foreground">{uiText('From')}</span>
+              <ChoicePicker
+                aria-label={uiText('From version')}
+                value={String(fromVer)}
+                onValueChange={(value) => setFromVer(Number(value))}
+                className="h-7 rounded border border-border bg-background px-2 text-xs tabular-nums"
+              >
+                {sortedVersions.map((v) => (
+                  <option key={v.version} value={String(v.version)}>
+                    v{v.version}
+                  </option>
+                ))}
+              </ChoicePicker>
+            </label>
+            <span className="text-muted-foreground">to</span>
+            <label className="inline-flex items-center gap-1.5">
+              <span className="text-muted-foreground">{uiText('To')}</span>
+              <ChoicePicker
+                aria-label={uiText('To version')}
+                value={String(toVer)}
+                onValueChange={(value) => setToVer(Number(value))}
+                className="h-7 rounded border border-border bg-background px-2 text-xs tabular-nums"
+              >
+                {sortedVersions.map((v) => (
+                  <option key={v.version} value={String(v.version)}>
+                    v{v.version}
+                  </option>
+                ))}
+              </ChoicePicker>
+            </label>
+          </div>
+          {diff && (
+            <div className="grid gap-2">
+              <div className="grid gap-2 md:grid-cols-2">
+                <div className="rounded border border-border bg-background p-2">
+                  <div className="font-medium">
+                    v{diff.from.version} ·{' '}
+                    <code className="text-micro text-muted-foreground">
+                      {diff.from.bundleHash.slice(0, 12)}
+                    </code>
+                  </div>
+                  <p className="mt-1 text-muted-foreground">{diff.from.summary}</p>
+                </div>
+                <div className="rounded border border-border bg-background p-2">
+                  <div className="font-medium">
+                    v{diff.to.version} ·{' '}
+                    <code className="text-micro text-muted-foreground">
+                      {diff.to.bundleHash.slice(0, 12)}
+                    </code>
+                  </div>
+                  <p className="mt-1 text-muted-foreground">{diff.to.summary}</p>
+                </div>
+              </div>
+              <p className="text-micro text-muted-foreground">
+                {diff.bundleChanged
+                  ? uiText('Bundle hash changed between v{from} and v{to}.', {
+                      from: diff.from.version,
+                      to: diff.to.version,
+                    })
+                  : uiText('Bundle hash is identical.')}
+              </p>
+              {diff.migrationsBetween.length > 0 ? (
+                <div className="grid gap-1.5">
+                  <span className="font-medium">
+                    {uiText('Schema migrations ({count})', {
+                      count: diff.migrationsBetween.length,
+                    })}
+                  </span>
+                  {diff.migrationsBetween.map((migration) => (
+                    <div
+                      key={migration.version}
+                      className="rounded border border-border bg-background p-2"
+                    >
+                      <div className="font-medium">
+                        v{migration.version}: {migration.name}
+                      </div>
+                      <pre className="mt-1 overflow-x-auto font-mono text-micro text-status-success whitespace-pre-wrap">
+                        {`+ ${migration.upSql.split('\n').join('\n+ ')}`}
+                      </pre>
+                      {migration.downSql && (
+                        <pre className="mt-1 overflow-x-auto font-mono text-micro text-status-error whitespace-pre-wrap">
+                          {`- ${migration.downSql.split('\n').join('\n- ')}`}
+                        </pre>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-muted-foreground">
+                  {uiText('No database migrations between these versions.')}
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+      {sourceOpen && (
+        <div className="grid gap-1 rounded-lg border border-border bg-muted/20 p-3 text-xs">
+          <div className="flex items-center justify-between">
+            <span className="font-medium">
+              v{app.activeVersion} UI source ({app.uiEntryKind})
+            </span>
+            <span className="text-micro text-muted-foreground tabular-nums">
+              {app.uiSource.length} chars
+            </span>
+          </div>
+          <pre className="overflow-x-auto rounded border border-border bg-background p-2 font-mono text-micro whitespace-pre-wrap break-words">
+            {app.uiSource}
+          </pre>
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -308,7 +563,10 @@ export function LiveData({ data }: { data: SovereignAppLaunchData }) {
             </TabsList>
             <TabsPanel value={table} className="mt-3 min-w-0">
               {data.previewRows[table] ? (
-                <RowsTable rows={data.previewRows[table]} />
+                <RowsTable
+                  rows={data.previewRows[table]}
+                  exportName={`${data.app.slug}-${table}`}
+                />
               ) : (
                 <p className="text-xs text-muted-foreground">
                   {uiText('No preview for this table. Use a query to read it.')}
@@ -396,34 +654,97 @@ function ReadOnlyQuery({
 export function RowsTable({
   rows,
   columns = rowColumns(rows),
+  exportName = 'table-rows',
 }: {
   rows: readonly Record<string, unknown>[]
   columns?: readonly string[]
+  exportName?: string
 }) {
   const uiText = useInterfaceText()
+  const [query, setQuery] = useState('')
+  const filtered = useMemo(() => filterSovereignRows(rows, columns, query), [rows, columns, query])
   if (!rows.length) return <p className="text-xs text-muted-foreground">{uiText('No rows')}</p>
+  const slug =
+    exportName
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'table-rows'
   return (
-    <div className="overflow-x-auto">
-      <DataTable>
-        <DataTableHeader>
-          <DataTableRow>
-            {columns.map((column) => (
-              <DataTableHead key={column}>{column}</DataTableHead>
-            ))}
-          </DataTableRow>
-        </DataTableHeader>
-        <DataTableBody>
-          {rows.map((row, index) => (
-            <DataTableRow key={index}>
+    <div className="grid gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <Input
+          type="search"
+          aria-label={uiText('Search rows')}
+          placeholder={uiText('Search rows…')}
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          className="h-7.5 max-w-xs flex-1 text-xs"
+        />
+        <span className="text-micro tabular-nums text-muted-foreground">
+          {filtered.length} of {rows.length} rows
+        </span>
+        <div className="ml-auto flex items-center gap-1.5">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-7 gap-1 px-2 text-xs"
+            onClick={() =>
+              downloadBlobText(
+                `${slug}.csv`,
+                serializeSovereignRowsCsv(filtered, columns),
+                'text/csv;charset=utf-8',
+              )
+            }
+          >
+            <Download aria-hidden="true" className="size-3" />
+            CSV
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-7 gap-1 px-2 text-xs"
+            onClick={() =>
+              downloadBlobText(
+                `${slug}.json`,
+                serializeSovereignRowsJson(filtered, columns),
+                'application/json;charset=utf-8',
+              )
+            }
+          >
+            <Download aria-hidden="true" className="size-3" />
+            JSON
+          </Button>
+        </div>
+      </div>
+      <div className="overflow-x-auto">
+        <DataTable>
+          <DataTableHeader>
+            <DataTableRow>
               {columns.map((column) => (
-                <DataTableCell key={column} className="max-w-64 break-words">
-                  {cellText(row[column])}
-                </DataTableCell>
+                <DataTableHead key={column}>{column}</DataTableHead>
               ))}
             </DataTableRow>
-          ))}
-        </DataTableBody>
-      </DataTable>
+          </DataTableHeader>
+          <DataTableBody>
+            {filtered.map((row, index) => (
+              <DataTableRow key={index}>
+                {columns.map((column) => (
+                  <DataTableCell key={column} className="max-w-64 break-words">
+                    {cellText(row[column])}
+                  </DataTableCell>
+                ))}
+              </DataTableRow>
+            ))}
+          </DataTableBody>
+        </DataTable>
+        {!filtered.length && (
+          <p className="py-3 text-center text-xs text-muted-foreground">
+            {uiText('No rows match this search.')}
+          </p>
+        )}
+      </div>
     </div>
   )
 }

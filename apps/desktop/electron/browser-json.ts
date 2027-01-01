@@ -55,7 +55,10 @@ export async function renderBrowserJson(contents: WebContents) {
     `html[data-dovo-json]{color-scheme:${mode};background:${mode === 'dark' ? '#141416' : '#ffffff'};color:${mode === 'dark' ? '#e4e4e7' : '#202024'}}
      html[data-dovo-json] body{margin:0}
      html[data-dovo-json] header{position:sticky;top:0;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 20px;background:${mode === 'dark' ? '#1c1c1f' : '#f4f4f5'};border-bottom:1px solid ${mode === 'dark' ? '#ffffff20' : '#00000020'};font:13px system-ui;z-index:1}
-     html[data-dovo-json] header strong{margin-right:8px}
+     html[data-dovo-json] header strong{margin-right:4px}
+     html[data-dovo-json] .dovo-json-meta{font-size:11px;padding:2px 8px;border-radius:999px;border:1px solid ${mode === 'dark' ? '#ffffff25' : '#00000020'};opacity:.85}
+     html[data-dovo-json] .dovo-json-property{cursor:pointer}
+     html[data-dovo-json] .dovo-json-property:hover{text-decoration:underline}
      html[data-dovo-json] form{display:flex;flex:1;gap:8px;min-width:min(100%,22rem);margin:0}
      html[data-dovo-json] input{flex:1;min-width:0;font:13px ui-monospace,SFMono-Regular,Consolas,monospace;color:inherit;background:transparent;border:1px solid ${mode === 'dark' ? '#ffffff30' : '#00000030'};border-radius:6px;padding:6px 10px}
      html[data-dovo-json] input:focus-visible{outline:2px solid #70b8ff;outline-offset:1px}

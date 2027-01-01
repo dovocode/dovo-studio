@@ -125,13 +125,16 @@ export class CodexPrewarmer {
   private slotSequence = 0
   private stopped = false
   private generation = 0
-  private unavailableKey?: string
+  private unavailableBackoff = new Map<string, { until: number; failures: number }>()
   private pendingKey?: string
   private template?: CodexSpareTemplate
 
   constructor(
     private start: StartCodexSpare = defaultStartCodexSpare,
     private maxSpares = 2,
+    private now: () => number = Date.now,
+    private baseCooldownMs = 60_000,
+    private maxCooldownMs = 5 * 60_000,
   ) {}
 
   remember(template: CodexSpareTemplate) {
@@ -166,7 +169,8 @@ export class CodexPrewarmer {
       this.pending.clear()
       this.pendingKey = undefined
     }
-    if (this.unavailableKey === template.key) return
+    const backoff = this.unavailableBackoff.get(template.key)
+    if (backoff && this.now() < backoff.until) return
     const needed = desired - matching - this.pending.size
     if (needed <= 0) return
     this.pendingKey = template.key
@@ -183,6 +187,7 @@ export class CodexPrewarmer {
             await stopOwnedChild(spare.child).catch(() => undefined)
             return
           }
+          this.unavailableBackoff.delete(template.key)
           const slotId = `spare:${++this.slotSequence}`
           this.idle.set(slotId, spare)
           spare.child.once('exit', () => {
@@ -191,7 +196,10 @@ export class CodexPrewarmer {
           await this.idle.prune()
         } catch (error) {
           if (!controller.signal.aborted && !this.stopped) {
-            this.unavailableKey = template.key
+            const prev = this.unavailableBackoff.get(template.key)?.failures ?? 0
+            const failures = prev + 1
+            const delayMs = Math.min(this.maxCooldownMs, this.baseCooldownMs * 2 ** (failures - 1))
+            this.unavailableBackoff.set(template.key, { until: this.now() + delayMs, failures })
             console.warn(
               'Codex prewarming unavailable:',
               error instanceof Error ? error.message : String(error),

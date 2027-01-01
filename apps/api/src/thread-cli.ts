@@ -20,6 +20,10 @@ export const threadCliOptions = {
   main: { type: 'boolean' },
   local: { type: 'boolean' },
   stat: { type: 'boolean' },
+  reason: { type: 'string' },
+  choice: { type: 'string' },
+  input: { type: 'string' },
+  poll: { type: 'string' },
 } as const
 
 export type ThreadCliValues = {
@@ -29,6 +33,12 @@ export type ThreadCliValues = {
   main?: boolean
   local?: boolean
   stat?: boolean
+  remember?: boolean
+  timeout?: string
+  reason?: string
+  choice?: string
+  input?: string
+  poll?: string
   json?: boolean
 }
 
@@ -37,6 +47,12 @@ export type ThreadCommand =
   | 'ls'
   | 'inbox'
   | 'start'
+  | 'send'
+  | 'stop'
+  | 'approve'
+  | 'deny'
+  | 'answer'
+  | 'wait'
   | 'diff'
   | 'attach'
   | 'show'
@@ -51,12 +67,17 @@ export function threadCliHelp(cliName: string) {
   ${cliName} thread list|ls [--project <name|id>] [--all] [--json]
   ${cliName} thread inbox [--json]
   ${cliName} thread start <prompt> [--project <name|id>] [--worktree | --main | --local] [--json]
+  ${cliName} thread send <thread-id> <message> [--json]
+  ${cliName} thread stop <thread-id> [--json]
+  ${cliName} thread approve|deny <thread-id|approval-id> [--remember] [--reason <text>] [--json]
+  ${cliName} thread answer <thread-id|question-id> <answer> [--choice <value>] [--input <field-id>] [--json]
+  ${cliName} thread wait <thread-id> [--timeout <seconds>] [--poll <ms>] [--json]
   ${cliName} thread show|settle|unsettle <thread-id> [--json]
   ${cliName} thread diff <thread-id> [--stat] [--json]
   ${cliName} thread attach <thread-id> [--json]
 
 Manage threads against the local Dovo runtime in --data-dir using its owner credential.
-Prefix matching is supported for <thread-id> for thread commands.
+Prefix matching is supported for <thread-id>, <approval-id>, and <question-id> for thread commands.
 In thread start, --project defaults to the registered project matching the current directory.`
 }
 
@@ -67,6 +88,7 @@ const overviewSnapshotSchema = mutableStruct({
   approvals: snapshotSchema.fields.approvals,
   questions: snapshotSchema.fields.questions,
   secureInputs: snapshotSchema.fields.secureInputs,
+  runs: snapshotSchema.fields.runs,
   terminals: snapshotSchema.fields.terminals,
   workspace: snapshotSchema.fields.workspace,
 })
@@ -391,6 +413,8 @@ export async function runThreadCommand(
     stdout: Pick<NodeJS.WritableStream, 'write'>
     cwd?: string
     fetch?: typeof fetch
+    sleep?: (ms: number) => Promise<void>
+    now?: () => number
     attachTerminal?: (terminalId: string) => Promise<number>
   } = { stdout: process.stdout },
 ): Promise<number> {
@@ -496,10 +520,260 @@ export async function runThreadCommand(
     }
     for (const item of items) {
       print(
-        `[${item.kind}] ${item.taskId.slice(0, 8)}  ${item.thread} — ${item.summary.replace(/\s+/g, ' ').trim()}`,
+        `[${item.kind}] ${item.taskId.slice(0, 8)}  ${item.thread}: ${item.summary.replace(/\s+/g, ' ').trim()}`,
       )
     }
     return 0
+  }
+
+  if (command === 'send') {
+    const [rawId, ...rest] = args
+    const text = rest.join(' ').trim()
+    if (!rawId || !text)
+      throw new Error(`Usage: ${cliName} thread send <thread-id> <message> [--json]`)
+    const connection = readRuntimeConnection(directory)
+    const overview = decode(
+      overviewSnapshotSchema,
+      await requestJson(connection, '/api/snapshot?scope=overview', undefined, fetchImpl),
+    )
+    const target = resolveThreadByIdOrPrefix(overview.workspace.tasks, rawId)
+    const messageId = randomUUID()
+    const ack = decode(
+      threadStartResultSchema,
+      await requestJson(
+        connection,
+        '/api/tasks/message',
+        {
+          id: target.id,
+          messageId,
+          text,
+          attachmentIds: [],
+        },
+        fetchImpl,
+      ),
+    )
+    const output = { id: target.id, messageId, ok: ack.ok, revision: ack.revision }
+    if (values.json) print(JSON.stringify(output))
+    else
+      print(
+        `Sent message ${messageId.slice(0, 8)} to thread ${target.id.slice(0, 8)} (${target.title}).`,
+      )
+    return 0
+  }
+
+  if (command === 'stop') {
+    if (args.length !== 1) throw new Error(`Usage: ${cliName} thread stop <thread-id> [--json]`)
+    const connection = readRuntimeConnection(directory)
+    const overview = decode(
+      overviewSnapshotSchema,
+      await requestJson(connection, '/api/snapshot?scope=overview', undefined, fetchImpl),
+    )
+    const target = resolveThreadByIdOrPrefix(overview.workspace.tasks, args[0]!)
+    const activeRunId = target.activeRunId
+    if (!activeRunId) {
+      if (values.json)
+        print(JSON.stringify({ id: target.id, stopped: false, status: target.status }))
+      else print(`Thread ${target.id.slice(0, 8)} has no active run (${target.status}).`)
+      return 0
+    }
+    await requestJson(
+      connection,
+      '/api/tasks/cancel',
+      { id: target.id, runId: activeRunId },
+      fetchImpl,
+    )
+    if (values.json) print(JSON.stringify({ id: target.id, runId: activeRunId, stopped: true }))
+    else print(`Stopped active run ${activeRunId.slice(0, 8)} on thread ${target.id.slice(0, 8)}.`)
+    return 0
+  }
+
+  if (command === 'approve' || command === 'deny') {
+    if (args.length !== 1)
+      throw new Error(
+        `Usage: ${cliName} thread ${command} <thread-id|approval-id> [--remember] [--reason <text>] [--json]`,
+      )
+    const query = args[0]!.trim()
+    const connection = readRuntimeConnection(directory)
+    const overview = decode(
+      overviewSnapshotSchema,
+      await requestJson(connection, '/api/snapshot?scope=overview', undefined, fetchImpl),
+    )
+    const directMatches = overview.approvals.filter(
+      (item) => item.id === query || item.id.startsWith(query),
+    )
+    let targetApproval = directMatches.length === 1 ? directMatches[0] : undefined
+    if (directMatches.length > 1)
+      throw new Error(
+        `Approval ID "${query}" is ambiguous (${directMatches.map((item) => item.id).join(', ')}).`,
+      )
+    if (!targetApproval) {
+      const task = resolveThreadByIdOrPrefix(overview.workspace.tasks, query)
+      const byTask = overview.approvals.filter((item) => item.taskId === task.id)
+      if (!byTask.length)
+        throw new Error(`No pending approval found for thread ${task.id.slice(0, 8)}.`)
+      if (byTask.length > 1)
+        throw new Error(
+          `Thread ${task.id.slice(0, 8)} has ${byTask.length} pending approvals. Pass an approval ID: ${byTask.map((item) => item.id).join(', ')}.`,
+        )
+      targetApproval = byTask[0]!
+    }
+    const allow = command === 'approve'
+    await requestJson(
+      connection,
+      '/api/approvals',
+      {
+        id: targetApproval.id,
+        allow,
+        ...(allow && values.remember ? { remember: true } : {}),
+        ...(values.reason
+          ? { decision: allow ? { kind: 'allow' } : { kind: 'deny', reason: values.reason } }
+          : {}),
+      },
+      fetchImpl,
+    )
+    const output = {
+      id: targetApproval.id,
+      taskId: targetApproval.taskId,
+      decision: allow ? 'approved' : 'denied',
+      remember: Boolean(allow && values.remember),
+    }
+    if (values.json) print(JSON.stringify(output))
+    else
+      print(
+        `${allow ? 'Approved' : 'Denied'} request ${targetApproval.id.slice(0, 8)} on thread ${targetApproval.taskId.slice(0, 8)}.`,
+      )
+    return 0
+  }
+
+  if (command === 'answer') {
+    const [rawId, ...rest] = args
+    const text = (values.choice ?? rest.join(' ')).trim()
+    if (!rawId || !text)
+      throw new Error(
+        `Usage: ${cliName} thread answer <thread-id|question-id> <answer> [--choice <value>] [--input <field-id>] [--json]`,
+      )
+    const query = rawId.trim()
+    const connection = readRuntimeConnection(directory)
+    const overview = decode(
+      overviewSnapshotSchema,
+      await requestJson(connection, '/api/snapshot?scope=overview', undefined, fetchImpl),
+    )
+    const directMatches = overview.questions.filter(
+      (item) => item.id === query || item.id.startsWith(query),
+    )
+    let targetQuestion = directMatches.length === 1 ? directMatches[0] : undefined
+    if (directMatches.length > 1)
+      throw new Error(
+        `Question ID "${query}" is ambiguous (${directMatches.map((item) => item.id).join(', ')}).`,
+      )
+    if (!targetQuestion) {
+      const task = resolveThreadByIdOrPrefix(overview.workspace.tasks, query)
+      const byTask = overview.questions.filter((item) => item.taskId === task.id)
+      if (!byTask.length)
+        throw new Error(`No pending question found for thread ${task.id.slice(0, 8)}.`)
+      if (byTask.length > 1)
+        throw new Error(
+          `Thread ${task.id.slice(0, 8)} has ${byTask.length} pending questions. Pass a question ID: ${byTask.map((item) => item.id).join(', ')}.`,
+        )
+      targetQuestion = byTask[0]!
+    }
+    const field = values.input
+      ? targetQuestion.prompt.questions.find((item) => item.id === values.input)
+      : targetQuestion.prompt.questions[0]
+    if (!field)
+      throw new Error(
+        values.input
+          ? `Question field "${values.input}" not found.`
+          : `Question ${targetQuestion.id} has no answerable fields.`,
+      )
+    const answers = { [field.id]: text }
+    await requestJson(
+      connection,
+      '/api/tasks/answer',
+      { id: targetQuestion.id, answers },
+      fetchImpl,
+    )
+    const output = {
+      id: targetQuestion.id,
+      taskId: targetQuestion.taskId,
+      fieldId: field.id,
+      answer: text,
+      ok: true,
+    }
+    if (values.json) print(JSON.stringify(output))
+    else
+      print(
+        `Answered question ${targetQuestion.id.slice(0, 8)} (${field.id}) on thread ${targetQuestion.taskId.slice(0, 8)}.`,
+      )
+    return 0
+  }
+
+  if (command === 'wait') {
+    if (args.length !== 1)
+      throw new Error(
+        `Usage: ${cliName} thread wait <thread-id> [--timeout <seconds>] [--poll <ms>] [--json]`,
+      )
+    const timeoutSeconds = values.timeout !== undefined ? Number(values.timeout) : 300
+    if (!Number.isFinite(timeoutSeconds) || timeoutSeconds <= 0)
+      throw new Error('--timeout must be a positive number of seconds.')
+    const pollMs = values.poll !== undefined ? Number(values.poll) : 500
+    if (!Number.isFinite(pollMs) || pollMs < 10)
+      throw new Error('--poll must be a number of milliseconds >= 10.')
+    const sleep =
+      io.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
+    const now = io.now ?? Date.now
+    const deadline = now() + timeoutSeconds * 1000
+    const connection = readRuntimeConnection(directory)
+    let resolvedId: string | undefined
+    while (true) {
+      const overview = decode(
+        overviewSnapshotSchema,
+        await requestJson(connection, '/api/snapshot?scope=overview', undefined, fetchImpl),
+      )
+      const target = resolveThreadByIdOrPrefix(overview.workspace.tasks, resolvedId ?? args[0]!)
+      resolvedId = target.id
+      const approvals = overview.approvals.filter((item) => item.taskId === target.id)
+      const questions = overview.questions.filter((item) => item.taskId === target.id)
+      const needsInput = approvals.length > 0 || questions.length > 0
+      const active = target.status === 'running' || Boolean(target.activeRunId)
+      if (!active || needsInput) {
+        const result = {
+          id: target.id,
+          title: target.title,
+          status: target.status,
+          timedOut: false,
+          waitingForInput: needsInput,
+          approvals: approvals.map((item) => ({ id: item.id, title: item.title })),
+          questions: questions.map((item) => ({ id: item.id, title: item.prompt.title })),
+          error: target.error ?? null,
+        }
+        if (values.json) print(JSON.stringify(result))
+        else if (needsInput)
+          print(
+            `Thread ${target.id.slice(0, 8)} is waiting for input (${approvals.length} approvals, ${questions.length} questions).`,
+          )
+        else
+          print(
+            `Thread ${target.id.slice(0, 8)} reached status "${target.status}"${target.error ? `: ${target.error}` : ''}.`,
+          )
+        return target.status === 'failed' ? 1 : 0
+      }
+      if (now() >= deadline) {
+        const result = {
+          id: target.id,
+          title: target.title,
+          status: target.status,
+          timedOut: true,
+        }
+        if (values.json) print(JSON.stringify(result))
+        else
+          print(
+            `Timed out after ${timeoutSeconds}s waiting for thread ${target.id.slice(0, 8)} (status: ${target.status}).`,
+          )
+        return 124
+      }
+      await sleep(Math.min(pollMs, Math.max(10, deadline - now())))
+    }
   }
 
   if (command === 'start') {

@@ -194,10 +194,17 @@ object DovoShareInbox {
 class DovoShareInboxModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("DovoShareInbox")
-    AsyncFunction("pending") { DovoShareInbox.pending(appContext.reactContext!!) }
-    AsyncFunction("acknowledge") { id: String -> DovoShareInbox.acknowledge(appContext.reactContext!!, id) }
+    AsyncFunction("pending") {
+      val context = appContext.reactContext ?: return@AsyncFunction "[]"
+      DovoShareInbox.pending(context)
+    }
+    AsyncFunction("acknowledge") { id: String ->
+      val context = appContext.reactContext ?: return@AsyncFunction Unit
+      DovoShareInbox.acknowledge(context, id)
+    }
     AsyncFunction("publishShortcuts") { targetsJson: String, waitingCount: Int ->
-      DovoShareInbox.publishAndroidShortcuts(appContext.reactContext!!, targetsJson, waitingCount)
+      val context = appContext.reactContext ?: return@AsyncFunction false
+      DovoShareInbox.publishAndroidShortcuts(context, targetsJson, waitingCount)
       true
     }
   }

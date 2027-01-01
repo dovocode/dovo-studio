@@ -42,7 +42,7 @@ export function deferredLoginPath(env: NodeJS.ProcessEnv = process.env) {
   const refresh = () => {
     if (process.platform === 'win32') return Promise.resolve()
     pending ??= new Promise<void>((resolve) => {
-      execFile(
+      const child = execFile(
         shellFor(env),
         pathArgs,
         {
@@ -56,7 +56,9 @@ export function deferredLoginPath(env: NodeJS.ProcessEnv = process.env) {
           update()
           resolve()
         },
-      ).stdin?.end()
+      )
+      child.stdin?.on('error', () => {})
+      child.stdin?.end()
     }).finally(() => {
       pending = undefined
     })
@@ -79,7 +81,7 @@ export function refreshableLoginPath(env: NodeJS.ProcessEnv = process.env) {
   return () => {
     if (process.platform === 'win32') return Promise.resolve()
     pending ??= new Promise<void>((resolve) => {
-      execFile(
+      const child = execFile(
         shellFor(env),
         pathArgs,
         {
@@ -93,7 +95,9 @@ export function refreshableLoginPath(env: NodeJS.ProcessEnv = process.env) {
           update()
           resolve()
         },
-      ).stdin?.end()
+      )
+      child.stdin?.on('error', () => {})
+      child.stdin?.end()
     }).finally(() => {
       pending = undefined
     })

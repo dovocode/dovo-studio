@@ -190,6 +190,11 @@ class AndroidBrowserTab(
     webView.clearFindInPage()
   }
 
+  fun captureThumbnail(maxWidth: Int = 480, quality: Int = 75): String? {
+    if (closed) return null
+    return webView.captureThumbnail(maxWidth, quality)
+  }
+
   fun getSelection(callback: (Result<Pair<String, Boolean>>) -> Unit) {
     if (closed) {
       callback(Result.failure(BrowserError.notFound("Browser tab is closed.")))

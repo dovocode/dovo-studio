@@ -1,4 +1,5 @@
 import { browserSharedStateStorage } from '../runtime/shared-state-storage'
+import { sameSyncValue } from '@dovo/client-runtime'
 import {
   createRuntimeClient,
   runtimeComputerName,
@@ -453,8 +454,7 @@ export function WorkspaceProvider({
             throw new Error(
               'Saved computers could not be loaded at startup. Restart the app before changing connections.',
             )
-          if (JSON.stringify(value) === JSON.stringify(registryRef.current))
-            return Promise.resolve(value)
+          if (sameSyncValue(value, registryRef.current)) return Promise.resolve(value)
           if (!runtimeId) return writeRuntimeRegistry(value)
           return readRuntimeRegistry().then((saved) =>
             writeRuntimeRegistry({
@@ -565,7 +565,7 @@ export function WorkspaceProvider({
       if (!saved || !entry.connected || !entry.snapshot) continue
       try {
         const next = learnRuntimeRoutes(saved.connection, entry.snapshot)
-        if (JSON.stringify(next) !== JSON.stringify(saved.connection)) learned.set(saved.id, next)
+        if (!sameSyncValue(next, saved.connection)) learned.set(saved.id, next)
       } catch (error) {
         routeError ??= error instanceof Error ? error.message : String(error)
       }
@@ -877,7 +877,7 @@ export function WorkspaceProvider({
                     try: () => readWorkspaceOutbox(previousConnection),
                     catch: connectionError,
                   })
-              if (oldOutbox && outbox && JSON.stringify(oldOutbox) !== JSON.stringify(outbox))
+              if (oldOutbox && outbox && !sameSyncValue(oldOutbox, outbox))
                 return yield* Effect.fail(
                   new Error(
                     'Both addresses have saved edits. Resolve the target connection edits before replacing it.',
@@ -2476,7 +2476,7 @@ export function WorkspaceProvider({
     })
     const projected = projectSharedBrowserProfiles(browserProfiles, diff.shared)
     observedBrowserProfiles.current = projected
-    const profilesChanged = JSON.stringify(projected) !== JSON.stringify(browserProfiles)
+    const profilesChanged = !sameSyncValue(projected, browserProfiles)
     if (diff.changed || profilesChanged) {
       updateAppPreferences({
         ...(diff.changed ? { sharedBrowserProfiles: diff.shared } : {}),

@@ -34,6 +34,11 @@ import {
 } from './holder-client.js'
 import { TerminalScreenState } from './screen.js'
 import {
+  TerminalOutputRingBuffer,
+  type TerminalOutputCursorInfo,
+  type TerminalOutputSlice,
+} from './ring-buffer.js'
+import {
   TERMINAL_SEQUENCE_GROUND,
   skipTerminalSnapshotContinuation,
   terminalSequenceStateAfter,
@@ -171,6 +176,7 @@ type Session = {
   exited?: Promise<void>
   recovery?: TerminalRecoveryRecord
   output: RetainedOutput
+  ringBuffer: TerminalOutputRingBuffer
   screen: TerminalScreenState
   screenFromCheckpoint?: boolean
   readonly buffer: string
@@ -617,6 +623,7 @@ export class Terminals {
         touch()
       },
       output,
+      ringBuffer: new TerminalOutputRingBuffer(),
       screen: new TerminalScreenState(100, 24, (paused) => screenPressure?.(paused)),
       get buffer() {
         return output.read()
@@ -1497,9 +1504,13 @@ export class Terminals {
           session.info = { ...session.info, integrationError: undefined }
         if (restored) {
           const { screen, rawPrefix, replay, rawGap, resize } = restored
-          if (rawGap) output.discardPrefix()
+          if (rawGap) {
+            output.discardPrefix()
+            session.ringBuffer.reset()
+          }
           const raw = rawPrefix + replay
           output.append(raw)
+          session.ringBuffer.append(raw)
           if (raw) this.outputObserver?.onData(id, raw)
           session.screenFromCheckpoint = screen.kind === 'checkpoint'
           let fallback: string | undefined
@@ -1550,6 +1561,7 @@ export class Terminals {
     terminal.onData((data) => {
       if (session.process !== terminal) return
       output.append(data)
+      session.ringBuffer.append(data)
       this.outputObserver?.onData(id, data)
       session.screen.write(data)
       metadata.write(data)
@@ -1788,6 +1800,41 @@ export class Terminals {
     listener(session.buffer)
     session.listeners.add(listener)
     return () => session.listeners.delete(listener)
+  }
+  /** Monotonic byte-cursor metadata for this terminal's bounded in-memory ring buffer. */
+  outputCursor(id: string): TerminalOutputCursorInfo {
+    return this.get(id).ringBuffer.cursorInfo()
+  }
+  /** Read incremental delta or rebase slice from a monotonic byte cursor without touching SQLite. */
+  readOutputSince(id: string, cursor?: number): TerminalOutputSlice {
+    return this.get(id).ringBuffer.readFrom(cursor)
+  }
+  /**
+   * Subscriber-isolated cursor-based stream attachment: tracks an independent monotonic cursor
+   * and NEVER pauses the underlying PTY when this subscriber lags behind.
+   */
+  attachIsolated(
+    id: string,
+    opts: {
+      cursor?: number
+      onSlice: (slice: TerminalOutputSlice) => void
+    },
+  ): () => void {
+    const session = this.get(id)
+    const initial = session.ringBuffer.readFrom(opts.cursor)
+    let cursor = initial.nextCursor
+    opts.onSlice(initial)
+    const listener = () => {
+      const next = session.ringBuffer.readFrom(cursor)
+      cursor = next.nextCursor
+      if (next.mode === 'rebase' || next.data.length > 0) {
+        opts.onSlice(next)
+      }
+    }
+    session.listeners.add(listener)
+    return () => {
+      session.listeners.delete(listener)
+    }
   }
   attachScreen(id: string, replay: (data: string) => void, live: (data: string) => void) {
     const session = this.get(id)

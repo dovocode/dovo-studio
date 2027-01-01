@@ -4,10 +4,12 @@ import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
+import android.util.Base64
 import android.view.View
 import android.webkit.JsPromptResult
 import android.webkit.JsResult
@@ -22,6 +24,7 @@ import androidx.webkit.Profile
 import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import java.io.ByteArrayOutputStream
 import java.net.URI
 import org.json.JSONArray
 
@@ -47,6 +50,7 @@ interface ManagedWebView {
   fun findInPage(query: String, callback: (active: Int, total: Int) -> Unit)
   fun stepFindInPage(forward: Boolean, callback: (active: Int, total: Int) -> Unit)
   fun clearFindInPage()
+  fun captureThumbnail(maxWidth: Int, quality: Int): String?
   fun onResume()
   fun onPause()
   fun destroy()
@@ -493,6 +497,33 @@ private class RealManagedWebView(
     pendingFindCallback = null
     if (!destroyed) {
       webView.clearMatches()
+    }
+  }
+
+  override fun captureThumbnail(maxWidth: Int, quality: Int): String? {
+    if (destroyed) return null
+    val viewWidth = webView.width
+    val viewHeight = webView.height
+    if (viewWidth <= 0 || viewHeight <= 0) return null
+    val targetWidth = maxWidth.coerceIn(64, 1024).coerceAtMost(viewWidth)
+    val scale = targetWidth.toFloat() / viewWidth.toFloat()
+    val targetHeight = (viewHeight * scale).toInt().coerceAtLeast(1)
+    val clampedQuality = quality.coerceIn(30, 95)
+    var bitmap: Bitmap? = null
+    return try {
+      bitmap = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
+      val canvas = Canvas(bitmap)
+      canvas.scale(scale, scale)
+      canvas.translate(-webView.scrollX.toFloat(), -webView.scrollY.toFloat())
+      webView.draw(canvas)
+      val output = ByteArrayOutputStream()
+      bitmap.compress(Bitmap.CompressFormat.JPEG, clampedQuality, output)
+      val encoded = Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
+      "data:image/jpeg;base64,$encoded"
+    } catch (_: Throwable) {
+      null
+    } finally {
+      bitmap?.recycle()
     }
   }
 

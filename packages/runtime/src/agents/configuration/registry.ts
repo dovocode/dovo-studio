@@ -13,8 +13,9 @@ import { commandsSchema, type CommandSettings, type AgentDiscovery } from '@dovo
 import type { Agent, ProviderStatus } from '@dovo/protocol'
 import type { AcpLaunch, AgentAdapter } from '../execution/types.js'
 import type { SandboxSession } from '../../sandbox/launcher.js'
-import type { ExternalSecretResolver } from '../../storage/external-secret-resolver.js'
+import { ExternalSecretResolver } from '../../storage/external-secret-resolver.js'
 import { ProviderLaunches } from './provider-launch.js'
+import type { OutputSecretScrubber } from '../execution/secret-scrubber.js'
 const expandHome = (path: string) =>
   path === '~' ? homedir() : path.startsWith('~/') ? join(homedir(), path.slice(2)) : path
 
@@ -30,6 +31,7 @@ export class AgentRegistry {
   private adapters = new Map<Agent['provider'], AgentAdapter>()
   private accountEnvResolver?: (provider: AgentDiscovery['provider']) => Record<string, string>
   private externalSecretResolver?: ExternalSecretResolver
+  private secretScrubber?: OutputSecretScrubber
   readonly host = new ExtensionHost()
   setAccountEnvResolver(
     resolver: (provider: AgentDiscovery['provider']) => Record<string, string>,
@@ -38,6 +40,9 @@ export class AgentRegistry {
   }
   setExternalSecretResolver(resolver: ExternalSecretResolver) {
     this.externalSecretResolver = resolver
+  }
+  setSecretScrubber(scrubber: OutputSecretScrubber) {
+    this.secretScrubber = scrubber
   }
   constructor(
     private settings: () => CommandSettings = () => decode(commandsSchema, {}),
@@ -245,9 +250,32 @@ export class AgentRegistry {
           : {}),
         run: async (run) => {
           const managed = this.policy?.agent(run.agent) ?? run.agent
-          let agent = await this.secretReferences.resolve(this.configure(managed), run.signal)
+          const configuredAgent = this.configure(managed)
+          let agent = await this.secretReferences.resolve(configuredAgent, run.signal)
+          const registeredSecrets: string[] = []
+          const trackResolvedRecord = (
+            before: Readonly<Record<string, string>> | undefined,
+            after: Readonly<Record<string, string>> | undefined,
+          ) => {
+            if (!after) return
+            for (const [k, v] of Object.entries(after)) {
+              if (!v || v.trim().length < 8) continue
+              if (before?.[k] !== v) registeredSecrets.push(v)
+            }
+          }
+          trackResolvedRecord(configuredAgent.env, agent.env)
+          if (agent.resources?.mcpServers) {
+            for (let i = 0; i < agent.resources.mcpServers.length; i++) {
+              const beforeSrv = configuredAgent.resources?.mcpServers?.[i]
+              const afterSrv = agent.resources.mcpServers[i]
+              trackResolvedRecord(beforeSrv?.envValues, afterSrv.envValues)
+              trackResolvedRecord(beforeSrv?.headerValues, afterSrv.headerValues)
+            }
+          }
           if (this.externalSecretResolver) {
+            const preExternalEnv = agent.env
             const resolvedEnv = await this.externalSecretResolver.resolveRecordValues(agent.env)
+            trackResolvedRecord(preExternalEnv, resolvedEnv)
             const mcpServers = agent.resources?.mcpServers
             const resolvedServers = mcpServers
               ? await Promise.all(
@@ -258,6 +286,8 @@ export class AgentRegistry {
                     const headerValues = await this.externalSecretResolver!.resolveRecordValues(
                       server.headerValues,
                     )
+                    trackResolvedRecord(server.envValues, envValues)
+                    trackResolvedRecord(server.headerValues, headerValues)
                     return envValues === server.envValues && headerValues === server.headerValues
                       ? server
                       : {
@@ -282,27 +312,37 @@ export class AgentRegistry {
               }
             }
           }
-          const acpLaunch = this.launch(agent)
-          await this.waitForPath?.()
-          if (!run.prepareSandbox) {
-            const turn = this.launches.watchTurn(run.agent.id, agent, acpLaunch)
-            return adapter.run({
-              ...run,
-              agent,
-              acpLaunch,
-              onOwnedProcess: (child) => {
-                turn.owned(child)
-                run.onOwnedProcess?.(child)
-              },
-              onSession: (id) => {
-                turn.session()
-                run.onSession(id)
-              },
-            })
+          const scrubber = this.secretScrubber
+          if (scrubber) {
+            for (const secret of registeredSecrets) scrubber.registerSecret(secret)
           }
-          const sandbox = await run.prepareSandbox(agent, acpLaunch)
-          run.signal.throwIfAborted()
-          return adapter.run(await sandboxRun({ ...run, agent, acpLaunch }, sandbox))
+          try {
+            const acpLaunch = this.launch(agent)
+            await this.waitForPath?.()
+            if (!run.prepareSandbox) {
+              const turn = this.launches.watchTurn(run.agent.id, agent, acpLaunch)
+              return await adapter.run({
+                ...run,
+                agent,
+                acpLaunch,
+                onOwnedProcess: (child) => {
+                  turn.owned(child)
+                  run.onOwnedProcess?.(child)
+                },
+                onSession: (id) => {
+                  turn.session()
+                  run.onSession(id)
+                },
+              })
+            }
+            const sandbox = await run.prepareSandbox(agent, acpLaunch)
+            run.signal.throwIfAborted()
+            return await adapter.run(await sandboxRun({ ...run, agent, acpLaunch }, sandbox))
+          } finally {
+            if (scrubber) {
+              for (const secret of registeredSecrets) scrubber.unregisterSecret(secret)
+            }
+          }
         },
         probe: (agent) => {
           const configured = this.configure(agent)
